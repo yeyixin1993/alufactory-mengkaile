@@ -8,7 +8,7 @@
 <body><main>
 <a href="/admin/">← 返回后台</a> · <a href="/admin/ai.html">额度与充值管理</a> · <a href="/admin/ai-conversations.html">AI 聊天记录</a>
 <div class="panel"><h1>AI 问答规则库</h1><p>把常见问题和正确回答维护在这里。保存并启用后立即参与匹配，无需重启服务。</p><p class="muted">完全一致的问题或同义问法直接回答，不调用模型、不扣人民币额度；游客和普通用户仍计一条试用消息。「近似命中」只在唯一最佳匹配足够接近、且分类不涉及价格与账户时直接回答，否则交给已配置的 AI。聊天服务仍受全局与客户开关控制。</p>
-<div class="toolbar"><button id="newRule" class="primary">新增问答</button><button id="exportRules">导出 JSON 备份</button><button id="reloadRules">刷新列表</button><span id="counts" class="muted"></span></div></div>
+<div class="toolbar"><button id="newRule" class="primary">新增问答</button><button id="exportExcel">下载全部话术 Excel</button><button id="sourceExcel">下载新版原件</button><button id="exportRules">导出 JSON 备份</button><button id="reloadRules">刷新列表</button><span id="counts" class="muted"></span></div></div>
 <p id="notice" role="status" aria-live="polite"></p>
 <div class="layout">
 <section class="panel"><h2>全部条目</h2><div class="toolbar"><input id="search" aria-label="搜索问题或回答" placeholder="搜索问题、回答、备注"><select id="filter" aria-label="筛选状态"><option value="all">全部状态</option><option value="enabled">已启用</option><option value="disabled">未启用 / 待补充</option></select></div><div id="cards" class="cards"></div></section>
@@ -69,5 +69,15 @@ else text='不会直接回答，会交给已配置的模型。';
 if(result.suggestions.length)text+='\n\n最接近的条目：\n'+result.suggestions.map((s,i)=>`${i+1}. ${s.question}（${Math.round(s.score*100)}%${s.would_answer?' · 会直接回答':''}）`).join('\n');
 el('previewResult').textContent=text+'\n\n'+result.note;});
 el('exportRules').onclick=run(async()=>{await load();const blob=new Blob([JSON.stringify({exported_at:new Date().toISOString(),rules},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='mengkaile-ai-faq.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+async function downloadKnowledge(kind,name){
+ const token=localStorage.getItem('authToken');
+ if(!token){location.href='/admin/login.html';return;}
+ const res=await fetch('/api/ai/admin/knowledge/'+kind+'.xlsx',{headers:{Authorization:'Bearer '+token}});
+ if(!res.ok)throw Error('下载失败，请确认管理员登录后重试。');
+ const url=URL.createObjectURL(await res.blob());const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ notice('已下载。后台修改话术后可重新下载最新汇总。',true);
+}
+el('exportExcel').onclick=run(()=>downloadKnowledge('export','萌开产品信息及AI话术汇总.xlsx'));
+el('sourceExcel').onclick=run(()=>downloadKnowledge('source','萌开产品信息+常用话术.xlsx'));
 run(load)();run(loadMisses)();
 </script></body></html>

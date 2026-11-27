@@ -441,12 +441,13 @@ def chat():
     # Snapshot the published answer before reserving the account. An edit during
     # a response must not change which version is recorded in the usage ledger.
     quote_context = has_quote_context(account.history)
-    matched = match_faq(message) if not image and not attachments and not quote_context else None
+    matched = match_faq(message) if not image and not attachments and not confirmation else None
     unit_prices = catalog_price_advice(message, membership) if not image and not attachments and not confirmation else None
     equipment_specs = equipment_tree_advice(message) if not image and not attachments and not confirmation else None
     tapping_specs = end_tapping_spec_advice(message) if not image and not attachments and not confirmation else None
     surface_specs = surface_process_advice(message) if not image and not attachments and not confirmation else None
-    faq = surface_specs or tapping_specs or equipment_specs or unit_prices or (advice(message, membership) if not image and not attachments and not quote_context and not confirmation else None) or (serialize_rule(matched) if matched else None)
+    owner_reply = serialize_rule(matched) if matched and (matched.source or '').startswith('萌开产品信息') else None
+    faq = surface_specs or tapping_specs or owner_reply or equipment_specs or unit_prices or (advice(message, membership) if not image and not attachments and not quote_context and not confirmation else None) or (serialize_rule(matched) if matched else None)
     # Second layer: wording the owner never typed literally. `pick_knowledge` answers
     # only on a clear single winner and refuses money categories by itself, so this
     # stays as safe as the exact channel while covering real customer phrasing.
@@ -1391,3 +1392,23 @@ def review_wechat_application(application_id):
         db.session.rollback()
         return jsonify(error='此微信交易号已入账，或申请已处理，请核对。'),409
     return jsonify(status=status)
+
+
+@ai_bp.route('/admin/knowledge/export.xlsx', methods=['GET'])
+@admin_required
+def knowledge_excel_export():
+    from flask import send_file
+    from app.ai_knowledge_export import export_workbook
+    response = send_file(export_workbook(), as_attachment=True,
+        download_name='萌开产品信息及AI话术汇总.xlsx',
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+@ai_bp.route('/admin/knowledge/source.xlsx', methods=['GET'])
+@admin_required
+def knowledge_excel_source():
+    from flask import send_file
+    from pathlib import Path
+    return send_file(Path(__file__).resolve().parents[1] / 'knowledge_files/owner-source-20261127.xlsx',
+                     as_attachment=True, download_name='萌开产品信息+常用话术.xlsx')

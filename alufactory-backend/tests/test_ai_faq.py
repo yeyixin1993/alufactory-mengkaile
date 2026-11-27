@@ -74,9 +74,43 @@ class FAQTest(unittest.TestCase):
     def send(self, text, uid='vip', index=1):
         return self.client.post('/api/ai/chat', headers=self.headers(uid), json={'message':text, 'request_id':f'00000000-0000-4000-8000-{index:012d}'})
 
+    def test_owner_workbook_and_admin_backup(self):
+        import io
+        import openpyxl
+        from app.routes.ai_chat import visual_draft
+        self.assertIsNone(match_faq('最右边的是什么'))
+        self.assertIn('211cm', match_faq('设备树高度').answer)
+        seed_faq_rules()
+        self.assertEqual(AIFaqRule.query.count(),123)
+        spec={'items':[{'model':'2020','length':1000,'quantity':2}], '_visual_pending':True}
+        self.client.post('/api/ai/status',json={},headers=self.headers('vip'))
+        account=db.session.get(AIAccount,'u:vip');account.history=[{'role':'assistant','content':json.dumps(spec)}];db.session.commit()
+        with patch('app.routes.ai_chat.provider_extract') as provider:
+            result=self.send('设备树的材料包里面有3d打印件吗',index=991)
+            self.assertEqual(result.status_code,200,result.json)
+            self.assertIn('包含',result.json['reply'])
+            provider.assert_not_called()
+        db.session.refresh(account);self.assertEqual(visual_draft(account.history),spec)
+        updated=match_faq('设备树高度');updated.notes='=1+1';db.session.commit()
+        for path in ('export.xlsx','source.xlsx'):
+            url='/api/ai/admin/knowledge/'+path
+            self.assertNotEqual(self.client.get(url).status_code,200)
+            self.assertEqual(self.client.get(url,headers=self.headers('vip')).status_code,403)
+            response=self.client.get(url,headers=self.headers())
+            self.assertEqual(response.status_code,200)
+            if path=='export.xlsx':
+                wb=openpyxl.load_workbook(io.BytesIO(response.data))
+                data=list(wb.active.values)
+                self.assertTrue(any('211cm' in str(r[1]) for r in data))
+                self.assertTrue(any(r[3]=='未启用' for r in data))
+                self.assertTrue(any(r[0]=='彩色是什么表面工艺' for r in data))
+                row=next(r for r in wb.active if r[0].value=='设备树高度')
+                self.assertEqual(row[5].value,'=1+1');self.assertEqual(row[5].data_type,'s')
+            response.close()
+
     def test_seed_and_exact_matching(self):
-        self.assertEqual(AIFaqRule.query.count(),37)
-        self.assertEqual(AIFaqRule.query.filter_by(enabled=True).count(),37)
+        self.assertEqual(AIFaqRule.query.count(),123)
+        self.assertEqual(AIFaqRule.query.filter_by(enabled=True).count(),120)
         self.assertEqual(match_faq('  两端攻丝是什么意思？ ').id,'machining-tapping')
         self.assertEqual(match_faq('什么叫两端攻丝').id,'machining-tapping')
         self.assertIsNone(match_faq('不要两端攻丝是什么意思'))
@@ -88,7 +122,7 @@ class FAQTest(unittest.TestCase):
         self.assertNotEqual(normalize_question('两端攻丝是什么意思，另外我要100根'), normalize_question('两端攻丝是什么意思'))
         response = self.client.get('/api/ai/admin/faq', headers={**self.headers(), 'Content-Type':'application/json'})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.json['rules']), 37)
+        self.assertEqual(len(response.json['rules']), 123)
 
     def test_home_suggestion_chips_have_verified_answers(self):
         # The three chips under the home-page composer must be exact FAQ hits.

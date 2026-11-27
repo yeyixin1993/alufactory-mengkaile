@@ -45,7 +45,8 @@ LEGACY_QUOTA_ANSWER = '当前 VIP 一次性赠送 ¥10 AI 额度，VIP+ 一次�
 
 def seed_faq_rules():
     """Insert missing rules; upgrade only untouched legacy policy placeholders."""
-    for entry in SEED_RULES:
+    from app.ai_knowledge_export import OWNER_RULES
+    for entry in [*SEED_RULES, *OWNER_RULES]:
         existing = db.session.get(AIFaqRule, entry['id'])
         if existing is not None:
             # Upgrade the shipped lead-time reply while preserving administrator edits.
@@ -71,6 +72,8 @@ def seed_faq_rules():
                     {**entry, 'version': existing.version + 1, 'updated_by': 'seed-policy-2026-10-03'}, synchronize_session=False)
                 db.session.commit()
                 db.session.expire_all()
+            continue
+        if any(normalize_question(r.question) == normalize_question(entry['question']) for r in AIFaqRule.query.all()):
             continue
         db.session.add(AIFaqRule(**entry))
         try:
