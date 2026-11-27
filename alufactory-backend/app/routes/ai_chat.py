@@ -306,8 +306,9 @@ def compact_context(history):
 
 
 def provider_extract(history, message, image=None, _retry_empty=True, membership="standard"):
-    discount = {'vip': 2, 'vip_plus': 4}.get(membership, 0)
-    compact = {'accountMembership': membership, 'profilePricesIncludeMembershipDiscount': True, 'profileMachining': CATALOG['profileMachining'], 'boardPrices': CATALOG['quickQuote'], 'models': [{**{k:v[k] for k in ('id','name')}, 'price': {finish: max(0, price-discount) for finish, price in v['price'].items()}} for v in CATALOG['variants']],
+    from app.profile_pricing import profile_price_per_meter, pricing_snapshot
+    settings = pricing_snapshot()
+    compact = {'accountMembership': membership, 'profilePricesIncludeMembershipDiscount': True, 'profileMachining': CATALOG['profileMachining'], 'boardPrices': CATALOG['quickQuote'], 'models': [{**{k:v[k] for k in ('id','name')}, 'price': {finish: profile_price_per_meter(v['id'], finish, membership, settings, v) for finish in v['price']}} for v in CATALOG['variants']],
                'colors': [{ 'id': c['id'], 'name': c['name']} for c in CATALOG['colors']],
                'coloredSectionOnly': CATALOG['coloredSectionOnly'],
                'provinces': list(CATALOG['shipping']['standard']),

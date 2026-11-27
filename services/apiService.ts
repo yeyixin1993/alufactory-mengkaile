@@ -1,5 +1,5 @@
 // Real API Service connecting to Flask backend
-import { Order, User, Address, CartItem, ProductType } from '../types';
+import { Order, User, Address, CartItem, ProductType, InvoiceInfo } from '../types';
 import { normalizeMembershipLevel } from '../utils/membership';
 import { PayloadSecurity } from './payloadSecurity';
 import { INITIAL_PRODUCTS } from '../constants';
@@ -295,6 +295,7 @@ class ApiServiceClass {
         role: 'customer' as const,
         membershipLevel: this.extractMembershipLevel(user),
         addresses: data.addresses || user.addresses || [],
+        invoiceInfo: user.invoice_info,
       };
     } catch (e) {
       console.error('getCurrentUser error:', e);
@@ -321,6 +322,11 @@ class ApiServiceClass {
   }
 
   // ===== USER =====
+  async updateInvoiceInfo(userId: string, invoiceInfo: InvoiceInfo): Promise<InvoiceInfo> {
+    const data = await this.request('PUT', `/users/${userId}`, { invoice_info: invoiceInfo });
+    return (data.user || data).invoice_info;
+  }
+
   async updateUser(user: User) {
     const data = await this.request('PUT', `/users/${user.id}`, {
       username: user.name,
@@ -335,6 +341,7 @@ class ApiServiceClass {
         membershipLevel: user.membershipLevel,
       }),
       addresses: data.addresses || [],
+      invoiceInfo: data.invoice_info || user.invoiceInfo,
     };
   }
 
@@ -545,7 +552,9 @@ class ApiServiceClass {
       province: order.address.province,
       address_detail: order.address.detail,
       address_id: order.address.id || '',
-      subtotal: order.total - order.shippingFee,
+      subtotal: Number((order.total - order.shippingFee - (order.invoiceFee || 0)).toFixed(2)),
+      invoice_type: order.invoiceType || 'none',
+      invoice_info: order.invoiceInfo,
       shipping_fee: order.shippingFee,
       total_amount: order.total,
       shipping_method: order.shippingMethod || '',
@@ -565,6 +574,12 @@ class ApiServiceClass {
       items: order.items,
       total: data.order.total_amount,
       shippingFee: data.order.shipping_fee,
+      invoiceType: data.order.invoice_type || 'none',
+      invoiceFee: data.order.invoice_fee || 0,
+      invoiceRate: data.order.invoice_rate || 0,
+      invoiceInfo: data.order.invoice_info,
+      screwFee: order.screwFee,
+      include304Screws: order.include304Screws,
       status: 'pending' as const,
       userId: data.order.user_id,
       address: { ...order.address, phone: shippingPhone },
@@ -601,7 +616,9 @@ class ApiServiceClass {
       province: order.address.province,
       address_detail: order.address.detail,
       address_id: order.address.id || '',
-      subtotal: order.total - order.shippingFee,
+      subtotal: Number((order.total - order.shippingFee - (order.invoiceFee || 0)).toFixed(2)),
+      invoice_type: order.invoiceType || 'none',
+      invoice_info: order.invoiceInfo,
       shipping_fee: order.shippingFee,
       total_amount: order.total,
       shipping_method: order.shippingMethod || '',
@@ -637,6 +654,10 @@ class ApiServiceClass {
       })),
       total: order.total_amount ?? order.total ?? 0,
       shippingFee: order.shipping_fee ?? 0,
+      invoiceType: order.invoice_type || 'none',
+      invoiceFee: order.invoice_fee || 0,
+      invoiceRate: order.invoice_rate || 0,
+      invoiceInfo: order.invoice_info,
       status: order.status,
       userId: order.user_id,
       address: order.address || {
@@ -689,6 +710,10 @@ class ApiServiceClass {
       })),
       total: order.total_amount ?? order.total ?? 0,
       shippingFee: order.shipping_fee ?? 0,
+      invoiceType: order.invoice_type || 'none',
+      invoiceFee: order.invoice_fee || 0,
+      invoiceRate: order.invoice_rate || 0,
+      invoiceInfo: order.invoice_info,
       status: order.status,
       userId: order.user_id,
       address: order.address || {

@@ -39,6 +39,13 @@ export interface Address {
   isDefault?: boolean;
 }
 
+export type InvoiceType = 'none' | 'ordinary' | 'vat';
+export interface InvoiceInfo {
+  title: string;
+  tax_number: string;
+  email: string;
+}
+
 export interface User {
   id: string; // Phone number
   name: string;
@@ -46,6 +53,7 @@ export interface User {
   role: 'admin' | 'customer';
   membershipLevel?: 'standard' | 'vip' | 'vip_plus' | string;
   addresses: Address[];
+  invoiceInfo?: InvoiceInfo;
 }
 
 // Profile Specifics
@@ -195,6 +203,10 @@ export interface Order {
   items: CartItem[];
   total: number;
   shippingFee: number;
+  invoiceType?: InvoiceType;
+  invoiceRate?: number;
+  invoiceFee?: number;
+  invoiceInfo?: InvoiceInfo;
   screwFee?: number;
   include304Screws?: boolean;
   labelFee?: number;

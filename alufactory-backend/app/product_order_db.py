@@ -442,6 +442,10 @@ def init_product_order_db(instance_path: str):
             'item_remark': 'TEXT',
             'item_sketch_svg': 'TEXT',
             'task_progress': "TEXT DEFAULT 'started'",
+            'invoice_type': "TEXT DEFAULT 'none'",
+            'invoice_rate': 'REAL DEFAULT 0',
+            'invoice_fee': 'REAL DEFAULT 0',
+            'invoice_info': 'TEXT',
         }
         for col, col_type in required_cols.items():
             if col not in existing_cols:
@@ -611,6 +615,14 @@ def sync_order_snapshot(instance_path: str, order, user=None, pdf_available: boo
                         1 if pdf_available else 0,
                     ),
                 )
+        conn.execute(
+            'UPDATE product_order_entries SET invoice_type = ?, invoice_rate = ?, invoice_fee = ?, invoice_info = ? '
+            'WHERE source_order_id = ?',
+            (getattr(order, 'invoice_type', None) or 'none',
+             float(getattr(order, 'invoice_rate', 0) or 0),
+             float(getattr(order, 'invoice_fee', 0) or 0),
+             json.dumps(getattr(order, 'invoice_info', None), ensure_ascii=False), str(order.id)),
+        )
         conn.commit()
     finally:
         conn.close()

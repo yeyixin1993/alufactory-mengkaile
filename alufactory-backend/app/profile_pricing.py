@@ -22,7 +22,7 @@ if MATERIAL is None:
 DEFAULTS = MATERIAL['defaults']
 FINISHES = ('oxidized', 'electrophoretic', 'powder')
 TIERS = ('standard', 'vip', 'vip_plus')
-SOURCE_URL = 'https://www.ccmn.cn/historyprice/cjys.html'
+from app.profile_price_source import SOURCE_URL
 
 
 class ProfilePricing(db.Model):
@@ -34,6 +34,7 @@ class ProfilePricing(db.Model):
     constants = db.Column(db.JSON, nullable=False)
     market_average = db.Column(db.Float)
     market_quotes = db.Column(db.JSON)
+    observation_quotes = db.Column(db.JSON)
     market_as_of = db.Column(db.String(10))
     source_url = db.Column(db.String(500))
     last_attempt_at = db.Column(db.DateTime)
@@ -85,6 +86,7 @@ def pricing_snapshot(row=None):
     effective = manual if mode == 'manual' or market is None else market
     as_of = row.market_as_of if row else None
     today = datetime.now(timezone(timedelta(hours=8))).date()
+    observations = row.observation_quotes or [] if row else []
     return {
         'mode': mode, 'manualPrice': manual, 'effectivePrice': effective,
         'roundedPrice': round_benchmark(effective),
@@ -93,6 +95,10 @@ def pricing_snapshot(row=None):
         'effectiveSource': 'manual' if mode == 'manual' else 'market' if market is not None else 'fallback',
         'marketAverage': market, 'marketQuotes': row.market_quotes or [] if row else [],
         'marketAsOf': as_of, 'tradingDays': 5,
+        'observationQuotes': observations, 'collectionCount': len(observations),
+        'collectionStatus': 'ready' if len(observations) == 5 else 'collecting',
+        'collectionMessage': ('已收集连续5个交易日报价。' if len(observations) == 5 else
+                              f'已收集{len(observations)}/5个交易日报价；凑齐前保留已有计价铝价。'),
         'sourceUrl': row.source_url or SOURCE_URL if row else SOURCE_URL,
         'lastAttemptAt': _iso(row.last_attempt_at) if row else None,
         'lastSuccessAt': _iso(row.last_success_at) if row else None,
@@ -150,7 +156,7 @@ def profile_price_per_meter(model, finish, membership='standard', settings=None,
     return float(amount.quantize(Decimal('0.1'), rounding=ROUND_CEILING))
 
 
-def validate_market_quotes(quotes, today=None):
+def validate_market_quotes(quotes, today=None, required=5):
     """A quote is one published daily midpoint, not a calendar-day interpolation."""
     today = today or datetime.now(timezone(timedelta(hours=8))).date()
     by_date = {}
@@ -166,11 +172,33 @@ def validate_market_quotes(quotes, today=None):
             raise ValueError('行情同一日期有冲突报价。')
         by_date[day.isoformat()] = float(average)
     selected = [{'date': d, 'average': by_date[d]} for d in sorted(by_date, reverse=True)[:5]]
-    if len(selected) < 5:
+    if len(selected) < required:
         raise ValueError('未取得完整的最近5个交易日报价。')
     if (today - date.fromisoformat(selected[0]['date'])).days > 14:
         raise ValueError('行情过旧，保留原价格，请手动核实。')
     return selected
+
+
+def merge_daily_observations(previous, incoming):
+    """Missing weekdays reset the run; do not assume an unknown gap was a holiday."""
+    values = {item['date']: item['average'] for item in previous}
+    values.update({item['date']: item['average'] for item in incoming})
+    ordered = sorted(values, reverse=True)
+    consecutive = []
+    for day in ordered:
+        if consecutive:
+            cursor = date.fromisoformat(day) + timedelta(days=1)
+            newer = date.fromisoformat(consecutive[-1]['date'])
+            missing_weekday = False
+            while cursor < newer:
+                missing_weekday |= cursor.weekday() < 5
+                cursor += timedelta(days=1)
+            if missing_weekday:
+                break
+        consecutive.append({'date': day, 'average': values[day]})
+        if len(consecutive) == 5:
+            break
+    return consecutive
 
 
 def refresh_market(force=False):
@@ -193,17 +221,21 @@ def refresh_market(force=False):
         return pricing_snapshot(), False
     try:
         quotes, source_url = fetch_market_quotes()
-        quotes = validate_market_quotes(quotes)
+        quotes = validate_market_quotes(quotes, required=1)
         newest = quotes[0]['date']
         db.session.expire_all()
         row = get_settings_row()
         if row.market_as_of and newest < row.market_as_of:
             raise ValueError('行情比已保存报价更旧，已保留原价格。')
-        average = float(sum(Decimal(str(q['average'])) for q in quotes) / 5)
-        ProfilePricing.query.filter_by(id=1, last_attempt_at=now).update({
-            'market_average': average, 'market_quotes': quotes, 'market_as_of': newest,
+        observations = merge_daily_observations(row.observation_quotes or [], quotes)
+        updates = {
+            'observation_quotes': observations,
             'source_url': source_url, 'last_success_at': now, 'last_error': None,
-        }, synchronize_session=False)
+        }
+        if len(observations) == 5:
+            updates.update(market_average=float(sum(Decimal(str(q['average'])) for q in observations) / 5),
+                           market_quotes=observations, market_as_of=newest)
+        ProfilePricing.query.filter_by(id=1, last_attempt_at=now).update(updates, synchronize_session=False)
         db.session.commit()
         db.session.expire_all()
         return pricing_snapshot(), True

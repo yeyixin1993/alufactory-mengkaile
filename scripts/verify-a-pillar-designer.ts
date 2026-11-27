@@ -34,10 +34,10 @@ for (const length of [0, 13, 14, 21, 25, 38, 39, 40, 99, 1000, 3000]) {
   else assert(length < 14);
   assert.deepEqual(layout.columnOffsetsMm, [-4, 4]);
 }
-assert.equal(calculatePrice(item), 114, '2047 natural double: (41 + 16) × 1m × 2');
-assert.equal(calculatePrice({ ...item, colorId: 'black' }), 148);
-assert.equal(calculatePrice({ ...item, length: 1500 }), 171);
-assert.equal(calculatePrice({ ...item, aPillarMilling: undefined }), 82);
+assert.equal(calculatePrice(item), 98.4, '2047 natural double: (33.2 + 16) × 1m × 2');
+assert.equal(calculatePrice({ ...item, colorId: 'black' }), 130.2);
+assert.equal(calculatePrice({ ...item, length: 1500 }), 147.6);
+assert.equal(calculatePrice({ ...item, aPillarMilling: undefined }), 66.4);
 assert.deepEqual(normalizeDesignItems([item])[0].aPillarMilling, config);
 assert.equal(normalizeDesignItems([{ ...item, variantId: '2020' }])[0].aPillarMilling, undefined);
 assert.equal(normalizeDesignItems([{ ...item, colorId: 'black', finish: 'electrophoretic' }])[0].finish, 'powder');
@@ -61,7 +61,7 @@ const restored = restoreCartDesign([row]).items[0];
 assert.deepEqual(restored.aPillarMilling, config);
 assert.deepEqual(originalCartRowForSceneItem(restored)?.config.aPillarMilling, config);
 assert.equal(originalCartRowForSceneItem({ ...restored, aPillarMilling: undefined }), null);
-assert.equal(calculatePrice({ ...restored, aPillarMilling: undefined }), 82, 'removing milling invalidates original price cache');
+assert.equal(calculatePrice({ ...restored, aPillarMilling: undefined }), 66.4, 'removing milling invalidates original price cache');
 const otherFace = { ...row, id: 'other-face', config: { ...row.config, aPillarMilling: { ...config, face: 'D' } } };
 assert.notEqual(getProfileManufacturingGroupKey(row), getProfileManufacturingGroupKey(otherFace));
 assert.equal(groupIdenticalProfileCartItems([row, otherFace]).length, 2);

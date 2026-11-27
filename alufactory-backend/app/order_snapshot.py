@@ -50,6 +50,12 @@ def build_order_json(order):
             'subtotal': _number(getattr(order, 'subtotal', 0)),
             'total': _number(getattr(order, 'total_amount', 0)),
         },
+        'invoice': {
+            'type': str(getattr(order, 'invoice_type', '') or 'none'),
+            'rate': _number(getattr(order, 'invoice_rate', 0)),
+            'fee': _number(getattr(order, 'invoice_fee', 0)),
+            'info': _json_safe(getattr(order, 'invoice_info', None)),
+        },
         'memo': str(getattr(order, 'memo', '') or ''),
         'items': items,
     }
@@ -59,6 +65,12 @@ def fingerprint_order_json(order_json):
     # Provenance belongs in the review/audit snapshot, but its export UUID and
     # timestamps must not make an otherwise identical repeat order appear new.
     fingerprint_payload = _json_safe(order_json)
+    # A legacy order without invoice fields and an explicit "no invoice" order
+    # have identical purchasing content. Preserve their duplicate fingerprints.
+    if isinstance(fingerprint_payload, dict):
+        invoice = fingerprint_payload.get('invoice')
+        if isinstance(invoice, dict) and invoice.get('type', 'none') == 'none':
+            fingerprint_payload.pop('invoice', None)
     for item in fingerprint_payload.get('items', []) if isinstance(fingerprint_payload, dict) else []:
         config = item.get('config') if isinstance(item, dict) else None
         if isinstance(config, dict):

@@ -1,6 +1,7 @@
 """Sales questions are not incomplete purchase orders. Only trusted UI actions leave here."""
 import re
 from app.ai_quote import CATALOG, quote_single, PROFILE_MACHINING_RATES, DANGER_FEE_PER_PIECE, DANGER_FEE_THRESHOLD_MM
+from app.profile_pricing import profile_price_per_meter, pricing_snapshot
 
 CONTACT = '复杂设计或需要进一步确认，可以加微信 19821200413，发送图片一起沟通。'
 
@@ -219,9 +220,9 @@ def catalog_price_advice(message, membership="standard"):
                     hits.append((match.start(), match.end(), variant))
         ids = {v['id'] for start, end, v in hits if not any(a <= start and b > end for a, b, _ in hits)}
         models = [v for v in CATALOG['variants'] if v['id'] in ids]
+        settings = pricing_snapshot() if models else None
         for model in models:
-            discount = {'vip': 2, 'vip_plus': 4}.get(membership, 0)
-            prices = [max(0, model['price'][finish] - discount) for finish in ('oxidized', 'electrophoretic', 'powder')]
+            prices = [profile_price_per_meter(model['id'], finish, membership, settings, model) for finish in ('oxidized', 'electrophoretic', 'powder')]
             finishes = [f'银白色（默认）：{prices[0]:g}元/米', f'彩色截面本色：{prices[1]:g}元/米', f'彩色截面彩色：{prices[2]:g}元/米']
             if color in CATALOG['coloredSectionOnly']:
                 finishes = [finishes[2], '该颜色仅支持彩色截面。']

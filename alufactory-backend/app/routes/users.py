@@ -4,6 +4,7 @@ from datetime import datetime
 from app.models.user import db, User, Address, normalize_membership_level
 from app.security import get_request_json_secure
 from app.shipping_phone import SHIPPING_PHONE_ERROR, validate_shipping_phone
+from app.invoice import normalize_invoice_info
 import uuid
 
 user_bp = Blueprint('users', __name__, url_prefix='/api/users')
@@ -37,7 +38,7 @@ def update_user(user_id):
     current_user = User.query.get(current_user_id)
     
     # Check permissions
-    if current_user_id != user_id and not current_user.is_admin:
+    if not current_user or (current_user_id != user_id and not current_user.is_admin):
         return jsonify({'error': 'Unauthorized'}), 403
     
     user = User.query.get(user_id)
@@ -46,6 +47,8 @@ def update_user(user_id):
     
     try:
         data = get_request_json_secure()
+        if 'invoice_info' in data:
+            data['invoice_info'] = normalize_invoice_info(data['invoice_info'])
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
     
@@ -54,6 +57,8 @@ def update_user(user_id):
             user.full_name = data['full_name']
         if 'email' in data:
             user.email = data['email']
+        if 'invoice_info' in data:
+            user.invoice_info = data['invoice_info']
         
         # Only admin can update membership and status
         if current_user.is_admin:

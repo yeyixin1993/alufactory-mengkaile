@@ -18,6 +18,8 @@ from app.product_order_db import init_product_order_db
 from app.security import init_payload_encryption
 from app.profile_inventory import seed_profile_inventory
 from app.accessory_inventory import seed_accessory_inventory
+from app.invoice import ensure_invoice_schema
+from app.profile_pricing import ProfilePricing, refresh_market
 import os
 
 def create_app(config_name='development', instance_path=None):
@@ -47,6 +49,15 @@ def create_app(config_name='development', instance_path=None):
          }})
     
     JWTManager(app)
+
+    @app.cli.command('refresh-profile-pricing')
+    def refresh_profile_pricing_command():
+        """Fetch the aluminum benchmark (schedule daily with the deployment cron)."""
+        import click
+        pricing, success = refresh_market(force=True)
+        if not success:
+            raise click.ClickException(pricing['lastError'] or '已有刷新任务正在运行。')
+        click.echo(f"{pricing['marketAsOf']}：5交易日均价 {pricing['marketAverage']}，计价铝价 {pricing['roundedPrice']}")
     
     # Register blueprints
     app.register_blueprint(auth_bp)
@@ -66,6 +77,7 @@ def create_app(config_name='development', instance_path=None):
     # Create database tables and run auto-migrations
     with app.app_context():
         db.create_all()
+        ensure_invoice_schema()
         seed_faq_rules()
         init_product_order_db(app.instance_path)
         seed_profile_inventory()

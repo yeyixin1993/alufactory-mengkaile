@@ -6,7 +6,7 @@ import { Workbook, SpreadsheetFile } from '@oai/artifact-tool';
 const root = process.env.CATALOG_REPO || process.cwd();
 const out = path.join(root, 'outputs/catalog-2026');
 const qa = '/private/tmp/mengkaile-workbooks';
-const { profiles, accessories, boards: b } = JSON.parse(await fs.readFile(path.join(root, '.catalog-export/prices.json'), 'utf8'));
+const { profiles, pricing, accessories, boards: b } = JSON.parse(await fs.readFile(path.join(root, '.catalog-export/prices.json'), 'utf8'));
 const original = JSON.parse(await fs.readFile('/private/tmp/mengkaile-source-workbooks.json', 'utf8'));
 const ink='#173D38', muted='#53645F', pale='#F0F4EB', font='Arial';
 const priceFormat='"¥"#,##0.00"  "';
@@ -49,14 +49,12 @@ hb.tabColor='#A28B55';hb.getRange(`E6:E${histBoard.length+5}`).format.wrapText=t
 notes(hb,histBoard.length+8,['本页完整保留原表记录。6/9/15mm海洋板及整张板价未被网站当前报价覆盖，请联系确认。','原零售1/3/4mm铝板、洞洞板当前不可选；原大货起订量不是网站VIP+资格规则。','来源：用户提供的《萌开了板子价格计算.xlsx》。当前价格请查前两页及网站。']);
 
 const profileBook=Workbook.create();
-const retail=table(profileBook,'型材零售价','铝型材零售价格',['型号','壁厚 mm','氧化银白','彩色截面本色','彩色截面同色'],profiles.map(p=>[p.name,p.wallThickness,p.price.oxidized,p.price.electrophoretic,p.price.powder]),[31,14,19,22,22],[2,3,4]);
+const retail=table(profileBook,'型材零售价','铝型材零售价格',['型号','壁厚 mm','米重 kg/m','氧化银白','彩色截面本色','彩色截面同色'],profiles.map(p=>[p.name,p.wallThickness,p.pricingWeightKgPerM,p.price.oxidized,p.price.electrophoretic,p.price.powder]),[31,14,16,19,22,22],[3,4,5]);
 retail.getRange('B6:B30').format.numberFormat='0.0';
+retail.getRange('C6:C30').format.numberFormat='0.000';
 notes(retail,33,['单位：元 / 米。材料金额 = 长度mm÷1000×米价；定制长度大于20mm，最长3000mm。','长度≤100mm每根加收5元危险加工费。打孔、攻丝、斜切等加工另计，税运下单确认。','N1/N2/N3/N4分别为一/二/三/四面封边；N2对边指相对两面封边。','通孔1元 / 孔；沉头、螺纹、口哨孔1.8元 / 孔；攻丝1.5元 / 端部孔口；斜切1元 / 端。','来源：https://mengkaile.top/#/product/p2；线上版本核对日期 2026-09-08。']);
-const member=table(profileBook,'型材会员价','铝型材会员价格',['型号','VIP银白','VIP彩色截面本色','VIP彩色截面同色','VIP+银白','VIP+彩色截面本色','VIP+彩色截面同色'],profiles.map(p=>[p.name,null,null,null,null,null,null]),[30,15,22,22,15,23,23],[1,2,3,4,5,6]);
-member.getRange('A33:B34').values=[['VIP每米优惠',2],['VIP+每米优惠',4]];
-member.getRange('B33:B34').format.numberFormat=priceFormat;
-for(let i=0;i<25;i++){const r=i+6;member.getRange(`B${r}:G${r}`).formulas=[['C','D','E'].map(c=>`='型材零售价'!${c}${r}-$B$33`).concat(['C','D','E'].map(c=>`='型材零售价'!${c}${r}-$B$34`))];}
-notes(member,36,['单位：元 / 米。VIP零售价减2元，VIP+减4元；会员优惠只作用于材料米价。','会员资格与颜色/截面可选组合以网站为准；原渠道表中3.15米长度已更正为网站3000mm。','来源：https://mengkaile.top/#/product/p2；当前米价引用型材零售价页，核对日期 2026-09-08。']);
+const member=table(profileBook,'型材会员价','铝型材会员价格',['型号','VIP银白','VIP彩色截面本色','VIP彩色截面同色','VIP+银白','VIP+彩色截面本色','VIP+彩色截面同色'],profiles.map(p=>[p.name,...['vip','vip_plus'].flatMap(tier=>['oxidized','electrophoretic','powder'].map(finish=>p.memberPrices[tier][finish]))]),[30,15,22,22,15,23,23],[1,2,3,4,5,6]);
+notes(member,33,['单位：元 / 米；本表为导出时的会员价快照。',`材料基准铝价 ${pricing.roundedPrice} 元/吨；损耗率 ${pricing.lossRate*100}%。`,`来源：https://mengkaile.top/#/product/p2；行情截至 ${pricing.marketAsOf || '当前保存的价格基准'}。`,'按会员档位加价常数及计价米重计算；下单以当前网站报价为准。']);
 const ar=[];for(const size of ['1515','2020','3030','4040'])for(const a of accessories)if(a.prices[size]){const p=a.prices[size];ar.push([size,a.name.cn.replace(' only','（不含螺丝）'),p.natural,p.colored,p.naturalBulk,p.coloredBulk,a.note||'']);}
 const as=table(profileBook,'配件价格','铝型材配件价格',['适配型材','配件名称','银白','彩色','银白≥20件','彩色≥20件','配套说明'],ar,[13,52,13,13,16,16,30],[2,3,4,5]);
 notes(as,40,['单位：元 / 件。批量门槛为同一配件明细≥20件；不同明细数量不合并。','1号配螺丝，5号配顶丝，2号不含螺丝。端盖2020/3030所有颜色同价。','来源：https://mengkaile.top/#/product/accessory；线上版本核对日期 2026-09-08。']);
@@ -74,9 +72,8 @@ for(const [id,book,filename,names] of [['boards',boardBook,'萌开了板材价�
  console.log(id,(await book.inspect({kind:'match',searchTerm:'#REF!|#DIV/0!|#VALUE!|#NAME\\?|#NUM!',options:{useRegex:true,maxResults:20},summary:'final formula error scan'})).ndjson);
  if(id==='profiles'){
   const actual=member.getRange('B6:G30').values;
-  for(let i=0;i<25;i++){const p=profiles[i].price;const expected=[p.oxidized-2,p.electrophoretic-2,p.powder-2,p.oxidized-4,p.electrophoretic-4,p.powder-4];if(actual[i].some((v,j)=>Math.abs(v-expected[j])>1e-8))throw Error(`Member price mismatch ${i}`);}
-  retail.getRange('C6').values=[[13]];book.recalculate();if(member.getRange('B6').values[0][0]!==11||member.getRange('E6').values[0][0]!==9)throw Error('Member recalculation failed');retail.getRange('C6').values=[[12]];book.recalculate();
-  console.log('All 150 member prices checked; changed-source recalculation passed.');
+  for(let i=0;i<profiles.length;i++){const p=profiles[i];const expected=['vip','vip_plus'].flatMap(tier=>['oxidized','electrophoretic','powder'].map(finish=>p.memberPrices[tier][finish]));if(actual[i].some((v,j)=>Math.abs(v-expected[j])>1e-8))throw Error(`Member price mismatch ${i}`);}
+  console.log('All member snapshot prices checked against the exported runtime tariff.');
  }
  for(const name of names){const r=ranges.get(name);const blob=await book.render({sheetName:name,range:`A1:${r.end}${r.last}`,scale:1});await fs.writeFile(path.join(qa,`${id}-${name}.png`),new Uint8Array(await blob.arrayBuffer()));}
  const file=await SpreadsheetFile.exportXlsx(book);await file.save(path.join(out,filename));console.log(`Exported ${filename}`);

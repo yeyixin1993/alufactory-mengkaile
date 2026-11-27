@@ -1,3 +1,6 @@
+import InvoiceInfoForm from './components/InvoiceInfoForm';
+import { calculateInvoice, invoiceLabel, normalizeInvoiceType } from './utils/invoice';
+import type { InvoiceInfo, InvoiceType } from './types';
 import { repriceMetalBoards } from './utils/metalBoardPricing';
 import { useDeleteConfirmation } from './components/useDeleteConfirmation';
 import { prepareCartAdditions, reconcileCartItems, restoreCartSnapshot, finishCartHydration, preserveCartEntryMetadata } from './utils/cartState';
@@ -313,10 +316,13 @@ const UserProfile: React.FC<{
               address={printOrder.address}
               shippingMethod={printOrder.shippingMethod}
               shippingFee={printOrder.shippingFee}
+              invoiceType={printOrder.invoiceType}
+              invoiceFee={printOrder.invoiceFee}
+              invoiceInfo={printOrder.invoiceInfo}
               include304Screws={
                 typeof printOrder.include304Screws === 'boolean'
                   ? printOrder.include304Screws
-                  : inferInclude304ScrewsByTotal(printOrder.items, printOrder.shippingFee || 0, getOrderTotal(printOrder))
+                  : inferInclude304ScrewsByTotal(printOrder.items, printOrder.shippingFee || 0, getOrderTotal(printOrder) - (printOrder.invoiceFee || 0))
               }
               includeLabelService={!!printOrder.includeLabelService}
               labelFee={printOrder.labelFee}
@@ -356,6 +362,7 @@ const UserProfile: React.FC<{
                  {user.addresses.length === 0 && <p className="text-slate-400 text-sm italic py-4">{t.noAddress}</p>}
               </div>
            </div>
+           <InvoiceInfoForm user={user} language={language} onSaved={setUser} />
         </div>
 
         <div className="lg:col-span-2 space-y-6">
@@ -384,7 +391,8 @@ const UserProfile: React.FC<{
                           <div>
                             <div className="text-xs text-slate-400 mb-1">{formatEast8DateTime(o.date)}</div>
                             <div className="font-black text-slate-800">Order #{o.orderNumber || o.id}</div>
-                            <div className="text-lg font-black text-blue-600 mt-1">{getCurrency(language)}{getOrderTotal(o).toFixed(1)}</div>
+                            <div className="text-lg font-black text-blue-600 mt-1">{getCurrency(language)}{getOrderTotal(o).toFixed(2)}</div>
+                            {o.invoiceType && o.invoiceType !== 'none' && <div className="text-xs text-slate-500 mt-1">{invoiceLabel(o.invoiceType, language)} · +{getCurrency(language)}{(o.invoiceFee || 0).toFixed(2)}</div>}
                             <span className={`inline-block mt-2 text-[11px] font-black px-3 py-1 rounded-full border ${statusStyle.bg} ${statusStyle.color} ${statusStyle.border}`}>{statusStyle.label}</span>
                           </div>
                           <div className="flex flex-wrap gap-2 mt-4 sm:mt-0">
@@ -928,6 +936,23 @@ const Cart: React.FC<{
   const [addressDeleteError, setAddressDeleteError] = useState('');
   const [include304Screws, setInclude304Screws] = useState(false);
   const [includeLabelService, setIncludeLabelService] = useState(false);
+  const [invoiceType, setInvoiceType] = useState<InvoiceType>(() => normalizeInvoiceType(searchParams.get('invoiceType')));
+  const [orderInvoiceInfo, setOrderInvoiceInfo] = useState<InvoiceInfo | undefined>();
+  const [invoiceLoading, setInvoiceLoading] = useState(!!editingOrderId);
+  const [invoiceLoadError, setInvoiceLoadError] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    setInvoiceType(normalizeInvoiceType(searchParams.get('invoiceType')));
+    setOrderInvoiceInfo(undefined);
+    setInvoiceLoadError('');
+    setInvoiceLoading(!!editingOrderId);
+    if (editingOrderId) ApiService.getOrderById(editingOrderId).then(order => {
+      if (!cancelled) { setInvoiceType(order.invoiceType || 'none'); setOrderInvoiceInfo(order.invoiceInfo); }
+    }).catch(error => { if (!cancelled) setInvoiceLoadError(String(error.message || error)); })
+      .finally(() => { if (!cancelled) setInvoiceLoading(false); });
+    return () => { cancelled = true; };
+  }, [editingOrderId]);
+  const invoiceInfo = orderInvoiceInfo ?? user?.invoiceInfo;
   const productionCart = React.useMemo(() => expandFinishedFurnitureCartItems(cart), [cart]);
 
   const printRef = useRef<HTMLDivElement>(null);
@@ -1088,10 +1113,10 @@ const Cart: React.FC<{
 
   const calculateTotal = () => {
     const base = cart.reduce((acc, i) => acc + i.totalPrice, 0);
-    return { base, ship: activeShipping.fee, overlength: activeShipping.overlength, total: base + activeShipping.fee + screwFee + labelFee };
+    return { base, ship: activeShipping.fee, overlength: activeShipping.overlength, ...calculateInvoice(base + activeShipping.fee + screwFee + labelFee, invoiceType) };
   };
 
-  const { base: baseTotal, ship: shippingFee, overlength: overlengthFee, total: finalTotal } = calculateTotal();
+  const { base: baseTotal, ship: shippingFee, overlength: overlengthFee, total: finalTotal, invoiceFee, invoiceRate } = calculateTotal();
 
   const handleSaveCart = async () => {
     if (!user?.id) {
@@ -1133,6 +1158,7 @@ const Cart: React.FC<{
         }),
         total: finalTotal,
         shippingFee,
+        invoiceType, invoiceFee, invoiceRate, invoiceInfo,
         screwFee,
         include304Screws,
         labelFee,
@@ -1224,6 +1250,7 @@ const Cart: React.FC<{
         }), 
         total: finalTotal, 
         shippingFee,
+        invoiceType, invoiceFee, invoiceRate, invoiceInfo,
         screwFee,
         include304Screws,
         labelFee,
@@ -1326,6 +1353,9 @@ const Cart: React.FC<{
             address={selectedAddress || undefined}
             shippingMethod={SHIPPING_METHOD_NAMES[activeCourier][language]}
             shippingFee={shippingFee}
+            invoiceType={invoiceType}
+            invoiceFee={invoiceFee}
+            invoiceInfo={invoiceInfo}
             include304Screws={include304Screws}
             includeLabelService={includeLabelService}
             labelFee={labelFee}
@@ -1371,7 +1401,7 @@ const Cart: React.FC<{
           <div className="flex justify-between items-center bg-white p-5 rounded-[2rem] shadow-xl border border-slate-100">
             <Link to="/" className="flex items-center gap-2 text-blue-600 font-black px-5 py-3 rounded-2xl hover:bg-blue-50 transition-all text-sm"><ArrowLeft className="w-4 h-4"/> {language === 'cn' ? '返回添加其他材料' : language === 'jp' ? '戻って他の材料を追加' : 'Back to add other materials'}</Link>
             <div className="flex gap-2">
-              <NumericActionButton onClick={() => openFactorySheetPreview({ cart, user, language, showPrice: true, address: selectedAddress || undefined, shippingMethod: SHIPPING_METHOD_NAMES[activeCourier][language], shippingFee, include304Screws, includeLabelService, labelFee, overlengthFee })} className="flex items-center gap-2 text-slate-700 font-bold px-5 py-3 rounded-2xl border border-slate-200 hover:bg-slate-50 transition-all text-sm"><Eye className="w-4 h-4"/> {t.preview}</NumericActionButton>
+              <NumericActionButton onClick={() => openFactorySheetPreview({ cart, user, language, showPrice: true, address: selectedAddress || undefined, shippingMethod: SHIPPING_METHOD_NAMES[activeCourier][language], shippingFee, invoiceType, invoiceFee, invoiceInfo, include304Screws, includeLabelService, labelFee, overlengthFee })} className="flex items-center gap-2 text-slate-700 font-bold px-5 py-3 rounded-2xl border border-slate-200 hover:bg-slate-50 transition-all text-sm"><Eye className="w-4 h-4"/> {t.preview}</NumericActionButton>
               {user?.role === 'admin' && (
                 <NumericActionButton disabled={isExporting} onClick={() => handleGeneratePDF(false)} className="flex items-center gap-2 text-orange-600 font-bold px-5 py-3 rounded-2xl border border-orange-100 bg-orange-50 hover:bg-orange-100 transition-all text-sm"><FileDown className="w-4 h-4"/> {t.downloadNoPrice}</NumericActionButton>
               )}
@@ -1875,6 +1905,17 @@ const Cart: React.FC<{
                   </div>
                 )}
               </div>
+              <div className="space-y-3">
+                <label htmlFor="invoice-type" className="block text-slate-300 font-bold">{language === 'cn' ? '开票选项' : language === 'jp' ? '発票の選択' : 'Invoice option'}</label>
+                <select id="invoice-type" value={invoiceType} disabled={invoiceLoading} onChange={e => setInvoiceType(e.target.value as InvoiceType)} className="w-full bg-slate-800 text-white border border-slate-700 rounded-2xl px-4 py-3 text-sm font-bold">
+                  {(['none', 'ordinary', 'vat'] as const).map(type => <option key={type} value={type}>{invoiceLabel(type, language)}</option>)}
+                </select>
+                {invoiceType !== 'none' && <>
+                  <div className="flex justify-between text-sm text-slate-300"><span>{language === 'cn' ? '开票加收（含运费）' : language === 'jp' ? '発票加算（送料を含む）' : 'Invoice surcharge (incl. freight)'}</span><span className="font-bold text-white">{currency}{invoiceFee.toFixed(2)}</span></div>
+                  <p className="text-xs text-slate-400">{invoiceInfo?.title || (language === 'cn' ? '开票信息可稍后补充，不影响下单。' : language === 'jp' ? '発票情報は後から追加できます。' : 'Invoice details may be provided later.')} <Link to="/history" className="text-blue-300 underline">{language === 'cn' ? '管理开票信息' : language === 'jp' ? '発票情報を編集' : 'Manage invoice details'}</Link></p>
+                </>}
+                {invoiceLoadError && <p role="alert" className="text-rose-300 text-xs">{invoiceLoadError}</p>}
+              </div>
               {overlengthFee > 0 && (
                 <div className="flex justify-between text-amber-400 font-bold text-sm">
                   <span>{t.overlengthNote}</span>
@@ -1885,12 +1926,12 @@ const Cart: React.FC<{
             </div>
             <div className="flex justify-between text-4xl font-black mb-12 text-blue-400">
               <span className="text-white text-2xl">{t.total}</span>
-              <span>{currency}{finalTotal.toFixed(1)}</span>
+              <span>{currency}{finalTotal.toFixed(2)}</span>
             </div>
             <div className="space-y-3">
               <NumericActionButton
                 onClick={handleSaveCart}
-                disabled={isExporting || isSavingCart}
+                disabled={isExporting || isSavingCart || invoiceLoading || !!invoiceLoadError}
                 className="w-full bg-slate-700 py-4 rounded-3xl font-black hover:bg-slate-600 transition-all shadow-xl disabled:bg-slate-800 disabled:text-slate-500 uppercase tracking-widest text-sm flex items-center justify-center gap-2"
               >
                 {isSavingCart ? (
@@ -1910,7 +1951,7 @@ const Cart: React.FC<{
                 <p className="text-xs text-rose-300 font-bold">{t.cartSaveFailed}</p>
               )}
 
-              <NumericActionButton onClick={handleCheckout} disabled={isExporting || isSavingCart} className="w-full bg-blue-600 py-6 rounded-3xl font-black hover:bg-blue-500 transition-all shadow-2xl shadow-blue-600/30 disabled:bg-slate-800 disabled:text-slate-600 uppercase tracking-widest text-lg flex items-center justify-center gap-3">
+              <NumericActionButton onClick={handleCheckout} disabled={isExporting || isSavingCart || invoiceLoading || !!invoiceLoadError} className="w-full bg-blue-600 py-6 rounded-3xl font-black hover:bg-blue-500 transition-all shadow-2xl shadow-blue-600/30 disabled:bg-slate-800 disabled:text-slate-600 uppercase tracking-widest text-lg flex items-center justify-center gap-3">
                 {isExporting ? <div className="w-6 h-6 border-4 border-white/30 border-t-white rounded-full animate-spin" /> : <><Download className="w-6 h-6" /> {t.checkout}</>}
               </NumericActionButton>
             </div>

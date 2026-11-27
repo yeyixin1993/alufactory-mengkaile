@@ -691,6 +691,33 @@ def get_statistics():
         return jsonify({'error': f'Failed to load statistics: {str(e)}'}), 500
 
 
+@admin_bp.route('/profile-pricing', methods=['GET'])
+@admin_required
+def get_profile_pricing_admin():
+    from app.profile_pricing import pricing_snapshot
+    return jsonify({'pricing': pricing_snapshot()}), 200
+
+
+@admin_bp.route('/profile-pricing', methods=['PUT'])
+@admin_required
+def update_profile_pricing_admin():
+    from app.profile_pricing import update_settings
+    try:
+        return jsonify({'pricing': update_settings(request.get_json(silent=True))}), 200
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+
+
+@admin_bp.route('/profile-pricing/refresh', methods=['POST'])
+@admin_required
+def refresh_profile_pricing_admin():
+    from app.profile_pricing import refresh_market
+    pricing, success = refresh_market(force=True)
+    if not success and pricing['lastError']:
+        return jsonify({'pricing': pricing, 'error': pricing['lastError']}), 502
+    return jsonify({'pricing': pricing}), 200
+
+
 @admin_bp.route('/profile-inventory', methods=['GET'])
 @admin_required
 def get_profile_inventory_admin():

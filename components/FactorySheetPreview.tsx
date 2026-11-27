@@ -1,3 +1,4 @@
+import type { InvoiceType, InvoiceInfo } from '../types';
 import { decodeDesignerSnapshot, encodeDesignerSnapshot } from '../utils/designerCartSnapshot';
 
 import { CartItem, User, Language, Address } from '../types';
@@ -42,6 +43,9 @@ interface FactorySheetPreviewProps {
   address?: Address;
   shippingMethod?: string;
   shippingFee?: number;
+  invoiceType?: InvoiceType;
+  invoiceFee?: number;
+  invoiceInfo?: InvoiceInfo;
   include304Screws?: boolean;
   includeLabelService?: boolean;
   labelFee?: number;
@@ -61,6 +65,9 @@ const openFactorySheetPreview = (props: Omit<FactorySheetPreviewProps, 'onClose'
     address: props.address,
     shippingMethod: props.shippingMethod,
     shippingFee: props.shippingFee,
+    invoiceType: props.invoiceType,
+    invoiceFee: props.invoiceFee,
+    invoiceInfo: props.invoiceInfo,
     include304Screws: props.include304Screws,
     includeLabelService: props.includeLabelService,
     labelFee: props.labelFee,

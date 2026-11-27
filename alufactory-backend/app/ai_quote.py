@@ -5,6 +5,7 @@ import math
 import re
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
+from app.profile_pricing import profile_price_per_meter
 
 CATALOG = json.loads(Path(__file__).with_name('ai_catalog.json').read_text())
 
@@ -170,7 +171,7 @@ def quote_single(spec, membership):
     elif ports > 1 and spec['tapping'] != 'none':
         return f"{spec['model']} 每端有 {ports} 个攻丝孔位，您说的攻丝是该端全部孔位都加工，还是只加工指定孔位？", None
     finish = 'oxidized' if spec['color'] == 'natural' else ('powder' if spec['section'] == 'colored' else 'electrophoretic')
-    rate = max(0, variants[spec['model']]['price'][finish] - {'vip': 2, 'vip_plus': 4}.get(membership, 0))
+    rate = profile_price_per_meter(spec['model'], finish, membership, variant=variants[spec['model']])
     processing = 0
     for field, rate_per_hole in [(field, PROFILE_MACHINING_RATES[field]) for field in ('through_hole_count', 'countersunk_count', 'threaded_hole_count', 'miter45_count')]:
         n = spec.get(field, 0)

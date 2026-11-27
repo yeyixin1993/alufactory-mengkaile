@@ -1,3 +1,4 @@
+import type { InvoiceType, InvoiceInfo } from '../types';
 import { readFactorySheetPreviewData } from './FactorySheetPreview';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CartItem, User, Language, Address } from '../types';
@@ -30,6 +31,9 @@ interface PreviewData {
   address?: Address;
   shippingMethod?: string;
   shippingFee?: number;
+  invoiceType?: InvoiceType;
+  invoiceFee?: number;
+  invoiceInfo?: InvoiceInfo;
   include304Screws?: boolean;
   includeLabelService?: boolean;
   labelFee?: number;
@@ -186,7 +190,7 @@ const FactorySheetPreviewPage: React.FC = () => {
 
   useEffect(() => () => restoreTitleRef.current?.(), []);
 
-  const { cart, user, language, showPrice, address, shippingMethod, shippingFee, include304Screws, includeLabelService, labelFee, overlengthFee } = data || ({} as PreviewData);
+  const { cart, user, language, showPrice, address, shippingMethod, shippingFee, invoiceType, invoiceFee, invoiceInfo, include304Screws, includeLabelService, labelFee, overlengthFee } = data || ({} as PreviewData);
   const t = TRANSLATIONS[language || 'cn'];
   const orderRef = React.useMemo(() => Math.random().toString(36).substr(2, 6).toUpperCase(), []);
   const productionCart = React.useMemo(() => expandFinishedFurnitureCartItems(cart || []), [cart]);
@@ -195,7 +199,7 @@ const FactorySheetPreviewPage: React.FC = () => {
     () => calculateScrewPlan(productionCart, !!include304Screws && !hasDiyScrews).totalFee,
     [productionCart, include304Screws, hasDiyScrews],
   );
-  const totalAmount = (cart || []).reduce((sum, item) => sum + (item.totalPrice || 0), 0) + (shippingFee || 0) + screwFee + (labelFee || 0);
+  const totalAmount = (cart || []).reduce((sum, item) => sum + (item.totalPrice || 0), 0) + (shippingFee || 0) + screwFee + (labelFee || 0) + (invoiceFee || 0);
   const fileBaseName = React.useMemo(() => buildOrderPdfFilename({
     createdAt: new Date(),
     userName: address?.recipient_name || user?.name || user?.id,
@@ -359,6 +363,9 @@ const FactorySheetPreviewPage: React.FC = () => {
             address={address}
             shippingMethod={shippingMethod}
             shippingFee={shippingFee}
+            invoiceType={invoiceType}
+            invoiceFee={invoiceFee}
+            invoiceInfo={invoiceInfo}
             include304Screws={include304Screws}
             includeLabelService={includeLabelService}
             labelFee={labelFee}

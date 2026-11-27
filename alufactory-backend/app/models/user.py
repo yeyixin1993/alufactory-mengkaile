@@ -27,6 +27,7 @@ class User(db.Model):
     
     # Profile info
     full_name = db.Column(db.String(120), nullable=True)
+    invoice_info = db.Column(db.JSON, nullable=True)
     membership_level = db.Column(db.String(50), default='vip')  # standard, vip, vip_plus
     membership_points = db.Column(db.Integer, default=0)
     
@@ -58,6 +59,7 @@ class User(db.Model):
             'phone': self.phone,
             'email': self.email,
             'full_name': self.full_name,
+            'invoice_info': self.invoice_info or {'title': '', 'tax_number': '', 'email': ''},
             'membership_level': normalized_level,
             'membership_points': self.membership_points,
             'is_active': self.is_active,
@@ -177,6 +179,10 @@ class Order(db.Model):
     total_amount = db.Column(db.Float, nullable=False)
     shipping_method = db.Column(db.String(50), nullable=True)  # standard / sf / anneng
     overlength_fee = db.Column(db.Float, default=0)  # 超长费
+    invoice_type = db.Column(db.String(20), default='none', nullable=True)
+    invoice_rate = db.Column(db.Float, default=0)
+    invoice_fee = db.Column(db.Float, default=0)
+    invoice_info = db.Column(db.JSON, nullable=True)
 
     # Canonical content snapshot for admin JSON review and accidental-duplicate detection.
     order_json = db.Column(db.JSON, nullable=True)
@@ -223,6 +229,10 @@ class Order(db.Model):
             'subtotal': self.subtotal,
             'shipping_fee': self.shipping_fee,
             'total_amount': self.total_amount,
+            'invoice_type': self.invoice_type or 'none',
+            'invoice_rate': self.invoice_rate or 0,
+            'invoice_fee': self.invoice_fee or 0,
+            'invoice_info': self.invoice_info or {'title': '', 'tax_number': '', 'email': ''},
             'status': self.status,
             'items': [] if summary_only else [item.to_dict() for item in self.items],
             'created_at': to_east8_isoformat(self.created_at),

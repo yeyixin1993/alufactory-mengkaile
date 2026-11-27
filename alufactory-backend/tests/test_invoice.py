@@ -1,0 +1,138 @@
+import tempfile
+import unittest
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from flask import Flask
+from sqlalchemy import inspect, text
+from app import create_app
+from app.invoice import ensure_invoice_schema, invoice_amounts
+from app.models.user import db, Order, User
+
+
+class InvoiceTest(unittest.TestCase):
+    def setUp(self):
+        self.instance = tempfile.TemporaryDirectory()
+        self.app = create_app('testing', instance_path=self.instance.name)
+        self.client = self.app.test_client()
+        registered = self.client.post('/api/auth/register', json={
+            'username': 'invoice-test', 'phone': '13900000201', 'password': 'test-password',
+        }).get_json()
+        self.user_id = registered['user']['id']
+        self.headers = {'Authorization': f"Bearer {registered['access_token']}"}
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+        self.instance.cleanup()
+
+    def payload(self, **changes):
+        payload = {
+            'items': [{'product_id': '2020', 'product_name': '2020', 'product_type': 'profile',
+                       'quantity': 1, 'unit_price': 100, 'total_price': 100, 'config': {}}],
+            'recipient_name': '客户', 'phone': '13900000201', 'province': '上海',
+            'address_detail': '测试地址', 'subtotal': 112.5, 'shipping_fee': 20,
+            'overlength_fee': 20, 'total_amount': 132.5,
+        }
+        payload.update(changes)
+        return payload
+
+    def create(self, **changes):
+        response = self.client.post('/api/orders', headers=self.headers, json=self.payload(**changes))
+        self.assertEqual(response.status_code, 201, response.get_json())
+        return response.get_json()['order']
+
+    def test_rates_cover_services_and_shipping_without_invoice_details(self):
+        for kind, fee, total in [('none', 0, 132.5), ('ordinary', 1.33, 133.83), ('vat', 13.25, 145.75)]:
+            order = self.create(invoice_type=kind, invoice_rate=0.99, invoice_fee=999, total_amount=9999)
+            self.assertEqual(order['invoice_fee'], fee)
+            self.assertEqual(order['total_amount'], total)
+            self.assertEqual(order['invoice_type'], kind)
+            self.assertEqual(order['invoice_info'], {'title': '', 'tax_number': '', 'email': ''})
+        legacy = self.create()
+        self.assertEqual(legacy['invoice_type'], 'none')
+        self.assertEqual(legacy['total_amount'], 132.5)
+
+    def test_account_details_persist_but_do_not_change_order_snapshots(self):
+        info = {'title': ' 公司甲 ', 'tax_number': ' 91310000TEST ', 'email': ' invoice@example.test '}
+        response = self.client.put(f'/api/users/{self.user_id}', headers=self.headers, json={'invoice_info': info})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        saved = response.get_json()['user']['invoice_info']
+        self.assertEqual(saved['title'], '公司甲')
+        first = self.create(invoice_type='ordinary')
+        self.assertEqual(first['invoice_info'], saved)
+        changed = self.client.put(f'/api/users/{self.user_id}', headers=self.headers, json={'invoice_info': {'title': '公司乙'}})
+        self.assertEqual(changed.status_code, 200)
+        fetched = self.client.get(f"/api/orders/{first['id']}", headers=self.headers).get_json()
+        self.assertEqual(fetched['invoice_info'], saved)
+        with self.app.app_context():
+            order = db.session.get(Order, first['id'])
+            self.assertEqual(order.order_json['invoice']['info'], saved)
+            self.assertEqual(order.order_json['invoice']['fee'], 1.33)
+        self.assertEqual(self.create(invoice_type='vat')['invoice_info']['title'], '公司乙')
+        self.assertEqual(self.create(invoice_type='ordinary', invoice_info={})['invoice_info']['title'], '')
+        cleared = self.client.put(f'/api/users/{self.user_id}', headers=self.headers, json={'invoice_info': None})
+        self.assertEqual(cleared.status_code, 200)
+        self.assertEqual(cleared.get_json()['user']['invoice_info']['title'], '')
+
+    def test_pending_edits_recalculate_without_compounding(self):
+        first = self.create(invoice_type='ordinary')
+        endpoint = f"/api/orders/{first['id']}"
+        for _ in range(2):
+            updated = self.client.put(endpoint, headers=self.headers, json={
+                'invoice_type': 'vat', 'total_amount': 0, 'invoice_fee': 0, 'invoice_rate': 0,
+            })
+            self.assertEqual(updated.status_code, 200)
+            self.assertEqual(updated.get_json()['order']['total_amount'], 145.75)
+        updated = self.client.put(endpoint, headers=self.headers, json={'shipping_fee': 30, 'subtotal': 120})
+        self.assertEqual(updated.get_json()['order']['total_amount'], 165)
+        removed = self.client.put(endpoint, headers=self.headers, json={'invoice_type': 'none'})
+        self.assertEqual(removed.get_json()['order']['total_amount'], 150)
+        self.assertEqual(removed.get_json()['order']['invoice_fee'], 0)
+        with self.app.app_context():
+            order = db.session.get(Order, first['id'])
+            order.status = 'confirmed'
+            db.session.commit()
+        self.assertEqual(self.client.put(endpoint, headers=self.headers, json={'invoice_type': 'vat'}).status_code, 400)
+
+    def test_invalid_input_and_owner_permissions(self):
+        for changes in ({'invoice_type': 'free'}, {'invoice_type': ['vat']}, {'invoice_info': 'company'},
+                        {'invoice_type': 'ordinary', 'subtotal': -1}, {'invoice_type': 'vat', 'shipping_fee': 'NaN'}):
+            response = self.client.post('/api/orders', headers=self.headers, json=self.payload(**changes))
+            self.assertEqual(response.status_code, 400, response.get_json())
+        invalid_info = self.client.put(f'/api/users/{self.user_id}', headers=self.headers,
+                                       json={'invoice_info': {'title': ['bad']}})
+        self.assertEqual(invalid_info.status_code, 400)
+        other = self.client.post('/api/auth/register', json={
+            'username': 'invoice-other', 'phone': '13900000202', 'password': 'test-password',
+        }).get_json()
+        headers = {'Authorization': f"Bearer {other['access_token']}"}
+        self.assertEqual(self.client.put(f'/api/users/{self.user_id}', headers=headers,
+                                        json={'invoice_info': {'title': 'bad'}}).status_code, 403)
+        self.assertEqual(self.client.put(f'/api/users/{self.user_id}', json={'invoice_info': {}}).status_code, 401)
+
+
+class InvoiceMigrationTest(unittest.TestCase):
+    def test_legacy_rows_survive_idempotent_migration(self):
+        app = Flask(__name__)
+        app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///:memory:'
+        db.init_app(app)
+        with app.app_context():
+            db.session.execute(text('CREATE TABLE users (id TEXT PRIMARY KEY)'))
+            db.session.execute(text('CREATE TABLE orders (id TEXT PRIMARY KEY, total_amount FLOAT)'))
+            db.session.execute(text("INSERT INTO orders VALUES ('old', 128.5)"))
+            db.session.commit()
+            ensure_invoice_schema()
+            ensure_invoice_schema()
+            row = db.session.execute(text('SELECT total_amount, invoice_type, invoice_rate, invoice_fee FROM orders')).one()
+            self.assertEqual(tuple(row), (128.5, 'none', 0, 0))
+            self.assertIn('invoice_info', {column['name'] for column in inspect(db.engine).get_columns('users')})
+            db.session.remove()
+            db.drop_all()
+
+
+if __name__ == '__main__':
+    unittest.main()

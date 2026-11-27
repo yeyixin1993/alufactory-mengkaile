@@ -7,6 +7,7 @@ from app.product_order_db import sync_order_snapshot, remove_order_snapshot
 from app.order_snapshot import refresh_order_json
 from app.security import get_request_json_secure
 from app.shipping_phone import SHIPPING_PHONE_ERROR, validate_shipping_phone
+from app.invoice import apply_order_invoice
 import uuid
 import os
 import base64
@@ -96,6 +97,7 @@ def create_order():
             status='pending',
             memo=data.get('memo')
         )
+        apply_order_invoice(order, data, user=user, creating=True)
         
         # Add items to order
         for item_data in data['items']:
@@ -126,6 +128,9 @@ def create_order():
             'message': 'Order created successfully',
             'order': order.to_dict()
         }), 201
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
@@ -239,6 +244,8 @@ def update_order(order_id):
                     )
                     db.session.add(order_item)
         
+        if not is_admin:
+            apply_order_invoice(order, data)
         order.updated_at = datetime.utcnow()
         db.session.flush()
         refresh_order_json(order)
@@ -249,6 +256,9 @@ def update_order(order_id):
             'message': 'Order updated successfully',
             'order': order.to_dict()
         }), 200
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500

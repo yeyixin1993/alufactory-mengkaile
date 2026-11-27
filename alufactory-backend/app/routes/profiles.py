@@ -10,6 +10,15 @@ import base64
 profile_bp = Blueprint('profiles', __name__, url_prefix='/api/profiles')
 
 
+@profile_bp.route('/pricing', methods=['GET'])
+def get_profile_pricing():
+    from app.profile_pricing import refresh_market
+    pricing, _ = refresh_market()
+    response = jsonify({'pricing': pricing})
+    response.headers['Cache-Control'] = 'no-store'
+    return response, 200
+
+
 @profile_bp.route('/inventory', methods=['GET'])
 def get_profile_inventory():
     """Public stock availability expressed only as total remaining meters."""

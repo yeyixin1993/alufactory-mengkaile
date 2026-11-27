@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { getProfilePricePerMeter, hasProfilePricingWeight } from '../utils/profileMaterialPricing';
 import { useProfileMaterialPricing } from './useProfileMaterialPricing';
-import { getProfileMaterialPricing, type ProfileMaterialPricing } from '../data/profileMaterialPricing';
+import { getProfileMaterialPricing, PROFILE_PRICING_WEIGHTS, type ProfileMaterialPricing } from '../data/profileMaterialPricing';
 import { INITIAL_PRODUCTS, PROFILE_VARIANTS } from '../constants';
 import { CUSTOMER_ACCESSORY_DEFINITIONS, ACCESSORY_IMAGE, type AccessoryProfileSize } from '../data/accessoryCatalog';
 import { PEGBOARD_PRICE_PER_SQM, ALUMINUM_PLATE_PRICE_PER_SQM, VIP_PLUS_PEGBOARD_PRICE_PER_SQM, VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM, MARINE_BOARD_SPEC_PRICE_PER_SQM, MARINE_BOARD_COLORED_SURCHARGE_PER_SQM, MIN_BOARD_CHARGE_AREA_SQM, DOOR_HINGE_UNIT_PRICE } from '../data/boardPricing';
@@ -128,7 +128,7 @@ function Heading({ index, title, text }: { index: string; title: string; text?: 
 }
 
 function ProfileTable({ start, end }: { start: number; end: number }) {
-  return <table className="mkl-table mkl-profile-table"><caption>标准零售价 · 人民币元 / 米</caption><thead><tr><th>型号</th><th>截面图</th><th>壁厚 mm</th><th>喷砂氧化银白</th><th>彩色<br />截面本色</th><th>彩色<br />截面同色</th></tr></thead><tbody>{PROFILE_VARIANTS.slice(start, end).map(p => <tr key={p.id}><th>{p.name}{!hasProfilePricingWeight(p.id) ? ' *' : ''}</th><td className="mkl-section-cell">{['3060-N1-60', '4080'].includes(p.id) ? <span className="mkl-section-missing">截面图待补</span> : <img src={`/images/profile_${p.id}.png`} alt={`${p.name}截面图`} />}</td><td>{p.wallThickness.toFixed(1)}</td><td>{money(getProfilePricePerMeter(p.id, 'oxidized'))}</td><td>{money(getProfilePricePerMeter(p.id, 'electrophoretic'))}</td><td>{money(getProfilePricePerMeter(p.id, 'powder'))}</td></tr>)}</tbody></table>;
+  return <table className="mkl-table mkl-profile-table"><caption>标准零售价 · 人民币元 / 米</caption><thead><tr><th>型号</th><th>壁厚 mm</th><th>米重 kg/m</th><th>喷砂氧化银白</th><th>彩色截面本色</th><th>彩色截面同色</th></tr></thead><tbody>{PROFILE_VARIANTS.slice(start, end).map(p => <tr key={p.id}><th>{p.name}{!hasProfilePricingWeight(p.id) ? ' *' : ''}</th><td>{p.wallThickness.toFixed(1)}</td><td>{PROFILE_PRICING_WEIGHTS[p.id]?.toFixed(3) ?? '—'}</td><td>{money(getProfilePricePerMeter(p.id, 'oxidized'))}</td><td>{money(getProfilePricePerMeter(p.id, 'electrophoretic'))}</td><td>{money(getProfilePricePerMeter(p.id, 'powder'))}</td></tr>)}</tbody></table>;
 }
 
 const accessoryRows = (['1515', '2020', '3030', '4040'] as AccessoryProfileSize[]).flatMap(size => CUSTOMER_ACCESSORY_DEFINITIONS.filter(a => a.prices[size]).map(a => ({ a, size, price: a.prices[size]! })));
@@ -204,7 +204,7 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
       <Heading index="00" title="从铝材，到家居成品。" text="铝合金全制程制造与家居应用" />
       <div className="mkl-company-intro"><p>拥有20多年经验，生产基地位于山东临沂，拥有 30,000 多平方米生产车间。公司以艺术品装裱用实木线条、铝合金线条为基础，延伸至极简铝合金家居的成品与半成品制造。</p><p>从熔铸、挤压到表面处理与精密加工，将材料、色彩和成品制造衔接在一起，为不同的设计需求提供铝应用方案。</p></div>
       <div className="mkl-company-grid"><img src="/images/catalog-editorial/factory.jpg" alt="公司画册中的数控加工设备" /><div><h3>材料与成形</h3><p>熔铸、挤压，形成不同用途的铝合金线条与型材。</p><h3>表面与色彩</h3><p>阳极氧化、电泳、喷涂、木纹转印、水性烤漆，以及喷砂、拉丝与抛光。</p><h3>加工与成品</h3><p>CNC 加工、钻孔、铣槽与攻牙，连接家居成品及半成品制造。</p></div></div>
-      <div className="mkl-contents"><h3>画册导览</h3><div><span>工艺与色彩</span><b>03</b></div><div><span>铝型材规格与价格</span><b>04—05</b></div><div><span>板材与铝框门</span><b>06—07</b></div><div><span>海洋板家具</span><b>08</b></div><div><span>连接配件与阶梯价格</span><b>09</b></div><div><span>家居应用与选购联系</span><b>10—17</b></div></div>
+      <div className="mkl-contents"><h3>画册导览</h3><div><span>工艺与色彩</span><b>03</b></div><div><span>铝型材规格与价格</span><b>04</b></div><div><span>板材与铝框门</span><b>06—07</b></div><div><span>连接配件与阶梯价格</span><b>09</b></div><div><span>家居应用与选购联系</span><b>10—17</b></div></div>
     </Page>
     <Page number={3} title="工艺与色彩" id="catalog-colors">
       <Heading index="01" title="金属的线条，生活的色彩。" text="从画册中的阳极氧化与水性喷漆工艺，到可以按尺寸选购的型材和板材，让材质与空间一起表达。" />
@@ -212,17 +212,11 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
       <div className="mkl-palette-panel"><h3 className="mkl-section-label">型材实拍色卡</h3>
       <img className="mkl-color-overview" src="/images/profile-color-overview.jpg" alt="型材全部色卡合照及颜色名称" /></div>
     </Page>
-    <Page number={4} title="铝型材 / 15与20系列" id="catalog-profiles">
+    <Page number={4} title="铝型材规格与价格" id="catalog-profiles" className="mkl-profile-price-page">
       <Heading index="02" title="从一根线条开始。" text="按长度定制，用于收纳、家具框架、展示与空间构造。以下为材料米价，加工另计。" />
-      <div className="mkl-profile-pair"><ProfileTable start={0} end={7} /><ProfileTable start={7} end={13} /></div>
-      <p className="mkl-note">{language === 'cn' ? `材料基准铝价 ${profilePricing.roundedPrice} 元/吨；${profilePricing.marketAsOf ? `行情截至 ${profilePricing.marketAsOf}` : '当前保存的价格基准'}。* 计价米重待确认，保留原价。` : language === 'en' ? `Aluminum basis: CNY ${profilePricing.roundedPrice}/tonne. ${profilePricing.marketAsOf || 'Saved pricing basis'}. * Pricing weight pending; previous tariff retained.` : `アルミ基準価格：${profilePricing.roundedPrice} 元/トン。${profilePricing.marketAsOf || '保存済みの価格基準'}。* 計価重量未確定、従来価格を維持。`}</p>
+      <ProfileTable start={0} end={PROFILE_VARIANTS.length} />
+      <p className="mkl-note">{language === 'cn' ? `材料基准铝价 ${profilePricing.roundedPrice} 元/吨；${profilePricing.marketAsOf ? `行情截至 ${profilePricing.marketAsOf}` : '当前保存的价格基准'}。计价米重不含包装，运费另按包装重量计算。` : language === 'en' ? `Aluminum basis: CNY ${profilePricing.roundedPrice}/tonne. ${profilePricing.marketAsOf || 'Saved pricing basis'}. Pricing weights exclude packaging; shipping uses packaged weights.` : `アルミ基準価格：${profilePricing.roundedPrice} 元/トン。${profilePricing.marketAsOf || '保存済みの価格基準'}。計価重量は梱包を含まず、送料は梱包後重量で算出。`}</p>
       <p className="mkl-note">N1 / N2 / N3 / N4 表示一至四面封边，N2 对边为相对两面封边。「截面本色」与「截面同色」为两种彩色截面处理选项。</p>
-      <p className="mkl-note">截面处理备注：型材可选截面本色（切口保留铝材银白本色）或截面彩色（表面与切口均为所选颜色，价格表称「截面同色」）。</p>
-    </Page>
-    <Page number={5} title="铝型材 / 扩展规格">
-      <Heading index="02" title="更多尺度，更多可能。" text="20系列扩展规格，以及30、40系列。标准材料米价，加工另计。" />
-      <div className="mkl-profile-pair"><ProfileTable start={13} end={19} /><ProfileTable start={19} end={25} /></div>
-      <p className="mkl-note">材料金额 = 长度（mm）÷ 1000 × 米价；加工费另计，最终按网站规则保留一位小数。长度须大于 20mm、最长 3000mm；不超过 100mm 的短料每根加收 ¥5 危险加工费。孔位、攻丝、斜切等按确认图纸下单。</p>
       <p className="mkl-note">截面处理备注：型材可选截面本色（切口保留铝材银白本色）或截面彩色（表面与切口均为所选颜色，价格表称「截面同色」）。</p>
     </Page>
     <Page number={6} title="铝板、洞洞板与铝框门" id="catalog-boards">
@@ -242,15 +236,6 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
       <table className="mkl-table"><caption>海洋板原色 · 人民币元 / ㎡</caption><thead><tr><th>规格</th><th>12mm</th><th>18mm</th></tr></thead><tbody><tr><th>BBB 素板</th><td>{money(MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_plain[12])}</td><td>{money(MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_plain[18])}</td></tr><tr><th>BBB 两面 UV 清漆 + 覆膜</th><td>{money(MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[12])}</td><td>{money(MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[18])}</td></tr></tbody></table>
       <p className="mkl-note">彩色海洋板在所选板材单价上加 {money(MARINE_BOARD_COLORED_SURCHARGE_PER_SQM)} / ㎡。每块最低计费 {MIN_BOARD_CHARGE_AREA_SQM}㎡；最大尺寸 2440 × 1220mm。网站当前提供 12mm、18mm。</p>
     </Page>
-    <Page number={8} title="海洋板家具" id="catalog-marine-furniture" className="mkl-marine-furniture-page">
-      <Heading index="04" title="海洋板家具" />
-      <MarineCardGrid items={MARINE_CARD_PAGES[0]} language={language} />
-    </Page>
-    {MARINE_CARD_PAGES.slice(1).map((items, i) => (
-      <Page key={`marine-cont-${i}`} number={`8A${i + 1}`} title="海洋板家具 · 续表" className="mkl-marine-furniture-page mkl-marine-cont-page">
-        <MarineCardGrid items={items} language={language} />
-      </Page>
-    ))}
     <Page number={9} title="配件 / 全规格价格" id="catalog-accessories" className="mkl-all-accessories">
       <Heading index="05" title="连接，一页选齐。" text="1515 / 2020 / 3030 / 4040 适配规格 · 人民币元 / 件。本色批量价适用于同一配件明细达到 20 件，不同明细不合并计算。" />
       <div className="mkl-accessory-layout"><figure className="mkl-accessory-reference"><img src={ACCESSORY_IMAGE} alt="1至10号铝型材连接配件编号识别图" /><figcaption>1–10号配件识别图</figcaption></figure><div className="mkl-accessory-pair"><AccessoryTable start={0} end={Math.ceil(accessoryRows.length / 2)} /><AccessoryTable start={Math.ceil(accessoryRows.length / 2)} end={accessoryRows.length} /></div></div>
@@ -327,12 +312,7 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
       <VipAccessoryTable />
       <p className="mkl-note">板材按块计费，每块最低 {MIN_BOARD_CHARGE_AREA_SQM}㎡。上述权益仅适用于本页所列 VIP+ 账号，下单时以该账号当前资格及网站报价为准。</p>
     </Page>
-    <Page number={19} title="海洋板家具 VIP+ 会员价" id="catalog-marine-vip" className="mkl-marine-furniture-page mkl-marine-vip-page">
-      <Heading index="VIP+ Special" title="海洋板家具，VIP+ 专属会员价。" text="下方海洋板家具所列会员价为 VIP+ 专属价，普通页面不展示。会员价同步于萌开了家居小程序与淘宝店；非 VIP+ 用户请以本画册零售价为准。" />
-      <div className="mkl-marine-vip-banner"><span>VIP+ 专属价</span><h3>海洋板家具 · 2026 摩登展 VIP+ 会员价 · 人民币元</h3></div>
-      <table className="mkl-table mkl-marine-table mkl-marine-vip-table"><thead><tr><th>名称</th><th>规格 mm</th><th>颜色</th><th>零售价</th><th>VIP+ 会员价</th></tr></thead><tbody>{MARINE_FURNITURE_VIP.map(item => <tr key={item.id}><th><CellText value={item.name} language={language} /></th><td><CellText value={item.spec} language={language} /></td><td><CellText value={item.color} language={language} /></td><td>¥{item.retail}</td><td className="mkl-vip-price">¥{item.member}</td></tr>)}</tbody></table>
-      <p className="mkl-note">本页仅适用于已登录的 VIP+ 账户；下单时以该账号当前资格及网站报价为准。VIP+ 会员价为表列零售价的 VIP+ 优惠价。</p>
-    </Page></>}
+</>}
   </div>, language);
 }
 
