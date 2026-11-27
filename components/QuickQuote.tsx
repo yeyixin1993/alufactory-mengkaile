@@ -35,6 +35,7 @@ import { calculateQuickProfileRow, normalizeQuickProfileRow } from '../utils/qui
 import { getAPillarMillingSpec, getAPillarMillingSpecs, normalizeAPillarMilling, type APillarMillingOption } from '../data/aPillarMilling';
 import QuickQuoteProfileDetails from './QuickQuoteProfileDetails';
 import ProfileSectionGuide from './ProfileSectionGuide';
+import { useProfileMaterialPricing } from './useProfileMaterialPricing';
 
 type QuickQuoteProduct = 'profile' | 'aluminum_plate' | 'pegboard' | 'marine_board' | 'frame' | 'accessory';
 type ProfileSection = 'natural' | 'colored';
@@ -86,8 +87,6 @@ interface FrameRow {
   quantity: number;
 }
 
-const PROFILE_VIP_DISCOUNT_PER_METER = 2;
-const PROFILE_VIP_PLUS_DISCOUNT_PER_METER = 4;
 
 const MARINE_SPECS: Record<MarineSpecId, { id: MarineSpecId; name: Record<Language, string> }> = {
   marine_bbb_uv_film: {
@@ -214,11 +213,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
   }[language];
   const membershipLevel = normalizeMembershipLevel(user?.membershipLevel);
   const isVipPlus = membershipLevel === 'vip_plus';
-  const profileDiscountPerMeter = membershipLevel === 'vip_plus'
-    ? PROFILE_VIP_PLUS_DISCOUNT_PER_METER
-    : membershipLevel === 'vip'
-      ? PROFILE_VIP_DISCOUNT_PER_METER
-      : 0;
+  const profilePricing = useProfileMaterialPricing();
   const perPiecePrefix = t.qq_perPiecePrefix || '';
   const buildPerPieceLabel = (label: string) => {
     if (!perPiecePrefix) return label;
@@ -294,8 +289,8 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
   }, []);
 
   const profileRowsCalculated = useMemo(() => {
-    return profileRows.map(row => calculateQuickProfileRow(row, profileDiscountPerMeter, membershipLevel));
-  }, [profileRows, profileDiscountPerMeter, membershipLevel]);
+    return profileRows.map(row => calculateQuickProfileRow(row, 0, membershipLevel));
+  }, [profileRows, profilePricing, membershipLevel]);
 
   const profileSummary = useMemo(() => {
     const itemTotal = round1(profileRowsCalculated.reduce((sum, x) => sum + x.subtotal, 0));

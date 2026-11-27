@@ -34,6 +34,8 @@ import StoolGenerator from './StoolGenerator';
 import { DISPLAY_RACK_COMPONENT_CATALOG } from '../data/displayRackComponentCatalog';
 export { completeStoolConnectionSystem, inspectGuidedConnectionSystem };
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
+import { useProfileMaterialPricing } from './useProfileMaterialPricing';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { designerDraftKey, readDesignerDraft, writeDesignerDraft } from '../utils/designerDraft';
 import * as THREE from 'three';
@@ -11060,8 +11062,7 @@ export const calculatePrice = (item: DIYSceneItem, user?: User | null) => {
   if (item.kind === 'profile') {
     const variant = PROFILE_VARIANTS.find((entry) => entry.id === item.variantId) || PROFILE_VARIANTS[0];
     const membership = normalizeMembershipLevel(user?.membershipLevel);
-    const discount = membership === 'vip_plus' ? 4 : membership === 'vip' ? 2 : 0;
-    const material = ((item.length || 1000) / 1000) * Math.max(0, variant.price[profileFinishForColor(item.colorId)] - discount);
+    const material = ((item.length || 1000) / 1000) * getProfilePricePerMeter(variant.id, profileFinishForColor(item.colorId), membership);
     const milling = ((item.length || 1000) / 1000) * (getAPillarMillingSpec(item.variantId || '2020', item.aPillarMilling?.specId)?.feePerMeter || 0);
     const holes = (item.holes || []).reduce((sum, hole) => sum + (hole.type === 'through' ? 1 : 1.8), 0);
     const tapPortCount = getProfileTapPortCount(item.variantId);
@@ -11232,6 +11233,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   onAddBatchToCart,
 }) => {
   const t = TEXT[language];
+  const profilePricing = useProfileMaterialPricing();
   const navigate = useNavigate();
   const location = useLocation();
   // Pin ownership for this editor session; signing in must not overwrite
@@ -11349,7 +11351,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   const stoolSupportFasteners = useMemo(() => materializeStoolSupportFasteners(items.filter(item => item.kind !== 'imported_component' || getImportedComponentPrice(item).linkedAccessory?.defId !== '3')), [items]);
   const componentTotal = useMemo(
     () => items.reduce((sum, item) => sum + calculatePrice(item, user), 0) + stoolSupportFasteners.total,
-    [items, user, stoolSupportFasteners],
+    [items, user, stoolSupportFasteners, profilePricing],
   );
   // Imported source components are read through one shared pricing rule so the
   // panel and the running total can never disagree.

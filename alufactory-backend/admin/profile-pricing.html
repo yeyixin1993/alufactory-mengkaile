@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>铝型材价格设置</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:28px;background:#f4f7f6;color:#19302c;font:15px/1.6 system-ui,sans-serif}main{max-width:1120px;margin:auto}a{color:#175c50}h1,h2,p{margin:0 0 12px}h1{font-size:28px}h2{font-size:19px}.panel{background:#fff;border:1px solid #dce5e1;border-radius:14px;padding:24px;margin:18px 0}.muted{color:#64756f;font-size:13px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}.value{font-size:30px;font-weight:650;font-variant-numeric:tabular-nums}.unit{font-size:13px;color:#64756f}.toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.field{display:block;margin:12px 0}input,select,button{font:inherit;padding:9px 12px;border:1px solid #bbcfc5;border-radius:7px;max-width:100%;background:white;color:inherit}input[type=number]{width:150px;font-variant-numeric:tabular-nums}button{cursor:pointer;background:#eff5f2}button.primary{background:#195e50;color:#fff;border-color:#195e50}button:disabled{opacity:.5;cursor:wait}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:12px 10px;border-bottom:1px solid #e4ece7}th{color:#53685d;font-size:13px}td input{width:100%!important;min-width:90px}.scroll{overflow-x:auto}.warning{color:#8a5914;background:#fff5e4;padding:12px;border-radius:8px}.error{color:#b32323}.ok{color:#176143}#notice{min-height:24px;white-space:pre-wrap}#marketStatus{margin-top:12px}label span{display:block;margin-bottom:6px}.preview{padding:14px;background:#f4f8f5;border-radius:8px;margin-top:18px}#quotes td{font-variant-numeric:tabular-nums}.checks{display:flex;gap:24px;flex-wrap:wrap}fieldset{border:0;padding:0;margin:0}legend{font-size:19px;font-weight:600;margin-bottom:12px}@media(max-width:650px){body{padding:12px}.panel{padding:16px}.grid{grid-template-columns:1fr;gap:12px}.value{font-size:25px}th,td{padding:9px 6px}}
+</style></head>
+<body><main>
+<a href="/admin/">← 返回后台</a>
+<section class="panel"><h1>铝型材价格设置</h1><p>按长江 A00 铝锭最近 5 个交易日的每日均价计算，周末及无报价日不计入。</p><p class="muted">铝价与加工常数单位为元/吨；米重单位为 kg/m。保存后，新报价使用新设置，已保存的订单价格保持原记录。</p></section>
+<p id="notice" role="status" aria-live="polite">正在读取价格设置…</p>
+<section class="panel" aria-label="当前生效价格">
+<div class="grid"><div><div class="muted">当前采用铝价</div><div class="value" id="effective">—</div><div class="unit" id="effectiveSource">元/吨</div></div><div><div class="muted">向上取整到 500 后</div><div class="value" id="rounded">—</div><div class="unit">元/吨 · 计价基准</div></div><div><div class="muted">最近 5 个交易日均价</div><div class="value" id="average">—</div><div class="unit" id="asOf">尚无联网报价</div></div></div>
+<p id="marketStatus" class="warning" hidden></p>
+</section>
+<form id="settings">
+<fieldset id="editor" disabled>
+<section class="panel"><h2>铝价来源</h2>
+<div class="checks"><label><input type="radio" name="mode" value="auto" checked> 自动跟随 5 个交易日均价</label><label><input type="radio" name="mode" value="manual"> 手动指定铝价</label></div>
+<label class="field"><span>手动铝价 / 首次联网成功前的备用值（元/吨）</span><input id="manualPrice" type="number" min="1" max="1000000" step="0.01" required></label>
+<p class="muted">手动模式下，刷新行情不会覆盖你的价格。自动模式抓取失败时保留上次成功行情；尚无成功记录时使用上面的备用值。两种模式都向上取整到 500 的倍数。</p>
+<p class="muted">例如：22,960 → 23,000；23,460 → 23,500；23,501 → 24,000。</p>
+</section>
+<section class="panel"><h2>加工加价常数</h2><p class="muted">每个会员档位分别设置 3 种表面 / 截面价格，不再额外减去旧的会员每米优惠。</p>
+<div class="scroll"><table><thead><tr><th scope="col">客户档位</th><th scope="col">银色 / 本色</th><th scope="col">彩色截面本色</th><th scope="col">彩色截面彩色</th></tr></thead><tbody id="constants"></tbody></table></div>
+<label class="field"><span>损耗率（%）</span><input id="lossPercent" type="number" min="0" max="100" step="0.01" required></label>
+<p class="muted">每米售价 =（取整后铝价 + 加价常数）÷ 1000 ×（1 + 损耗率）× 计价米重，再向上取到 0.1 元。</p>
+<div class="preview" id="preview" aria-live="polite"></div>
+<p class="muted" id="pendingWeights"></p>
+</section>
+<div class="toolbar"><button class="primary" type="submit" id="save">保存价格设置</button><button type="button" id="reset">重新读取已保存设置</button><span class="muted" id="dirty"></span></div>
+</fieldset></form>
+<section class="panel"><div class="toolbar"><h2>联网行情记录</h2><button type="button" id="refresh" disabled>立即刷新行情</button></div><p class="muted">自动模式会定期检查更新。手动刷新只更新行情记录，不提交上方尚未保存的设置。</p>
+<p class="muted" id="timestamps"></p><p><a id="source" target="_blank" rel="noopener noreferrer" hidden>查看报价来源</a></p>
+<div class="scroll"><table><thead><tr><th scope="col">交易日期</th><th scope="col">A00 铝锭每日均价（元/吨）</th></tr></thead><tbody id="quotes"><tr><td colspan="2">尚无联网记录</td></tr></tbody></table></div>
+</section>
+</main><script>
+'use strict';
+const el=id=>document.getElementById(id);
+const tiers=[['standard','普通'],['vip','VIP'],['vip_plus','VIP+']];
+const finishes=[['oxidized','银色'],['electrophoretic','彩色截面本色'],['powder','彩色截面彩色']];
+let saved=null,busy=false,dirty=false;
+const number=value=>Number.isFinite(Number(value))&&value!==null?Number(value).toLocaleString('zh-CN',{maximumFractionDigits:2}):'—';
+const timestamp=value=>value?new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):'尚无记录';
+function notice(message,ok=false){el('notice').textContent=message;el('notice').className=ok?'ok':'error';}
+for(const [tier,label] of tiers){const tr=document.createElement('tr');const th=document.createElement('th');th.scope='row';th.textContent=label;tr.append(th);for(const [finish,title] of finishes){const td=document.createElement('td');const input=document.createElement('input');Object.assign(input,{type:'number',id:tier+'-'+finish,min:'0',max:'1000000',step:'0.01',required:true});input.setAttribute('aria-label',label+' '+title+'加工加价常数');td.append(input);tr.append(td);}el('constants').append(tr);}
+async function api(method='GET',path='',data){const token=localStorage.getItem('authToken');if(!token){location.href='/admin/login.html';throw Error('请先登录管理员账号。');}const res=await fetch('/api/admin/profile-pricing'+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:data===undefined?undefined:JSON.stringify(data)});const result=await res.json();if(!res.ok){if(result.pricing){saved=result.pricing;renderStatus(saved);preview();}throw Error(result.error||'读取失败，请稍后重试。');}return result.pricing;}
+function renderStatus(p){el('effective').textContent=number(p.effectivePrice);el('rounded').textContent=number(p.roundedPrice);el('average').textContent=number(p.marketAverage);el('effectiveSource').textContent='元/吨 · '+({manual:'手动指定',market:'5 个交易日均价',fallback:'备用值（尚无成功行情）'}[p.effectiveSource]||p.mode);el('asOf').textContent=p.marketAsOf?'报价截至 '+p.marketAsOf:'尚无联网报价';
+const warnings=[];if(p.lastError)warnings.push('最近刷新失败：'+p.lastError);if(p.stale)warnings.push('行情已过期，请核对报价日期或手动指定铝价。');if(p.effectiveSource==='fallback')warnings.push('当前备用值 22,960 的初始依据为业主提供的单日铝价，不代表已核验的 5 日均价。');el('marketStatus').hidden=!warnings.length;el('marketStatus').textContent=warnings.join(' ');
+el('timestamps').textContent='最近尝试：'+timestamp(p.lastAttemptAt)+'；最近成功：'+timestamp(p.lastSuccessAt)+'（北京时间）。';el('source').hidden=!p.sourceUrl;if(p.sourceUrl&&/^https:\/\//.test(p.sourceUrl))el('source').href=p.sourceUrl;
+el('quotes').replaceChildren();for(const quote of p.marketQuotes||[]){const tr=document.createElement('tr');for(const value of [quote.date,number(quote.average)]){const td=document.createElement('td');td.textContent=value;tr.append(td);}el('quotes').append(tr);}if(!p.marketQuotes?.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=2;td.textContent='尚无联网记录';tr.append(td);el('quotes').append(tr);}
+el('pendingWeights').textContent=p.pendingWeightModels?.length?'未提供计价米重的型号暂保留原售价：'+p.pendingWeightModels.join('、')+'。计价米重采用 Excel，运费仍沿用原来的估重。':'计价米重采用 Excel，运费仍沿用原来的估重。';}
+function fill(p){saved=p;document.querySelector('input[name=mode][value="'+p.mode+'"]').checked=true;el('manualPrice').value=p.manualPrice;el('lossPercent').value=Number((p.lossRate*100).toFixed(6));for(const [tier] of tiers)for(const [finish] of finishes)el(tier+'-'+finish).value=p.constants[tier][finish];dirty=false;el('dirty').textContent='';renderStatus(p);preview();}
+function draft(){const constants={};for(const [tier] of tiers){constants[tier]={};for(const [finish] of finishes)constants[tier][finish]=Number(el(tier+'-'+finish).value);}return {mode:document.querySelector('input[name=mode]:checked').value,manualPrice:Number(el('manualPrice').value),lossRate:Number(el('lossPercent').value)/100,constants};}
+function preview(){if(!saved)return;const p=draft();const base=p.mode==='manual'?p.manualPrice:(saved.marketAverage??p.manualPrice);const rounded=Math.ceil(base/500)*500;const raw=(rounded+p.constants.vip_plus.oxidized)/1000*(1+p.lossRate)*.431;const rate=Math.ceil(raw*10-1e-9)/10;el('preview').textContent='当前表单预览 · 2020 银色 VIP+（0.431 kg/m）：'+number(rounded)+' + '+number(p.constants.vip_plus.oxidized)+' 元/吨，损耗 '+number(p.lossRate*100)+'%，每米 '+number(rate)+' 元。'+(dirty?' 尚未保存。':'');}
+function setBusy(value){busy=value;el('editor').disabled=value||!saved;el('refresh').disabled=value||!saved;}
+async function run(fn){if(busy)return;setBusy(true);try{await fn();}catch(error){notice(error.message);}finally{setBusy(false);}}
+el('settings').addEventListener('input',()=>{dirty=true;el('dirty').textContent='有尚未保存的修改';preview();});
+el('settings').onsubmit=event=>{event.preventDefault();if(!el('settings').reportValidity())return;run(async()=>{fill(await api('PUT','',draft()));notice('已保存，新报价将采用这些设置。',true);});};
+el('reset').onclick=()=>run(async()=>{fill(await api());notice('已读取保存的设置。',true);});
+el('refresh').onclick=()=>run(async()=>{saved=await api('POST','/refresh',{});renderStatus(saved);preview();notice('行情已刷新。'+(dirty?'上方未保存的设置仍保留在表单中。':'当前价格设置已更新。'),true);});
+run(async()=>{fill(await api());notice('已读取价格设置。',true);});
+</script></body></html>

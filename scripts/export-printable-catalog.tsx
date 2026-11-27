@@ -9,11 +9,19 @@ import type { Language } from '../types';
 import { catalogLocale, catalogText } from '../utils/catalogLocalization';
 import * as boardPricing from '../data/boardPricing';
 import { STOREFRONT_SECTIONS } from '../data/storefrontSections';
+import { getProfileCatalogPricingSnapshot } from '../utils/profileMaterialPricing';
+import { setProfileMaterialPricing } from '../data/profileMaterialPricing';
 
 // One self-contained HTML snapshot, rendered from the same component/data as #/catalog.
 // Run via npm run catalog:html before a deployment so the downloadable snapshot is current.
 async function main() {
 const root = process.cwd();
+// Optional explicit input makes a downloaded server tariff reproducible offline.
+// Without it, build snapshots use the documented owner-supplied seed, not a live quote.
+if (process.env.PROFILE_PRICING_SNAPSHOT) {
+  const snapshot = JSON.parse(await readFile(process.env.PROFILE_PRICING_SNAPSHOT, 'utf8'));
+  setProfileMaterialPricing(snapshot.pricing || snapshot);
+}
 const css = await readFile(path.join(root, 'components/PrintableCatalog.css'), 'utf8');
 for (const language of ['cn', 'en', 'jp'] as Language[]) {
 let markup = renderToStaticMarkup(<PrintableCatalog language={language} />);
@@ -41,7 +49,7 @@ const directory = path.join(root, 'public/catalog');
 await mkdir(directory, { recursive: true });
 await writeFile(path.join(directory, `mengkaile-catalog-2026${language === 'cn' ? '' : '-' + language}.html`), html);
 await writeFile(path.join(root, '.catalog-export/prices.json'), JSON.stringify({
-  profiles: PROFILE_VARIANTS,
+  ...getProfileCatalogPricingSnapshot(),
   accessories: ACCESSORY_DEFINITIONS,
   boards: boardPricing,
   // 网站自营三板块（洞洞板配件 / 成品家具 / 样品购买）。

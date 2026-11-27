@@ -16,6 +16,8 @@ import APillarMillingControl from './APillarMillingControl';
 import { getAPillarMillingSpec, getAPillarMillingSpecs, normalizeAPillarMillingConfig, type APillarMillingConfig } from '../data/aPillarMilling';
 import { ApiService } from '../services/apiService';
 import { SHOW_STOREFRONT_INVENTORY } from '../utils/storefrontFeatures';
+import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
+import { useProfileMaterialPricing } from './useProfileMaterialPricing';
 
 interface ProfileEditorProps {
   onSaveConfiguration?: (item: CartItem) => void;
@@ -40,8 +42,6 @@ const PRICE_TAPPING_PER_END = PROFILE_MACHINING_RATES.end_tapping;
 const PRICE_MITER_CUT = PROFILE_MACHINING_RATES.miter45_count;
 const MIN_PROFILE_LENGTH_MM = 20;
 const MAX_PROFILE_LENGTH_MM = 3000;
-const PROFILE_VIP_DISCOUNT_PER_METER = 2;
-const PROFILE_VIP_PLUS_DISCOUNT_PER_METER = 4;
 
 const roundHolePositionsToWholeMm = (holes: DrillHole[] = []) => holes.map((hole) => ({
   ...hole,
@@ -65,11 +65,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   const currency = getCurrency(language);
   const navigate = useNavigate();
   const membershipLevel = normalizeMembershipLevel(user?.membershipLevel);
-  const profileDiscountPerMeter = membershipLevel === 'vip_plus'
-    ? PROFILE_VIP_PLUS_DISCOUNT_PER_METER
-    : membershipLevel === 'vip'
-      ? PROFILE_VIP_DISCOUNT_PER_METER
-      : 0;
+  useProfileMaterialPricing();
   
   const initialConfig = initialItem?.config as ProfileConfig | undefined;
 
@@ -168,8 +164,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   }, [colorOnlyColoredSection, finish]);
 
   const calculateItemUnitPrice = (len: number, currentHoles: DrillHole[], currentTapping: TappingConfig, currentMiterCut?: MiterCutConfig) => {
-    const basePricePerMeter = selectedVariant.price[effectiveFinish];
-    const effectivePricePerMeter = Math.max(0, basePricePerMeter - profileDiscountPerMeter);
+    const effectivePricePerMeter = getProfilePricePerMeter(selectedVariant.id, effectiveFinish, membershipLevel);
     const materialPrice = (len / 1000) * effectivePricePerMeter;
     const aPillarFee = (len / 1000) * (getAPillarMillingSpec(variantId, effectiveAPillar?.specId)?.feePerMeter || 0);
     let holeFee = currentHoles.reduce(

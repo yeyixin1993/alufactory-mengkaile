@@ -8,14 +8,13 @@ export default function AIQuoteCard({quote,requestId,visitorToken,onReview,canCo
  const {language,tr}=useAIText();
   const rows=quote.items||[quote];
   const color=(id:string)=>(PROFILE_COLORS.find(c=>c.id===id)?.name as any)?.[language]||id;
-  const discount=quote.membership==='vip'?2:quote.membership==='vip_plus'?4:0;
   const materialRows=rows.filter((r:any)=>r.spec.product && r.spec.product!=='profile');
   const calculated=rows.filter((r:any)=>!r.spec.product || r.spec.product==='profile').map((r:any,index:number)=>{
     const s=r.spec;
     const row:QuickProfileRow={id:String(index),model:s.model,colorId:s.color,section:s.color==='natural'?'natural':s.section,length:s.length,quantity:s.quantity,
       tappingCount:s.tapping_ports ? [...s.tapping_ports.left,...s.tapping_ports.right].filter(Boolean).length : ({none:0,left:1,right:1,both:2} as Record<string,number>)[s.tapping]||0,
       throughHoleCount:s.through_hole_count||0,countersunkHoleCount:s.countersunk_count||0,threadedHoleCount:s.threaded_hole_count||0,miter45CutCount:s.miter45_count||0};
-    return calculateQuickProfileRow(row,discount);
+    return calculateQuickProfileRow(row,0,quote.membership);
   });
   const grouped=new Map<string,number>();
   const process={tapping:0,through:0,countersunk:0,threaded:0,miter45:0};

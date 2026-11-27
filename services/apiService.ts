@@ -4,6 +4,7 @@ import { normalizeMembershipLevel } from '../utils/membership';
 import { PayloadSecurity } from './payloadSecurity';
 import { INITIAL_PRODUCTS } from '../constants';
 import { isValidShippingPhone, normalizeShippingPhone } from '../utils/shippingPhone';
+import type { ProfileMaterialPricing } from '../data/profileMaterialPricing';
 
 const normalizeBaseUrl = (url: string) => url.replace(/\/+$/, '');
 
@@ -204,6 +205,11 @@ class ApiServiceClass {
     }
 
     return responsePayload ?? {};
+  }
+
+  async getProfilePricing(): Promise<ProfileMaterialPricing> {
+    const data = await this.request('GET', '/profiles/pricing');
+    return data.pricing;
   }
 
   async getProfileInventory(): Promise<Array<{ variantId: string; colorId: string; totalMeters: number }>> {

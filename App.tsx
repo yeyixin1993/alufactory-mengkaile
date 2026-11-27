@@ -15,6 +15,7 @@ import { Language, User, CartItem, Product, ProductType, ProfileConfig, Order, P
 import { TRANSLATIONS, INITIAL_PRODUCTS, PROFILE_COLORS, PROFILE_VARIANTS, PROFILE_WEIGHTS, SHIPPING_RATES, SHIPPING_RATES_SF, SHIPPING_RATES_AN, SHIPPING_METHOD_NAMES, getMarineBoardOrderColorName } from './constants';
 import type { ShippingMethod } from './constants';
 import { ApiService } from './services/apiService';
+import { setProfileMaterialPricing } from './data/profileMaterialPricing';
 import ProfileEditor from './components/ProfileEditor';
 import BoardQuoteEditor from './components/BoardQuoteEditor';
 import AccessoryQuoteEditor from './components/AccessoryQuoteEditor';
@@ -2319,6 +2320,30 @@ const ProductDetail: React.FC<{
 };
 
 const App: React.FC = () => {
+  useEffect(() => {
+    let active = true;
+    let loading = false;
+    const refresh = async () => {
+      if (loading || document.visibilityState === 'hidden') return;
+      loading = true;
+      try {
+        const pricing = await ApiService.getProfilePricing();
+        if (active) setProfileMaterialPricing(pricing);
+      } catch (error) {
+        console.warn('Profile pricing refresh failed; retaining the last available tariff.', error);
+      } finally { loading = false; }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 5 * 60 * 1000);
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
   const [language, setLanguage] = useState<Language>(()=>{try{const saved=localStorage.getItem('mengkaile-language');return saved==='en'||saved==='jp'?saved:'cn';}catch{return 'cn';}});
   useEffect(()=>{document.documentElement.lang=language==='cn'?'zh-CN':language==='jp'?'ja':'en';try{localStorage.setItem('mengkaile-language',language);}catch{}},[language]);
   const [showWeChatBrowserNotice, setShowWeChatBrowserNotice] = useState(() => (
