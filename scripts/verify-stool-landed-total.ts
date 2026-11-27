@@ -4,7 +4,7 @@ import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { calculatePrice } from '../components/DIYDesigner';
 import { materializeStoolSupportFasteners } from '../utils/stoolAssemblyReview';
-import { SHIPPING_RATES, SHIPPING_RATES_AN, SHIPPING_RATES_SF, PROFILE_WEIGHTS } from '../constants';
+import { SHIPPING_RATES, SHIPPING_RATES_AN, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, PROFILE_WEIGHTS } from '../constants';
 import {
   DECORATIVE_PROFILE_UNIT_PRICE,
   HANDLE_UNIT_PRICE,
@@ -31,6 +31,13 @@ import {
  * The figure is ¥952 now that the sixteen supports' tier fasteners are real
  * purchasable lines: 32 sets of M6×12 + 3030 T-nut at the catalog's 20-piece
  * bulk tier, ¥16 + ¥16 = ¥32. None of the item prices moved.
+ *
+ * On 2026-11-27 the owner switched profile material pricing from a flat
+ * per-meter tariff (`variant.price[finish] - discount`) to the aluminium-ingot
+ * workbook model (ingot price + loss rate + per-model metre weight, see
+ * `data/profileMaterialPricing.ts` / `utils/profileMaterialPricing.ts`). The
+ * 凳子's profile metres re-priced down by ¥42.4, so the landed figure moves
+ * ¥952 → ¥909.6. No imported-part or fastener price moved; only profiles.
  */
 
 /** Mirrors `MARINE_BOARD_WEIGHT_PER_SQM` in `App.tsx` / `QuickQuote.tsx`. */
@@ -42,7 +49,7 @@ const ACCESSORY_SHIPPING_WEIGHT_KG = 1;
 const OVERLENGTH_THRESHOLD_MM = 1500;
 const OVERLENGTH_FEE = 20;
 
-const TARGET_LANDED_TOTAL = 952;
+const TARGET_LANDED_TOTAL = 909.6;
 const DESTINATION_PROVINCE = '浙江';
 
 const fixturePath = path.resolve('scripts/fixtures/stool-import-20260930.json.gz');
@@ -146,21 +153,23 @@ const totalWeightKg = profileWeightKg + marineBoardWeightKg + accessoryWeightKg;
 const hasOverlength = ordered.some((item) => item.kind === 'profile' && (item.length || 0) > OVERLENGTH_THRESHOLD_MM);
 
 const roundedWeight = Math.max(1, Math.ceil(totalWeightKg));
+const expressRate = SHIPPING_RATES_EXPRESS[DESTINATION_PROVINCE];
 const standardRate = SHIPPING_RATES[DESTINATION_PROVINCE];
 const sfRate = SHIPPING_RATES_SF[DESTINATION_PROVINCE];
 const anRate = SHIPPING_RATES_AN[DESTINATION_PROVINCE];
 const overlengthFee = hasOverlength ? OVERLENGTH_FEE : 0;
 
 const shipping = {
+  express: expressRate.first + (roundedWeight - 1) * expressRate.next + overlengthFee,
   standard: standardRate.first + (roundedWeight - 1) * standardRate.next + overlengthFee,
   sf: sfRate.first + (roundedWeight - 1) * sfRate.next + overlengthFee,
   anneng: totalWeightKg <= 15
     ? anRate.first
     : anRate.first + Math.ceil(totalWeightKg - 15) * anRate.next,
 };
-const cheapest = (['standard', 'sf', 'anneng'] as const).reduce(
+const cheapest = (['express', 'standard', 'sf', 'anneng'] as const).reduce(
   (best, method) => (shipping[method] < shipping[best] ? method : best),
-  'standard' as 'standard' | 'sf' | 'anneng',
+  'express' as 'express' | 'standard' | 'sf' | 'anneng',
 );
 
 const landed = Number((designSubtotal + shipping[cheapest]).toFixed(1));
@@ -172,7 +181,7 @@ console.log(`  层间紧固件: ${fasteners.sets} 套（M6×12 + 3030 T型螺母
 console.log(`  设计估价小计: ¥${designSubtotal}（零件 ¥${rawSubtotal.toFixed(4)} + 紧固件 ¥${fasteners.total}）`);
 console.log(`  重量: 型材 ${profileWeightKg.toFixed(2)}kg + 海洋板 ${marineBoardWeightKg.toFixed(2)}kg`
   + ` + 配件 ${accessoryWeightKg}kg = ${totalWeightKg.toFixed(2)}kg（计费 ${roundedWeight}kg）`);
-console.log(`  运费: 普通 ¥${shipping.standard} / 顺丰 ¥${shipping.sf} / 安能 ¥${shipping.anneng} → 选用 ${cheapest} ¥${shipping[cheapest]}`);
+console.log(`  运费: 普通 ¥${shipping.express} / 德邦 ¥${shipping.standard} / 顺丰 ¥${shipping.sf} / 安能 ¥${shipping.anneng} → 选用 ${cheapest} ¥${shipping[cheapest]}`);
 console.log(`  落地总价: ¥${landed}`);
 console.log(`  拉手 ¥${HANDLE_UNIT_PRICE}×${handleCount} + 8080装饰料 ¥${DECORATIVE_PROFILE_UNIT_PRICE}×${decorativeCount}`
   + ` = ¥${(HANDLE_UNIT_PRICE * handleCount + DECORATIVE_PROFILE_UNIT_PRICE * decorativeCount).toFixed(2)}`);

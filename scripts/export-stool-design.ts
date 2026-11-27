@@ -46,15 +46,20 @@ import type { DesignSourceInfo } from '../types';
  * are derived from the model rather than stored, so the reopened file
  * reproduces them exactly.
  *
+ * On 2026-11-27 the owner switched profile pricing to the aluminium-ingot
+ * workbook model, re-pricing the 凳子's profiles down ¥42.4: totals moved to
+ * **¥844.6 / ¥876.6 / ¥909.6**. Only profiles moved; imported parts and
+ * fasteners are untouched.
+ *
  * Usage:
- *   npm run export:stool-952
- *   npm run export:stool-952 -- /absolute/path/out.json
+ *   npm run export:stool-909
+ *   npm run export:stool-909 -- /absolute/path/out.json
  */
 
-const DESIGN_SUBTOTAL_CNY = 887.0;
+const DESIGN_SUBTOTAL_CNY = 844.6;
 const SUPPORT_FASTENER_CNY = 32;
-const QUOTE_SUBTOTAL_CNY = 919;
-const LANDED_TOTAL_CNY = 952;
+const QUOTE_SUBTOTAL_CNY = 876.6;
+const LANDED_TOTAL_CNY = 909.6;
 const DESTINATION_PROVINCE = '浙江';
 
 const fixturePath = path.resolve('scripts/fixtures/stool-import-20260930.json.gz');

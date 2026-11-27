@@ -12,7 +12,7 @@ import AIChatBar from './components/AIChatBar';
 import { HashRouter, Routes, Route, Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ShoppingCart, User as UserIcon, LogOut, Menu, X, Globe, Home, Package, History, Settings, FileDown, Eye, Truck, MapPin, Plus, Trash2, Edit2, CheckCircle, ArrowLeft, Lock, Save, UserCheck, Key, Info, Pencil, ChevronRight, Download, ExternalLink, BookOpen } from 'lucide-react';
 import { Language, User, CartItem, Product, ProductType, ProfileConfig, Order, ProfileSide, DrillHole, Address, ProfileVariant, ColorDef } from './types';
-import { TRANSLATIONS, INITIAL_PRODUCTS, PROFILE_COLORS, PROFILE_VARIANTS, PROFILE_WEIGHTS, SHIPPING_RATES, SHIPPING_RATES_SF, SHIPPING_RATES_AN, SHIPPING_METHOD_NAMES, getMarineBoardOrderColorName } from './constants';
+import { TRANSLATIONS, INITIAL_PRODUCTS, PROFILE_COLORS, PROFILE_VARIANTS, PROFILE_WEIGHTS, SHIPPING_RATES, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, SHIPPING_RATES_AN, SHIPPING_METHOD_NAMES, getMarineBoardOrderColorName } from './constants';
 import type { ShippingMethod } from './constants';
 import { ApiService } from './services/apiService';
 import { setProfileMaterialPricing } from './data/profileMaterialPricing';
@@ -1026,7 +1026,7 @@ const Cart: React.FC<{
       return { fee: 0, overlength: 0 };
     }
 
-    const overlength = (method === 'standard' || method === 'sf') && hasOverlength ? 20 : 0;
+    const overlength = (method === 'express' || method === 'standard' || method === 'sf') && hasOverlength ? 20 : 0;
     
     if (method === 'anneng') {
       // 安能: 15kg以内是首重价, 15kg以上每kg续重
@@ -1042,8 +1042,13 @@ const Cart: React.FC<{
       const rate = SHIPPING_RATES_SF[province] || { first: 18, next: 5 };
       const roundedWeight = Math.max(1, Math.ceil(totalWeightKg));
       return { fee: rate.first + (roundedWeight - 1) * rate.next + overlength, overlength };
-    } else {
+    } else if (method === 'express') {
       // 普通快递: 首重1kg, 续重每kg
+      const rate = SHIPPING_RATES_EXPRESS[province] || { first: 8.4, next: 4 };
+      const roundedWeight = Math.max(1, Math.ceil(totalWeightKg));
+      return { fee: rate.first + (roundedWeight - 1) * rate.next + overlength, overlength };
+    } else {
+      // 德邦快递: 首重1kg, 续重每kg
       const rate = SHIPPING_RATES[province] || { first: 12, next: 5 };
       const roundedWeight = Math.max(1, Math.ceil(totalWeightKg));
       return { fee: rate.first + (roundedWeight - 1) * rate.next + overlength, overlength };
@@ -1052,14 +1057,15 @@ const Cart: React.FC<{
 
   // Calculate all 3 shipping fees
   const shippingOptions = React.useMemo(() => {
-    if (!selectedAddress) return { standard: { fee: 0, overlength: 0 }, sf: { fee: 0, overlength: 0 }, anneng: { fee: 0, overlength: 0 }, sf_collect: { fee: 0, overlength: 0 }, cheapest: 'standard' as ShippingMethod };
+    if (!selectedAddress) return { express: { fee: 0, overlength: 0 }, standard: { fee: 0, overlength: 0 }, sf: { fee: 0, overlength: 0 }, anneng: { fee: 0, overlength: 0 }, sf_collect: { fee: 0, overlength: 0 }, cheapest: 'express' as ShippingMethod };
     const province = selectedAddress.province;
+    const exp = calcShippingForMethod('express', province);
     const std = calcShippingForMethod('standard', province);
     const sf = calcShippingForMethod('sf', province);
     const an = calcShippingForMethod('anneng', province);
     const sfc = calcShippingForMethod('sf_collect', province);
-    const cheapest: ShippingMethod = std.fee <= sf.fee && std.fee <= an.fee ? 'standard' : sf.fee <= an.fee ? 'sf' : 'anneng';
-    return { standard: std, sf, anneng: an, sf_collect: sfc, cheapest };
+    const cheapest: ShippingMethod = exp.fee <= std.fee && exp.fee <= sf.fee && exp.fee <= an.fee ? 'express' : std.fee <= sf.fee && std.fee <= an.fee ? 'standard' : sf.fee <= an.fee ? 'sf' : 'anneng';
+    return { express: exp, standard: std, sf, anneng: an, sf_collect: sfc, cheapest };
   }, [selectedAddress, totalWeightKg, hasOverlength]);
 
   const activeCourier: ShippingMethod = selectedCourier === 'auto' ? shippingOptions.cheapest : selectedCourier;
@@ -1802,7 +1808,8 @@ const Cart: React.FC<{
                   className="w-full bg-slate-800 text-white border border-slate-700 rounded-2xl px-4 py-3 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                 >
                   <option value="auto">🏷️ {language === 'cn' ? '自动最便宜' : language === 'jp' ? '自動最安' : 'Auto (Cheapest)'}</option>
-                  <option value="standard">📦 {SHIPPING_METHOD_NAMES.standard[language]} — {currency}{shippingOptions.standard.fee.toFixed(1)}</option>
+                  <option value="express">📦 {SHIPPING_METHOD_NAMES.express[language]} — {currency}{shippingOptions.express.fee.toFixed(1)}</option>
+                  <option value="standard">🚚 {SHIPPING_METHOD_NAMES.standard[language]} — {currency}{shippingOptions.standard.fee.toFixed(1)}</option>
                   <option value="sf">🚀 {SHIPPING_METHOD_NAMES.sf[language]} — {currency}{shippingOptions.sf.fee.toFixed(1)}</option>
                   <option value="anneng">🚛 {SHIPPING_METHOD_NAMES.anneng[language]} — {currency}{shippingOptions.anneng.fee.toFixed(1)}</option>
                   <option value="sf_collect">📮 {SHIPPING_METHOD_NAMES.sf_collect[language]} — {currency}0</option>

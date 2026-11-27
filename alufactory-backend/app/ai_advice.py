@@ -272,13 +272,13 @@ def advice(message, membership="standard"):
         cards.append({'kind':'section','model':max(models,key=len) if models else '2020'})
         answers.append('请看下方P2同款截面图，壁厚和槽口尺寸以图中标注为准。未指定型号时先展示2020；可以告诉我其他型号。')
     if re.search(r'运费|邮费|shipping|freight', text, re.I) and re.search(r'怎么算|怎么计算|如何|规则|划算|按|how|calcula', text, re.I):
-        answers.append('运费按收货地区、计费重量和运输方式计算。普通快递：首重1kg，超过部分向上取整按续重计费；型材长度超过1500mm加20元加长费。安能：首重15kg，超过部分向上取整按续重计费。系统比较可用方式。合并发货通常能减少重复首重费，但最终要比较重量和长度。铝板、洞洞板、相框及铝框门按现有报价规则包邮。')
+        answers.append('运费按收货地区、计费重量和运输方式计算。普通快递和德邦快递：首重1kg，超过部分向上取整按续重计费；型材长度超过1500mm加20元加长费。安能：首重15kg，超过部分向上取整按续重计费。系统会比较普通、德邦、顺丰、安能等可用方式取最低。合并发货通常能减少重复首重费，但最终要比较重量和长度。铝板、洞洞板、相框及铝框门按现有报价规则包邮。')
         _, example = quote_single({'model':'2020','color':'natural','section':'natural','tapping':'none','length':1000,'quantity':1,'province':'上海'}, 'standard')
         if example:
             answers.append(f'按现有报价模块，2020银白色1米1根、无加工发上海：预计重量{example["weight_kg"]}kg，运费¥{example["shipping_fee"]}。')
         rate = CATALOG['shipping']['standard'].get('上海')
         if rate:
-            answers.append(f'例如发上海，普通快递首重¥{rate["first"]}，续重¥{rate["next"]}/kg；1米型材不触发加长费。具体重量由型号、米数和数量计算。')
+            answers.append(f'例如发上海，德邦快递首重¥{rate["first"]}，续重¥{rate["next"]}/kg；普通快递更便宜（首重约为德邦的0.7倍）。1米型材不触发加长费。具体重量由型号、米数和数量计算。')
     if re.search(r'柜|架子|小推车|手推车|设计|wardrobe|cabinet|trolley', text, re.I) and not re.search(r'洞洞板|铝板',text):
         defaults = {'wheels': bool(re.search(r'推车|trolley',text,re.I))}
         for field, word in [('length','长'),('width','宽'),('height','高')]:

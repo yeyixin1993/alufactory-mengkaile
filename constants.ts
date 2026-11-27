@@ -1233,6 +1233,46 @@ export const SHIPPING_RATES: Record<string, { first: number; next: number }> = {
   浙江: { first: 12, next: 5 },
 };
 
+// 普通快递（新增）: 首重1kg, 续重每kg, 与德邦同逻辑
+// 首重 = 德邦首重 × 0.7；新疆/西藏整条照搬德邦不调整；
+// 次重：山东(2)不变、5元→4元、6元不变、海南6→8、新疆8/西藏12不变
+export const SHIPPING_RATES_EXPRESS: Record<
+  string,
+  { first: number; next: number }
+> = {
+  西藏: { first: 24, next: 12 },
+  新疆: { first: 20, next: 8 },
+  内蒙: { first: 11.2, next: 6 },
+  黑龙江: { first: 10.5, next: 6 },
+  吉林: { first: 10.5, next: 6 },
+  甘肃: { first: 11.9, next: 6 },
+  宁夏: { first: 11.2, next: 6 },
+  青海: { first: 11.9, next: 6 },
+  重庆: { first: 10.5, next: 6 },
+  广西: { first: 10.5, next: 6 },
+  贵州: { first: 10.5, next: 6 },
+  海南: { first: 10.5, next: 8 },
+  辽宁: { first: 10.5, next: 6 },
+  四川: { first: 10.5, next: 6 },
+  云南: { first: 10.5, next: 6 },
+  福建: { first: 8.4, next: 6 },
+  广东: { first: 8.4, next: 6 },
+  山东: { first: 8.4, next: 2 },
+  山西: { first: 10.5, next: 4 },
+  陕西: { first: 10.5, next: 4 },
+  北京: { first: 8.4, next: 4 },
+  河北: { first: 8.4, next: 4 },
+  河南: { first: 8.4, next: 4 },
+  湖北: { first: 8.4, next: 4 },
+  湖南: { first: 8.4, next: 4 },
+  江西: { first: 8.4, next: 4 },
+  天津: { first: 8.4, next: 4 },
+  安徽: { first: 8.4, next: 4 },
+  江苏: { first: 8.4, next: 4 },
+  上海: { first: 8.4, next: 4 },
+  浙江: { first: 8.4, next: 4 },
+};
+
 // 顺丰快递: 首重1kg, 续重每kg
 export const SHIPPING_RATES_SF: Record<
   string,
@@ -1309,13 +1349,19 @@ export const SHIPPING_RATES_AN: Record<
   浙江: { first: 33, next: 1 },
 };
 
-export type ShippingMethod = "standard" | "sf" | "anneng" | "sf_collect";
+export type ShippingMethod =
+  | "express"
+  | "standard"
+  | "sf"
+  | "anneng"
+  | "sf_collect";
 
 export const SHIPPING_METHOD_NAMES: Record<
   ShippingMethod,
   Record<Language, string>
 > = {
-  standard: { en: "Standard Express", cn: "普通快递", jp: "通常配送" },
+  express: { en: "Standard Express", cn: "普通快递", jp: "通常配送" },
+  standard: { en: "Deppon Express", cn: "德邦快递", jp: "德邦速配" },
   sf: { en: "SF Express", cn: "顺丰快递", jp: "SF Express" },
   anneng: { en: "ANE Logistics", cn: "安能物流", jp: "ANE物流" },
   sf_collect: { en: "Freight Collect", cn: "到付", jp: "着払い" },

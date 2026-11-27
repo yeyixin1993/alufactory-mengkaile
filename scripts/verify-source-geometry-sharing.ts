@@ -260,6 +260,6 @@ console.log(`  体积: ${(inlineBytes / 1e6).toFixed(1)} MB → ${(sharedBytes /
   + `（省 ${(savedRatio * 100).toFixed(1)}%）`);
 console.log(`  几何: ${shared.uniqueCount} 份唯一记录承载 ${shared.placedCount} 个放置`
   + `（省掉 ${shared.placedCount - shared.uniqueCount} 份重复三角剖分）`);
-console.log(`  零件小计: ¥${totalOf(baseline)}（升级诺贝轮子；层间紧固件 ¥32 另计 ⇒ 落地 ¥952）`);
+console.log(`  零件小计: ¥${totalOf(baseline)}（升级诺贝轮子；层间紧固件 ¥32 另计 ⇒ 落地 ¥909.6）`);
 console.log(`  设计器保存: ${(inlineDocumentBytes / 1e6).toFixed(1)} MB → ${(sharedDocumentBytes / 1e6).toFixed(1)} MB`);
 console.log('  不可还原的文档（缺失/悬空/被篡改/无人引用）全部被拒绝。');

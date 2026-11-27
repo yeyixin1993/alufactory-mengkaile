@@ -14,6 +14,7 @@ import {
   PROFILE_WEIGHTS,
   SHIPPING_RATES,
   SHIPPING_RATES_AN,
+  SHIPPING_RATES_EXPRESS,
   SHIPPING_RATES_SF,
 } from '../constants';
 import { MARINE_BOARD_WEIGHT_PER_SQM } from './quickQuoteCatalog';
@@ -24,7 +25,7 @@ import type { DIYSceneItem } from './stoolDesignerEngine';
 export const DESIGNER_OVERLENGTH_THRESHOLD_MM = 1500;
 export const DESIGNER_OVERLENGTH_FEE = 20;
 
-export type DesignerShippingMethod = 'standard' | 'sf' | 'anneng';
+export type DesignerShippingMethod = 'express' | 'standard' | 'sf' | 'anneng';
 
 export interface DesignerShippingEstimate {
   province: string;
@@ -118,8 +119,8 @@ export const estimateDesignerShipping = (
       totalWeightKg,
       billedWeightKg: 0,
       hasOverlength,
-      fees: { standard: 0, sf: 0, anneng: 0 },
-      cheapest: 'standard',
+      fees: { express: 0, standard: 0, sf: 0, anneng: 0 },
+      cheapest: 'express',
       fee: 0,
       landed: Number(subtotalCny.toFixed(1)),
     };
@@ -129,11 +130,13 @@ export const estimateDesignerShipping = (
   // 到付 is not offered as a preview: the customer has not chosen to pay on
   // delivery yet, and quoting ¥0 would understate what they will be charged.
   const overlength = hasOverlength ? DESIGNER_OVERLENGTH_FEE : 0;
+  const expressRate = SHIPPING_RATES_EXPRESS[province];
   const standardRate = SHIPPING_RATES[province];
   const sfRate = SHIPPING_RATES_SF[province];
   const anRate = SHIPPING_RATES_AN[province];
 
   const fees: Record<DesignerShippingMethod, number> = {
+    express: expressRate.first + (billedWeightKg - 1) * expressRate.next + overlength,
     standard: standardRate.first + (billedWeightKg - 1) * standardRate.next + overlength,
     sf: sfRate.first + (billedWeightKg - 1) * sfRate.next + overlength,
     anneng: totalWeightKg <= 15
@@ -141,9 +144,9 @@ export const estimateDesignerShipping = (
       : anRate.first + Math.ceil(totalWeightKg - 15) * anRate.next,
   };
 
-  const cheapest: DesignerShippingMethod = (['standard', 'sf', 'anneng'] as const).reduce(
+  const cheapest: DesignerShippingMethod = (['express', 'standard', 'sf', 'anneng'] as const).reduce(
     (best, method) => (fees[method] < fees[best] ? method : best),
-    'standard' as DesignerShippingMethod,
+    'express' as DesignerShippingMethod,
   );
 
   return {

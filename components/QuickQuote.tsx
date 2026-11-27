@@ -14,6 +14,7 @@ import {
   SHIPPING_METHOD_NAMES,
   SHIPPING_RATES,
   SHIPPING_RATES_AN,
+  SHIPPING_RATES_EXPRESS,
   SHIPPING_RATES_SF,
   TRANSLATIONS,
 } from '../constants';
@@ -159,12 +160,14 @@ const calcShippingOptionsByProvince = (
 ): ShippingOption[] => {
   const overlengthFee = hasOverlength ? 20 : 0;
 
+  const expressRate = SHIPPING_RATES_EXPRESS[province] || { first: 8.4, next: 4 };
   const standardRate = SHIPPING_RATES[province] || { first: 12, next: 5 };
   const sfRate = SHIPPING_RATES_SF[province] || { first: 18, next: 5 };
   const annengRate = SHIPPING_RATES_AN[province] || { first: 50, next: 3 };
 
   const roundedWeight = Math.max(1, Math.ceil(totalWeightKg));
 
+  const express = round1(expressRate.first + (roundedWeight - 1) * expressRate.next + overlengthFee);
   const standard = round1(standardRate.first + (roundedWeight - 1) * standardRate.next + overlengthFee);
   const sf = round1(sfRate.first + (roundedWeight - 1) * sfRate.next + overlengthFee);
 
@@ -174,6 +177,14 @@ const calcShippingOptionsByProvince = (
       : round1(annengRate.first + Math.ceil(totalWeightKg - 15) * annengRate.next);
 
   return [
+    {
+      method: 'express',
+      fee: express,
+      firstWeightKg: 1,
+      firstFee: expressRate.first,
+      nextFee: expressRate.next,
+      overlengthFee,
+    },
     {
       method: 'standard',
       fee: standard,
@@ -401,7 +412,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
     };
   }, [accessoryWeightKg, marineBoardWeightKg, profileRows, profileSummary.totalWeightKg, selectedProvince, shippingSelection]);
 
-  const shippingMethods: QuickQuoteShippingMethod[] = ['standard', 'sf', 'anneng'];
+  const shippingMethods: QuickQuoteShippingMethod[] = ['express', 'standard', 'sf', 'anneng'];
   const cheapestShippingOption = shippingSummary.options.find(
     (option) => option.method === shippingSummary.cheapestMethod
   );

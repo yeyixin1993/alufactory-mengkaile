@@ -9,7 +9,7 @@ import {
   DESIGNER_SHIPPING_PROVINCES,
   estimateDesignerShipping,
 } from '../utils/designerLandedEstimate';
-import { SHIPPING_RATES, SHIPPING_RATES_AN, SHIPPING_RATES_SF } from '../constants';
+import { SHIPPING_RATES, SHIPPING_RATES_AN, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF } from '../constants';
 import {
   classifyImportedComponent,
 } from '../utils/designerComponentPricing';
@@ -21,7 +21,7 @@ import {
  * total; the cart only has that number once a real address exists. This check
  * ties the two together: the preview runs on the *cart's* weight tables,
  * per-province tiers, overlength rule and cheapest-courier choice, so the
- * 凳子 reference design — whose ¥952 landed total to 浙江 is already frozen by
+ * 凳子 reference design — whose ¥909.6 landed total to 浙江 is already frozen by
  * `npm run test:stool-landed-total` — must land on the same figure here.
  */
 
@@ -54,6 +54,11 @@ const shanghai = estimateDesignerShipping(tinyDesign, 100, '上海')!;
 assert.ok(shanghai, '上海 must produce a preview');
 assert.equal(shanghai.billedWeightKg, 2, '1.2kg of profile bills as 2kg');
 assert.equal(
+  shanghai.fees.express,
+  SHIPPING_RATES_EXPRESS['上海'].first + (2 - 1) * SHIPPING_RATES_EXPRESS['上海'].next,
+  'express tier must match the cart rate table',
+);
+assert.equal(
   shanghai.fees.standard,
   SHIPPING_RATES['上海'].first + (2 - 1) * SHIPPING_RATES['上海'].next,
   'standard tier must match the cart rate table',
@@ -66,7 +71,7 @@ assert.equal(
 assert.equal(shanghai.fees.anneng, SHIPPING_RATES_AN['上海'].first, 'under 15kg 安能 is its first-weight price');
 assert.equal(
   shanghai.fee,
-  Math.min(shanghai.fees.standard, shanghai.fees.sf, shanghai.fees.anneng),
+  Math.min(shanghai.fees.express, shanghai.fees.standard, shanghai.fees.sf, shanghai.fees.anneng),
   'the preview must quote the cheapest courier, like the cart default',
 );
 assert.equal(shanghai.landed, Number((100 + shanghai.fee).toFixed(1)), 'landed = subtotal + cheapest freight');
@@ -114,7 +119,7 @@ const smallAccessory = estimateDesignerShipping([{ kind: 'connector' as const, q
 assert.equal(smallAccessory.accessoryWeightKg, 1, 'a small accessory order bills 1kg');
 assert.equal(smallAccessory.billedWeightKg, 1, 'the 1kg allowance is what gets billed');
 
-// 7. The frozen 凳子 reference: the preview must land on the cart's ¥952.
+// 7. The frozen 凳子 reference: the preview must land on the cart's ¥909.6.
 const fixturePath = path.resolve('scripts/fixtures/stool-import-20260930.json.gz');
 const source = JSON.parse(gunzipSync(readFileSync(fixturePath)).toString('utf8')) as unknown as {
   items: Array<Record<string, unknown>>;
@@ -139,8 +144,8 @@ assert.equal(stoolToZhejiang.billedWeightKg, 11, '凳子 reference bills 11kg');
 assert.equal(stoolToZhejiang.fee, 33, '凳子 reference to 浙江 ships 安能 ¥33');
 assert.equal(
   stoolToZhejiang.landed,
-  952,
-  `凳子 preview to 浙江 must land on the frozen ¥952, got ¥${stoolToZhejiang.landed}`,
+  909.6,
+  `凳子 preview to 浙江 must land on the frozen ¥909.6, got ¥${stoolToZhejiang.landed}`,
 );
 
 // 8. The same design costs more the further it travels — the whole point of
@@ -153,7 +158,7 @@ assert.ok(
 
 console.log(`省份列表 ${DESIGNER_SHIPPING_PROVINCES.length} 个（源自运费表，非手写）`);
 console.log(`  凳子参考 发浙江: 计费 ${stoolToZhejiang.billedWeightKg}kg · `
-  + `普通 ¥${stoolToZhejiang.fees.standard} / 顺丰 ¥${stoolToZhejiang.fees.sf} / 安能 ¥${stoolToZhejiang.fees.anneng}`
+  + `普通 ¥${stoolToZhejiang.fees.express} / 德邦 ¥${stoolToZhejiang.fees.standard} / 顺丰 ¥${stoolToZhejiang.fees.sf} / 安能 ¥${stoolToZhejiang.fees.anneng}`
   + ` → ${stoolToZhejiang.cheapest} ¥${stoolToZhejiang.fee} · 到手 ¥${stoolToZhejiang.landed}`);
 console.log(`  凳子参考 发新疆: 到手 ¥${stoolToXinjiang.landed}（${stoolToXinjiang.cheapest} ¥${stoolToXinjiang.fee}）`);
 console.log('Designer freight preview checks passed.');

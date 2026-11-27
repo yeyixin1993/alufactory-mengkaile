@@ -3,7 +3,7 @@ import { withIncludedAccessoryPacking } from '../utils/accessoryKit';
 
 import React from 'react';
 import { CartItem, User, ProductType, ProfileConfig, Language, ProfileSide, Address } from '../types';
-import { TRANSLATIONS, PROFILE_COLORS, getMarineBoardOrderColorName, getProfileColorPhotoSrc, SHIPPING_RATES, SHIPPING_RATES_SF, SHIPPING_RATES_AN, PROFILE_WEIGHTS, SHIPPING_METHOD_NAMES } from '../constants';
+import { TRANSLATIONS, PROFILE_COLORS, getMarineBoardOrderColorName, getProfileColorPhotoSrc, SHIPPING_RATES, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, SHIPPING_RATES_AN, PROFILE_WEIGHTS, SHIPPING_METHOD_NAMES } from '../constants';
 import type { ShippingMethod } from '../constants';
 import ProfileVisualizer from './ProfileVisualizer';
 import { describeHolePassage, getHolePhysicalGrooveIndex } from '../utils/profileMachining';
@@ -434,15 +434,19 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
     return false;
   });
 
-  const calcForMethod = (method: 'standard' | 'sf' | 'anneng' | 'sf_collect', province: string, weightKg: number) => {
+  const calcForMethod = (method: 'express' | 'standard' | 'sf' | 'anneng' | 'sf_collect', province: string, weightKg: number) => {
     if (method === 'sf_collect') return 0;
     if (weightKg <= 0) return 0;
-    const olFee = (method === 'standard' || method === 'sf') && hasOverlength ? 20 : 0;
+    const olFee = (method === 'express' || method === 'standard' || method === 'sf') && hasOverlength ? 20 : 0;
     if (method === 'anneng') {
       const rate = SHIPPING_RATES_AN[province] || { first: 50, next: 3 };
       return weightKg <= 15 ? rate.first : rate.first + Math.ceil(weightKg - 15) * rate.next;
     } else if (method === 'sf') {
       const rate = SHIPPING_RATES_SF[province] || { first: 18, next: 5 };
+      const rw = Math.max(1, Math.ceil(weightKg));
+      return rate.first + (rw - 1) * rate.next + olFee;
+    } else if (method === 'express') {
+      const rate = SHIPPING_RATES_EXPRESS[province] || { first: 8.4, next: 4 };
       const rw = Math.max(1, Math.ceil(weightKg));
       return rate.first + (rw - 1) * rate.next + olFee;
     } else {
@@ -459,10 +463,12 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
   } else if (activeAddress) {
     const totalWeightKg = calculateTotalWeight();
     const province = activeAddress.province;
+    const expFee = calcForMethod('express', province, totalWeightKg);
     const stdFee = calcForMethod('standard', province, totalWeightKg);
     const sfFee = calcForMethod('sf', province, totalWeightKg);
     const anFee = calcForMethod('anneng', province, totalWeightKg);
-    if (stdFee <= sfFee && stdFee <= anFee) { shippingFee = stdFee; shippingLabel = SHIPPING_METHOD_NAMES.standard[language]; }
+    if (expFee <= stdFee && expFee <= sfFee && expFee <= anFee) { shippingFee = expFee; shippingLabel = SHIPPING_METHOD_NAMES.express[language]; }
+    else if (stdFee <= sfFee && stdFee <= anFee) { shippingFee = stdFee; shippingLabel = SHIPPING_METHOD_NAMES.standard[language]; }
     else if (sfFee <= anFee) { shippingFee = sfFee; shippingLabel = SHIPPING_METHOD_NAMES.sf[language]; }
     else { shippingFee = anFee; shippingLabel = SHIPPING_METHOD_NAMES.anneng[language]; }
   }

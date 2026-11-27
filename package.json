@@ -48,7 +48,7 @@
     "dev:deepseek": "node scripts/dev-deepseek.mjs",
     "test:designer-accessory-link": "vite build --ssr scripts/verify-designer-accessory-link.ts --outDir .verify-designer-accessory-link-dist --emptyOutDir && node .verify-designer-accessory-link-dist/verify-designer-accessory-link.js",
     "test:source-geometry-sharing": "vite build --ssr scripts/verify-source-geometry-sharing.ts --outDir .verify-source-geometry-sharing-dist --emptyOutDir && node .verify-source-geometry-sharing-dist/verify-source-geometry-sharing.js",
-    "export:stool-952": "vite build --ssr scripts/export-stool-design.ts --outDir .verify-export-stool-dist --emptyOutDir && node .verify-export-stool-dist/export-stool-design.js",
+    "export:stool-909": "vite build --ssr scripts/export-stool-design.ts --outDir .verify-export-stool-dist --emptyOutDir && node .verify-export-stool-dist/export-stool-design.js",
     "test:designer-release-gate": "vite build --target esnext --ssr scripts/verify-designer-release-gate.ts --outDir .verify-release-gate-dist --emptyOutDir && node .verify-release-gate-dist/verify-designer-release-gate.js",
     "test:designer-shipping-estimate": "vite build --ssr scripts/verify-designer-shipping-estimate.ts --outDir .verify-designer-shipping-estimate-dist --emptyOutDir && node .verify-designer-shipping-estimate-dist/verify-designer-shipping-estimate.js",
     "test:designer-library-images": "vite build --ssr scripts/verify-designer-library-images.ts --outDir .verify-designer-library-images-dist --emptyOutDir && node .verify-designer-library-images-dist/verify-designer-library-images.js",
