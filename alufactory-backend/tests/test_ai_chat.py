@@ -147,8 +147,8 @@ class AIChatTest(unittest.TestCase):
         self.assertIsNone(result); self.assertIn('哪个省',reply)
         reply, result=quote_profile(SPEC,'vip')
         self.assertIsNotNone(result)
-        self.assertEqual(result['unit_price'],25)
-        self.assertEqual(result['subtotal'],50)
+        self.assertEqual(result['unit_price'],20.4)  # 17.4/m colored VIP + 3 tapping
+        self.assertEqual(result['subtotal'],40.8)
         self.assertGreater(result['shipping_fee'],0)
         self.assertIsNone(quote_profile({**SPEC,'length':3001},'vip')[1])
         self.assertIsNotNone(quote_profile({**SPEC,'unsupported':True},'vip')[1])

@@ -2181,7 +2181,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
           </div>
           <div className="text-right">
             <div className="text-slate-500 text-sm">{language === 'cn' ? '应付金额' : 'Amount'}</div>
-            <div className="text-3xl font-black text-blue-600">{getCurrency(language)}{amount.toFixed(1)}</div>
+            <div className="text-3xl font-black text-blue-600">{getCurrency(language)}{amount.toFixed(2)}</div>
             <div className={`mt-2 inline-block text-xs font-black px-3 py-1 rounded-full ${isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
               {isPaid ? (language === 'cn' ? '已付款' : language === 'jp' ? '支払い済み' : 'Paid') : (language === 'cn' ? '待支付' : language === 'jp' ? '未払い' : 'Pending Payment')}
             </div>

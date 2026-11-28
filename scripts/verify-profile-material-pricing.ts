@@ -64,5 +64,16 @@ for (const language of ['cn', 'en', 'jp'] as const) {
   assert(!catalog.includes('/images/profile_2020.png'), 'price table has no section drawings');
   assert(catalog.includes('0.431'), 'pricing weight included in catalog');
   assert(!catalog.includes('id="catalog-marine-furniture"'), 'marine furniture catalog section hidden');
+  const profilePage = catalog.match(/<section[^>]*id="catalog-profiles"[\s\S]*?<\/section>/)?.[0] || '';
+  assert.equal((profilePage.match(/<tr>/g) || []).length, PROFILE_VARIANTS.length + 1, 'one profile table with every catalog model and one header row');
+  assert(!profilePage.includes('23000'), 'catalog describes aluminum adjustments without exposing the benchmark');
+  if (language === 'cn') {
+    assert(profilePage.includes('<th>型号</th><th>喷砂氧化银白</th><th>彩色截面本色</th><th>彩色截面同色</th><th>壁厚 mm</th><th>米重 kg/m</th>'));
+    assert(profilePage.includes('价格根据铝价调整'));
+  }
+  const memberCatalog = renderToStaticMarkup(createElement(PrintableCatalog, { language, user: { id: 'catalog-test', membershipLevel: 'vip_plus' } as any }));
+  assert(memberCatalog.includes('id="catalog-vip-plus"'), 'VIP+ entitlement page remains');
+  assert(!memberCatalog.includes('id="catalog-marine-vip"'), 'marine furniture VIP+ page is hidden');
+  assert(!memberCatalog.includes('每米减 ¥4'), 'membership prices no longer claim a fixed discount');
 }
 console.log('PASS: aluminum rounding, workbook rates, updates/failure retention, all model/tier quote-designer parity, shipping independence and catalog exports.');

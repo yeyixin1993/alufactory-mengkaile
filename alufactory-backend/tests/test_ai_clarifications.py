@@ -71,4 +71,4 @@ class ClarificationTest(unittest.TestCase):
               'holes':[{'side':'A','positionMm':None,'type':'through'}]}
         _,q=quote_profile(spec,'standard')
         self.assertEqual(q['spec']['through_hole_count'],1)
-        self.assertEqual(q['subtotal'],44)
+        self.assertEqual(q['subtotal'],37.8)  # (14.9/m + 3 tapping + 1 through hole) × 2

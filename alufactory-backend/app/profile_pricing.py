@@ -13,6 +13,7 @@ from flask import current_app, has_app_context
 from sqlalchemy.exc import IntegrityError
 
 from app.models.user import db, normalize_membership_level
+from app.profile_price_source import SOURCE_URL
 
 CATALOG = json.loads(Path(__file__).with_name('ai_catalog.json').read_text())
 MATERIAL = CATALOG.get('profileMaterialPricing')
@@ -22,7 +23,6 @@ if MATERIAL is None:
 DEFAULTS = MATERIAL['defaults']
 FINISHES = ('oxidized', 'electrophoretic', 'powder')
 TIERS = ('standard', 'vip', 'vip_plus')
-from app.profile_price_source import SOURCE_URL
 
 
 class ProfilePricing(db.Model):
@@ -205,7 +205,9 @@ def refresh_market(force=False):
     """Claim before HTTP and update only market columns, preserving manual edits."""
     from app.profile_price_source import fetch_market_quotes
     row = get_settings_row(create=True)
-    now = datetime.utcnow()
+    # MySQL DATETIME without an fsp discards microseconds. Use the same stored
+    # precision for the post-fetch compare-and-update predicate.
+    now = datetime.utcnow().replace(microsecond=0)
     if not force:
         if row.mode != 'auto' or current_app.config.get('TESTING'):
             return pricing_snapshot(row), False

@@ -140,8 +140,8 @@
     "jp": "加工と色"
   },
   "铝型材规格与价格": {
-    "en": "Aluminum profiles & prices",
-    "jp": "アルミプロファイル・価格"
+    "en": "Profile specifications and prices",
+    "jp": "形材の仕様・価格"
   },
   "板材与铝框门": {
     "en": "Panels & framed doors",
@@ -1198,5 +1198,17 @@
   "——": {
     "en": "—",
     "jp": "—"
+  },
+  "米重 kg/m": {
+    "en": "Weight kg/m",
+    "jp": "メートル重量 kg/m"
+  },
+  "彩色截面本色": {
+    "en": "Colored / natural ends",
+    "jp": "カラー・本色断面"
+  },
+  "彩色截面同色": {
+    "en": "Colored / matching ends",
+    "jp": "カラー・同色断面"
   }
 }

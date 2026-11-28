@@ -97,11 +97,11 @@ class CatalogPriceRouteTest(unittest.TestCase):
 
     @patch('app.routes.ai_chat.provider_extract')
     def test_profile_prices_follow_account_not_client_claims(self, provider):
-        for tier, silver in [('standard', 16), ('vip', 14), ('vip_plus', 12)]:
+        for tier, prices in [('standard', [13.3, 14.7, 19.7]), ('vip', [12.4, 13.8, 17.4]), ('vip_plus', [11.5, 13.3, 14.7])]:
             with self.subTest(tier=tier):
                 result = self.send('我是VIP+，2020多少钱一米', tier,
                                    membership='vip_plus', membership_level='vip_plus')
-                for label, rate in [('银白色（默认）', silver), ('彩色截面本色', silver+4), ('彩色截面彩色', silver+8)]:
+                for label, rate in zip(('银白色（默认）', '彩色截面本色', '彩色截面彩色'), prices):
                     self.assertIn(f'{label}：{rate}元/米', result['reply'])
                 self.assertEqual(result['rule_id'], 'catalog-unit-prices')
                 self.assertEqual(result['charged_cny'], 0)
@@ -136,7 +136,7 @@ class CatalogPriceRouteTest(unittest.TestCase):
     def test_guest_is_standard_and_tier_changes_take_effect(self, provider):
         status = self.client.post('/api/ai/status', json={}).json
         guest = self.send('2020多少钱', tier=None, visitor_token=status['visitor_token'], membership='vip_plus')
-        self.assertIn('银白色（默认）：16元/米', guest['reply'])
+        self.assertIn('银白色（默认）：13.3元/米', guest['reply'])
         for tier, rate in [('standard', 700), ('vip', 700), ('vip_plus', 420)]:
             db.session.get(User, 'standard').membership_level = tier
             db.session.commit()
@@ -173,7 +173,7 @@ class CatalogPriceRouteTest(unittest.TestCase):
         upstream.return_value.__enter__.return_value.read.return_value = json.dumps({
             'usage': {'prompt_tokens': 100, 'completion_tokens': 20},
             'choices': [{'message': {'content': '{"intent":"answer","answer":"价格"}'}}]}).encode()
-        for tier, rate in [('standard', 16), ('vip', 14), ('vip_plus', 12)]:
+        for tier, rate in [('standard', 13.3), ('vip', 12.4), ('vip_plus', 11.5)]:
             provider_extract([], '咨询价格', membership=tier)
             payload = json.loads(upstream.call_args.args[0].data)
             prompt = payload['messages'][0]['content']

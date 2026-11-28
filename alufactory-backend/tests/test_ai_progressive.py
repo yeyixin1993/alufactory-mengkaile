@@ -10,9 +10,9 @@ class ProgressiveTest(unittest.TestCase):
         for accessories in ('none','self_purchase','later'):
             spec={**self.row(),'accessories':accessories,'clarifications':[{'stage':'shipping','field':'province','question':'发哪个省？'}]}
             _,q=quote_profile(spec,'standard')
-            self.assertEqual(q['subtotal'],32)
+            self.assertEqual(q['subtotal'],26.6)
             self.assertIsNone(q['shipping_fee'])
-            self.assertEqual(q['total'],32)
+            self.assertEqual(q['total'],26.6)
             self.assertTrue(build_review(spec,q)['ready'])
 
     def test_partial_rows_keep_source_mapping_and_cannot_silently_order(self):
@@ -30,13 +30,13 @@ class ProgressiveTest(unittest.TestCase):
         miter={'left':{'enabled':True,'side':'BD','direction':'down'},'right':{'enabled':False}}
         spec={**self.row(miter_cut=miter),'accessories':'later'}
         _,q=quote_profile(spec,'standard')
-        self.assertEqual(q['subtotal'],34)
+        self.assertEqual(q['subtotal'],28.6)
         review=build_review(spec,q)
         self.assertTrue(review['ready'])
         self.assertEqual(review['items'][0]['miter_cut']['left'],miter['left'])
         del miter['left']['direction']
         _,q=quote_profile(spec,'standard')
-        self.assertEqual(q['subtotal'],34)
+        self.assertEqual(q['subtotal'],28.6)
         review=build_review(spec,q)
         self.assertFalse(review['ready'])
         self.assertEqual(len(review['items']),1)
@@ -50,7 +50,7 @@ class ProgressiveTest(unittest.TestCase):
     def test_unknown_tapping_cannot_become_no_tapping_order(self):
         spec={**self.row(),'tapping':None,'accessories':'self_purchase'}
         _,q=quote_profile(spec,'standard')
-        self.assertEqual(q['subtotal'],32)
+        self.assertEqual(q['subtotal'],26.6)
         self.assertFalse(build_review(spec,q)['ready'])
 
     def test_checkbox_acknowledges_configuration_but_never_invents_holes(self):

@@ -56,7 +56,7 @@ class VisionTest(fixtures.unittest.TestCase):
         from pathlib import Path
         spec = json.loads(Path(__file__).with_name('ai_multi_fixture.json').read_text())
         provider.return_value = (json.dumps(spec), 100000, {})
-        for user, expected, level in [(None, 1065.1, 'standard'), ('standard', 1065.1, 'standard'), ('vip', 953.0, 'vip')]:
+        for user, expected, level in [(None, 891.5, 'standard'), ('standard', 891.5, 'standard'), ('vip', 819.9, 'vip')]:
             response = self.client.post('/api/ai/chat', headers=self.headers(user) if user else {}, json={
                 'message': '按清单报价，发天津', 'request_id': str(uuid.uuid4()),
                 'membership': 'vip_plus', 'membership_level': 'vip_plus'})

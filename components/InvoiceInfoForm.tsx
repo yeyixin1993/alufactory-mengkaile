@@ -20,7 +20,7 @@ export default function InvoiceInfoForm({ user, language, onSaved }: { user: Use
   }}>
     <h3 className="text-xl font-black text-slate-800">{text.heading}</h3>
     {(['title', 'tax_number', 'email'] as const).map(field => <label key={field} className="block text-sm font-bold text-slate-600">
-      {text[field]}<input aria-label={text[field]} type={field === 'email' ? 'email' : 'text'} maxLength={field === 'title' ? 200 : field === 'email' ? 254 : 100} value={draft[field]} onChange={e => setDraft({ ...draft, [field]: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-xl px-3 py-2 font-normal text-slate-800" />
+      {text[field]}<input aria-label={text[field]} type={field === 'email' ? 'email' : 'text'} maxLength={field === 'title' ? 200 : field === 'email' ? 254 : 80} value={draft[field]} onChange={e => setDraft({ ...draft, [field]: e.target.value })} className="mt-1 w-full border border-slate-200 rounded-xl px-3 py-2 font-normal text-slate-800" />
     </label>)}
     <p className="text-xs text-slate-500">{text.hint}</p>
     <button disabled={busy} className="bg-slate-900 text-white rounded-xl px-4 py-2 font-bold text-sm disabled:opacity-50">{busy ? '…' : text.save}</button>

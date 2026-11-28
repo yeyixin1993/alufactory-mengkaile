@@ -125,6 +125,7 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     id: '1',
     code: 1,
     name: { en: 'No.1 External Corner Bracket (with screws)', cn: '1号 外置角码（含螺丝）', jp: '1番コーナーブラケット+ねじ' },
+    note: '含螺丝螺母：2020 配 M5×10，3030 配 M6×14（各 2 颗螺丝 + 2 颗 T 型螺母）',
     prices: {
       '2020': { natural: 1, colored: 3, naturalBulk: 0.9, coloredBulk: 2.5 },
       '3030': { natural: 2, colored: 4, naturalBulk: 1.5, coloredBulk: 3.1 },
@@ -144,12 +145,14 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     id: '3',
     code: 3,
     name: { en: 'No.3 Aluminum Angle', cn: '3号 角铝', jp: '3番コーナーブラケット' },
+    note: '含螺丝螺母：1515 配 M4×8，2020 配 M5×10，3030 配 M6×14（各 2 颗螺丝 + 2 颗 T 型螺母）',
     prices: NO3_AND_NO7_PRICES,
   },
   {
     id: '5',
     code: 5,
     name: { en: 'No.5 Inner Slot Connector (hidden bracket, with set screw)', cn: '5号 内置角槽连接件（隐藏角码 · 含顶丝）', jp: '5番コーナーブラケット+止めねじ' },
+    note: '含顶丝：2020 配 M5×6，3030 配 M6×8',
     prices: {
       '2020': { natural: 1, colored: 3, naturalBulk: 0.9, coloredBulk: 2.5 },
       '3030': { natural: 1.5, colored: 3.5, naturalBulk: 1.3, coloredBulk: 3.1 },

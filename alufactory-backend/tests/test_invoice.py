@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+import json
+import sqlite3
 from pathlib import Path
 import sys
 
@@ -10,6 +12,7 @@ from sqlalchemy import inspect, text
 from app import create_app
 from app.invoice import ensure_invoice_schema, invoice_amounts
 from app.models.user import db, Order, User
+from app.order_snapshot import fingerprint_order_json
 
 
 class InvoiceTest(unittest.TestCase):
@@ -72,6 +75,11 @@ class InvoiceTest(unittest.TestCase):
             order = db.session.get(Order, first['id'])
             self.assertEqual(order.order_json['invoice']['info'], saved)
             self.assertEqual(order.order_json['invoice']['fee'], 1.33)
+        with sqlite3.connect(Path(self.instance.name) / 'product_orders.db') as conn:
+            row = conn.execute('SELECT invoice_type, invoice_fee, invoice_info FROM product_order_entries '
+                               'WHERE source_order_id = ? AND is_total_order = 1', (first['id'],)).fetchone()
+            self.assertEqual(row[:2], ('ordinary', 1.33))
+            self.assertEqual(json.loads(row[2]), saved)
         self.assertEqual(self.create(invoice_type='vat')['invoice_info']['title'], '公司乙')
         self.assertEqual(self.create(invoice_type='ordinary', invoice_info={})['invoice_info']['title'], '')
         cleared = self.client.put(f'/api/users/{self.user_id}', headers=self.headers, json={'invoice_info': None})
@@ -113,6 +121,21 @@ class InvoiceTest(unittest.TestCase):
         self.assertEqual(self.client.put(f'/api/users/{self.user_id}', headers=headers,
                                         json={'invoice_info': {'title': 'bad'}}).status_code, 403)
         self.assertEqual(self.client.put(f'/api/users/{self.user_id}', json={'invoice_info': {}}).status_code, 401)
+
+    def test_admin_receives_invoice_details_and_legacy_fingerprints_stay_compatible(self):
+        first = self.create(invoice_type='vat', invoice_info={'title': '公司', 'tax_number': '9131', 'email': 'a@example.test'})
+        with self.app.app_context():
+            user = db.session.get(User, self.user_id)
+            user.is_admin = True
+            db.session.commit()
+        rows = self.client.get('/api/admin/orders', headers=self.headers).get_json()['orders']
+        row = next(row for row in rows if row['id'] == first['id'])
+        self.assertEqual(row['invoice_type'], 'vat')
+        self.assertEqual(row['invoice_fee'], 13.25)
+        self.assertEqual(row['invoice_info']['title'], '公司')
+        legacy = {'items': [], 'amounts': {'subtotal': 100, 'total': 100}}
+        explicit_none = {**legacy, 'invoice': {'type': 'none', 'rate': 0, 'fee': 0, 'info': None}}
+        self.assertEqual(fingerprint_order_json(legacy), fingerprint_order_json(explicit_none))
 
 
 class InvoiceMigrationTest(unittest.TestCase):

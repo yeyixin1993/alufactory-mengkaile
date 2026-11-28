@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>配件 · 螺丝螺母配对参考 | 萌开了家居</title>
+<style>
+:root{
+  --ink:#173d38; --accent:#cbdd6c; --muted:#53645f; --bg:#e8ece9;
+  --card:#ffffff; --line:#c9d4cb; --warn:#b29b36; --soft:#f2f5f0;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Arial,sans-serif;
+  color:var(--ink); background:var(--bg); font-size:16px; line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:inherit}
+
+/* ===== 顶栏 ===== */
+.toolbar{
+  position:sticky; top:0; z-index:50; background:var(--ink); color:#fff;
+  padding:14px max(20px,calc((100% - 1120px)/2));
+  display:flex; align-items:center; justify-content:space-between; gap:16px;
+}
+.toolbar .brand{display:flex; align-items:baseline; gap:14px; flex-wrap:wrap}
+.toolbar .brand h1{font-size:19px; margin:0; font-weight:800; letter-spacing:.01em}
+.toolbar .brand span{font-size:13px; color:#cfe0d4}
+.toolbar button{
+  border:0; background:var(--accent); color:var(--ink); border-radius:6px;
+  padding:10px 18px; font:inherit; font-weight:700; cursor:pointer; white-space:nowrap;
+}
+.toolbar button:hover{filter:brightness(1.04)}
+
+/* ===== 主体 ===== */
+.wrap{max-width:1120px; margin:0 auto; padding:28px 20px 72px}
+
+.lead{max-width:860px; margin:0 0 8px}
+.lead h2{font-size:30px; letter-spacing:-.02em; margin:0 0 10px; line-height:1.3}
+.lead p{color:var(--muted); margin:0 0 6px; font-size:15px}
+
+.callout{
+  background:#fff8e1; border:1px solid #e6d9a8; border-left:4px solid var(--warn);
+  border-radius:8px; padding:12px 16px; margin:16px 0 4px; font-size:14px; color:#6b5a1e;
+}
+.callout b{color:#4d3f0e}
+
+/* ===== 章节 ===== */
+.section{margin-top:44px}
+.section-head{display:flex; align-items:center; gap:12px; margin-bottom:6px}
+.section-head h3{font-size:24px; margin:0; letter-spacing:-.01em}
+.section-head .chip{
+  font-size:13px; font-weight:700; color:var(--ink); background:var(--accent);
+  border-radius:20px; padding:3px 12px;
+}
+.section-sub{color:var(--muted); font-size:14px; margin:0 0 18px}
+
+/* ===== 速查表 ===== */
+.quick-table{width:100%; border-collapse:collapse; background:var(--card); border-radius:10px; overflow:hidden; box-shadow:0 2px 12px #173d3810}
+.quick-table th{
+  background:var(--ink); color:#fff; text-align:left; padding:12px 16px;
+  font-size:14px; font-weight:700; letter-spacing:.02em;
+}
+.quick-table td{padding:11px 16px; border-top:1px solid var(--line); font-size:15px; vertical-align:top}
+.quick-table tbody tr:nth-child(even){background:var(--soft)}
+.quick-table .series{font-weight:800; color:var(--ink); white-space:nowrap}
+.quick-table .part{font-weight:700}
+.quick-table .fastener{color:var(--muted)}
+.quick-table .qty{font-weight:800; color:var(--ink); white-space:nowrap}
+.quick-table .tnut{color:#8a6d1a; font-weight:700}
+/* 螺丝列：醒目黄；螺母列与其他列同色 */
+.quick-table th.col-screw{color:var(--accent)}
+.quick-table td.screw-cell{font-weight:800; color:#8a6d1a}
+.quick-table th.col-nut{}
+.quick-table td.nut-cell{}
+/* ===== 卡片网格 ===== */
+.grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:20px}
+.card{
+  background:var(--card); border-radius:12px; overflow:hidden;
+  box-shadow:0 2px 14px #173d3810; display:flex; flex-direction:column;
+  border:1px solid #e2e8e2;
+}
+.card-head{background:var(--ink); color:#fff; padding:13px 18px; display:flex; align-items:center; gap:12px}
+.card-head .no{
+  background:var(--accent); color:var(--ink); border-radius:8px; min-width:46px; height:46px;
+  display:flex; align-items:center; justify-content:center; font-weight:800; font-size:18px;
+}
+.card-head .t{flex:1}
+.card-head .t b{font-size:17px; display:block; line-height:1.3}
+.card-head .t small{font-size:12px; color:#cfe0d4; display:block; margin-top:2px}
+.card-body{padding:16px 18px; display:flex; flex-direction:column; gap:14px}
+
+.photo{background:var(--soft); border-radius:8px; overflow:hidden; border:1px solid var(--line)}
+.photo img{width:100%; height:180px; object-fit:cover; display:block}
+.photo .cap{padding:7px 12px; font-size:12px; color:var(--muted); border-top:1px solid var(--line); background:#fafcf9}
+
+/* 数量提示条 */
+.qtybar{
+  display:flex; align-items:center; gap:10px; background:#173d38; color:#fff;
+  border-radius:8px; padding:10px 14px; font-size:15px;
+}
+.qtybar .big{font-size:22px; font-weight:800; color:var(--accent); line-height:1}
+.qtybar .lbl{flex:1; line-height:1.35}
+.qtybar .lbl small{display:block; font-size:12px; color:#cfe0d4; font-weight:400}
+
+.pair{background:#f4f8f1; border:1px solid #dbe6d6; border-radius:8px; padding:12px 14px}
+.pair .pair-title{
+  font-size:12px; font-weight:700; letter-spacing:.06em; color:#4a6a4f;
+  text-transform:uppercase; margin-bottom:8px; display:flex; align-items:center; gap:6px;
+}
+.pair .pair-title::before{content:""; width:7px; height:7px; border-radius:50%; background:var(--accent); display:inline-block}
+.pair .row{display:flex; align-items:center; gap:10px; padding:6px 0; border-top:1px dashed #d3dfd0}
+.pair .row:first-of-type{border-top:0}
+.pair .row img{
+  width:56px; height:56px; object-fit:cover; border-radius:6px; border:1px solid #cfdacb; background:#fff; flex:none;
+}
+.pair .row .meta{flex:1; min-width:0}
+.pair .row .meta b{font-size:15px; display:block; line-height:1.35}
+.pair .row .meta small{font-size:12px; color:var(--muted); display:block}
+/* 螺丝名称醒目黄（螺母名称与其他文字同色，不弱化） */
+.pair .row:has(.tag.screw) .meta b{color:#8a6d1a; font-weight:800}
+.pair .row:has(.tag.screw) .meta{background:linear-gradient(90deg,#fdf6e3,transparent); border-radius:4px; padding-left:4px}
+.pair .row .cnt{
+  font-size:13px; font-weight:800; color:var(--ink); background:var(--accent);
+  border-radius:16px; padding:3px 10px; white-space:nowrap; flex:none;
+}
+.pair .row .tag{
+  font-size:11px; font-weight:700; color:#fff; border-radius:5px; padding:3px 8px; white-space:nowrap; flex:none;
+}
+.tag.screw{background:#b29b36}
+.tag.nut{background:#3e6b5c}
+
+.desc{font-size:13.5px; color:var(--muted); margin:0}
+
+/* ===== 图例 ===== */
+.legend{display:flex; flex-wrap:wrap; gap:14px; margin:14px 0 0; font-size:13px; color:var(--muted)}
+.legend .li{display:flex; align-items:center; gap:7px}
+.legend .dot{width:12px; height:12px; border-radius:4px; display:inline-block}
+.dot.g{background:#b29b36}
+
+footer{
+  margin-top:56px; padding-top:20px; border-top:1px solid var(--line);
+  color:var(--muted); font-size:13px; text-align:center;
+}
+
+@media print{
+  .toolbar{display:none}
+  body{background:#fff}
+  .card,.quick-table{box-shadow:none; break-inside:avoid}
+  .wrap{padding:0}
+}
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="brand">
+    <h1>配件 · 螺丝螺母配对参考</h1>
+    <span>萌开了家居 · 铝型材配件快速对照</span>
+  </div>
+  <button onclick="window.print()">打印 / 另存 PDF</button>
+</div>
+
+<div class="wrap">
+
+  <div class="lead">
+    <h2>什么配件，配什么螺丝螺母 · 每件配几套</h2>
+    <p>不同型号的铝型材（1515 / 2020 / 3030）槽深不同，对应的角码、连接片、三通要用<strong>配套规格的螺丝螺母</strong>才能锁紧；同时<strong>每件配件要配几颗螺丝、几颗螺母</strong>也写在这里，照着买不差料、不多买。</p>
+  </div>
+
+  <div class="callout">
+    <b>两个关键规则：</b>① 螺丝粗细跟着型材槽深走——1515 用 M4、2020 用 M5（三通沉头用 M6）、3030 用 M6（三通沉头用 M8）；② <b>9号三通是攻丝盲孔，只配螺丝、不需要 T 型螺母</b>（角码和连接片才配螺母）。
+  </div>
+
+  <div class="legend">
+    <span class="li"><span class="dot g"></span> 螺丝（型号多，黄色重点看）</span>
+    <span class="li">T 型螺母全系列仅 M4 / M5 / M6 三种</span>
+    <span class="li">每件配发数量已标注</span>
+  </div>
+
+  <!-- ============ 速查总表 ============ -->
+  <div class="section">
+    <div class="section-head"><h3>配对速查表</h3><span class="chip">一图看懂</span></div>
+    <p class="section-sub">先按你手里的型材系列找对应行，再看配件、螺丝螺母规格与数量。</p>
+    <table class="quick-table">
+      <thead>
+        <tr><th>型材系列</th><th>配件</th><th class="col-screw">★ 配套螺丝</th><th class="col-nut">配套螺母</th><th>每件配发数量</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="series">1515</td><td class="part">3号 角铝</td><td class="screw-cell">M4×8 圆柱头内六角</td><td class="nut-cell">M4 T 型螺母</td><td class="qty">螺丝×2 + 螺母×2</td></tr>
+        <tr><td class="series">1515</td><td class="part">2号 挤压角码</td><td class="screw-cell">M4×12 圆柱头内六角</td><td class="nut-cell">M4 T 型螺母</td><td class="qty">螺丝×2 + 螺母×2</td></tr>
+        <tr><td class="series">1515</td><td class="part">7号 连接片（L / T 型）</td><td class="screw-cell">M4×6 圆柱头内六角</td><td class="nut-cell">M4 T 型螺母</td><td class="qty">螺丝×4 + 螺母×4</td></tr>
+        <tr><td class="series">1515</td><td class="part">9号 三通连接件</td><td class="screw-cell">M4×10 沉头内六角</td><td class="nut-cell">—（无需螺母）</td><td class="qty">螺丝×3</td></tr>
+        <tr><td class="series">2020</td><td class="part">1号 外置角码</td><td class="screw-cell">M5×10 圆柱头内六角</td><td class="nut-cell">M5 T 型螺母</td><td class="qty">螺丝×2 + 螺母×2</td></tr>
+        <tr><td class="series">2020</td><td class="part">3号 角铝</td><td class="screw-cell">M5×10 圆柱头内六角</td><td class="nut-cell">M5 T 型螺母</td><td class="qty">螺丝×2 + 螺母×2</td></tr>
+        <tr><td class="series">2020</td><td class="part">2号 挤压角码</td><td class="screw-cell">M5×14 圆柱头内六角</td><td class="nut-cell">M5 T 型螺母</td><td class="qty">螺丝×2 + 螺母×2</td></tr>
+        <tr><td class="series">2020</td><td class="part">5号 内置角槽连接件</td><td class="screw-cell">M5×6 顶丝</td><td class="nut-cell">—</td><td class="qty">自带顶丝</td></tr>
+        <tr><td class="series">2020</td><td class="part">7号 连接片（L / T 型）</td><td class="screw-cell">M5×8 圆柱头内六角</td><td class="nut-cell">M5 T 型螺母</td><td class="qty">螺丝×4 + 螺母×4</td></tr>
+        <tr><td class="series">2020</td><td class="part">9号 三通连接件</td><td class="screw-cell">M6×20 沉头内六角</td><td class="nut-cell">—（无需螺母）</td><td class="qty">螺丝×3</td></tr>
+        <tr><td class="series">3030</td><td class="part">1号 外置角码</td><td class="screw-cell">M6×14 圆柱头内六角</td><td class="nut-cell">M6 T 型螺母</td><td class="qty">螺丝×2 + 螺母×2</td></tr>
+        <tr><td class="series">3030</td><td class="part">3号 角铝</td><td class="screw-cell">M6×14 圆柱头内六角</td><td class="nut-cell">M6 T 型螺母</td><td class="qty">螺丝×2 + 螺母×2</td></tr>
+        <tr><td class="series">3030</td><td class="part">2号 挤压角码</td><td class="screw-cell">M6×18 圆柱头内六角</td><td class="nut-cell">M6 T 型螺母</td><td class="qty">螺丝×2 + 螺母×2</td></tr>
+        <tr><td class="series">3030</td><td class="part">5号 内置角槽连接件</td><td class="screw-cell">M6×8 顶丝</td><td class="nut-cell">—</td><td class="qty">自带顶丝</td></tr>
+        <tr><td class="series">3030</td><td class="part">7号 连接片（L / T 型）</td><td class="screw-cell">M6×12 圆柱头内六角</td><td class="nut-cell">M6 T 型螺母</td><td class="qty">螺丝×4 + 螺母×4</td></tr>
+        <tr><td class="series">3030</td><td class="part">9号 三通连接件</td><td class="screw-cell">M8×20 沉头内六角</td><td class="nut-cell">—（无需螺母）</td><td class="qty">螺丝×3</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ============ 1515 系列 ============ -->
+  <div class="section">
+    <div class="section-head"><h3>1515 系列</h3><span class="chip">M4 螺丝</span></div>
+    <p class="section-sub">15×15mm 型材，角码 / 连接片配 M4 T 型螺母，三通无需螺母。</p>
+    <div class="grid">
+
+      <div class="card">
+        <div class="card-head"><span class="no">2号</span><div class="t"><b>挤压角码</b><small>1515 · 连接两根型材的直角</small></div></div>
+        <div class="card-body">
+          <div class="qtybar"><span class="big">2</span><div class="lbl">每件配发<small>2 颗螺丝 + 2 颗螺母</small></div></div>
+          <div class="photo"><img src="/images/accessory/2.jpg" alt="2号挤压角码"><div class="cap">2号 挤压角码（不含螺丝）</div></div>
+          <div class="pair">
+            <div class="pair-title">配套螺丝螺母</div>
+            <div class="row"><img src="/images/accessory/10_1515_m4x12_cap.jpg" alt="M4×12圆柱头"><div class="meta"><b>M4×12 圆柱头内六角</b><small>锁紧角码与型材</small></div><span class="tag screw">螺丝</span><span class="cnt">×2</span></div>
+            <div class="row"><img src="/images/accessory/10_1515_m4_tnut.jpg" alt="M4 T型螺母"><div class="meta"><b>M4 T 型螺母</b><small>卡入型材槽内 · 304 不锈钢</small></div><span class="tag nut">螺母</span><span class="cnt">×2</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="no">7号</span><div class="t"><b>连接片（L / T 型）</b><small>1515 · 平面连接加强</small></div></div>
+        <div class="card-body">
+          <div class="qtybar"><span class="big">4</span><div class="lbl">每件配发<small>4 颗螺丝 + 4 颗螺母</small></div></div>
+          <div class="photo"><img src="/images/accessory/7L.jpg" alt="7号L型连接片"><div class="cap">7号 L 型连接片（另有 T 型）</div></div>
+          <div class="pair">
+            <div class="pair-title">配套螺丝螺母</div>
+            <div class="row"><img src="/images/accessory/10_1515_m4x6_cap.jpg" alt="M4×6圆柱头"><div class="meta"><b>M4×6 圆柱头内六角</b><small>短螺丝 · 连接片较薄</small></div><span class="tag screw">螺丝</span><span class="cnt">×4</span></div>
+            <div class="row"><img src="/images/accessory/10_1515_m4_tnut.jpg" alt="M4 T型螺母"><div class="meta"><b>M4 T 型螺母</b><small>卡入型材槽内</small></div><span class="tag nut">螺母</span><span class="cnt">×4</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="no">9号</span><div class="t"><b>三通连接件</b><small>1515 · 三根型材交汇处</small></div></div>
+        <div class="card-body">
+          <div class="qtybar"><span class="big">3</span><div class="lbl">每件配发<small>3 颗螺丝 · 无需螺母</small></div></div>
+          <div class="photo"><img src="/images/accessory/9.jpg" alt="9号三通连接件"><div class="cap">9号 三通连接件</div></div>
+          <div class="pair">
+            <div class="pair-title">配套螺丝</div>
+            <div class="row"><img src="/images/accessory/10_1515_m4x10_cs.jpg" alt="M4×10沉头"><div class="meta"><b>M4×10 沉头内六角</b><small>沉头 · 与连接件齐平</small></div><span class="tag screw">螺丝</span><span class="cnt">×3</span></div>
+          </div>
+          <p class="desc">三通为攻丝盲孔，螺丝直接锁入，不需要 T 型螺母。</p>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ============ 2020 系列 ============ -->
+  <div class="section">
+    <div class="section-head"><h3>2020 系列</h3><span class="chip">M5 螺丝（三通 M6 沉头）</span></div>
+    <p class="section-sub">20×20mm 型材，角码 / 连接片用 M5、三通用 M6 沉头，螺母统一 M5。</p>
+    <div class="grid">
+
+      <div class="card">
+        <div class="card-head"><span class="no">2号</span><div class="t"><b>挤压角码</b><small>2020 · 连接两根型材的直角</small></div></div>
+        <div class="card-body">
+          <div class="qtybar"><span class="big">2</span><div class="lbl">每件配发<small>2 颗螺丝 + 2 颗螺母</small></div></div>
+          <div class="photo"><img src="/images/accessory/2.jpg" alt="2号挤压角码"><div class="cap">2号 挤压角码（不含螺丝）</div></div>
+          <div class="pair">
+            <div class="pair-title">配套螺丝螺母</div>
+            <div class="row"><img src="/images/accessory/10_2020_m5x14_cap.jpg" alt="M5×14圆柱头"><div class="meta"><b>M5×14 圆柱头内六角</b><small>锁紧角码与型材</small></div><span class="tag screw">螺丝</span><span class="cnt">×2</span></div>
+            <div class="row"><img src="/images/accessory/10_2020_m5_tnut.jpg" alt="M5 T型螺母"><div class="meta"><b>M5 T 型螺母</b><small>卡入型材槽内 · 304 不锈钢</small></div><span class="tag nut">螺母</span><span class="cnt">×2</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="no">7号</span><div class="t"><b>连接片（L / T 型）</b><small>2020 · 平面连接加强</small></div></div>
+        <div class="card-body">
+          <div class="qtybar"><span class="big">4</span><div class="lbl">每件配发<small>4 颗螺丝 + 4 颗螺母</small></div></div>
+          <div class="photo"><img src="/images/accessory/7L.jpg" alt="7号L型连接片"><div class="cap">7号 L 型连接片（另有 T 型）</div></div>
+          <div class="pair">
+            <div class="pair-title">配套螺丝螺母</div>
+            <div class="row"><img src="/images/accessory/10_2020_m5x8_cap.jpg" alt="M5×8圆柱头"><div class="meta"><b>M5×8 圆柱头内六角</b><small>短螺丝 · 连接片较薄</small></div><span class="tag screw">螺丝</span><span class="cnt">×4</span></div>
+            <div class="row"><img src="/images/accessory/10_2020_m5_tnut.jpg" alt="M5 T型螺母"><div class="meta"><b>M5 T 型螺母</b><small>卡入型材槽内</small></div><span class="tag nut">螺母</span><span class="cnt">×4</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="no">9号</span><div class="t"><b>三通连接件</b><small>2020 · 三根型材交汇处</small></div></div>
+        <div class="card-body">
+          <div class="qtybar"><span class="big">3</span><div class="lbl">每件配发<small>3 颗螺丝 · 无需螺母</small></div></div>
+          <div class="photo"><img src="/images/accessory/9.jpg" alt="9号三通连接件"><div class="cap">9号 三通连接件</div></div>
+          <div class="pair">
+            <div class="pair-title">配套螺丝</div>
+            <div class="row"><img src="/images/accessory/10_2020_m6x20_cs.jpg" alt="M6×20沉头"><div class="meta"><b>M6×20 沉头内六角</b><small>沉头 · 与连接件齐平</small></div><span class="tag screw">螺丝</span><span class="cnt">×3</span></div>
+          </div>
+          <p class="desc">三通为攻丝盲孔，螺丝直接锁入，不需要 T 型螺母。</p>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ============ 3030 系列 ============ -->
+  <div class="section">
+    <div class="section-head"><h3>3030 系列</h3><span class="chip">M6 螺丝（三通 M8 沉头）</span></div>
+    <p class="section-sub">30×30mm 型材，角码 / 连接片用 M6、三通用 M8 沉头，螺母统一 M6。</p>
+    <div class="grid">
+
+      <div class="card">
+        <div class="card-head"><span class="no">2号</span><div class="t"><b>挤压角码</b><small>3030 · 连接两根型材的直角</small></div></div>
+        <div class="card-body">
+          <div class="qtybar"><span class="big">2</span><div class="lbl">每件配发<small>2 颗螺丝 + 2 颗螺母</small></div></div>
+          <div class="photo"><img src="/images/accessory/2.jpg" alt="2号挤压角码"><div class="cap">2号 挤压角码（不含螺丝）</div></div>
+          <div class="pair">
+            <div class="pair-title">配套螺丝螺母</div>
+            <div class="row"><img src="/images/accessory/10_3030_m6x18_cap.jpg" alt="M6×18圆柱头"><div class="meta"><b>M6×18 圆柱头内六角</b><small>锁紧角码与型材</small></div><span class="tag screw">螺丝</span><span class="cnt">×2</span></div>
+            <div class="row"><img src="/images/accessory/10_3030_m6_tnut.jpg" alt="M6 T型螺母"><div class="meta"><b>M6 T 型螺母</b><small>卡入型材槽内 · 304 不锈钢</small></div><span class="tag nut">螺母</span><span class="cnt">×2</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="no">7号</span><div class="t"><b>连接片（L / T 型）</b><small>3030 · 平面连接加强</small></div></div>
+        <div class="card-body">
+          <div class="qtybar"><span class="big">4</span><div class="lbl">每件配发<small>4 颗螺丝 + 4 颗螺母</small></div></div>
+          <div class="photo"><img src="/images/accessory/7L.jpg" alt="7号L型连接片"><div class="cap">7号 L 型连接片（另有 T 型）</div></div>
+          <div class="pair">
+            <div class="pair-title">配套螺丝螺母</div>
+            <div class="row"><img src="/images/accessory/10_3030_m6x12_cap.jpg" alt="M6×12圆柱头"><div class="meta"><b>M6×12 圆柱头内六角</b><small>短螺丝 · 连接片较薄</small></div><span class="tag screw">螺丝</span><span class="cnt">×4</span></div>
+            <div class="row"><img src="/images/accessory/10_3030_m6_tnut.jpg" alt="M6 T型螺母"><div class="meta"><b>M6 T 型螺母</b><small>卡入型材槽内</small></div><span class="tag nut">螺母</span><span class="cnt">×4</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="no">9号</span><div class="t"><b>三通连接件</b><small>3030 · 三根型材交汇处</small></div></div>
+        <div class="card-body">
+          <div class="qtybar"><span class="big">3</span><div class="lbl">每件配发<small>3 颗螺丝 · 无需螺母</small></div></div>
+          <div class="photo"><img src="/images/accessory/9.jpg" alt="9号三通连接件"><div class="cap">9号 三通连接件</div></div>
+          <div class="pair">
+            <div class="pair-title">配套螺丝</div>
+            <div class="row"><img src="/images/accessory/10_3030_m8x20_cs.jpg" alt="M8×20沉头"><div class="meta"><b>M8×20 沉头内六角</b><small>沉头 · 与连接件齐平</small></div><span class="tag screw">螺丝</span><span class="cnt">×3</span></div>
+          </div>
+          <p class="desc">三通为攻丝盲孔，螺丝直接锁入，不需要 T 型螺母。</p>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ============ 其他配件 ============ -->
+  <div class="section">
+    <div class="section-head"><h3>其他配件</h3><span class="chip">1号 / 3号 / 5号</span></div>
+    <p class="section-sub">以下配件同样列出配套的螺丝螺母规格，方便核对。</p>
+    <div class="grid">
+
+      <div class="card">
+        <div class="card-head"><span class="no">1号</span><div class="t"><b>外置角码</b><small>2020 / 3030</small></div></div>
+        <div class="card-body">
+          <div class="qtybar"><span class="big">2</span><div class="lbl">每件配发<small>2 颗螺丝 + 2 颗螺母</small></div></div>
+          <div class="photo"><img src="/images/accessory/1.jpg" alt="1号外置角码"><div class="cap">1号 外置角码</div></div>
+          <div class="pair">
+            <div class="pair-title">配套螺丝螺母</div>
+            <div class="row"><img src="/images/accessory/10_2020_m5x8_cap.jpg" alt="M5×10圆柱头"><div class="meta"><b>2020 → M5×10 圆柱头内六角</b><small>锁紧角码与型材</small></div><span class="tag screw">螺丝</span><span class="cnt">×2</span></div>
+            <div class="row"><img src="/images/accessory/10_2020_m5_tnut.jpg" alt="M5 T型螺母"><div class="meta"><b>2020 → M5 T 型螺母</b><small>卡入型材槽内</small></div><span class="tag nut">螺母</span><span class="cnt">×2</span></div>
+            <div class="row"><img src="/images/accessory/10_3030_m6x12_cap.jpg" alt="M6×14圆柱头"><div class="meta"><b>3030 → M6×14 圆柱头内六角</b><small>锁紧角码与型材</small></div><span class="tag screw">螺丝</span><span class="cnt">×2</span></div>
+            <div class="row"><img src="/images/accessory/10_3030_m6_tnut.jpg" alt="M6 T型螺母"><div class="meta"><b>3030 → M6 T 型螺母</b><small>卡入型材槽内</small></div><span class="tag nut">螺母</span><span class="cnt">×2</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="no">3号</span><div class="t"><b>角铝</b><small>1515 / 2020 / 3030</small></div></div>
+        <div class="card-body">
+          <div class="qtybar"><span class="big">2</span><div class="lbl">每件配发<small>2 颗螺丝 + 2 颗螺母</small></div></div>
+          <div class="photo"><img src="/images/accessory/3.jpg" alt="3号角铝"><div class="cap">3号 角铝</div></div>
+          <div class="pair">
+            <div class="pair-title">配套螺丝（比 7 号长 2mm）</div>
+            <div class="row"><img src="/images/accessory/10_1515_m4x6_cap.jpg" alt="M4×8圆柱头"><div class="meta"><b>1515 → M4×8 圆柱头内六角</b><small>角铝连接</small></div><span class="tag screw">螺丝</span><span class="cnt">×2</span></div>
+            <div class="row"><img src="/images/accessory/10_2020_m5x8_cap.jpg" alt="M5×10圆柱头"><div class="meta"><b>2020 → M5×10 圆柱头内六角</b><small>角铝连接</small></div><span class="tag screw">螺丝</span><span class="cnt">×2</span></div>
+            <div class="row"><img src="/images/accessory/10_3030_m6x12_cap.jpg" alt="M6×14圆柱头"><div class="meta"><b>3030 → M6×14 圆柱头内六角</b><small>角铝连接</small></div><span class="tag screw">螺丝</span><span class="cnt">×2</span></div>
+            <div class="row"><img src="/images/accessory/10_3030_m6_tnut.jpg" alt="M6 T型螺母"><div class="meta"><b>螺母：按系列配 M4 / M5 / M6 T 型螺母</b><small>卡入型材槽内</small></div><span class="tag nut">螺母</span><span class="cnt">×2</span></div>
+          </div>
+          <p class="desc">角铝为直角连接件，配对应 T 型螺母（M4 / M5 / M6）。</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span class="no">5号</span><div class="t"><b>内置角槽连接件</b><small>2020 / 3030</small></div></div>
+        <div class="card-body">
+          <div class="qtybar"><span class="big">✓</span><div class="lbl">配顶丝<small>隐藏角码 · 顶丝锁紧</small></div></div>
+          <div class="photo"><img src="/images/accessory/5.jpg" alt="5号内置角槽连接件"><div class="cap">5号 内置角槽连接件</div></div>
+          <div class="pair">
+            <div class="pair-title">配套顶丝型号</div>
+            <div class="row"><img src="/images/accessory/10_1515_m4x6_cap.jpg" alt="M5×6顶丝示意"><div class="meta"><b>2020 → M5×6 顶丝</b><small>内六角紧定螺钉</small></div><span class="tag screw">顶丝</span></div>
+            <div class="row"><img src="/images/accessory/10_2020_m5x8_cap.jpg" alt="M6×8顶丝示意"><div class="meta"><b>3030 → M6×8 顶丝</b><small>内六角紧定螺钉</small></div><span class="tag screw">顶丝</span></div>
+          </div>
+          <p class="desc">隐藏式角码，通过顶丝锁紧。2020 配 M5×6 顶丝、3030 配 M6×8 顶丝。</p>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <footer>
+    萌开了家居 · 彩色铝型材&amp;实木源头工厂 · 配件螺丝螺母配对参考 · 具体规格与配发数量以实物与设计师设计文件为准
+  </footer>
+
+</div>
+</body>
+</html>

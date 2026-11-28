@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from app.ai_advice import advice, catalog_price_advice
 from app.ai_quote import CATALOG
+from app.profile_pricing import MATERIAL, profile_price_per_meter
 
 
 class CatalogPriceTest(unittest.TestCase):
@@ -18,10 +19,10 @@ class CatalogPriceTest(unittest.TestCase):
         self.assertRegex(answer, rf'(?<![\d.]){re.escape(f"{price:g}")}元/{re.escape(unit)}(?![\w])')
 
     def test_profile_rates_for_each_membership(self):
-        for membership, discount, tier in [('standard', 0, '标准价'), ('vip', 2, 'VIP价'), ('vip_plus', 4, 'VIP+价')]:
+        for membership, prices, tier in [('standard', [13.3, 14.7, 19.7], '标准价'), ('vip', [12.4, 13.8, 17.4], 'VIP价'), ('vip_plus', [11.5, 13.3, 14.7], 'VIP+价')]:
             with self.subTest(membership=membership):
                 answer = self.answer('2020每米多少钱', membership)
-                for price in [16-discount, 20-discount, 24-discount]:
+                for price in prices:
                     self.assert_rate(answer, price, '米')
                 self.assertIn('银白', answer)
                 self.assertIn('默认', answer)
@@ -77,7 +78,7 @@ class CatalogPriceTest(unittest.TestCase):
                     self.assertIn('彩色300元/㎡', answer)
 
     def test_explicit_colored_profile_does_not_quote_unavailable_finish(self):
-        for membership, price in [('standard', 24), ('vip', 22), ('vip_plus', 20)]:
+        for membership, price in [('standard', 19.7), ('vip', 17.4), ('vip_plus', 14.7)]:
             for question in ['紫色2020多少钱', '粉色2020每米多少钱']:
                 with self.subTest(membership=membership, question=question):
                     answer = self.answer(question, membership)
@@ -93,21 +94,22 @@ class CatalogPriceTest(unittest.TestCase):
                     answer = self.answer(f'{alias}单价')
                     self.assertIn(variant['name'], answer)
                     self.assertNotIn(variant_id.split('-')[0] + '：', answer)
-                    for price in variant['price'].values():
-                        self.assert_rate(answer, price, '米')
+                    for finish in variant['price']:
+                        self.assert_rate(answer, profile_price_per_meter(variant_id, finish), '米')
         for question in ['2020-N99多少钱', '2020N99价格']:
             with self.subTest(question=question):
                 self.assertIsNone(catalog_price_advice(question))
 
-    def test_prices_are_read_from_catalog(self):
+    def test_profiles_use_confirmed_weight_while_boards_use_their_catalog(self):
         profile = next(v for v in CATALOG['variants'] if v['id'] == '2020')
         rules = CATALOG['quickQuote']
         with patch.dict(profile['price'], {'oxidized': 31, 'electrophoretic': 32, 'powder': 33}), \
+                patch.dict(MATERIAL['weights'], {'2020': 1}), \
                 patch.dict(rules['VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM'], {'2': 421}), \
                 patch.dict(rules['MARINE_BOARD_SPEC_PRICE_PER_SQM']['marine_bbb_plain'], {'18': 177}), \
                 patch.dict(rules['MARINE_BOARD_FULL_SHEET_PRICE']['marine_bbb_uv_film'], {'12': 259}):
             answer = self.answer('2020每米多少钱', 'vip_plus')
-            for price in [27, 28, 29]:
+            for price in [26.5, 30.8, 34]:
                 self.assert_rate(answer, price, '米')
             self.assert_rate(self.answer('2mm铝板价格', 'vip_plus'), 421, '㎡')
             self.assert_rate(self.answer('18mm海洋板价格'), 177, '㎡')
@@ -116,12 +118,12 @@ class CatalogPriceTest(unittest.TestCase):
     def test_mixed_material_questions_keep_both_known_prices(self):
         answer = self.answer('2020型材和2mm洞洞板价格', 'vip_plus')
         self.assertIn('2020', answer)
-        self.assert_rate(answer, 12, '米')
+        self.assert_rate(answer, 11.5, '米')
         self.assertIn('2mm洞洞板', answer)
         self.assert_rate(answer, 520, '㎡')
         answer = self.answer('2020型材价格，攻丝费多少钱', 'vip_plus')
         self.assertIn('2020', answer)
-        self.assert_rate(answer, 12, '米')
+        self.assert_rate(answer, 11.5, '米')
         self.assert_rate(answer, 1.5, '个')
 
     def test_board_question_cannot_be_replaced_by_profile_machining_prices(self):

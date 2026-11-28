@@ -49,6 +49,14 @@ def seed_faq_rules():
     for entry in [*SEED_RULES, *OWNER_RULES]:
         existing = db.session.get(AIFaqRule, entry['id'])
         if existing is not None:
+            # Migrate the exact previously shipped invoice policy, preserving custom answers.
+            if entry['id'] == 'draft-invoice' and existing.answer == '可以开发票。普通发票免费；专用发票需加收 10%。请在下单前联系人工确认开票信息及含票金额。':
+                AIFaqRule.query.filter_by(id=existing.id, version=existing.version, answer=existing.answer).update(
+                    {'answer': entry['answer'], 'notes': entry['notes'], 'source': entry['source'],
+                     'version': existing.version + 1, 'updated_by': 'seed-invoice-2026-11-27'}, synchronize_session=False)
+                db.session.commit()
+                db.session.expire_all()
+                continue
             # Upgrade the shipped lead-time reply while preserving administrator edits.
             if entry['id'] == 'draft-leadtime' and existing.answer == '发货时间为 3–5 个工作日。':
                 AIFaqRule.query.filter_by(id=existing.id, version=existing.version, answer=existing.answer).update(

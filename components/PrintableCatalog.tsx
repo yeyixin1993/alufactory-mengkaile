@@ -128,7 +128,7 @@ function Heading({ index, title, text }: { index: string; title: string; text?: 
 }
 
 function ProfileTable({ start, end }: { start: number; end: number }) {
-  return <table className="mkl-table mkl-profile-table"><caption>标准零售价 · 人民币元 / 米</caption><thead><tr><th>型号</th><th>壁厚 mm</th><th>米重 kg/m</th><th>喷砂氧化银白</th><th>彩色截面本色</th><th>彩色截面同色</th></tr></thead><tbody>{PROFILE_VARIANTS.slice(start, end).map(p => <tr key={p.id}><th>{p.name}{!hasProfilePricingWeight(p.id) ? ' *' : ''}</th><td>{p.wallThickness.toFixed(1)}</td><td>{PROFILE_PRICING_WEIGHTS[p.id]?.toFixed(3) ?? '—'}</td><td>{money(getProfilePricePerMeter(p.id, 'oxidized'))}</td><td>{money(getProfilePricePerMeter(p.id, 'electrophoretic'))}</td><td>{money(getProfilePricePerMeter(p.id, 'powder'))}</td></tr>)}</tbody></table>;
+  return <table className="mkl-table mkl-profile-table"><caption>标准零售价 · 人民币元 / 米</caption><thead><tr><th>型号</th><th>喷砂氧化银白</th><th>彩色截面本色</th><th>彩色截面同色</th><th>壁厚 mm</th><th>米重 kg/m</th></tr></thead><tbody>{PROFILE_VARIANTS.slice(start, end).map(p => <tr key={p.id}><th>{p.name}{!hasProfilePricingWeight(p.id) ? ' *' : ''}</th><td>{money(getProfilePricePerMeter(p.id, 'oxidized'))}</td><td>{money(getProfilePricePerMeter(p.id, 'electrophoretic'))}</td><td>{money(getProfilePricePerMeter(p.id, 'powder'))}</td><td>{p.wallThickness.toFixed(1)}</td><td>{PROFILE_PRICING_WEIGHTS[p.id]?.toFixed(3) ?? '—'}</td></tr>)}</tbody></table>;
 }
 
 const accessoryRows = (['1515', '2020', '3030', '4040'] as AccessoryProfileSize[]).flatMap(size => CUSTOMER_ACCESSORY_DEFINITIONS.filter(a => a.prices[size]).map(a => ({ a, size, price: a.prices[size]! })));
@@ -215,7 +215,7 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
     <Page number={4} title="铝型材规格与价格" id="catalog-profiles" className="mkl-profile-price-page">
       <Heading index="02" title="从一根线条开始。" text="按长度定制，用于收纳、家具框架、展示与空间构造。以下为材料米价，加工另计。" />
       <ProfileTable start={0} end={PROFILE_VARIANTS.length} />
-      <p className="mkl-note">{language === 'cn' ? `材料基准铝价 ${profilePricing.roundedPrice} 元/吨；${profilePricing.marketAsOf ? `行情截至 ${profilePricing.marketAsOf}` : '当前保存的价格基准'}。计价米重不含包装，运费另按包装重量计算。` : language === 'en' ? `Aluminum basis: CNY ${profilePricing.roundedPrice}/tonne. ${profilePricing.marketAsOf || 'Saved pricing basis'}. Pricing weights exclude packaging; shipping uses packaged weights.` : `アルミ基準価格：${profilePricing.roundedPrice} 元/トン。${profilePricing.marketAsOf || '保存済みの価格基準'}。計価重量は梱包を含まず、送料は梱包後重量で算出。`}</p>
+      <p className="mkl-note">{language === 'cn' ? '价格根据铝价调整。计价米重不含包装，运费另按包装重量计算。' : language === 'en' ? 'Prices adjust with aluminum prices. Pricing weights exclude packaging; shipping uses packaged weights.' : '価格はアルミ価格に応じて調整されます。計価重量は梱包を含まず、送料は梱包後重量で算出。'}</p>
       <p className="mkl-note">N1 / N2 / N3 / N4 表示一至四面封边，N2 对边为相对两面封边。「截面本色」与「截面同色」为两种彩色截面处理选项。</p>
       <p className="mkl-note">截面处理备注：型材可选截面本色（切口保留铝材银白本色）或截面彩色（表面与切口均为所选颜色，价格表称「截面同色」）。</p>
     </Page>
@@ -306,7 +306,7 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
     {vipPlus && <><Page number={18} title="VIP+ 专属权益" id="catalog-vip-plus">
       <Heading index="08" title="为你专属，更多选择。" text="VIP+ 用户专属权益 · 本页仅向已登录的 VIP+ 账户提供" />
       <div className="mkl-vip-account"><span>本页专属于 VIP+ 用户</span><h3>账号手机号：{user.id}</h3><p>此为该账号的专属权益页，随画册浏览、下载及打印一同附在最后。</p></div>
-      <div className="mkl-callout"><h3>铝型材专属价格</h3><p>{language === 'cn' ? '型材按当前铝价、VIP+ 加价常数、损耗率及米重计算，加工另计。2020 银白 / 彩色截面本色 / 彩色截面同色每米：' : language === 'en' ? 'Profiles use the current aluminum basis, VIP+ constants, loss allowance and weight. Machining is extra. 2020 natural / colored natural ends / colored ends per metre: ' : '形材は現在のアルミ基準、VIP+加算額、ロス率と重量で算出。加工別。2020本色／カラー本色断面／カラー同色断面のメートル単価：'}{(['oxidized', 'electrophoretic', 'powder'] as const).map(finish => money(getProfilePricePerMeter('2020', finish, 'vip_plus'))).join(' / ')}</p></div>
+      <div className="mkl-callout"><h3>铝型材专属价格</h3><p>{language === 'cn' ? '价格根据铝价调整，加工另计。2020 银白 / 彩色截面本色 / 彩色截面同色每米：' : language === 'en' ? 'Prices adjust with aluminum prices. Machining is extra. 2020 natural / colored natural ends / colored ends per metre: ' : '価格はアルミ価格に応じて調整されます。加工別。2020本色／カラー本色断面／カラー同色断面のメートル単価：'}{(['oxidized', 'electrophoretic', 'powder'] as const).map(finish => money(getProfilePricePerMeter('2020', finish, 'vip_plus'))).join(' / ')}</p></div>
       <table className="mkl-table mkl-compact"><caption>VIP+ 专享规格与价格 · 人民币元 / ㎡</caption><thead><tr><th>厚度</th>{[1, 2, 3, 4, 5].map(t => <th key={t}>{t}mm</th>)}</tr></thead><tbody><tr><th>洞洞板</th>{[1, 2, 3, 4, 5].map(t => <td key={t}>{money(VIP_PLUS_PEGBOARD_PRICE_PER_SQM[t])}</td>)}</tr><tr><th>铝板</th>{[1, 2, 3, 4, 5].map(t => <td key={t}>{money(VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM[t])}</td>)}</tr></tbody></table>
       <div className="mkl-callout"><h3>铝框门专属价格</h3><p>2mm 门板 · 18mm 门框：{money(VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM[2])} / ㎡，每扇最低计费 {MIN_BOARD_CHARGE_AREA_SQM}㎡，另加铰链 {money(DOOR_HINGE_UNIT_PRICE)} / 个。</p></div>
       <VipAccessoryTable />
