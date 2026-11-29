@@ -936,22 +936,43 @@ const Cart: React.FC<{
   const [addressDeleteError, setAddressDeleteError] = useState('');
   const [include304Screws, setInclude304Screws] = useState(false);
   const [includeLabelService, setIncludeLabelService] = useState(false);
-  const [invoiceType, setInvoiceType] = useState<InvoiceType>(() => normalizeInvoiceType(searchParams.get('invoiceType')));
+  const invoiceDraftKey = 'mengkaile-invoice:' + (user?.id || 'guest') + ':' + (editingOrderId || 'cart');
+  const readInvoiceDraft = (): InvoiceType => {
+    try { return normalizeInvoiceType(sessionStorage.getItem(invoiceDraftKey) || searchParams.get('invoiceType')); }
+    catch { return 'none'; }
+  };
+  const [invoiceType, setInvoiceType] = useState<InvoiceType>(readInvoiceDraft);
+  const chooseInvoiceType = (type: InvoiceType) => {
+    setInvoiceType(type);
+    try { sessionStorage.setItem(invoiceDraftKey, type); } catch { /* This cart still retains the selection in memory. */ }
+  };
+  const clearInvoiceDraft = () => { try { sessionStorage.removeItem(invoiceDraftKey); } catch {} };
   const [orderInvoiceInfo, setOrderInvoiceInfo] = useState<InvoiceInfo | undefined>();
   const [invoiceLoading, setInvoiceLoading] = useState(!!editingOrderId);
   const [invoiceLoadError, setInvoiceLoadError] = useState('');
   useEffect(() => {
     let cancelled = false;
-    setInvoiceType(normalizeInvoiceType(searchParams.get('invoiceType')));
+    setInvoiceType(readInvoiceDraft());
     setOrderInvoiceInfo(undefined);
     setInvoiceLoadError('');
     setInvoiceLoading(!!editingOrderId);
     if (editingOrderId) ApiService.getOrderById(editingOrderId).then(order => {
-      if (!cancelled) { setInvoiceType(order.invoiceType || 'none'); setOrderInvoiceInfo(order.invoiceInfo); }
+      if (!cancelled) {
+        let draft: string | null = null;
+        try { draft = sessionStorage.getItem(invoiceDraftKey); } catch {}
+        setInvoiceType(draft ? normalizeInvoiceType(draft) : order.invoiceType || 'none');
+        setOrderInvoiceInfo(order.invoiceInfo);
+        setIncludeLabelService(!!order.includeLabelService);
+        setInclude304Screws(typeof order.include304Screws === 'boolean' ? order.include304Screws
+          : inferInclude304ScrewsByTotal(order.items, order.shippingFee || 0, order.total - (order.invoiceFee || 0) - (order.labelFee || 0)));
+        const method = (Object.keys(SHIPPING_METHOD_NAMES) as ShippingMethod[])
+          .find(key => Object.values(SHIPPING_METHOD_NAMES[key]).includes(order.shippingMethod || ''));
+        if (method) setSelectedCourier(method);
+      }
     }).catch(error => { if (!cancelled) setInvoiceLoadError(String(error.message || error)); })
       .finally(() => { if (!cancelled) setInvoiceLoading(false); });
     return () => { cancelled = true; };
-  }, [editingOrderId]);
+  }, [editingOrderId, user?.id]);
   const invoiceInfo = orderInvoiceInfo ?? user?.invoiceInfo;
   const productionCart = React.useMemo(() => expandFinishedFurnitureCartItems(cart), [cart]);
 
@@ -1180,6 +1201,7 @@ const Cart: React.FC<{
       // cart that the UI displays so a refresh cannot bring them back.
       await ApiService.syncCart([]);
 
+      clearInvoiceDraft();
       setSaveCartStatus('saved');
       onSaveCartSuccess();
     } catch (error) {
@@ -1263,6 +1285,7 @@ const Cart: React.FC<{
       };
       
       const createdOrder = await ApiService.createOrder(newOrder);
+      clearInvoiceDraft();
       const orderRefForPdf = createdOrder?.orderNumber || createdOrder?.id;
       const withPricePdf = await handleGeneratePDF(true, true, orderRefForPdf);
       const noPricePdf = await handleGeneratePDF(false, true, orderRefForPdf);
@@ -1907,7 +1930,7 @@ const Cart: React.FC<{
               </div>
               <div className="space-y-3">
                 <label htmlFor="invoice-type" className="block text-slate-300 font-bold">{language === 'cn' ? '开票选项' : language === 'jp' ? '発票の選択' : 'Invoice option'}</label>
-                <select id="invoice-type" value={invoiceType} disabled={invoiceLoading} onChange={e => setInvoiceType(e.target.value as InvoiceType)} className="w-full bg-slate-800 text-white border border-slate-700 rounded-2xl px-4 py-3 text-sm font-bold">
+                <select id="invoice-type" value={invoiceType} disabled={invoiceLoading} onChange={e => chooseInvoiceType(e.target.value as InvoiceType)} className="w-full bg-slate-800 text-white border border-slate-700 rounded-2xl px-4 py-3 text-sm font-bold">
                   {(['none', 'ordinary', 'vat'] as const).map(type => <option key={type} value={type}>{invoiceLabel(type, language)}</option>)}
                 </select>
                 {invoiceType !== 'none' && <>

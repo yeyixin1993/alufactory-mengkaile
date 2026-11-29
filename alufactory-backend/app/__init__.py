@@ -57,7 +57,10 @@ def create_app(config_name='development', instance_path=None):
         pricing, success = refresh_market(force=True)
         if not success:
             raise click.ClickException(pricing['lastError'] or '已有刷新任务正在运行。')
-        click.echo(f"{pricing['marketAsOf']}：5交易日均价 {pricing['marketAverage']}，计价铝价 {pricing['roundedPrice']}")
+        if pricing.get('collectionCount', 0) < 5:
+            click.echo(f"{pricing.get('collectionMessage', '正在收集每日行情')}；当前计价铝价 {pricing['roundedPrice']}")
+        else:
+            click.echo(f"{pricing['marketAsOf']}：5交易日均价 {pricing['marketAverage']}，计价铝价 {pricing['roundedPrice']}")
     
     # Register blueprints
     app.register_blueprint(auth_bp)

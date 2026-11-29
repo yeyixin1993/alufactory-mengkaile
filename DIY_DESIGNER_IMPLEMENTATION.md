@@ -144,3 +144,6 @@ Wardrobe inset-door clearance (2026-10-20): generators now default to flush shel
 
 
 2026-10-24: 3030 wardrobe storage joints now use adjustable brackets without fixed post drilling. Designer drafts auto-save with furniture/provenance metadata and a visible Save button. Cart/order configs carry compressed `designerSnapshot` plus `designerProjectId`; cart/history links reopen one complete design, or lay out catalog rows. Catalog items without designer geometry retain their original row and use labelled schematic previews. Browser drafts remain local; order snapshots use the existing order config persistence. Test with `scripts/verify-designer-cart-restore.ts`, `scripts/test-designer-draft.mjs`, `test:wardrobe-options`, and `test:wardrobe-door-clearance`.
+
+
+2026-11-28 动态定价与开票：共享计价数据位于 data/profileMaterialPricing.json（与含包装运费重量分离），后端 app/profile_pricing.py 持久化自动/手动价与9个加工常数。后台入口 /admin/profile-pricing.html；生产环境可在 alufactory-backend 目录设置每天报价发布后运行 .venv/bin/flask --app wsgi refresh-profile-pricing（按实际虚拟环境路径调整，建议北京时间工作日11:30和15:30）。当前公开数据源只提供每日报价，初始需要累计5个交易日；未完成及异常时保留备用/上次有效价，不伪造历史数据。部署前后端后无需外部DDL，启动自动建表/迁移。账户开票信息和订单开票快照由 app/invoice.py 管理。普通/增票加收1%/10%，默认不开票且允许空信息，计费基数含运费。验证包含 scripts/verify-profile-material-pricing.ts、scripts/verify-invoices.tsx、后端 test_profile_pricing.py/test_invoices.py，及 npm run build。

@@ -115,3 +115,5 @@
 #catalog-profiles .mkl-profile-table th:first-child{width:25%;text-align:left}
 #catalog-profiles .mkl-note{font-size:10px;line-height:1.45;margin:0!important}
 @media screen and (max-width:700px){#catalog-profiles .mkl-profile-table{font-size:10px}#catalog-profiles .mkl-profile-table th,#catalog-profiles .mkl-profile-table td{padding:4px 2px;white-space:normal}}
+
+#catalog-profiles .mkl-profile-table thead th{white-space:normal}
