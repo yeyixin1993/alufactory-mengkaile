@@ -49,6 +49,18 @@ def seed_faq_rules():
     for entry in [*SEED_RULES, *OWNER_RULES]:
         existing = db.session.get(AIFaqRule, entry['id'])
         if existing is not None:
+            if entry['id'] == 'quota-trial' and existing.answer in ('游客及普通注册用户目前有 3 条免费用户消息，回复追问也算一条，不是 3 个完整会话。聊天栏会显示剩余次数；当前新注册账号默认是 VIP，按 VIP 额度规则使用。', '游客每台设备有 10 条免费用户消息，普通注册账户有独立的 3 条免费消息额度。回复追问也算一条，不是完整会话次数。聊天栏会显示剩余次数；新注册账号默认是 Standard 普通用户，不自动赠送 VIP 身份。'):
+                AIFaqRule.query.filter_by(id=existing.id, version=existing.version, answer=existing.answer).update(
+                    {'answer': entry['answer'], 'version': existing.version + 1, 'updated_by': 'seed-trial-2026-12-02'}, synchronize_session=False)
+                db.session.commit()
+                db.session.expire_all()
+                continue
+            if existing.answer == {'quota-trial': '游客每台设备有 10 条免费用户消息，回复追问也算一条。新注册账号默认是 Standard 普通用户，一次性赠送 ¥5 AI 额度，不再使用独立的 3 条消息试用。VIP 同为一次性 ¥5，VIP+ 累计赠送 ¥50；升级按累计额度补差，不重复赠送，也不会每月重置。', 'quota-vip': '当前 VIP 一次性赠送 ¥5 AI 额度，VIP+ 一次性赠送 ¥50，没有每月自动重置。升级到 VIP+ 时，累计赠送补足至 ¥50（已领取 ¥5 则补 ¥45）。历史已发放额度不追扣。剩余额度可在聊天栏查看。'}.get(entry['id']):
+                AIFaqRule.query.filter_by(id=existing.id, version=existing.version, answer=existing.answer).update(
+                    {'answer': entry['answer'], 'version': existing.version + 1, 'updated_by': 'seed-vip-2026-12-03'}, synchronize_session=False)
+                db.session.commit()
+                db.session.expire_all()
+                continue
             # Migrate the exact previously shipped invoice policy, preserving custom answers.
             if entry['id'] == 'draft-invoice' and existing.answer == '可以开发票。普通发票免费；专用发票需加收 10%。请在下单前联系人工确认开票信息及含票金额。':
                 AIFaqRule.query.filter_by(id=existing.id, version=existing.version, answer=existing.answer).update(

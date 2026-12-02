@@ -76,7 +76,7 @@ def register():
             phone=data['phone'],
             email=data.get('email'),
             full_name=data.get('full_name', ''),
-            membership_level='vip'
+            membership_level='standard'
         )
         user.set_password(data['password'])
         

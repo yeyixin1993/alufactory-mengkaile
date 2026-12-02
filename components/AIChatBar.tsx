@@ -234,11 +234,11 @@ export default function AIChatBar({ user, onAddToCart, cart=[], language, onLang
     } catch (err: any) { setError(err.message); }
     finally { setPaying(false); }
   };
-  // A visitor always sees how much of the device allowance is left (3/3 → 0/3). The count is
-  // per device and does not expire, so 0/3 simply means "this browser has spent its three";
+  // A visitor always sees how much of the device allowance is left (10/10 → 0/10). The count is
+  // per device and does not expire, so 0/10 simply means "this browser has spent its ten";
   // the composer then stops accepting messages and offers signing in instead of a dead button.
   const trialRemaining = status?.trial_mode && !status?.local_unlimited ? Math.max(0, Number(status.trial_remaining) || 0) : null;
-  const trialLimit = Number(status?.trial_limit) > 0 ? Number(status.trial_limit) : 3;
+  const trialLimit = Number(status?.trial_limit) > 0 ? Number(status.trial_limit) : (user ? 3 : 10);
   const trialExhausted = trialRemaining !== null && trialRemaining <= 0;
   const lockKind: AdvisorLock = lock || (trialExhausted ? 'trial_exhausted' : '');
   const needsLogin = !user && LOCKED(lockKind);
@@ -327,7 +327,7 @@ export default function AIChatBar({ user, onAddToCart, cart=[], language, onLang
         {['报价需要提供什么信息', '截面本色/彩色是什么意思', '能做和图片一样的吗'].map(example => <button key={example} onClick={() => { setInput(example); inputRef.current?.focus(); }}><Plus size={13} />{example}</button>)}
       </div>}
       <div className="ai-entry-notices">
-      <p className="text-xs text-slate-500 mb-3">{status?.local_unlimited ? label("本地测试不限额度 · DeepSeek API按实际用量收费", "Unlimited local testing · DeepSeek API usage is billed", "ローカルテストは制限なし · API利用料は発生します") : <>{!paidMember && tr("游客/普通用户每台设备免费发送 3 条消息，回复追问也计入次数。")}{tr("登录后使用账户额度，VIP/VIP+ 含赠送额度。")}</>}</p>
+      <p className="text-xs text-slate-500 mb-3">{status?.local_unlimited ? label("本地测试不限额度 · DeepSeek API按实际用量收费", "Unlimited local testing · DeepSeek API usage is billed", "ローカルテストは制限なし · API利用料は発生します") : <>{!paidMember && tr("游客每台设备免费发送 10 条消息（含追问）；Standard 普通账户一次性赠送 ¥5 AI 额度。")}{tr("登录后使用账户额度，VIP/VIP+ 含赠送额度。")}</>}</p>
       {lockNotice && <p className="ai-entry-lock mb-3">{lockNotice} <Link to="/login" className="underline">{tr("登录")}</Link></p>}
       {status && (!status.enabled || (!status.configured && !status.local_answers_available)) && <p className="text-sm text-amber-800 mb-3">AI 咨询暂未开通，您可以先使用<Link to="/quick-quote" className="underline">{tr("快速报价")}</Link>。</p>}
       {status?.enabled && !status.configured && status.local_answers_available && <p className="text-sm text-slate-600 mb-3">目前可回答已收录的常见问题；智能规格识别暂未开通，估价请使用<Link to="/quick-quote" className="underline">{tr("快速报价")}</Link>。</p>}

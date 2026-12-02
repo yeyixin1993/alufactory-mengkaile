@@ -65,12 +65,17 @@ def signer():
 def ensure_account(key):
     account = db.session.get(AIAccount, key)
     if account is None:
-        db.session.add(AIAccount(id=key))
+        db.session.add(AIAccount(id=key, trial_limit=10 if key.startswith('g:') else 3))
         try:
             db.session.commit()
         except IntegrityError:
             db.session.rollback()
         account = db.session.get(AIAccount, key)
+    # Upgrade the former guest default without resetting usage or custom allowances.
+    if key.startswith('g:') and account.trial_limit == 3:
+        AIAccount.query.filter_by(id=key, trial_limit=3).update({'trial_limit': 10})
+        db.session.commit()
+        db.session.refresh(account)
     return account
 
 
@@ -126,14 +131,14 @@ def identity(data):
         token = signer().dumps(guest_id)
     account = ensure_account('u:' + user.id if user else guest_id)
     # Two identities, two allowances, nothing copied between them: not signed in means the
-    # browser token *is* the guest and owns its own three messages, signed in means the
+    # browser token *is* the guest and owns its own ten messages, signed in means the
     # account owns its allowance and the device token is ignored entirely. An earlier design
     # merged the device's spent messages into the account and stamped the row `claimed_by`,
     # so a browser that had spent its three and signed in once was answered with
     # 「试用次数已转入注册账号，请登录使用。」 forever — a visitor being counted against the
     # signed-in allowance and then asked to sign in, which is what customers found confusing.
     membership = normalize_membership_level(user.membership_level) if user else 'standard'
-    grant = {'vip': 5, 'vip_plus': 50}.get(membership, 0) * SCALE
+    grant = ({'standard': 5, 'vip': 10, 'vip_plus': 50}.get(membership, 0) if user else 0) * SCALE
     # Compare-and-swap makes lazy one-time grants and upgrade top-ups idempotent.
     db.session.refresh(account)
     old_grant = account.granted
@@ -160,7 +165,7 @@ def configured():
 
 def account_view(account, user, membership):
     conf = settings()
-    trial = membership == 'standard' and account.balance == 0
+    trial = user is None and account.balance == 0
     conversation = current_conversation(account)
     history = transcript(account)
     db.session.commit()
@@ -474,7 +479,7 @@ def chat():
         return jsonify(error='请求过于频繁，请稍后再试。'), 429
     markup = conf.markup_bps
     reserve = int(2 * maximum_cost() * SCALE * (10000+markup) / 10000) + 1
-    trial = membership == 'standard' and account.balance == 0
+    trial = user is None and account.balance == 0
     query = AIAccount.query.filter_by(id=account.id, enabled=True, busy=None)
     if current_app.config.get('AI_LOCAL_UNLIMITED'):
         pass

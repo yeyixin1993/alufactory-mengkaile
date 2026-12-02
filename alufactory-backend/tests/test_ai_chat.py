@@ -51,8 +51,8 @@ class AIChatTest(unittest.TestCase):
         self.assertNotEqual(response.json.get('rule_id'), 'sales-advice')
 
     def test_grant_and_upgrade_once(self):
-        self.assertEqual(self.status().json['balance_cny'], 5)
-        self.assertEqual(self.status().json['balance_cny'], 5)
+        self.assertEqual(self.status().json['balance_cny'], 10)
+        self.assertEqual(self.status().json['balance_cny'], 10)
         db.session.get(User, 'vip').membership_level='vip_plus'; db.session.commit()
         self.assertEqual(self.status().json['balance_cny'], 50)
         db.session.get(User, 'vip').membership_level='vip'; db.session.commit()
@@ -80,29 +80,85 @@ class AIChatTest(unittest.TestCase):
         self.assertEqual(first.json['charged_cny'], .0011)
         self.assertEqual(self.chat().json, first.json)
         self.assertEqual(provider.call_count, 1)
-        self.assertAlmostEqual(self.status().json['balance_cny'], 4.9989)
+        self.assertAlmostEqual(self.status().json['balance_cny'], 9.9989)
         self.assertEqual(AILedger.query.filter_by(kind='usage').count(), 1)
 
     @patch('app.routes.ai_chat.provider_extract', return_value=(json.dumps(SPEC), 100000, {}))
     def test_guest_and_account_allowances_are_separate(self, _):
-        # Not signed in means guest (the browser token, three messages); signed in means the
+        # Not signed in means guest (the browser token, ten messages); signed in means the
         # account's own status. Nothing is copied between the two, so signing in neither
         # spends nor restores the device's messages — that mixing is what used to answer a
         # visitor with 「试用次数已转入注册账号，请登录使用。」.
         token = self.status(None).json['visitor_token']
         self.assertEqual(self.chat(None, 1, token).status_code, 200)
-        self.assertEqual(self.status(None, token).json['trial_remaining'], 2)
+        self.assertEqual(self.status(None, token).json['trial_remaining'], 9)
         # The account starts from its own untouched allowance.
         self.assertEqual(self.status('standard', token).json['trial_remaining'], 3)
         # The device keeps serving on its own token, without and with a session present.
         self.assertEqual(self.chat(None, 2, token).status_code, 200)
         self.assertEqual(self.chat(None, 3, token).status_code, 200)
-        spent = self.chat(None, 4, token)
+        for index in range(4, 11):
+            self.assertEqual(self.chat(None, index, token).status_code, 200)
+        spent = self.chat(None, 11, token)
         self.assertEqual(spent.status_code, 409)
         self.assertEqual(spent.json['reason'], 'trial_exhausted')
         # Exhausting the device leaves the account's allowance untouched and usable.
         self.assertEqual(self.status('standard', token).json['trial_remaining'], 3)
         self.assertEqual(self.chat('standard', 5).status_code, 200)
+
+    def test_existing_guest_allowance_upgrade_preserves_usage(self):
+        token = self.status(None).json['visitor_token']
+        account = AIAccount.query.filter(AIAccount.id.like('g:%')).one()
+        account.trial_limit = 3
+        account.trial_used = 3
+        db.session.commit()
+        result = self.status(None, token).json
+        self.assertEqual(result['trial_limit'], 10)
+        self.assertEqual(result['trial_remaining'], 7)
+        account.trial_limit = 12
+        db.session.commit()
+        self.assertEqual(self.status(None, token).json['trial_limit'], 12)
+
+    def test_registration_defaults_to_standard_without_vip_grant(self):
+        from app.routes.auth import auth_bp
+        self.app.register_blueprint(auth_bp)
+        response = self.client.post('/api/auth/register', json={
+            'username': 'new-standard', 'phone': '13900000123', 'password': 'test-password',
+            'membership_level': 'vip'})
+        self.assertEqual(response.status_code, 201)
+        user = User.query.filter_by(username='new-standard').one()
+        self.assertEqual(user.membership_level, 'standard')
+        result = self.status(user.id).json
+        self.assertEqual(result['balance_cny'], 5)
+        self.assertFalse(result['trial_mode'])
+        self.assertEqual(result['trial_limit'], 3)
+
+    def test_standard_credit_once_and_upgrade_top_up(self):
+        self.assertEqual(self.status('standard').json['balance_cny'], 5)
+        account = db.session.get(AIAccount, 'u:standard')
+        account.balance = 0
+        db.session.commit()
+        result = self.status('standard').json
+        self.assertEqual(result['balance_cny'], 0)
+        self.assertFalse(result['trial_mode'])
+        user = db.session.get(User, 'standard')
+        user.membership_level = 'vip'
+        db.session.commit()
+        self.assertEqual(self.status('standard').json['balance_cny'], 5)
+        user.membership_level = 'vip_plus'
+        db.session.commit()
+        self.assertEqual(self.status('standard').json['balance_cny'], 45)
+        self.assertEqual(self.status('standard').json['balance_cny'], 45)
+
+    def test_previous_vip_grant_is_topped_up_once(self):
+        self.status()
+        account = db.session.get(AIAccount, 'u:vip')
+        account.granted = 5 * SCALE
+        account.balance = 2 * SCALE
+        db.session.commit()
+        self.assertEqual(self.status().json['balance_cny'], 7)
+        self.assertEqual(self.status().json['balance_cny'], 7)
+        self.assertEqual(account.granted, 10 * SCALE)
 
     def test_guest_lock_reasons_reach_the_client(self):
         # The composer switches on `reason`, never on the Chinese copy, so a refused guest
@@ -120,7 +176,7 @@ class AIChatTest(unittest.TestCase):
     @patch('app.routes.ai_chat.provider_extract', side_effect=TimeoutError())
     def test_timeout_not_charged(self, _):
         self.chat()
-        self.assertEqual(self.status().json['balance_cny'], 5)
+        self.assertEqual(self.status().json['balance_cny'], 10)
         self.assertIsNone(db.session.get(AIAccount, 'u:vip').busy)
 
     def test_no_key_or_disabled_does_not_use_trial(self):
@@ -134,7 +190,7 @@ class AIChatTest(unittest.TestCase):
         self.assertEqual(self.client.post('/api/ai/admin/users/vip', json=payload, headers=self.headers()).status_code,403)
         self.assertEqual(self.client.post('/api/ai/admin/users/vip', json=payload, headers=self.headers('admin')).status_code,200)
         self.assertEqual(self.client.post('/api/ai/admin/users/vip', json=payload, headers=self.headers('admin')).status_code,409)
-        self.assertEqual(self.status().json['balance_cny'],105)
+        self.assertEqual(self.status().json['balance_cny'],110)
         payload.update(operation_id='00000000-0000-4000-8000-000000000002',delta_cny='-111')
         self.assertEqual(self.client.post('/api/ai/admin/users/vip', json=payload, headers=self.headers('admin')).status_code,409)
 
@@ -178,7 +234,7 @@ class AIChatTest(unittest.TestCase):
     def test_invalid_output_not_billed(self, _):
         response = self.chat()
         self.assertEqual(response.json['charged_cny'], 0)
-        self.assertEqual(self.status().json['balance_cny'], 5)
+        self.assertEqual(self.status().json['balance_cny'], 10)
 
     @patch('app.routes.ai_chat.urllib.request.urlopen')
     def test_provider_usage_with_implicit_cache(self, upstream):
@@ -212,7 +268,7 @@ class AIChatTest(unittest.TestCase):
         self.assertEqual(self.client.post(endpoint,data=data).text,'failure')
         client.verify.return_value=True
         for _ in range(2):self.assertEqual(self.client.post(endpoint,data=data).text,'success')
-        self.assertEqual(self.status().json['balance_cny'],105)
+        self.assertEqual(self.status().json['balance_cny'],110)
         self.assertEqual(AILedger.query.filter_by(kind='recharge').count(),1)
         self.assertEqual(self.client.post(endpoint,data={**data,'trade_no':'different'}).text,'failure')
 
@@ -224,7 +280,7 @@ class AIChatTest(unittest.TestCase):
         # live-test launcher explicitly enables the later 2026-10-21 local mode.
         self.status('standard')
         account = db.session.get(AIAccount, 'u:standard')
-        account.trial_used = 3
+        account.balance = 0
         db.session.commit()
         self.assertFalse(self.status('standard').json['local_unlimited'])
         self.assertEqual(self.chat('standard', 41).status_code, 409)

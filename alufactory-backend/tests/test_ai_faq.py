@@ -147,13 +147,13 @@ class FAQTest(unittest.TestCase):
         provider.assert_not_called()
         self.assertEqual(AILedger.query.filter_by(kind='faq').count(),1)
         self.assertEqual(AILedger.query.filter_by(kind='faq').first().api_cost,0)
-        self.assertEqual(db.session.get(AIAccount,'u:vip').balance,5*100_000_000)
+        self.assertEqual(db.session.get(AIAccount,'u:vip').balance,10*100_000_000)
 
-    def test_three_messages_still_apply_to_local_answers(self):
+    def test_standard_local_answers_do_not_consume_credit_or_trial(self):
         for i in range(1,4):
             self.assertEqual(self.send('两端攻丝是什么意思','standard',i).status_code,200)
-        self.assertEqual(self.send('两端攻丝是什么意思','standard',4).status_code,409)
-        self.assertEqual(db.session.get(AIAccount,'u:standard').trial_used,3)
+        self.assertEqual(self.send('两端攻丝是什么意思','standard',4).status_code,200)
+        self.assertEqual(db.session.get(AIAccount,'u:standard').trial_used,0)
 
     def test_admin_access_and_live_edit_disable(self):
         url='/api/ai/admin/faq/machining-tapping'

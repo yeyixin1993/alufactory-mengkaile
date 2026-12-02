@@ -158,9 +158,9 @@ const messages:Record<string,[string,string]>={
     "Start chat",
     "相談を始める"
   ],
-  "游客/普通用户每台设备免费发送 3 条消息，回复追问也计入次数。": [
-    "Guests and standard users get 3 free messages per device, including follow-ups.",
-    "ゲスト・一般会員は1台につき3通まで無料（追加の質問も1通に数えます）。"
+  "游客每台设备免费发送 10 条消息（含追问）；Standard 普通账户一次性赠送 ¥5 AI 额度。": [
+    "Guests get 10 free messages per device, including follow-ups. Standard accounts receive a one-time ¥5 AI credit.",
+    "ゲストは端末ごとに10通無料（追加の質問を含む）。Standard一般会員にはAI利用残高5元を一度だけ付与します。"
   ],
   "登录后使用账户额度，VIP/VIP+ 含赠送额度。": [
     "After signing in you use your account credit; VIP/VIP+ include a grant.",
