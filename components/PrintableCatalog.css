@@ -159,7 +159,7 @@
 .mkl-catalog:lang(en) .mkl-process-title h3{font-size:13px}
 #catalog-profiles .mkl-page-body{gap:1mm}
 #catalog-profiles .mkl-profile-table{line-height:1.25}
-#catalog-profiles .mkl-profile-table th,#catalog-profiles .mkl-profile-table td{padding:.3mm 2mm}
+#catalog-profiles .mkl-profile-table th,#catalog-profiles .mkl-profile-table td{padding:.2mm 2mm}
 @media screen and (max-width:700px){
  .mkl-price-legend{grid-template-columns:1fr;gap:5px}.mkl-price-legend>div{padding:7px 10px}.mkl-price-legend small{font-size:11px}
  .mkl-surface-layout{grid-template-columns:1fr;gap:20px}.mkl-surface-matrix{font-size:11px}.mkl-surface-matrix th,.mkl-surface-matrix td{padding:8px 5px}

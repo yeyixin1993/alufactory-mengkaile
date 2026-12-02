@@ -1158,6 +1158,12 @@ export const PROFILE_VARIANTS: ProfileVariant[] = [
     price: { oxidized: 59, electrophoretic: 63, powder: 73 },
   },
   {
+    id: "3090",
+    name: "3090",
+    wallThickness: 1.8,
+    price: { oxidized: 77, electrophoretic: 87, powder: 101 },
+  },
+  {
     id: "4040",
     name: "4040",
     wallThickness: 2.0,
@@ -1197,6 +1203,7 @@ export const PROFILE_WEIGHTS: Record<string, number> = {
   "4040": 1.6,
   "3060": 1.6,
   "3060-N1-60": 1.6,
+  "3090": 2.0,
 };
 
 export const SHIPPING_RATES: Record<string, { first: number; next: number }> = {

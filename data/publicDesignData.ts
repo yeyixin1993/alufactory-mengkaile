@@ -86,6 +86,7 @@ export const PUBLIC_PROFILE_VARIANTS: PublicDesignProfileVariant[] = [
   { id: '3030R', name: '3030R', wallThickness: 2.0 },
   { id: '3060', name: '3060', wallThickness: 1.8 },
   { id: '3060-N1-60', name: '3060 N1-60', wallThickness: 2.0 },
+  { id: '3090', name: '3090', wallThickness: 1.8 },
   { id: '4040', name: '4040', wallThickness: 2.0 },
   { id: '4080', name: '4080', wallThickness: 2.0 },
 ];

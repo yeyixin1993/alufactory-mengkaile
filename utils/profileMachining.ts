@@ -25,6 +25,7 @@ export const getProfileGrooveCount = (variantId = '2020', side: ProfileSide): nu
   if ((variantId === '2040-N1-40' || variantId === '3060-N1-60') && side === 'D') return 2;
   if (variantId === '2060' && (side === 'B' || side === 'D')) return 3;
   if (variantId === '20100' && (side === 'B' || side === 'D')) return 5;
+  if (variantId === '3090' && (side === 'B' || side === 'D')) return 3;
   if (['2040', '3060', '2040-N1-20', '2040-N1-40', '3060-N1-60', '4080'].includes(variantId)
     && (side === 'B' || side === 'D')) return 2;
 
@@ -55,6 +56,7 @@ const WIDE_FACE_ONLY_TAPPING_VARIANTS = new Set([
   '2040',
   '3060',
   '3060-N1-60',
+  '3090',
   '2040-N1-20',
   '2040-N1-40',
   '2047',
