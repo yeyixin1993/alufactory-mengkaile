@@ -258,7 +258,7 @@ export const StorefrontSectionCards: React.FC<{ language: Language }> = ({ langu
         <div className="absolute top-6 left-6 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest text-slate-800 shadow-xl">{section.id === 'pegboard-accessories' ? 'PEGBOARD ACCESSORIES' : section.eyebrow[language]}</div>
       </div>
       <div className="p-8 flex flex-1 flex-col">
-        <h3 className="text-2xl font-black text-slate-900 mb-3">{section.title[language]}</h3>
+        <h3 className="text-2xl font-semibold text-slate-900 mb-3">{section.title[language]}</h3>
         <p className="text-slate-500 text-sm mb-10 line-clamp-2 leading-relaxed">{section.description[language]}</p>
         <Link to={`/section/${section.id}`} className="mt-auto w-full bg-slate-900 text-white py-5 rounded-3xl font-black flex items-center justify-center gap-3 hover:bg-blue-600 transition-all shadow-xl shadow-slate-900/20 group-hover:-translate-y-1">
           {language === 'cn' ? '进入选购' : language === 'jp' ? '商品を選ぶ' : 'Shop now'} <ChevronRight className="w-5 h-5" />

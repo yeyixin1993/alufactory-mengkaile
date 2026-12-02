@@ -518,7 +518,7 @@ const Catalog: React.FC<{ language: Language }> = ({ language }) => {
               </span>
               <div>
                 <div className="text-[10px] font-black uppercase tracking-[0.28em] text-emerald-300">Product &amp; Price Catalog 2026</div>
-                <h2 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">
+                <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
                   {language === 'cn' ? '浏览 2026 产品与价格画册' : language === 'jp' ? '2026 製品・価格カタログを見る' : 'Browse the 2026 Product &amp; Price Catalog'}
                 </h2>
                 <p className="mt-2 max-w-2xl text-sm font-medium leading-relaxed text-slate-300">
@@ -551,7 +551,7 @@ const Catalog: React.FC<{ language: Language }> = ({ language }) => {
               </span>
               <div>
                 <div className="text-[10px] font-black uppercase tracking-[0.28em] text-blue-300">Mengkaile 3D Workspace</div>
-                <h2 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">
+                <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
                   {language === 'cn' ? '进入 3D DIY 设计器' : language === 'jp' ? '3D DIY デザイナーを開く' : 'Open the 3D DIY Designer'}
                 </h2>
                 <p className="mt-2 max-w-2xl text-sm font-medium leading-relaxed text-slate-300">
@@ -580,7 +580,7 @@ const Catalog: React.FC<{ language: Language }> = ({ language }) => {
               <div className="absolute top-6 left-6 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest text-slate-800 shadow-xl">{product.type}</div>
             </div>
             <div className="p-8 flex flex-1 flex-col">
-              <h3 className="text-2xl font-black text-slate-900 mb-3">{product.name[language]}</h3>
+              <h3 className="text-2xl font-semibold text-slate-900 mb-3">{product.name[language]}</h3>
               <p className="text-slate-500 text-sm mb-10 line-clamp-2 leading-relaxed">{product.description[language]}</p>
               <Link to={`/product/${product.id}`} className="mt-auto w-full bg-slate-900 text-white py-5 rounded-3xl font-black flex items-center justify-center gap-3 hover:bg-blue-600 transition-all shadow-xl shadow-slate-900/20 group-hover:-translate-y-1">
                 {t.addToCart} <ChevronRight className="w-5 h-5" />
@@ -596,7 +596,7 @@ const Catalog: React.FC<{ language: Language }> = ({ language }) => {
             <div className="absolute top-6 left-6 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest text-slate-800 shadow-xl">ACCESSORY</div>
           </div>
           <div className="p-8 flex flex-1 flex-col">
-            <h3 className="text-2xl font-black text-slate-900 mb-3">{accessoryProduct.name[language]}</h3>
+            <h3 className="text-2xl font-semibold text-slate-900 mb-3">{accessoryProduct.name[language]}</h3>
             <p className="text-slate-500 text-sm mb-10 line-clamp-2 leading-relaxed">{accessoryProduct.description[language]}</p>
             <Link to={`/product/${accessoryProduct.id}`} className="mt-auto w-full bg-slate-900 text-white py-5 rounded-3xl font-black flex items-center justify-center gap-3 hover:bg-blue-600 transition-all shadow-xl shadow-slate-900/20 group-hover:-translate-y-1">
               {t.addToCart} <ChevronRight className="w-5 h-5" />
