@@ -79,10 +79,14 @@ class AIColorProcessTest(unittest.TestCase):
             self.assertNotIn(text,answer)
 
     def test_pending_and_unavailable_processes_never_get_invented_options(self):
-        self.assertIn('尚未确认',self.answer('粉色有哪些工艺'))
-        self.assertNotIn('最长',self.answer('粉色有哪些工艺'))
-        self.assertIn('没有该工艺',self.answer('可乐红能做阳极氧化吗'))
-        self.assertIn('耐磨性通常低于阳极氧化',self.answer('宝石蓝哪种工艺耐磨'))
+        # All owner-confirmed colors are published; exercise the pending path with
+        # a deliberately unconfirmed color instead of a seed entry.
+        self.client.post('/api/admin/profile-colors', headers=self.headers, json={
+            'id': 'pending_tone', 'name': {'cn': '待定色'}, 'mappingStatus': 'pending'})
+        self.assertIn('尚未确认', self.answer('待定色有哪些工艺'))
+        self.assertNotIn('最长', self.answer('待定色有哪些工艺'))
+        self.assertIn('没有该工艺', self.answer('可乐红能做阳极氧化吗'))
+        self.assertIn('耐磨性通常低于阳极氧化', self.answer('宝石蓝哪种工艺耐磨'))
         for question in ('2020黑色攻丝多少钱','18mm海洋板颜色价格','2mm铝板颜色有哪些','我要宝石蓝水性漆3米两根','宝石蓝水性漆3米2根总价'):
             self.assertIsNone(color_process_advice(question),question)
 

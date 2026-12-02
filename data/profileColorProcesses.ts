@@ -2,12 +2,13 @@ import { PROFILE_COLORS } from '../constants';
 import type { Language, ProfileFinish } from '../types';
 
 export type SurfaceProcess = 'anodized' | 'water_based' | 'textured';
+export type AnodizedFinish = 'matte' | 'gloss';
 export type CutEnd = 'natural' | 'colored';
 type Names = Record<Language, string>;
 export interface SurfaceProcessDefinition { id: SurfaceProcess; name: Names; description: Names; allowedCutEnds: CutEnd[]; defaultCutEnd: CutEnd; maxLengthMm?: number; }
-export interface SurfaceColor { id: string; name: Names; hex?: string; imageUrl?: string; active: boolean; allowedProcesses: SurfaceProcess[]; allowedCutEndsByProcess?: Partial<Record<SurfaceProcess, CutEnd[]>>; maxLengthMmByProcess?: Partial<Record<SurfaceProcess, number>>; mappingStatus: 'confirmed' | 'pending'; }
+export interface SurfaceColor { id: string; name: Names; hex?: string; imageUrl?: string; active: boolean; allowedProcesses: SurfaceProcess[]; allowedCutEndsByProcess?: Partial<Record<SurfaceProcess, CutEnd[]>>; maxLengthMmByProcess?: Partial<Record<SurfaceProcess, number>>; anodizedFinishes?: AnodizedFinish[] | null; glossSurcharge?: number; mappingStatus: 'confirmed' | 'pending'; }
 export interface ColorProcessCatalog { enabled: boolean; processes: SurfaceProcessDefinition[]; colors: SurfaceColor[]; legacyColors: SurfaceColor[]; retiredColors: SurfaceColor[]; }
-export interface SurfaceSelection { surfaceProcess?: SurfaceProcess; surfaceProcessName?: string; surfaceCutEnd?: CutEnd; length?: number; colorId: string; colorNames?: Names; colorHex?: string; colorImageUrl?: string; finish: ProfileFinish; }
+export interface SurfaceSelection { surfaceProcess?: SurfaceProcess; surfaceProcessName?: string; surfaceCutEnd?: CutEnd; anodizedFinish?: AnodizedFinish; length?: number; colorId: string; colorNames?: Names; colorHex?: string; colorImageUrl?: string; finish: ProfileFinish; }
 
 export const SURFACE_PROCESSES: SurfaceProcessDefinition[] = [
   { id: 'anodized', name: { cn: '喷砂阳极氧化', en: 'Sandblasted anodizing', jp: 'サンドブラスト・アルマイト' }, description: { cn: '喷砂阳极氧化', en: 'Sandblasted anodizing', jp: 'サンドブラスト・アルマイト' }, allowedCutEnds: ['natural', 'colored'], defaultCutEnd: 'natural' },
@@ -30,6 +31,21 @@ export function availableProcessColors(process: SurfaceProcess, source = catalog
   return source.colors.filter(c => c.active && c.mappingStatus === 'confirmed' && c.allowedProcesses.includes(process));
 }
 export const availableSurfaceColors = (source = catalog) => source.colors.filter(color => color.active && color.mappingStatus === 'confirmed');
+
+/** Anodizing defaults to matte; gloss is only available when the owner has published it. */
+export function anodizedFinishesFor(colorId: string, source = catalog): AnodizedFinish[] {
+  const color = availableSurfaceColors(source).find(c => c.id === colorId);
+  if (!color || !color.allowedProcesses.includes('anodized')) return [];
+  const finishes = color.anodizedFinishes;
+  if (Array.isArray(finishes) && finishes.length) return finishes.filter(f => f === 'matte' || f === 'gloss');
+  return ['matte'];
+}
+
+export const defaultAnodizedFinish = (colorId: string, source = catalog): AnodizedFinish => {
+  const finishes = anodizedFinishesFor(colorId, source);
+  return finishes.includes('matte') ? 'matte' : finishes[0];
+};
+
 export function selectProfileSurface(colorId: string, preferredProcess?: SurfaceProcess, previous?: SurfaceSelection, milled = false, source = catalog): SurfaceSelection | null {
   if (!source.enabled) return null;
   const color = availableSurfaceColors(source).find(candidate => candidate.id === colorId);
@@ -41,7 +57,12 @@ export function selectProfileSurface(colorId: string, preferredProcess?: Surface
   const oldEnd = previous?.surfaceCutEnd || cutEndForFinish(previous?.finish);
   const end = previous?.colorId === colorId && previous.surfaceProcess === process.id && ends.includes(oldEnd) ? oldEnd : ends[0];
   const definition = source.processes.find(candidate => candidate.id === process.id) || process;
-  return { colorId, surfaceProcess: process.id, surfaceProcessName: definition.name.cn, surfaceCutEnd: end,
+  const finishes = process.id === 'anodized' ? anodizedFinishesFor(colorId, source) : [];
+  const oldFinish = previous?.anodizedFinish;
+  const anodizedFinish: AnodizedFinish | undefined = finishes.length
+    ? (oldFinish && finishes.includes(oldFinish) ? oldFinish : defaultAnodizedFinish(colorId, source))
+    : undefined;
+  return { colorId, surfaceProcess: process.id, surfaceProcessName: definition.name.cn, surfaceCutEnd: end, anodizedFinish,
     finish: finishForCutEnd(colorId, end), colorNames: color.name, colorHex: color.hex, colorImageUrl: color.imageUrl };
 }
 export function allowedProcessCutEnds(process: SurfaceProcess, colorId: string, milled = false, source = catalog): CutEnd[] {
@@ -65,7 +86,10 @@ export function getSurfaceMaxLength(selection: Pick<SurfaceSelection, 'surfacePr
 export function validateSurfaceSelection(selection: SurfaceSelection, milled = false, source = catalog) {
   if (!selection.surfaceProcess) return true; // Historical records retain their original semantics.
   const end = selection.surfaceCutEnd || cutEndForFinish(selection.finish);
+  const finishOk = selection.anodizedFinish === undefined
+    || (selection.surfaceProcess === 'anodized' && anodizedFinishesFor(selection.colorId, source).includes(selection.anodizedFinish));
   return source.enabled && allowedProcessCutEnds(selection.surfaceProcess, selection.colorId, milled, source).includes(end)
+    && finishOk
     && selection.finish === finishForCutEnd(selection.colorId, end)
     && (selection.length === undefined || (Number.isFinite(selection.length) && selection.length > 20 && selection.length <= getSurfaceMaxLength(selection, source)));
 }

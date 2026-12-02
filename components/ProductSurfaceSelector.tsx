@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import type { Language } from '../types';
 import { useColorProcessCatalog } from './ProfileSurfaceSelector';
-import { allowedProcessCutEnds, finishForCutEnd, SURFACE_PROCESSES } from '../data/profileColorProcesses';
+import { allowedProcessCutEnds, finishForCutEnd, SURFACE_PROCESSES, anodizedFinishesFor, type AnodizedFinish } from '../data/profileColorProcesses';
+import { getAnodizedFinishPhotoSrc, getProfileColorPhotoSrc } from '../constants';
 import { availableProductSurfaceColors, getProductSurfaceMaxDimension, isUnpaintedProductColor, productSurfaceProcesses, productSurfaceProcessName, selectProductSurface, type ProductSurfaceKind, type ProductSurfaceSelection } from '../data/productSurfaceProcesses';
 
 export default function ProductSurfaceSelector({ kind, language, value, onChange, disabled = false, allowUnpainted = true, initializeLegacy = true }: {
@@ -16,6 +17,9 @@ export default function ProductSurfaceSelector({ kind, language, value, onChange
   const processes = productSurfaceProcesses(kind).filter(process => color?.allowedProcesses.includes(process));
   const limit = getProductSurfaceMaxDimension(kind, value, catalog);
   const ends = kind === 'aluminum_frame' && value.surfaceProcess ? allowedProcessCutEnds(value.surfaceProcess, value.colorId, false, catalog) : [];
+  const finishes = value.surfaceProcess === 'anodized' ? anodizedFinishesFor(value.colorId, catalog) : [];
+  const currentFinish: AnodizedFinish = value.anodizedFinish || (finishes.includes('matte') ? 'matte' : finishes[0]);
+  const finishPhoto = (finish: AnodizedFinish) => getAnodizedFinishPhotoSrc(value.colorId, finish) || getProfileColorPhotoSrc(value.colorId);
   const pick = (id: string, process = value.surfaceProcess) => {
     const selected = selectProductSurface(kind, id, process, value, catalog);
     if (selected) onChange(selected);
@@ -35,6 +39,12 @@ export default function ProductSurfaceSelector({ kind, language, value, onChange
     {natural && <p className="text-xs text-slate-600">{label('保留本色，不增加上色工艺。', 'Natural finish, with no added coloring process.', '素地のままで、追加の着色は行いません。')}</p>}
     {!natural && <div><p className="mb-2 font-bold">{label('上色工艺', 'Surface process', '表面処理')}</p><div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
       {processes.map(process => <button key={process} type="button" aria-pressed={value.surfaceProcess === process} onClick={() => pick(value.colorId, process)} className={`rounded-xl border-2 px-3 py-3 text-left font-bold ${value.surfaceProcess === process ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-slate-200 bg-white text-slate-700'}`}>{productSurfaceProcessName(kind, process, language, catalog)}</button>)}
+    </div></div>}
+    {!natural && value.surfaceProcess === 'anodized' && finishes.length > 1 && <div><p className="mb-2 font-bold">{label('表面效果', 'Surface finish', '表面仕上げ')}</p><div className="grid grid-cols-2 gap-2">
+      {finishes.map(finish => <button key={finish} type="button" aria-pressed={currentFinish === finish} onClick={() => onChange({ ...value, anodizedFinish: finish })} className={`flex items-center gap-2 rounded-xl border-2 px-3 py-2 text-left font-bold ${currentFinish === finish ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-slate-200 bg-white text-slate-700'}`}>
+        {finishPhoto(finish) && <img src={finishPhoto(finish)} alt={finish} className="h-9 w-9 shrink-0 rounded-md border border-slate-200 object-cover" />}
+        <span>{finish === 'matte' ? label('哑光', 'Matte', 'マット') : label('亮光', 'Gloss', '光沢')}</span>
+      </button>)}
     </div></div>}
     {kind === 'aluminum_frame' && value.surfaceProcess && <label className="block font-bold">{label('截面', 'Cut ends', '断面')}<select aria-label="商品截面" value={value.surfaceCutEnd || ''} onChange={e => onChange({ ...value, surfaceCutEnd: e.target.value as 'natural' | 'colored', finish: finishForCutEnd(value.colorId, e.target.value as 'natural' | 'colored') })} className="mt-1 block w-full rounded-lg border bg-white p-2 font-normal">
       {!ends.includes(value.surfaceCutEnd!) && <option value={value.surfaceCutEnd || ''}>{label('请选择可用截面', 'Choose cut ends', '断面を選択')}</option>}

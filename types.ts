@@ -133,6 +133,7 @@ export interface ProfileConfig {
   surfaceProcess?: 'anodized' | 'water_based' | 'textured';
   surfaceProcessName?: string;
   surfaceCutEnd?: 'natural' | 'colored';
+  anodizedFinish?: 'matte' | 'gloss';
   colorNames?: Record<Language, string>;
   colorHex?: string;
   colorImageUrl?: string;

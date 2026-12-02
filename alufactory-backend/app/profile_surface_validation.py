@@ -136,6 +136,13 @@ def validate_surface_config(config, depth=0, *, product_id='p2', product_type=No
             raise ValueError('该颜色与工艺的对应关系尚未确认或已停用，请重新选择。')
         rules = color.to_dict()
         limit = rules['maxLengthMmByProcess'].get(process_id)
+        anodized_finish = config.get('anodizedFinish')
+        if anodized_finish is not None:
+            if process_id != 'anodized':
+                raise ValueError('仅喷砂阳极氧化工艺支持哑光／亮光表面效果。')
+            allowed_finishes = rules.get('anodizedFinishes') or ['matte']
+            if anodized_finish not in allowed_finishes:
+                raise ValueError('该颜色不支持所选的哑光／亮光表面效果。')
         if kind in ('profile', 'aluminum_frame'):
             finish = config.get('finish')
             cut_end = config.get('surfaceCutEnd', 'colored' if finish == 'powder' else 'natural')

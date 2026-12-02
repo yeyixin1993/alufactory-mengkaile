@@ -5,7 +5,7 @@ import { withIncludedAccessoryPacking } from '../utils/accessoryKit';
 
 import React from 'react';
 import { CartItem, User, ProductType, ProfileConfig, Language, ProfileSide, Address } from '../types';
-import { TRANSLATIONS, PROFILE_COLORS, getMarineBoardOrderColorName, getProfileColorPhotoSrc, SHIPPING_RATES, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, SHIPPING_RATES_AN, PROFILE_WEIGHTS, SHIPPING_METHOD_NAMES } from '../constants';
+import { TRANSLATIONS, PROFILE_COLORS, getMarineBoardOrderColorName, getColorSwatchPhotoSrc, SHIPPING_RATES, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, SHIPPING_RATES_AN, PROFILE_WEIGHTS, SHIPPING_METHOD_NAMES } from '../constants';
 import type { ShippingMethod } from '../constants';
 import ProfileVisualizer from './ProfileVisualizer';
 import { describeHolePassage, getHolePhysicalGrooveIndex } from '../utils/profileMachining';
@@ -930,7 +930,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                     const pendingSource = cfg?.priceStatus === 'pending'
                       || (cfg?.importedSourcePart && selectedLines.length > 0 && selectedLines.every((line: any) => Number(line.subtotal || 0) === 0));
                     const showAccessorySwatch = rawColorMode === 'colored' && !!cfg?.colorId;
-                    const accessorySwatchSrc = showAccessorySwatch ? (cfg.colorImageUrl || getProfileColorPhotoSrc(String(cfg.colorId))) : '';
+                    const accessorySwatchSrc = showAccessorySwatch ? (cfg.colorImageUrl || getColorSwatchPhotoSrc(String(cfg.colorId), cfg.anodizedFinish)) : '';
 
                     return (
                       <>
@@ -1061,7 +1061,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                       const swatchSrc = showSwatch
                         ? (cfg.colorImageUrl || (String(cfg.colorId) === 'wood_natural' || (item.product.type === ProductType.MARINE_BOARD && String(cfg.colorId) === 'natural')
                           ? '/images/color_wood_natural.svg'
-                          : getProfileColorPhotoSrc(String(cfg.colorId))))
+                          : getColorSwatchPhotoSrc(String(cfg.colorId), cfg.anodizedFinish)))
                         : '';
                       return showSwatch && swatchSrc ? (
                         <div className="mt-3">

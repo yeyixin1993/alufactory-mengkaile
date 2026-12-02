@@ -7,7 +7,7 @@ import {
   PROFILE_COLORS,
   MARINE_BOARD_COLORS,
   MARINE_BOARD_ORIGINAL_ORDER_NAME,
-  getProfileColorPhotoSrc,
+  getColorSwatchPhotoSrc,
 } from '../constants';
 import { normalizeMembershipLevel } from '../utils/membership';
 import ProductSurfaceSelector from './ProductSurfaceSelector';
@@ -203,6 +203,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
     ...(!fullSheet && !isDoor ? {
       surfaceProcess: initialCfg.surfaceProcess, surfaceProcessName: initialCfg.surfaceProcessName,
       colorNames: initialCfg.colorNames, colorHex: initialCfg.colorHex, colorImageUrl: initialCfg.colorImageUrl,
+      anodizedFinish: initialCfg.anodizedFinish,
     } : {}),
   }));
   const colorId = surface.colorId;
@@ -224,7 +225,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   }, [isMarineBoard, marineColorOptions, colorId, language, surface.colorNames]);
   const swatchPhotoSrc = surface.colorImageUrl || (colorId === 'wood_natural'
     ? '/images/color_wood_natural.svg'
-    : getProfileColorPhotoSrc(colorId));
+    : getColorSwatchPhotoSrc(colorId, surface.anodizedFinish));
   const defaultWidth = (isPegboard || isDoor) ? 500 : 0;
   const defaultHeight = (isPegboard || isDoor) ? 2000 : 0;
   const [width, setWidth] = useState<number>(isMarineBoard
@@ -309,6 +310,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
       ...(!isDoor ? {
         surfaceProcess: surface.surfaceProcess, surfaceProcessName: surface.surfaceProcessName,
         colorNames: surface.colorNames, colorHex: surface.colorHex, colorImageUrl: surface.colorImageUrl,
+        anodizedFinish: surface.anodizedFinish,
       } : {}),
       pegHolePattern: isPegboard ? 'ikea' : undefined,
       pegHolePatternName: isPegboard

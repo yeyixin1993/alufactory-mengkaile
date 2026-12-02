@@ -855,6 +855,42 @@ export const getProfileColorPhotoSrc = (colorId: string) =>
     ? `/images/profile-colors/${colorId}.jpg`
     : "";
 
+// Anodized colors with owner-published swatches get per-finish photos.
+export const ANODIZED_FINISH_PHOTO_IDS = [
+  "black",
+  "british_grey",
+  "anodized_coffee",
+  "apple_gold",
+  "lime_gold",
+  "green",
+  "sky_blue",
+  "orange",
+  "purple",
+  "pink",
+  "red",
+  "silver",
+] as const;
+
+export const getAnodizedFinishPhotoSrc = (colorId: string, finish: "matte" | "gloss") =>
+  ANODIZED_FINISH_PHOTO_IDS.includes(
+    colorId as (typeof ANODIZED_FINISH_PHOTO_IDS)[number],
+  )
+    ? `/images/profile-colors/${colorId}-${finish}.jpg`
+    : "";
+
+// Unified swatch source: prefer the per-finish photo (matte/gloss) when the
+// caller knows the anodizing finish; otherwise fall back to the plain color photo.
+// This lets colors that only ship finish photos (e.g. orange, anodized_coffee)
+// resolve a real image instead of the "no photo" placeholder.
+export const getColorSwatchPhotoSrc = (colorId: string, anodizedFinish?: "matte" | "gloss") => {
+  if (anodizedFinish) {
+    const finishSrc = getAnodizedFinishPhotoSrc(colorId, anodizedFinish);
+    if (finishSrc) return finishSrc;
+  }
+  return getProfileColorPhotoSrc(colorId);
+};
+
+
 // OLD maxLength values (commented out 2026-03-15, all colors now max 3000mm):
 // red: 1000, sapphire_blue: 1000, sky_blue: 1000, green: 1000, pink: 450
 export const PROFILE_COLORS: ColorDef[] = [

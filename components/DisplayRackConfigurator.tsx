@@ -347,6 +347,7 @@ const DisplayRackConfigurator: React.FC<DisplayRackConfiguratorProps> = ({ langu
     colorNames: profileSurface.colorNames,
     colorHex: profileSurface.colorHex,
     colorImageUrl: profileSurface.colorImageUrl,
+    anodizedFinish: profileSurface.anodizedFinish,
     marineBoardColorId,
     marineSurface,
     trackLayoutMode,

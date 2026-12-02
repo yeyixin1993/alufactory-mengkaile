@@ -14,6 +14,8 @@
 <label class="field"><span>色样图片（可留空）</span><input id="imageUrl" maxlength="500" placeholder="/images/… 或 HTTPS 图片地址"></label>
 <p class="muted">未设置色值和图片时保留原颜色参考，不根据名字猜测真实颜色。</p><div class="preview" id="preview"></div>
 <h2 style="margin-top:18px">允许工艺与最大长度</h2><p class="muted">水性漆仅截面彩色，砂纹仅截面本色。阳极氧化的销售截面按颜色设置：黑色、金色(苹果金)、深空灰、亮银默认同时支持本色和彩色，其他彩色默认仅彩色。长度单位为毫米，最多 3000。</p><div class="checks" id="processChoices"></div>
+<h2 style="margin-top:18px">阳极氧化表面效果</h2><p class="muted">哑光为阳极氧化默认效果；勾选亮光后该颜色在阳极氧化下可选亮光，并可单独设置亮光加价（元/米，可留 0）。</p><div class="checks" id="finishChoices"></div>
+<label class="field"><span>亮光加价（元/米，选填）</span><input id="glossSurcharge" type="number" min="0" step="0.01" value="0"></label>
 <label class="field"><span>工艺对应关系</span><select id="mappingStatus"><option value="pending">待确认（不开放新购）</option><option value="confirmed">已确认</option></select></label>
 <label class="field"><span>显示顺序（0–10000）</span><input id="sortOrder" type="number" min="0" max="10000" step="1" value="0" required></label>
 <label><input type="checkbox" id="active" checked> 启用颜色</label><div class="toolbar" style="margin-top:18px"><button type="submit" class="primary">保存颜色</button><button type="button" id="retire" hidden>停用颜色</button></div>
@@ -53,6 +55,15 @@ function processControls(){
       if(natural)cut.checked=end==='natural';
     }
   }
+  syncFinishControls();
+}
+function syncFinishControls(){
+  const hasAnodized=document.querySelector('[name=process][value=anodized]')?.checked;
+  for(const input of document.querySelectorAll('[name=finish]')){
+    input.disabled=!hasAnodized;
+    if(!hasAnodized)input.checked=input.value==='matte';
+  }
+  el('glossSurcharge').disabled=!hasAnodized;
 }
 function edit(color=null){
   if(busy)return;if(dirty&&!confirm('放弃尚未保存的颜色修改？'))return;
@@ -61,6 +72,10 @@ function edit(color=null){
   for(const [id,key] of [['nameCn','cn'],['nameEn','en'],['nameJp','jp']])el(id).value=color?.name?.[key]||'';
   el('hex').value=color?.hex||'';el('imageUrl').value=color?.imageUrl||'';
   el('active').checked=color?.active??true;el('mappingStatus').value=color?.mappingStatus||'pending';el('sortOrder').value=color?.sortOrder??colors.length;
+  const finishes=color?.anodizedFinishes||['matte'];
+  for(const input of document.querySelectorAll('[name=finish]'))input.checked=finishes.includes(input.value);
+  el('glossSurcharge').value=color?.glossSurcharge??0;
+  syncFinishControls();
   for(const input of document.querySelectorAll('[name=process]')){
     input.checked=!!color?.allowedProcesses?.includes(input.value);
     for(const end of processes.find(p=>p.id===input.value).allowedCutEnds){
@@ -78,7 +93,8 @@ function render(){
     chip.className='swatch';if(color.hex)chip.style.background=color.hex;
     const title=document.createElement('span');title.textContent=color.name.cn;const id=document.createElement('code');id.textContent=color.id;
     first.append(chip,title,document.createElement('br'),id);tr.append(first);
-    for(const text of [color.allowedProcesses.map(p=>`${processName(p)}（${(color.allowedCutEndsByProcess?.[p]||[]).map(end=>end==='natural'?'本色':'彩色').join('/')}）≤${color.maxLengthMmByProcess?.[p]||3000}mm`).join('；')||'未指定',!color.active?'已停用':color.mappingStatus==='confirmed'?'已确认':'待确认']){
+    const finishText=(color.allowedProcesses||[]).includes('anodized')?`表面：${(color.anodizedFinishes||['matte']).map(f=>f==='matte'?'哑光':'亮光').join('/')}${color.glossSurcharge?'，亮光+'+color.glossSurcharge+'元/米':''}`:'';
+    for(const text of [color.allowedProcesses.map(p=>`${processName(p)}（${(color.allowedCutEndsByProcess?.[p]||[]).map(end=>end==='natural'?'本色':'彩色').join('/')}）≤${color.maxLengthMmByProcess?.[p]||3000}mm`).join('；')+(finishText?'；'+finishText:'')||'未指定',!color.active?'已停用':color.mappingStatus==='confirmed'?'已确认':'待确认']){
       const td=document.createElement('td');td.textContent=text;tr.append(td);
     }
     const td=document.createElement('td'),button=document.createElement('button');button.textContent='编辑';button.onclick=()=>edit(color);td.append(button);tr.append(td);el('rows').append(tr);
@@ -103,6 +119,11 @@ async function load(){
       const input=document.createElement('input');input.type='number';input.id='max-'+process.id;input.min='21';input.max=String(process.maxLengthMm||3000);input.step='1';input.required=true;input.value=process.id==='anodized'?'1500':'3000';
       lengthLabel.append(description,input);group.append(lengthLabel);el('processChoices').append(group);
     }
+    const finishGroup=el('finishChoices');finishGroup.replaceChildren();
+    for(const finish of [['matte','哑光'],['gloss','亮光']]){
+      const label=document.createElement('label'),checkbox=document.createElement('input');
+      checkbox.type='checkbox';checkbox.name='finish';checkbox.value=finish[0];label.append(checkbox,document.createTextNode(finish[1]));finishGroup.append(label);
+    }
     render();dirty=false;busy=false;edit(colors.find(c=>c.id===editing)||null);el('fields').disabled=false;el('newColor').disabled=false;
     notice(`已读取 ${colors.length} 个颜色。`,true);
   }catch(error){notice(error.message);}finally{busy=false;}
@@ -111,7 +132,8 @@ el('form').oninput=event=>{dirty=true;processControls();if(['nameCn','hex','imag
 el('form').onsubmit=async event=>{
   event.preventDefault();if(busy)return;
   const selected=[...document.querySelectorAll('[name=process]:checked')].map(input=>input.value);
-  const data={id:el('colorId').value.trim(),name:{cn:el('nameCn').value,en:el('nameEn').value,jp:el('nameJp').value},hex:el('hex').value,imageUrl:el('imageUrl').value,active:el('active').checked,allowedProcesses:selected,allowedCutEndsByProcess:Object.fromEntries(selected.map(id=>[id,processes.find(p=>p.id===id).allowedCutEnds.filter(end=>el('cut-'+id+'-'+end).checked)])),maxLengthMmByProcess:Object.fromEntries(selected.map(id=>[id,Number(el('max-'+id).value)])),mappingStatus:el('mappingStatus').value,sortOrder:Number(el('sortOrder').value)};
+  const finishes=[...document.querySelectorAll('[name=finish]:checked')].map(input=>input.value);
+  const data={id:el('colorId').value.trim(),name:{cn:el('nameCn').value,en:el('nameEn').value,jp:el('nameJp').value},hex:el('hex').value,imageUrl:el('imageUrl').value,active:el('active').checked,allowedProcesses:selected,allowedCutEndsByProcess:Object.fromEntries(selected.map(id=>[id,processes.find(p=>p.id===id).allowedCutEnds.filter(end=>el('cut-'+id+'-'+end).checked)])),maxLengthMmByProcess:Object.fromEntries(selected.map(id=>[id,Number(el('max-'+id).value)])),anodizedFinishes:selected.includes('anodized')?finishes:null,glossSurcharge:Number(el('glossSurcharge').value)||0,mappingStatus:el('mappingStatus').value,sortOrder:Number(el('sortOrder').value)};
   busy=true;el('fields').disabled=true;
   try{
     const result=await api(editing?'PUT':'POST',editing?'/'+encodeURIComponent(editing):'',data);

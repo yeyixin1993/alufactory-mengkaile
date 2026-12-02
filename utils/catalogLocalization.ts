@@ -13,7 +13,7 @@ for (const item of ACCESSORY_DEFINITIONS) {
     en: item.name.en.replace('No.10 Screw · ', '').replace('No.10 · ', '').replace('Aluminum Profile ', '').replace('Corner Bracket', 'Bracket').replace('(Only)', '(no screws)'),
     jp: item.name.jp.replace('10番ねじ · ', '').replace('10番部品 · ', '').replace('コーナーブラケット', '金具'),
   };
-  if (item.note) copy[item.note] = {
+  if (item.note) copy[item.note] ??= {
     en: item.note.replace('：搭配', ': for No.').replace('号配件', '').replace('：T型螺母', ': T-nut'),
     jp: item.note.replace('：搭配', '：').replace('号配件', '番用').replace('：T型螺母', '：Tナット'),
   };

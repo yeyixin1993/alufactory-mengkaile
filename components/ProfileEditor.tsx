@@ -8,7 +8,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import ProfileSurfaceSelector, { useColorProcessCatalog } from './ProfileSurfaceSelector';
 import { validateSurfaceSelection, getSurfaceMaxLength, type SurfaceProcess } from '../data/profileColorProcesses';
 import { DrillHole, ProfileConfig, ProfileSide, TappingConfig, Language, HoleType, ProfileFinish, CartItem, Product, MiterCutConfig, MiterCutDirection, MiterCutSide, User, ThreadSize } from '../types';
-import { TRANSLATIONS, PROFILE_VARIANTS, PROFILE_COLORS, COLOR_ONLY_COLORED_SECTION_IDS, getProfileColorPhotoSrc } from '../constants';
+import { TRANSLATIONS, PROFILE_VARIANTS, PROFILE_COLORS, COLOR_ONLY_COLORED_SECTION_IDS, getColorSwatchPhotoSrc } from '../constants';
 import { profileSnapshotColorLabel, profileSnapshotFinishLabel } from '../utils/profileSurfaceSnapshot';
 import { normalizeMembershipLevel } from '../utils/membership';
 import { displayGrooveToPhysical, getProfileGrooveCount, getProfileTapPortCount } from '../utils/profileMachining';
@@ -80,6 +80,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   const [colorNames, setColorNames] = useState(initialConfig?.colorNames);
   const [colorHex, setColorHex] = useState(initialConfig?.colorHex);
   const [colorImageUrl, setColorImageUrl] = useState(initialConfig?.colorImageUrl);
+  const [anodizedFinish, setAnodizedFinish] = useState<'matte' | 'gloss' | undefined>(initialConfig?.anodizedFinish);
 
   const [variantId, setVariantId] = useState<string>(initialConfig?.variantId || '2020');
   const [finish, setFinish] = useState<ProfileFinish>(initialConfig?.finish || 'oxidized');
@@ -112,7 +113,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
 
   const selectedVariant = PROFILE_VARIANTS.find(v => v.id === variantId) || PROFILE_VARIANTS[0];
   const selectedColor = { id: colorId, name: colorNames || PROFILE_COLORS.find(c => c.id === colorId)?.name || { cn: colorId, en: colorId, jp: colorId }, maxLength: getSurfaceMaxLength({ surfaceProcess, colorId }, processCatalog) };
-  const selectedColorPhotoSrc = colorImageUrl || getProfileColorPhotoSrc(colorId);
+  const selectedColorPhotoSrc = colorImageUrl || getColorSwatchPhotoSrc(colorId, anodizedFinish);
   const effectiveAPillar = normalizeAPillarMillingConfig(variantId, aPillarMilling);
   const colorOnlyColoredSection = !surfaceProcess && (Boolean(effectiveAPillar) || COLOR_ONLY_COLORED_SECTION_IDS.includes(colorId as any));
   const effectiveFinish = colorOnlyColoredSection && finish === 'electrophoretic' ? 'powder' : finish;
@@ -290,6 +291,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
       surfaceProcess,
       surfaceProcessName,
       surfaceCutEnd,
+      anodizedFinish,
       colorNames,
       colorHex,
       colorImageUrl,
@@ -384,7 +386,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
           )}
         </div>
 
-        {(processCatalog.enabled || processPreview || surfaceProcess) && <div className="mb-6"><ProfileSurfaceSelector language={language} value={{ surfaceProcess, surfaceProcessName, surfaceCutEnd, colorNames, colorHex, colorImageUrl, colorId, finish: effectiveFinish }} milled={!!effectiveAPillar} onChange={value => { setSurfaceProcess(value.surfaceProcess); setSurfaceCutEnd(value.surfaceCutEnd); setSurfaceProcessName(value.surfaceProcessName); setColorNames(value.colorNames); setColorHex(value.colorHex); setColorImageUrl(value.colorImageUrl); setColorId(value.colorId); setFinish(value.finish); }} /></div>}
+        {(processCatalog.enabled || processPreview || surfaceProcess) && <div className="mb-6"><ProfileSurfaceSelector language={language} value={{ surfaceProcess, surfaceProcessName, surfaceCutEnd, colorNames, colorHex, colorImageUrl, colorId, finish: effectiveFinish, anodizedFinish }} milled={!!effectiveAPillar} onChange={value => { setSurfaceProcess(value.surfaceProcess); setSurfaceCutEnd(value.surfaceCutEnd); setSurfaceProcessName(value.surfaceProcessName); setColorNames(value.colorNames); setColorHex(value.colorHex); setColorImageUrl(value.colorImageUrl); setColorId(value.colorId); setFinish(value.finish); setAnodizedFinish(value.anodizedFinish); }} /></div>}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
           <div>
             <label className="block text-xs font-black text-slate-400 uppercase mb-2">{t.model}</label>

@@ -43,6 +43,8 @@ class ProfileColor(db.Model):
     allowed_processes = db.Column(db.JSON, nullable=False, default=list)
     allowed_cut_ends = db.Column(db.JSON, nullable=True)
     max_length_mm_by_process = db.Column(db.JSON, nullable=True)
+    anodized_finishes = db.Column(db.JSON, nullable=True)
+    gloss_surcharge = db.Column(db.Float, nullable=True)
     owner_managed = db.Column(db.Boolean, nullable=True, default=False)
     mapping_status = db.Column(db.String(20), nullable=False, default='pending')
     sort_order = db.Column(db.Integer, nullable=False, default=0)
@@ -56,6 +58,8 @@ class ProfileColor(db.Model):
                 'allowedProcesses': self.allowed_processes or [], 'mappingStatus': self.mapping_status,
                 'allowedCutEndsByProcess': self.allowed_cut_ends if self.allowed_cut_ends is not None else _default_ends(self.id, self.allowed_processes or []),
                 'maxLengthMmByProcess': self.max_length_mm_by_process or _default_lengths(self.id, self.allowed_processes or []),
+                'anodizedFinishes': self.anodized_finishes if self.anodized_finishes is not None else _default_finishes(self.id, self.allowed_processes or []),
+                'glossSurcharge': self.gloss_surcharge if self.gloss_surcharge is not None else 0,
                 'sortOrder': self.sort_order, 'maxLength': 3000,
                 'updatedAt': self.updated_at.isoformat() + 'Z' if self.updated_at else None}
 
@@ -63,7 +67,8 @@ class ProfileColor(db.Model):
 def ensure_profile_colors_schema():
     from sqlalchemy import inspect, text
     columns = {col['name'] for col in inspect(db.engine).get_columns('profile_colors')}
-    for name, sql_type in [('allowed_cut_ends', 'TEXT'), ('max_length_mm_by_process', 'TEXT'), ('owner_managed', 'BOOLEAN')]:
+    for name, sql_type in [('allowed_cut_ends', 'TEXT'), ('max_length_mm_by_process', 'TEXT'), ('owner_managed', 'BOOLEAN'),
+                           ('anodized_finishes', 'TEXT'), ('gloss_surcharge', 'FLOAT')]:
         if name not in columns:
             db.session.execute(text(f'ALTER TABLE profile_colors ADD COLUMN {name} {sql_type}'))
     db.session.commit()
@@ -78,6 +83,14 @@ def _default_ends(color_id, processes):
 def _default_lengths(color_id, processes):
     seed = SEED_BY_ID.get(color_id, {}).get('maxLengthMmByProcess', {})
     return {p: seed.get(p, 1500 if p == 'anodized' else 3000) for p in processes if p in PROCESS_BY_ID}
+
+
+def _default_finishes(color_id, processes):
+    """Anodized colors default to matte; only the owner-confirmed swatches add gloss."""
+    seed = SEED_BY_ID.get(color_id, {}).get('anodizedFinishes', ['matte'])
+    if 'anodized' not in processes:
+        return None
+    return list(seed)
 
 
 def _seed_name_matches(row, seed):
@@ -111,12 +124,23 @@ def seed_profile_colors():
                 row.allowed_cut_ends = _default_ends(row.id, row.allowed_processes or [])
             if row.max_length_mm_by_process is None:
                 row.max_length_mm_by_process = _default_lengths(row.id, row.allowed_processes or [])
+            if row.anodized_finishes is None and 'anodized' in (row.allowed_processes or []):
+                row.anodized_finishes = _default_finishes(row.id, row.allowed_processes or [])
+            elif not row.owner_managed and 'anodized' in (row.allowed_processes or []):
+                # Keep the owner-confirmed finish set in sync with the seed (e.g. when
+                # a seed color later gains a gloss swatch). Never touch owner-managed rows.
+                row.anodized_finishes = _default_finishes(row.id, row.allowed_processes or [])
+            if row.gloss_surcharge is None:
+                row.gloss_surcharge = color.get('glossSurcharge', 0)
             continue
         associations = color['allowedProcesses']
         db.session.add(ProfileColor(id=color['id'], name=color['name'], hex=color.get('hex'),
                                    image_url=color.get('imageUrl'), sort_order=index,
                                    allowed_processes=associations, allowed_cut_ends=_default_ends(color['id'], associations),
-                                   max_length_mm_by_process=_default_lengths(color['id'], associations), owner_managed=False,
+                                   max_length_mm_by_process=_default_lengths(color['id'], associations),
+                                   anodized_finishes=_default_finishes(color['id'], associations),
+                                   gloss_surcharge=color.get('glossSurcharge', 0),
+                                   owner_managed=False,
                                    mapping_status='confirmed' if associations else 'pending'))
     db.session.commit()
 
@@ -140,7 +164,7 @@ def _text(value, field, limit, required=False):
 
 
 def _validate(data, existing=None):
-    allowed = {'id', 'name', 'hex', 'imageUrl', 'active', 'allowedProcesses', 'allowedCutEndsByProcess', 'maxLengthMmByProcess', 'mappingStatus', 'sortOrder'}
+    allowed = {'id', 'name', 'hex', 'imageUrl', 'active', 'allowedProcesses', 'allowedCutEndsByProcess', 'maxLengthMmByProcess', 'anodizedFinishes', 'glossSurcharge', 'mappingStatus', 'sortOrder'}
     if set(data) - allowed:
         raise ValueError('存在不支持的字段。')
     base = existing.to_dict() if existing else {
@@ -194,6 +218,18 @@ def _validate(data, existing=None):
     for process, length in lengths.items():
         if type(length) is not int or not 21 <= length <= PROCESS_BY_ID[process]['maxLengthMm']:
             raise ValueError(f"{PROCESS_BY_ID[process]['name']['cn']}最大长度须为 21 至 {PROCESS_BY_ID[process]['maxLengthMm']} 毫米的整数。")
+    finishes = data.get('anodizedFinishes', base.get('anodizedFinishes'))
+    if 'anodized' not in processes:
+        # Removing anodizing clears any finish effect; ignore stale values.
+        finishes = None
+    if finishes is not None:
+        if not isinstance(finishes, list) or any(finish not in ('matte', 'gloss') for finish in finishes) or len(set(finishes)) != len(finishes):
+            raise ValueError('阳极氧化表面效果只能从哑光、亮光中选择，且不能重复。')
+        if 'anodized' in processes and not finishes:
+            raise ValueError('喷砂阳极氧化至少保留一种表面效果（哑光）。')
+    surcharge = data.get('glossSurcharge', base.get('glossSurcharge'))
+    if surcharge is not None and (not isinstance(surcharge, (int, float)) or isinstance(surcharge, bool) or surcharge < 0):
+        raise ValueError('亮光加价须为不小于 0 的数字。')
     status = values['mappingStatus']
     if status not in ('pending', 'confirmed'):
         raise ValueError('工艺对应关系状态无效。')
@@ -205,6 +241,8 @@ def _validate(data, existing=None):
     return {'id': color_id, 'name': names, 'hex': swatch.upper() or None, 'image_url': image or None,
             'active': values['active'], 'allowed_processes': processes, 'allowed_cut_ends': cut_ends,
             'max_length_mm_by_process': lengths,
+            'anodized_finishes': finishes if finishes is not None else (['matte'] if 'anodized' in processes else None),
+            'gloss_surcharge': surcharge if surcharge is not None else 0,
             'mapping_status': status, 'sort_order': position}
 
 

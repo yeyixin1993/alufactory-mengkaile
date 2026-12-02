@@ -194,6 +194,7 @@ interface DIYSceneItem extends StoolSceneItem {
   surfaceProcess?: SurfaceProcess;
   surfaceProcessName?: string;
   surfaceCutEnd?: 'natural' | 'colored';
+  anodizedFinish?: 'matte' | 'gloss';
   colorNames?: Record<Language, string>;
   colorHex?: string;
   colorImageUrl?: string;
@@ -1666,7 +1667,7 @@ export const buildProductionData = (items: DIYSceneItem[], language: Language) =
     thicknessMm: item.catalogPreviewOnly ? undefined : item.thickness,
     finish: item.finish,
     surfaceProcess: item.surfaceProcess,
-    surfaceProcessName: item.surfaceProcessName, surfaceCutEnd: item.surfaceCutEnd,
+    surfaceProcessName: item.surfaceProcessName, surfaceCutEnd: item.surfaceCutEnd, anodizedFinish: item.anodizedFinish,
     colorNames: item.colorNames, colorHex: item.colorHex, colorImageUrl: item.colorImageUrl,
     shelfSupportType: item.shelfSupportType,
     fixedReferenceId: item.fixedReferenceId,
@@ -2117,6 +2118,7 @@ const mapSystemOrderProfileItemsToDesignerItems = (
     colorId: typeof config.colorId === 'string' && config.colorId.trim() ? config.colorId : base.colorId,
     surfaceProcess: isSurfaceProcess(config.surfaceProcess) ? config.surfaceProcess : undefined,
     surfaceProcessName: config.surfaceProcessName, surfaceCutEnd: config.surfaceCutEnd,
+    anodizedFinish: config.anodizedFinish === 'matte' || config.anodizedFinish === 'gloss' ? config.anodizedFinish : undefined,
     colorNames: config.colorNames, colorHex: config.colorHex, colorImageUrl: config.colorImageUrl,
     finish,
     holes,
@@ -2129,7 +2131,7 @@ const mapSystemOrderProfileItemsToDesignerItems = (
 
 const scenePurchaseSpec = (item: DIYSceneItem) => JSON.stringify([
   item.kind, item.variantId, item.length, item.width, item.height, item.thickness,
-  item.colorId, item.finish, item.surfaceProcess, item.surfaceProcessName, item.surfaceCutEnd, item.colorNames, item.colorHex, item.colorImageUrl, item.holes, item.tappingLeft, item.tappingRight,
+  item.colorId, item.finish, item.surfaceProcess, item.surfaceProcessName, item.surfaceCutEnd, item.anodizedFinish, item.colorNames, item.colorHex, item.colorImageUrl, item.holes, item.tappingLeft, item.tappingRight,
   item.aPillarMilling,
   item.doorMaterial, item.doorOverlay, item.openingSide, item.remark,
 ]);
@@ -2166,7 +2168,7 @@ export const restoreCartDesign = (rows: CartItem[]) => {
       const base = kind === 'profile'
         ? mapSystemOrderProfileItemsToDesignerItems([{ ...row, product_type: 'PROFILE' }], (index, variant) => createItem('profile', index, variant))[0]
         : { ...createItem(kind || 'plate'), ...Object.fromEntries(
-          ['width', 'height', 'thickness', 'colorId', 'doorMaterial', 'doorOverlay', 'doorLeafMode', 'openingSide', 'finish', 'surfaceProcess', 'surfaceProcessName', 'surfaceCutEnd', 'colorNames', 'colorHex', 'colorImageUrl']
+          ['width', 'height', 'thickness', 'colorId', 'doorMaterial', 'doorOverlay', 'doorLeafMode', 'openingSide', 'finish', 'surfaceProcess', 'surfaceProcessName', 'surfaceCutEnd', 'anodizedFinish', 'colorNames', 'colorHex', 'colorImageUrl']
             .filter(key => spec[key] !== undefined).map(key => [key, spec[key]])
         ) };
       const splitRow = dimensions.length > 1;
@@ -2720,6 +2722,7 @@ export const itemsFromProductionWorkbook = (production: ProductionWorkbookData):
     thickness: part.thicknessMm ?? base.thickness,
     surfaceProcess: isSurfaceProcess(part.surfaceProcess) ? part.surfaceProcess : undefined,
     surfaceProcessName: part.surfaceProcessName, surfaceCutEnd: part.surfaceCutEnd === 'natural' || part.surfaceCutEnd === 'colored' ? part.surfaceCutEnd : undefined,
+    anodizedFinish: part.anodizedFinish === 'matte' || part.anodizedFinish === 'gloss' ? part.anodizedFinish : undefined,
     colorNames: part.colorNames, colorHex: part.colorHex, colorImageUrl: part.colorImageUrl,
     finish: (part.finish === 'oxidized' || part.finish === 'electrophoretic' || part.finish === 'powder')
       ? part.finish
@@ -2899,14 +2902,20 @@ const makeMaterial = (
   opacity = 1,
   interfering = false,
   colorHex?: string,
+  anodizedFinish?: 'matte' | 'gloss',
 ) => {
   const isMarineBoard = kind === 'marine_board';
   const isBrightSilver = colorId === 'silver' && !isMarineBoard;
+  // Anodized gloss reads as a shiny, lower-roughness surface; matte stays sandblasted.
+  const isGloss = anodizedFinish === 'gloss';
+  const isMatte = anodizedFinish === 'matte';
+  const baseRoughness = isMarineBoard ? 0.72 : isBrightSilver ? 0.12 : 0.25;
+  const roughness = isGloss ? 0.14 : isMatte ? 0.5 : baseRoughness;
   return new THREE.MeshStandardMaterial({
     color: colorHex || COLOR_HEX[colorId] || '#b9c0c7',
     metalness: isMarineBoard ? 0.03 : isBrightSilver ? 0.92 : kind === 'foot' ? 0.45 : 0.74,
-    roughness: isMarineBoard ? 0.72 : isBrightSilver ? 0.12 : 0.25,
-    envMapIntensity: isBrightSilver ? 1.65 : 1,
+    roughness,
+    envMapIntensity: isBrightSilver ? 1.65 : isGloss ? 1.25 : 1,
     emissive: interfering
       ? new THREE.Color('#ef4444')
       : selected
@@ -5807,7 +5816,7 @@ const createProfileObject = (
 
   const body = new THREE.Mesh(
     geometry,
-    makeMaterial(item.colorId, selected, item.kind, transparentProfile ? 0.24 : 1, interfering, item.colorHex),
+    makeMaterial(item.colorId, selected, item.kind, transparentProfile ? 0.24 : 1, interfering, item.colorHex, item.anodizedFinish),
   );
   body.castShadow = !transparentProfile;
   body.receiveShadow = true;
@@ -5987,7 +5996,7 @@ const createBoardObject = (item: DIYSceneItem, selected: boolean) => {
   const width = Math.max(1, item.width || 900) / SCENE_SCALE;
   const height = Math.max(1, item.height || 500) / SCENE_SCALE;
   const thickness = Math.max(1, item.thickness || 2) / SCENE_SCALE;
-  const board = new THREE.Mesh(new THREE.BoxGeometry(width, height, thickness), makeMaterial(item.colorId, selected, item.kind, 1, false, item.colorHex));
+  const board = new THREE.Mesh(new THREE.BoxGeometry(width, height, thickness), makeMaterial(item.colorId, selected, item.kind, 1, false, item.colorHex, item.anodizedFinish));
   board.castShadow = true;
   board.receiveShadow = true;
   addEdges(board, item.kind === 'marine_board' ? '#5b3b2d' : '#334155');
@@ -6127,7 +6136,7 @@ export const createAccessoryObject = (
     return createStoolAccessoryObject(item, selected, showInternalHardware, linkedHoleType, linkedHoleSeat);
   }
   const group = new THREE.Group();
-  const material = makeMaterial(item.colorId, selected, item.kind, 1, false, item.colorHex);
+  const material = makeMaterial(item.colorId, selected, item.kind, 1, false, item.colorHex, item.anodizedFinish);
   const darkMetal = new THREE.MeshStandardMaterial({
     color: '#1f2937',
     metalness: 0.82,
@@ -12276,7 +12285,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       colorId: profileDrawTemplate.colorId,
       finish: profileDrawTemplate.finish,
       surfaceProcess: profileDrawTemplate.surfaceProcess,
-      surfaceProcessName: profileDrawTemplate.surfaceProcessName, surfaceCutEnd: profileDrawTemplate.surfaceCutEnd,
+      surfaceProcessName: profileDrawTemplate.surfaceProcessName, surfaceCutEnd: profileDrawTemplate.surfaceCutEnd, anodizedFinish: profileDrawTemplate.anodizedFinish,
       colorNames: profileDrawTemplate.colorNames, colorHex: profileDrawTemplate.colorHex, colorImageUrl: profileDrawTemplate.colorImageUrl,
       position: draft.position,
       rotation: draft.rotation,
@@ -12739,7 +12748,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           variantId: item.variantId || '2020',
           finish: item.surfaceProcess ? (item.finish || profileFinishForColor(item.colorId)) : profileFinishForColor(item.colorId),
           surfaceProcess: item.surfaceProcess,
-          surfaceProcessName: item.surfaceProcessName, surfaceCutEnd: item.surfaceCutEnd,
+          surfaceProcessName: item.surfaceProcessName, surfaceCutEnd: item.surfaceCutEnd, anodizedFinish: item.anodizedFinish,
     colorNames: item.colorNames, colorHex: item.colorHex, colorImageUrl: item.colorImageUrl,
           colorId: item.colorId,
           holes: item.holes || [],
@@ -13786,7 +13795,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
               {processCatalog.enabled && items.some(item => selectedIds.includes(item.id) && item.kind === 'profile') && (() => {
                 const profiles = items.filter(item => selectedIds.includes(item.id) && item.kind === 'profile');
                 const first = profiles[0];
-                return <div className="mt-5"><p className="mb-2 text-xs text-slate-600">{language === 'cn' ? `以下选项仅修改已选的 ${profiles.length} 根型材` : `Apply to ${profiles.length} selected profiles`}</p><ProfileSurfaceSelector language={language} initializeLegacy={false} value={{ colorId: first.colorId, surfaceProcess: first.surfaceProcess, surfaceProcessName: first.surfaceProcessName, surfaceCutEnd: first.surfaceCutEnd, colorNames: first.colorNames, colorHex: first.colorHex, colorImageUrl: first.colorImageUrl, finish: first.finish || profileFinishForColor(first.colorId) }} milled={profiles.some(item => !!item.aPillarMilling)} onChange={value => updateSelectedItems(value, 'profiles')} /></div>;
+                return <div className="mt-5"><p className="mb-2 text-xs text-slate-600">{language === 'cn' ? `以下选项仅修改已选的 ${profiles.length} 根型材` : `Apply to ${profiles.length} selected profiles`}</p><ProfileSurfaceSelector language={language} initializeLegacy={false} value={{ colorId: first.colorId, surfaceProcess: first.surfaceProcess, surfaceProcessName: first.surfaceProcessName, surfaceCutEnd: first.surfaceCutEnd, anodizedFinish: first.anodizedFinish, colorNames: first.colorNames, colorHex: first.colorHex, colorImageUrl: first.colorImageUrl, finish: first.finish || profileFinishForColor(first.colorId) }} milled={profiles.some(item => !!item.aPillarMilling)} onChange={value => updateSelectedItems(value, 'profiles')} /></div>;
               })()}
               {processCatalog.enabled && Array.from(new Set<ProductSurfaceKind>(items.filter(item => selectedIds.includes(item.id)).map(designerProductSurfaceKind).filter((kind): kind is ProductSurfaceKind => kind !== null))).map(kind => {
                 const matches = items.filter(item => selectedIds.includes(item.id) && designerProductSurfaceKind(item) === kind);
@@ -14485,7 +14494,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 </div>
               )}
 
-              {selected.kind === 'profile' && (processCatalog.enabled || processPreview || selected.surfaceProcess) && <ProfileSurfaceSelector language={language} value={{ surfaceProcess: selected.surfaceProcess, surfaceProcessName: selected.surfaceProcessName, surfaceCutEnd: selected.surfaceCutEnd, colorNames: selected.colorNames, colorHex: selected.colorHex, colorImageUrl: selected.colorImageUrl, colorId: selected.colorId, finish: selected.finish || profileFinishForColor(selected.colorId) }} milled={!!selected.aPillarMilling} onChange={value => updateSelected(value)} />}
+              {selected.kind === 'profile' && (processCatalog.enabled || processPreview || selected.surfaceProcess) && <ProfileSurfaceSelector language={language} value={{ surfaceProcess: selected.surfaceProcess, surfaceProcessName: selected.surfaceProcessName, surfaceCutEnd: selected.surfaceCutEnd, anodizedFinish: selected.anodizedFinish, colorNames: selected.colorNames, colorHex: selected.colorHex, colorImageUrl: selected.colorImageUrl, colorId: selected.colorId, finish: selected.finish || profileFinishForColor(selected.colorId) }} milled={!!selected.aPillarMilling} onChange={value => updateSelected(value)} />}
               {(processCatalog.enabled || selected.surfaceProcess) && designerProductSurfaceKind(selected) && <><ProductSurfaceSelector kind={designerProductSurfaceKind(selected)!} language={language} value={selected} onChange={value => updateSelected(value)} />{getProductSurfaceError(designerProductSurfaceKind(selected)!, selected, {width: selected.width, height: selected.height, length: selected.length}, processCatalog) && <p role="alert" className="text-xs text-red-700">{getProductSurfaceError(designerProductSurfaceKind(selected)!, selected, {width: selected.width, height: selected.height, length: selected.length}, processCatalog)}</p>}</>}
               {!(processCatalog.enabled && (selected.kind === 'profile' || designerProductSurfaceKind(selected))) && !selected.surfaceProcess && selected.kind !== 'caster' && selected.kind !== 'foot' && !isFixedRackHardware(selected) && <div>
                 <div className="mb-2 flex items-center gap-2"><Paintbrush className="h-4 w-4 text-blue-600" /><span className="diy-field-label !mb-0">{t.color}</span></div>
@@ -14945,7 +14954,7 @@ export const createChatProfilePreview = (config: import('../types').ProfileConfi
   id: 'ai-profile-preview', kind: 'profile', name: config.variantId || '2020', position: [0, 0, 0], rotation: [0, 0, 0],
   colorId: config.colorId || 'natural', quantity: 1, variantId: config.variantId, length: config.length,
   holes: config.holes, tappingLeft: config.tapping.left.some(Boolean), tappingRight: config.tapping.right.some(Boolean), finish: config.finish,
-  surfaceProcess: config.surfaceProcess, surfaceProcessName: config.surfaceProcessName, surfaceCutEnd: config.surfaceCutEnd,
+  surfaceProcess: config.surfaceProcess, surfaceProcessName: config.surfaceProcessName, surfaceCutEnd: config.surfaceCutEnd, anodizedFinish: config.anodizedFinish,
   colorNames: config.colorNames, colorHex: config.colorHex, colorImageUrl: config.colorImageUrl,
   aPillarMilling: config.aPillarMilling,
 }, false, transparentProfile, true, 1, false, new Set());

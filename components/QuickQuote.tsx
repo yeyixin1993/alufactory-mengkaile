@@ -64,6 +64,7 @@ interface ProfileRow {
   surfaceProcess?: SurfaceProcess;
   surfaceProcessName?: string;
   surfaceCutEnd?: 'natural' | 'colored';
+  anodizedFinish?: 'matte' | 'gloss';
   colorNames?: Record<Language, string>;
   colorHex?: string;
   colorImageUrl?: string;
@@ -971,7 +972,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
               const milling = getAPillarMillingSpec(row.model, row.aPillarMilling);
               return (
                 <div key={row.id} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 md:p-5 space-y-4">
-                  {(processCatalog.enabled || processPreview || row.surfaceProcess) && <ProfileSurfaceSelector language={language} value={{ surfaceProcess: row.surfaceProcess, surfaceProcessName: row.surfaceProcessName, surfaceCutEnd: row.surfaceCutEnd, colorNames: row.colorNames, colorHex: row.colorHex, colorImageUrl: row.colorImageUrl, colorId: row.colorId, finish: finishForCutEnd(row.colorId, row.section) }} milled={!!milling} onChange={value => updateProfileRow(row.id, { surfaceProcess: value.surfaceProcess, surfaceProcessName: value.surfaceProcessName, surfaceCutEnd: value.surfaceCutEnd, colorNames: value.colorNames, colorHex: value.colorHex, colorImageUrl: value.colorImageUrl, colorId: value.colorId, section: cutEndForFinish(value.finish) })} />}
+                  {(processCatalog.enabled || processPreview || row.surfaceProcess) && <ProfileSurfaceSelector language={language} value={{ surfaceProcess: row.surfaceProcess, surfaceProcessName: row.surfaceProcessName, surfaceCutEnd: row.surfaceCutEnd, colorNames: row.colorNames, colorHex: row.colorHex, colorImageUrl: row.colorImageUrl, colorId: row.colorId, finish: finishForCutEnd(row.colorId, row.section), anodizedFinish: row.anodizedFinish }} milled={!!milling} onChange={value => updateProfileRow(row.id, { surfaceProcess: value.surfaceProcess, surfaceProcessName: value.surfaceProcessName, surfaceCutEnd: value.surfaceCutEnd, colorNames: value.colorNames, colorHex: value.colorHex, colorImageUrl: value.colorImageUrl, colorId: value.colorId, section: cutEndForFinish(value.finish), anodizedFinish: value.anodizedFinish })} />}
                   <div className="grid grid-cols-2 gap-2 sm:gap-3">
                     <div>
                       <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_model}</label>

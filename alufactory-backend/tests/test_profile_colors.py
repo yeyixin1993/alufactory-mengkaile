@@ -34,11 +34,11 @@ class ProfileColorTest(unittest.TestCase):
 
     def test_seed_publishes_only_known_mapping_and_never_overwrites_edits(self):
         data = self.client.get('/api/profiles/color-processes').get_json()
-        self.assertEqual(len(data['colors']), 24)
-        self.assertEqual([c['id'] for c in data['legacyColors']], ['pink'])
+        self.assertEqual(len(data['colors']), 25)
+        self.assertEqual([c['id'] for c in data['legacyColors']], [])
         for color in data['colors']:
             seed = next(c for c in COLOR_SEEDS if c['id'] == color['id'])
-            for key in ('allowedProcesses', 'allowedCutEndsByProcess', 'maxLengthMmByProcess'):
+            for key in ('allowedProcesses', 'allowedCutEndsByProcess', 'maxLengthMmByProcess', 'anodizedFinishes'):
                 self.assertEqual(color[key], seed[key])
         self.assertEqual({p['id']: p['allowedCutEnds'] for p in data['processes']}, {
             'anodized': ['natural', 'colored'], 'water_based': ['colored'], 'textured': ['natural'],
@@ -145,7 +145,7 @@ class ProfileColorTest(unittest.TestCase):
                         else:
                             with self.assertRaises(ValueError):
                                 validate_surface_config(config)
-            for invalid in [self.config('red', end='natural'), self.config('pink'),
+            for invalid in [self.config('red', end='natural'),
                             self.config('red', end='colored', finish='electrophoretic'),
                             self.config(aPillarMilling={'enabled': True}),
                             self.config(length=True), self.config(length=float('inf')),

@@ -20,7 +20,10 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 0,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte"
+    ]
   },
   {
     "id": "silver",
@@ -49,7 +52,11 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 1,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte",
+      "gloss"
+    ]
   },
   {
     "id": "red",
@@ -77,7 +84,11 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 2,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte",
+      "gloss"
+    ]
   },
   {
     "id": "cola_red",
@@ -100,7 +111,8 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 3,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": null
   },
   {
     "id": "sapphire_blue",
@@ -128,7 +140,10 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 4,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte"
+    ]
   },
   {
     "id": "purple",
@@ -156,7 +171,11 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 5,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte",
+      "gloss"
+    ]
   },
   {
     "id": "sky_blue",
@@ -184,7 +203,11 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 6,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte",
+      "gloss"
+    ]
   },
   {
     "id": "green",
@@ -212,7 +235,11 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 7,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte",
+      "gloss"
+    ]
   },
   {
     "id": "willow_green",
@@ -235,7 +262,8 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 8,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": null
   },
   {
     "id": "qingli_coffee",
@@ -258,7 +286,8 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 9,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": null
   },
   {
     "id": "beige",
@@ -281,7 +310,8 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 10,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": null
   },
   {
     "id": "indigo_blue",
@@ -304,7 +334,8 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 11,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": null
   },
   {
     "id": "cool_green",
@@ -327,7 +358,8 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 12,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": null
   },
   {
     "id": "ink_green",
@@ -350,7 +382,8 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 13,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": null
   },
   {
     "id": "apple_gold",
@@ -374,7 +407,11 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 14,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte",
+      "gloss"
+    ]
   },
   {
     "id": "olive_brown",
@@ -397,7 +434,8 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 15,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": null
   },
   {
     "id": "lime_gold",
@@ -420,7 +458,11 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 16,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte",
+      "gloss"
+    ]
   },
   {
     "id": "pink",
@@ -429,13 +471,25 @@
       "cn": "丁香粉",
       "jp": "ライラックピンク"
     },
-    "allowedProcesses": [],
-    "allowedCutEndsByProcess": {},
-    "maxLengthMmByProcess": {},
-    "mappingStatus": "pending",
+    "allowedProcesses": [
+      "anodized"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 1500
+    },
+    "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 17,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte",
+      "gloss"
+    ]
   },
   {
     "id": "coffee",
@@ -458,7 +512,8 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 18,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": null
   },
   {
     "id": "black",
@@ -492,7 +547,11 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 19,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte",
+      "gloss"
+    ]
   },
   {
     "id": "british_grey",
@@ -521,7 +580,11 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 20,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte",
+      "gloss"
+    ]
   },
   {
     "id": "cream_white",
@@ -544,7 +607,8 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 21,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": null
   },
   {
     "id": "orange",
@@ -567,7 +631,11 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 22,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte",
+      "gloss"
+    ]
   },
   {
     "id": "anodized_coffee",
@@ -590,7 +658,11 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 23,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": [
+      "matte",
+      "gloss"
+    ]
   },
   {
     "id": "textured_brown",
@@ -613,6 +685,7 @@
     "mappingStatus": "confirmed",
     "active": true,
     "sortOrder": 24,
-    "maxLength": 3000
+    "maxLength": 3000,
+    "anodizedFinishes": null
   }
 ]

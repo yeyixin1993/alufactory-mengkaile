@@ -1210,5 +1210,241 @@
   "彩色截面同色": {
     "en": "Colored / matching ends",
     "jp": "カラー・同色断面"
+  },
+  "俄罗斯进口 B/BB 桦木海洋板": {
+    "en": "Russian birch marine plywood · B/BB grade",
+    "jp": "ロシア産バーチマリン合板・B/BB級"
+  },
+  "俄罗斯进口桦木海洋板": {
+    "en": "Russian birch marine plywood",
+    "jp": "ロシア産バーチマリン合板"
+  },
+  "高颜值，高强度，易安装": {
+    "en": "Refined looks, high strength, easy installation",
+    "jp": "美しい外観、高強度、簡単施工"
+  },
+  "专利自锁配件，后装超高强度": {
+    "en": "Patented self-locking connector · high-strength retrofit",
+    "jp": "特許取得のセルフロック部品・後付け対応・高強度"
+  },
+  "含配件 1个12元，100个800元": {
+    "en": "Hardware included · CNY 12 each / CNY 800 per 100",
+    "jp": "部品付き・1個12元／100個800元"
+  },
+  "木板 25元 可定制长度": {
+    "en": "Wood shelf · CNY 25 · custom lengths available",
+    "jp": "木製棚板・25元・長さ指定可"
+  },
+  "短挂钩 2.5元": {
+    "en": "Short hook · CNY 2.5",
+    "jp": "ショートフック・2.5元"
+  },
+  "长挂钩 5元": {
+    "en": "Long hook · CNY 5",
+    "jp": "ロングフック・5元"
+  },
+  "彩色配件 / Color Profiles": {
+    "en": "Colored accessories",
+    "jp": "カラー部品"
+  },
+  "洞洞板配件 / Pegboard": {
+    "en": "Pegboard accessories",
+    "jp": "ペグボード用部品"
+  },
+  "彩色配件 · 一组识别。": {
+    "en": "Colored accessories at a glance.",
+    "jp": "カラー部品一覧。"
+  },
+  "洞洞板配件 · 让墙面也长出秩序。": {
+    "en": "Pegboard accessories · organize your wall.",
+    "jp": "ペグボード用部品・壁面をすっきり収納。"
+  },
+  "多款彩色型材端盖、角件与连接件按 1515 / 2020 / 3030 / 4040 规格配套。": {
+    "en": "Colored end caps, brackets and connectors for 1515 / 2020 / 3030 / 4040 profiles.",
+    "jp": "1515／2020／3030／4040形材に対応するカラーエンドキャップ、金具、ジョイント。"
+  },
+  "挂钩 · 角件 · 面板盖，配宜家孔通用孔距，10种彩色按房间分区搭配。": {
+    "en": "Hooks, brackets and panel covers for IKEA-compatible hole spacing. Coordinate spaces with 10 colors.",
+    "jp": "IKEA互換の穴ピッチに対応するフック・金具・パネルカバー。10色で空間をコーディネート。"
+  },
+  "挂钩与角件按宜家孔通用孔距；颜色以实际色样为准。本批次外另色需 50 件起订。": {
+    "en": "Hooks and brackets use IKEA-compatible hole spacing. Refer to physical color samples. Other batch colors: minimum 50 pieces.",
+    "jp": "フックと金具はIKEA互換の穴ピッチに対応。色は実物見本をご確認ください。現行ロット以外の色は50個から。"
+  },
+  "颜色以实际色样为准；本批次外另色需 50 件起订。详细规格与适配型材请见配件页或微信确认。": {
+    "en": "Refer to physical color samples. Other batch colors: minimum 50 pieces. Check the accessories page or confirm specifications and profile compatibility via WeChat.",
+    "jp": "色は実物見本をご確認ください。現行ロット以外の色は50個から。仕様・対応形材は部品ページまたはWeChatでご確認ください。"
+  },
+  "全家福 / 端盖 · 法兰 · 角件 · 盖板": {
+    "en": "Full range / end caps · flanges · brackets · covers",
+    "jp": "全ラインアップ／エンドキャップ・フランジ・金具・カバー"
+  },
+  "彩色配件全家福 · 总览": {
+    "en": "Colored accessories · full range",
+    "jp": "カラー部品・全ラインアップ"
+  },
+  "彩色1号和5号角码": {
+    "en": "Colored No. 1 and No. 5 brackets",
+    "jp": "カラー1号・5号金具"
+  },
+  "彩色2号挤压角码": {
+    "en": "Colored No. 2 extruded brackets",
+    "jp": "カラー2号押出金具"
+  },
+  "L型和T型，彩色7号角码": {
+    "en": "Colored No. 7 L- and T-brackets",
+    "jp": "カラー7号L型・T型金具"
+  },
+  "彩色9号三通 / 含配套螺栓": {
+    "en": "Colored No. 9 three-way connector / bolts included",
+    "jp": "カラー9号三方向ジョイント／ボルト付き"
+  },
+  "方盒连接件 · 含螺栓": {
+    "en": "Box connector · bolts included",
+    "jp": "ボックスジョイント・ボルト付き"
+  },
+  "端盖和螺丝 / 9 色可定制": {
+    "en": "End caps and screws / 9 color options",
+    "jp": "エンドキャップとねじ／9色対応"
+  },
+  "彩色端盖和螺丝 · 多色一字铺": {
+    "en": "End caps and screws · color lineup",
+    "jp": "エンドキャップとねじ・カラー一覧"
+  },
+  "L 与 T 形角件 · 多色一字铺": {
+    "en": "L- and T-brackets · color lineup",
+    "jp": "L型・T型金具・カラー一覧"
+  },
+  "L 形角件 · 多色一字铺": {
+    "en": "L-brackets · color lineup",
+    "jp": "L型金具・カラー一覧"
+  },
+  "T 形角件 · 多色一字铺": {
+    "en": "T-brackets · color lineup",
+    "jp": "T型金具・カラー一覧"
+  },
+  "彩色圆头挂钩 · 多色一字铺": {
+    "en": "Round-tip hooks · color lineup",
+    "jp": "丸先フック・カラー一覧"
+  },
+  "粗挂钩 · 彩色一字排": {
+    "en": "Heavy-duty hooks · color lineup",
+    "jp": "太型フック・カラー一覧"
+  },
+  "单钩细节 · 哑光白": {
+    "en": "Hook detail · matte white",
+    "jp": "フック詳細・マットホワイト"
+  },
+  "装饰边框 · 三色": {
+    "en": "Decorative trim · three colors",
+    "jp": "装飾フレーム・3色"
+  },
+  "长方形面板螺丝堵盖 · 多色": {
+    "en": "Rectangular panel screw covers · color options",
+    "jp": "長方形パネルねじカバー・各色"
+  },
+  "彩色铝合金洞洞板挂杆": {
+    "en": "Colored aluminum pegboard rail",
+    "jp": "カラーアルミペグボード用バー"
+  },
+  "挂杆配件和垫片": {
+    "en": "Rail hardware and washers",
+    "jp": "バー用部品とワッシャー"
+  },
+  "彩色高定水性漆海洋板": {
+    "en": "Marine plywood · custom water-based colors",
+    "jp": "マリン合板・特注水性カラー塗装"
+  },
+  "彩色铝板 · 阳极氧化亮光": {
+    "en": "Colored aluminum plates · gloss anodizing",
+    "jp": "カラーアルミ板・光沢アルマイト"
+  },
+  "彩色铝板 · 阳极氧化哑光": {
+    "en": "Colored aluminum plates · matte anodizing",
+    "jp": "カラーアルミ板・マットアルマイト"
+  },
+  "阳极氧化实物色样": {
+    "en": "Anodized physical color samples",
+    "jp": "アルマイト実物色見本"
+  },
+  "高定水性漆实物色样": {
+    "en": "Custom water-based paint samples",
+    "jp": "特注水性塗装の実物色見本"
+  },
+  "阳极氧化样段": {
+    "en": "Anodized profile sample",
+    "jp": "アルマイト形材サンプル"
+  },
+  "高定水性漆样段": {
+    "en": "Custom water-based painted profile sample",
+    "jp": "特注水性塗装の形材サンプル"
+  },
+  "阳极氧化铝板实拍色卡": {
+    "en": "Anodized aluminum plate color samples",
+    "jp": "アルマイトアルミ板の実物色見本"
+  },
+  "高定水性漆铝板实拍色卡": {
+    "en": "Water-based painted aluminum plate samples",
+    "jp": "水性塗装アルミ板の実物色見本"
+  },
+  "奶白": {
+    "en": "Milk White",
+    "jp": "ミルクホワイト"
+  },
+  "橙色": {
+    "en": "Orange",
+    "jp": "オレンジ"
+  },
+  "咖啡": {
+    "en": "Coffee",
+    "jp": "コーヒー"
+  },
+  "棕砂纹": {
+    "en": "Textured Brown",
+    "jp": "ブラウン砂目"
+  },
+  "含螺丝螺母：1515 配 M4×8，2020 配 M5×10，3030 配 M6×14（各 2 颗螺丝 + 2 颗 T 型螺母）": {
+    "en": "Includes 2 screws + 2 T-nuts: 1515 M4×8; 2020 M5×10; 3030 M6×14.",
+    "jp": "ねじ2本＋Tナット2個付き：1515 M4×8、2020 M5×10、3030 M6×14。"
+  },
+  "含螺丝螺母：2020 配 M5×10，3030 配 M6×14（各 2 颗螺丝 + 2 颗 T 型螺母）": {
+    "en": "Includes 2 screws + 2 T-nuts: 2020 M5×10; 3030 M6×14.",
+    "jp": "ねじ2本＋Tナット2個付き：2020 M5×10、3030 M6×14。"
+  },
+  "含顶丝：2020 配 M5×6，3030 配 M6×8": {
+    "en": "Set screws included: 2020 M5×6; 3030 M6×8.",
+    "jp": "止めねじ付き：2020 M5×6、3030 M6×8。"
+  },
+  "1515 系列 · 304 不锈钢 · No.10 配件": {
+    "en": "1515 series · 304 stainless steel · No. 10 hardware",
+    "jp": "1515シリーズ・ステンレス304・10号部品"
+  },
+  "2020 系列 · 304 不锈钢 · No.10 配件": {
+    "en": "2020 series · 304 stainless steel · No. 10 hardware",
+    "jp": "2020シリーズ・ステンレス304・10号部品"
+  },
+  "3030 系列 · 304 不锈钢 · No.10 配件": {
+    "en": "3030 series · 304 stainless steel · No. 10 hardware",
+    "jp": "3030シリーズ・ステンレス304・10号部品"
+  },
+  "设计器结构螺丝 · 2020 · ISO 10642 · 2020柜体沉头连接：M6×8": {
+    "en": "Designer structural screw · 2020 · ISO 10642 · cabinet countersunk joint: M6×8",
+    "jp": "設計ツール用構造ねじ・2020・ISO 10642・キャビネット皿ねじ接合：M6×8"
+  },
+  "设计器结构螺丝 · 2020 · ISO 4762 · 2020直锁连接：M6×30圆柱头": {
+    "en": "Designer structural screw · 2020 · ISO 4762 · direct-lock joint: M6×30 socket head",
+    "jp": "設計ツール用構造ねじ・2020・ISO 4762・直接固定：M6×30六角穴付きボルト"
+  },
+  "设计器结构螺丝 · 2020 · ISO 7380-1 · 2020槽内半圆头连接：M6×20": {
+    "en": "Designer structural screw · 2020 · ISO 7380-1 · in-slot button-head joint: M6×20",
+    "jp": "設計ツール用構造ねじ・2020・ISO 7380-1・溝内ボタンボルト接合：M6×20"
+  },
+  "设计器结构螺丝 · 3030 · ISO 4762 · 3030直锁连接：M8×45圆柱头": {
+    "en": "Designer structural screw · 3030 · ISO 4762 · direct-lock joint: M8×45 socket head",
+    "jp": "設計ツール用構造ねじ・3030・ISO 4762・直接固定：M8×45六角穴付きボルト"
+  },
+  "设计器结构螺丝 · 3030 · ISO 7380-1＋弹性紧固件 · 3030槽内半圆头连接：M8×20＋弹性紧固件": {
+    "en": "Designer structural screw · 3030 · ISO 7380-1 + spring fastener · in-slot button-head joint: M8×20 + spring fastener",
+    "jp": "設計ツール用構造ねじ・3030・ISO 7380-1＋スプリングファスナー・溝内ボタンボルト接合：M8×20＋スプリングファスナー"
   }
 }

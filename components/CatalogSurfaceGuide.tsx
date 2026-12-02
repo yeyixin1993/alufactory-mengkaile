@@ -1,4 +1,5 @@
 import React from 'react';
+import { catalogText } from '../utils/catalogLocalization';
 import type { Language } from '../types';
 import { SURFACE_PROCESSES, type SurfaceColor, type SurfaceProcess, type CutEnd } from '../data/profileColorProcesses';
 
@@ -39,11 +40,15 @@ export function CatalogSurfaceGuide({ language, colors }: { language: Language; 
   });
   return <>
     <div className="mkl-surface-heading"><span>COLOR & FINISH GUIDE</span><h2>{t.title}</h2><p>{t.lead}</p></div>
+    <div className="mkl-surface-swatches">
+      <figure><img src="/images/catalog-editorial/water-based-swatches.jpg" alt="高定水性漆实物色样" /><figcaption>{language === 'cn' ? '高定水性漆 · 实物色样' : language === 'en' ? 'Custom water-based paint · physical swatches' : '特注水性塗装・実物色見本'}</figcaption></figure>
+      <figure><img src="/images/catalog-editorial/anodizing-swatches.jpg" alt="阳极氧化实物色样" /><figcaption>{language === 'cn' ? '喷砂阳极氧化 · 实物色样' : language === 'en' ? 'Sandblasted anodizing · physical swatches' : 'サンドブラストアルマイト・実物色見本'}</figcaption></figure>
+    </div>
     <div className="mkl-surface-layout">
       <div className="mkl-surface-options">
         <div className="mkl-cut-legend">{[false, true].map(colored => <div key={String(colored)}><CutEndDrawing colored={colored}/><section><b>{colored ? t.painted : t.metal}</b><p>{colored ? t.paintedNote : t.metalNote}</p></section></div>)}</div>
         <table className="mkl-surface-matrix"><thead><tr><th>{t.color}</th>{SURFACE_PROCESSES.map(p => <th key={p.id}>{p.name[language]}</th>)}</tr></thead><tbody>
-          {[...groups.values()].map(group => <tr key={group[0].id}><th>{group.map(c => c.name[language] || c.name.cn).join(language === 'en' ? ', ' : '、')}</th>{SURFACE_PROCESSES.map(p => {
+          {[...groups.values()].map(group => <tr key={group[0].id}><th>{group.map(c => catalogText(c.name[language] || c.name.cn, language)).join(language === 'en' ? ', ' : '、')}</th>{SURFACE_PROCESSES.map(p => {
             const color = group[0];
             if (!color.allowedProcesses.includes(p.id)) return <td key={p.id} className="unavailable">—</td>;
             const ends = color.allowedCutEndsByProcess?.[p.id] || p.allowedCutEnds;
@@ -52,6 +57,7 @@ export function CatalogSurfaceGuide({ language, colors }: { language: Language; 
           })}</tr>)}
         </tbody></table>
         <p className="mkl-surface-sale">{t.sale}</p>
+        <p className="mkl-surface-footnote">{t.foot}</p>
       </div>
       <aside className="mkl-surface-benefits">
         <div className="mkl-sandblast-note"><h3>{t.sandblast}</h3><p>{t.sandblastNote}</p></div>
@@ -59,7 +65,6 @@ export function CatalogSurfaceGuide({ language, colors }: { language: Language; 
         <article className="mkl-product-surface-note"><h3>{language === 'cn' ? '其他产品的工艺范围' : language === 'en' ? 'Other product finishes' : '他の製品の表面処理'}</h3><p>{language === 'cn' ? '铝板、洞洞板：氧化／水性漆，氧化任意一边按颜色限长。海洋板、木框：本色不上色，彩色仅水性漆。铝框同型材；包木皮无上色选项。' : language === 'en' ? 'Aluminum plates / pegboards: anodizing or water-based paint; anodizing limits both dimensions. Marine boards / wood frames: unpainted or water-based paint. Aluminum frames follow profiles; veneer has no coating option.' : 'アルミ板・ペグボード：アルマイト／水性塗装。アルマイトは各辺に色別上限。マリン板・木枠：無着色／水性塗装。アルミ枠は形材と同じ。木皮は着色なし。'}</p><p>{language === 'cn' ? '配件不做砂纹。2、3、7号及1515的9号：氧化／水性漆；其他彩色配件仅水性漆。所有选择仍须符合该颜色支持的工艺。' : language === 'en' ? 'No textured coating on accessories. Nos. 2, 3, 7 and No. 9 in 1515: anodizing or water-based paint; other colored parts: water-based only. Color availability still applies.' : '部品は砂目不可。2・3・7号と1515の9号はアルマイト／水性塗装。他のカラー部品は水性のみ。色ごとの対応処理に従います。'}</p></article>
       </aside>
     </div>
-    <p className="mkl-surface-footnote">{t.foot}</p>
   </>;
 }
 

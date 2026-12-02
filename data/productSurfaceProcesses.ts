@@ -1,5 +1,5 @@
 import type { Language, ProfileFinish } from '../types';
-import { allowedProcessCutEnds, finishForCutEnd, getColorProcessCatalog, getSurfaceMaxLength, SURFACE_PROCESSES, type ColorProcessCatalog, type CutEnd, type SurfaceColor, type SurfaceProcess } from './profileColorProcesses';
+import { allowedProcessCutEnds, finishForCutEnd, getColorProcessCatalog, getSurfaceMaxLength, SURFACE_PROCESSES, anodizedFinishesFor, defaultAnodizedFinish, type ColorProcessCatalog, type CutEnd, type SurfaceColor, type SurfaceProcess, type AnodizedFinish } from './profileColorProcesses';
 
 export type ProductSurfaceKind = 'aluminum_plate' | 'pegboard' | 'marine_board' | 'wood_frame' | 'aluminum_frame' | 'veneered_frame' | 'accessory' | 'anodizable_accessory';
 export interface ProductSurfaceSelection {
@@ -7,6 +7,7 @@ export interface ProductSurfaceSelection {
   surfaceProcess?: SurfaceProcess;
   surfaceProcessName?: string;
   surfaceCutEnd?: CutEnd;
+  anodizedFinish?: AnodizedFinish;
   finish?: ProfileFinish;
   colorNames?: Record<Language, string>;
   colorHex?: string;
@@ -14,7 +15,7 @@ export interface ProductSurfaceSelection {
 }
 export interface SurfaceDimensions { width?: number; height?: number; length?: number; }
 export const clearProductSurface = {
-  surfaceProcess: undefined, surfaceProcessName: undefined, surfaceCutEnd: undefined,
+  surfaceProcess: undefined, surfaceProcessName: undefined, surfaceCutEnd: undefined, anodizedFinish: undefined,
   colorNames: undefined, colorHex: undefined, colorImageUrl: undefined,
 };
 const woodKinds: ProductSurfaceKind[] = ['marine_board', 'wood_frame'];
@@ -70,8 +71,13 @@ export function selectProductSurface(kind: ProductSurfaceKind, colorId: string, 
   if (!process) return null;
   const ends = kind === 'aluminum_frame' ? allowedProcessCutEnds(process, colorId, false, source) : [];
   const cutEnd = ends.includes(previous?.surfaceCutEnd!) && previous?.colorId === colorId && previous.surfaceProcess === process ? previous.surfaceCutEnd : ends[0];
+  const finishes = process === 'anodized' ? anodizedFinishesFor(colorId, source) : [];
+  const oldFinish = previous?.anodizedFinish;
+  const anodizedFinish: AnodizedFinish | undefined = finishes.length
+    ? (oldFinish && finishes.includes(oldFinish) ? oldFinish : defaultAnodizedFinish(colorId, source))
+    : undefined;
   return { colorId, surfaceProcess: process, surfaceProcessName: productSurfaceProcessName(kind, process, 'cn', source),
-    surfaceCutEnd: cutEnd, finish: kind === 'aluminum_frame' ? finishForCutEnd(colorId, cutEnd) : previous?.finish,
+    surfaceCutEnd: cutEnd, anodizedFinish, finish: kind === 'aluminum_frame' ? finishForCutEnd(colorId, cutEnd) : previous?.finish,
     colorNames: color.name, colorHex: color.hex, colorImageUrl: color.imageUrl };
 }
 

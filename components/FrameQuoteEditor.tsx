@@ -25,6 +25,7 @@ export default function FrameQuoteEditor({ language, product, initialItem, onSav
       surfaceCutEnd: c.frameType === 'aluminum' ? c.surfaceCutEnd : undefined,
       finish: c.frameType === 'aluminum' ? c.finish : undefined,
       colorNames: c.colorNames, colorHex: c.colorHex, colorImageUrl: c.colorImageUrl,
+      anodizedFinish: c.anodizedFinish,
     } : {}),
   }));
   const { catalog } = useColorProcessCatalog();
@@ -58,6 +59,7 @@ export default function FrameQuoteEditor({ language, product, initialItem, onSav
         colorNames: kind === 'alu_wood' ? undefined : surface.colorNames,
         colorHex: kind === 'alu_wood' ? undefined : surface.colorHex,
         colorImageUrl: kind === 'alu_wood' ? undefined : surface.colorImageUrl,
+        anodizedFinish: kind === 'alu_wood' ? undefined : surface.anodizedFinish,
       } as any,
     });
   };

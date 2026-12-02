@@ -65,7 +65,10 @@ export default function AIChatBar({ user, onAddToCart, cart=[], language, onLang
   const location = useLocation();
   const home = location.pathname === '/';
   const aiHidden = useSyncExternalStore(aiVisibility.subscribe, aiVisibility.getSnapshot);
-  useEffect(() => { if (home) aiVisibility.setHidden(false); }, [home, location.key]);
+  useEffect(() => {
+    if (home) aiVisibility.setHidden(false);
+    else if (location.pathname === '/catalog') aiVisibility.setHidden(true);
+  }, [home, location.pathname, location.key]);
   const workspace = location.pathname === '/ai-chat';
   const handoffStarted = useRef(false);
   const endRef = useRef<HTMLDivElement>(null);

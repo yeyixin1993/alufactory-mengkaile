@@ -17,7 +17,7 @@ import {
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Language, CartItem, Product, User } from '../types';
-import { PROFILE_COLORS, getProfileColorPhotoSrc } from '../constants';
+import { PROFILE_COLORS, getColorSwatchPhotoSrc } from '../constants';
 import { ACCESSORY_BULK_THRESHOLD } from '../utils/accessoryPricing';
 import {
   normalizeAccessoryColorMode,
@@ -32,7 +32,7 @@ import ProductSurfaceSelector from './ProductSurfaceSelector';
 import { useColorProcessCatalog } from './ProfileSurfaceSelector';
 import { canAnodizeAccessorySelection, getProductSurfaceError, type ProductSurfaceSelection } from '../data/productSurfaceProcesses';
 
-interface AccessoryConfig extends Partial<Pick<ProductSurfaceSelection, 'surfaceProcess' | 'surfaceProcessName' | 'colorNames' | 'colorHex' | 'colorImageUrl'>> {
+interface AccessoryConfig extends Partial<Pick<ProductSurfaceSelection, 'surfaceProcess' | 'surfaceProcessName' | 'colorNames' | 'colorHex' | 'colorImageUrl' | 'anodizedFinish'>> {
   type: 'profile_accessory';
   /** Description only: the profile series covered by the selection. */
   profileSize: string;
@@ -99,6 +99,7 @@ const AccessoryQuoteEditor: React.FC<{
     colorId: seeded.colorId || 'black', surfaceProcess: seeded.surfaceProcess,
     surfaceProcessName: seeded.surfaceProcessName, colorNames: seeded.colorNames,
     colorHex: seeded.colorHex, colorImageUrl: seeded.colorImageUrl,
+    anodizedFinish: seeded.anodizedFinish,
   });
   const colorId = surface.colorId;
   const setColorId = (value: string) => setSurface({ colorId: value });
@@ -111,7 +112,7 @@ const AccessoryQuoteEditor: React.FC<{
   const [search, setSearch] = useState('');
   const [imgError, setImgError] = useState(false);
   const [colorImgError, setColorImgError] = useState(false);
-  const colorPhotoSrc = surface.colorImageUrl || getProfileColorPhotoSrc(colorId);
+  const colorPhotoSrc = surface.colorImageUrl || getColorSwatchPhotoSrc(colorId, surface.anodizedFinish);
   const [zoomPreview, setZoomPreview] = useState<{ src: string; alt: string } | null>(null);
   const [inventoryByRowKey, setInventoryByRowKey] = useState<Record<string, number>>({});
   const [inventoryLoaded, setInventoryLoaded] = useState(false);
@@ -283,6 +284,7 @@ const AccessoryQuoteEditor: React.FC<{
   const coatingSnapshot = hasColoredEligibleRows ? {
     surfaceProcess: surface.surfaceProcess, surfaceProcessName: surface.surfaceProcessName,
     colorNames: surface.colorNames, colorHex: surface.colorHex, colorImageUrl: surface.colorImageUrl,
+    anodizedFinish: surface.anodizedFinish,
   } : {};
   const selectedColorName = surface.colorNames?.[language] || PROFILE_COLORS.find(color => color.id === colorId)?.name?.[language] || colorId;
 
