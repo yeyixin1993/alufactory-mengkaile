@@ -22,18 +22,21 @@ export interface APillarMillingSpec {
 export const A_PILLAR_MILLING_SPECS: readonly APillarMillingSpec[] = [
   {
     id: 'narrow_single',
+    imageUrl: '/images/a-pillar-narrow-single.jpg',
     name: { cn: '窄面单排', en: 'Narrow single row', jp: '細幅・単列' },
     dimensions: { cn: '3 × 14 mm', en: '3 × 14 mm', jp: '3 × 14 mm' },
     feePerMeter: 13,
   },
   {
     id: 'narrow_double',
+    imageUrl: '/images/a-pillar-narrow-double.jpg',
     name: { cn: '窄面双排', en: 'Narrow double row', jp: '細幅・複列' },
     dimensions: { cn: '3 × 14 mm，间隔 5 mm', en: '3 × 14 mm, 5 mm gap', jp: '3 × 14 mm、間隔 5 mm' },
     feePerMeter: 16,
   },
   {
     id: 'wide_single',
+    imageUrl: '/images/a-pillar-wide-single.jpg',
     name: { cn: '加宽单排', en: 'Wide single row', jp: '広幅・単列' },
     dimensions: { cn: '8 × 14 mm', en: '8 × 14 mm', jp: '8 × 14 mm' },
     feePerMeter: 23,

@@ -70,6 +70,10 @@ export default function APillarMillingSection({ language }: { language: Language
         <p className="mt-3 text-sm leading-relaxed text-slate-600">{text.intro}</p>
       </div>
 
+      <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <img src="/images/a-pillar-main.jpg" alt={text.title} width={4284} height={5712} decoding="async" className="mx-auto max-h-[640px] w-full object-contain" />
+      </div>
+
       <div className="mt-6 grid gap-4 md:grid-cols-3">
         {A_PILLAR_MILLING_SPECS.map((spec, index) => {
           const models = PROFILE_VARIANTS.filter(profile => getAPillarMillingSpecs(profile.id).some(option => option.id === spec.id));
@@ -134,8 +138,7 @@ export function APillarMillingCard({ language }: { language: Language }) {
   const text = COPY[language];
   return <div className="flex flex-col bg-white rounded-[2.5rem] overflow-hidden shadow-xl border border-slate-100 hover:shadow-2xl transition-all duration-300 group">
     <div className="h-64 shrink-0 overflow-hidden relative flex flex-col items-center justify-center gap-3 bg-slate-100 text-slate-400">
-      <ImageIcon className="h-12 w-12 text-slate-300" aria-hidden="true" />
-      <span className="text-sm">{text.photo}</span>
+      <img src="/images/a-pillar-main.jpg" alt={text.title} width={4284} height={5712} loading="lazy" decoding="async" className="h-full w-full object-cover object-[center_70%]" />
       <div className="absolute top-6 left-6 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest text-slate-800 shadow-xl">A-PILLAR MILLING</div>
     </div>
     <div className="p-8 flex flex-1 flex-col">

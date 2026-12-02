@@ -1,3 +1,5 @@
+import ProductSurfaceSelector from './ProductSurfaceSelector';
+import type { ProductSurfaceSelection } from '../data/productSurfaceProcesses';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 import React, { useMemo, useState } from 'react';
 import {
@@ -17,6 +19,8 @@ import {
   PROFILE_COLORS,
 } from '../constants';
 import { DIY_TEMPLATE_STORAGE_PREFIX } from '../utils/parametricFurniture';
+import ProfileSurfaceSelector, { useColorProcessCatalog } from './ProfileSurfaceSelector';
+import { selectProfileSurface, type SurfaceSelection } from '../data/profileColorProcesses';
 import {
   buildDisplayRack3Template,
   calculateDisplayRack3Price,
@@ -317,8 +321,12 @@ const DisplayRackConfigurator: React.FC<DisplayRackConfiguratorProps> = ({ langu
   const [baseCabinetHeightMm, setBaseCabinetHeightMm] = useState<number>(DISPLAY_RACK_3_BASELINE.baseCabinetHeightMm);
   const [upperLevels, setUpperLevels] = useState<number>(DISPLAY_RACK_3_BASELINE.upperLevels);
   const [lowerLevels, setLowerLevels] = useState<number>(DISPLAY_RACK_3_BASELINE.lowerLevels);
-  const [profileColorId, setProfileColorId] = useState('natural');
-  const [marineBoardColorId, setMarineBoardColorId] = useState('wood_natural');
+  const { catalog: processCatalog } = useColorProcessCatalog();
+  const [profileSurface, setProfileSurface] = useState<SurfaceSelection>({ colorId: 'natural', finish: 'oxidized' });
+  const profileColorId = profileSurface.colorId;
+  const [marineSurface, setMarineSurface] = useState<ProductSurfaceSelection>({colorId:'wood_natural'});
+  const marineBoardColorId = marineSurface.colorId;
+  const setMarineBoardColorId = (colorId: string) => setMarineSurface({colorId});
   const [trackLayoutMode, setTrackLayoutMode] = useState<'auto' | 'custom'>('auto');
   const [trackHeightsMm, setTrackHeightsMm] = useState<number[]>(() => (
     calculateDisplayRack3Layout({ ...DISPLAY_RACK_3_BASELINE, trackLayoutMode: 'auto' }).upperTierHeightsMm
@@ -332,11 +340,25 @@ const DisplayRackConfigurator: React.FC<DisplayRackConfiguratorProps> = ({ langu
     upperLevels,
     lowerLevels,
     profileColorId,
+    surfaceProcess: profileSurface.surfaceProcess,
+    surfaceProcessName: profileSurface.surfaceProcessName,
+    surfaceCutEnd: profileSurface.surfaceCutEnd,
+    finish: profileSurface.finish,
+    colorNames: profileSurface.colorNames,
+    colorHex: profileSurface.colorHex,
+    colorImageUrl: profileSurface.colorImageUrl,
     marineBoardColorId,
+    marineSurface,
     trackLayoutMode,
     trackHeightsMm: trackLayoutMode === 'custom' ? trackHeightsMm : undefined,
-  }), [baseCabinetHeightMm, depthMm, heightMm, lowerLevels, marineBoardColorId, profileColorId, trackHeightsMm, trackLayoutMode, upperLevels, widthMm]);
-  const validation = useMemo(() => validateDisplayRack3Parameters(parameters), [parameters]);
+  }), [baseCabinetHeightMm, depthMm, heightMm, lowerLevels, marineBoardColorId, marineSurface, profileSurface, trackHeightsMm, trackLayoutMode, upperLevels, widthMm]);
+  const geometryValidation = useMemo(() => validateDisplayRack3Parameters(parameters), [parameters]);
+  const templateResult = useMemo(() => {
+    if (!geometryValidation.valid) return { payload: null, message: geometryValidation.message };
+    try { return { payload: buildDisplayRack3Template(parameters, processCatalog), message: '' }; }
+    catch (error) { return { payload: null, message: error instanceof Error ? error.message : '请检查型材颜色与上色工艺。' }; }
+  }, [parameters, processCatalog, geometryValidation]);
+  const validation = { ...geometryValidation, valid: geometryValidation.valid && !!templateResult.payload, message: templateResult.message || geometryValidation.message };
   const price = useMemo(() => calculateDisplayRack3Price(parameters), [parameters]);
 
   const automaticLayoutFor = (overrides: Partial<DisplayRack3Parameters> = {}) => {
@@ -362,7 +384,9 @@ const DisplayRackConfigurator: React.FC<DisplayRackConfiguratorProps> = ({ langu
     setBaseCabinetHeightMm(DISPLAY_RACK_3_BASELINE.baseCabinetHeightMm);
     setUpperLevels(DISPLAY_RACK_3_BASELINE.upperLevels);
     setLowerLevels(DISPLAY_RACK_3_BASELINE.lowerLevels);
-    setProfileColorId('natural');
+    setProfileSurface(processCatalog.enabled
+      ? selectProfileSurface('natural', 'anodized', undefined, false, processCatalog) || { colorId: 'natural', finish: 'oxidized' }
+      : { colorId: 'natural', finish: 'oxidized' });
     setMarineBoardColorId('wood_natural');
     setTrackLayoutMode('auto');
     setTrackHeightsMm(calculateDisplayRack3Layout({ ...DISPLAY_RACK_3_BASELINE, trackLayoutMode: 'auto' }).upperTierHeightsMm);
@@ -416,13 +440,15 @@ const DisplayRackConfigurator: React.FC<DisplayRackConfiguratorProps> = ({ langu
           <section>
             <h4 className="mb-3 text-sm font-black text-slate-900">{copy.colors}</h4>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="rounded-2xl border border-slate-200 bg-white p-3 text-[11px] font-black text-slate-700 shadow-sm">
+              {processCatalog.enabled || profileSurface.surfaceProcess ? <div className="sm:col-span-2">
+                <ProfileSurfaceSelector language={language} value={profileSurface} onChange={setProfileSurface} />
+              </div> : <label className="rounded-2xl border border-slate-200 bg-white p-3 text-[11px] font-black text-slate-700 shadow-sm">
                 <span className="mb-2 block">{copy.profileColor}</span>
-                <select value={profileColorId} onChange={(event) => setProfileColorId(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-900 outline-none focus:border-blue-500">
+                <select value={profileColorId} onChange={(event) => setProfileSurface({ colorId: event.target.value, finish: event.target.value === 'natural' ? 'oxidized' : 'powder' })} className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-900 outline-none focus:border-blue-500">
                   {PROFILE_COLORS.map((color) => <option key={color.id} value={color.id}>{color.name[language]}</option>)}
                 </select>
-              </label>
-              <label className="rounded-2xl border border-slate-200 bg-white p-3 text-[11px] font-black text-slate-700 shadow-sm">
+              </label>}
+              {processCatalog.enabled ? <ProductSurfaceSelector kind="marine_board" language={language} value={marineSurface} onChange={setMarineSurface} /> : <label className="rounded-2xl border border-slate-200 bg-white p-3 text-[11px] font-black text-slate-700 shadow-sm">
                 <span className="mb-2 block">{copy.marineBoardColor}</span>
                 <select value={marineBoardColorId} onChange={(event) => setMarineBoardColorId(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-900 outline-none focus:border-blue-500">
                   {MARINE_BOARD_COLORS.map((color) => (
@@ -431,7 +457,7 @@ const DisplayRackConfigurator: React.FC<DisplayRackConfiguratorProps> = ({ langu
                     </option>
                   ))}
                 </select>
-              </label>
+              </label>}
             </div>
           </section>
 
@@ -480,7 +506,7 @@ const DisplayRackConfigurator: React.FC<DisplayRackConfiguratorProps> = ({ langu
             data-testid="display-rack-generate"
             type="button"
             disabled={!validation.valid}
-            onClick={() => validation.valid && openTemplateInDesigner(buildDisplayRack3Template(parameters))}
+            onClick={() => validation.valid && templateResult.payload && openTemplateInDesigner(templateResult.payload)}
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-5 py-4 text-sm font-black text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
           >
             <Sparkles className="h-5 w-5" />{copy.generate}

@@ -1,7 +1,10 @@
+import { getProductSurfaceError, type ProductSurfaceSelection } from '../data/productSurfaceProcesses';
+import { surfaceSnapshotFields } from './profileSurfaceSnapshot';
 import { build3030CabinetFrame } from './parametricCabinetFrame';
 import type { DrillHole, ProfileSide } from '../types';
 import type { ParametricSceneItem, ParametricTemplatePayload } from './parametricFurniture';
 import { DISPLAY_RACK_COMPONENT_CATALOG } from '../data/displayRackComponentCatalog';
+import { getColorProcessCatalog, getSurfaceMaxLength, validateSurfaceSelection, type ColorProcessCatalog, type SurfaceSelection } from '../data/profileColorProcesses';
 
 export const DISPLAY_RACK_3_BASELINE = {
   widthMm: 800,
@@ -49,7 +52,7 @@ const FIXED = {
   minimumDrawerPanelHeightMm: 50,
 } as const;
 
-export interface DisplayRack3Parameters {
+export interface DisplayRack3Parameters extends Pick<ParametricSceneItem, 'surfaceProcess' | 'surfaceProcessName' | 'surfaceCutEnd' | 'finish' | 'colorNames' | 'colorHex' | 'colorImageUrl'> {
   widthMm: number;
   heightMm: number;
   depthMm: number;
@@ -58,9 +61,40 @@ export interface DisplayRack3Parameters {
   lowerLevels: number;
   profileColorId?: string;
   marineBoardColorId?: string;
+  marineSurface?: ProductSurfaceSelection;
   trackLayoutMode?: 'auto' | 'custom';
   trackHeightsMm?: number[];
 }
+
+/** Check the actual member lengths; never shorten a design to fit a finish. */
+export const validateDisplayRackProfileSurfaces = (
+  items: ParametricSceneItem[],
+  catalog: ColorProcessCatalog = getColorProcessCatalog(),
+): { valid: boolean; message: string } => {
+  for (const item of items) {
+    if (item.kind !== 'profile') continue;
+    if (!item.surfaceProcess && !item.surfaceCutEnd) {
+      if (catalog.enabled) return { valid: false, message: '请先选择型材颜色与上色工艺，再生成展示架。' };
+      continue;
+    }
+    if (!catalog.enabled) return { valid: false, message: '颜色与上色工艺目录当前不可用，请加载目录后重试。' };
+    const selection: SurfaceSelection = { ...item, finish: item.finish || (item.colorId === 'natural' ? 'oxidized' : 'powder') };
+    if (item.surfaceProcess && validateSurfaceSelection(selection, false, catalog)) continue;
+    const limit = getSurfaceMaxLength(selection, catalog);
+    const length = item.length || 0;
+    const name = item.colorNames?.cn || item.colorId;
+    if (item.surfaceProcess && length > limit) {
+      const color = catalog.colors.find(color => color.id === item.colorId);
+      const waterLimit = getSurfaceMaxLength({ surfaceProcess: 'water_based', colorId: item.colorId }, catalog);
+      const alternative = color?.allowedProcesses.includes('water_based') && waterLimit >= length
+        ? `可改选喷砂高定水性漆（最长 ${waterLimit}mm）或调整设计。`
+        : '请选择支持此长度的颜色与工艺，或调整设计。';
+      return { valid: false, message: `${name}所选工艺最长 ${limit}mm，但展示架包含 ${length}mm 型材。${alternative}型材不会自动缩短。` };
+    }
+    return { valid: false, message: `${name}的颜色、上色工艺或截面组合当前不可用，请重新选择。` };
+  }
+  return { valid: true, message: '' };
+};
 
 export interface DisplayRack3PriceBreakdown {
   baselinePriceCny: number;
@@ -382,6 +416,7 @@ const createShaftPassageHoles = (
 
 export const buildDisplayRack3Template = (
   parameters: DisplayRack3Parameters,
+  catalog: ColorProcessCatalog = getColorProcessCatalog(),
 ): ParametricTemplatePayload => {
   const layout = calculateDisplayRack3Layout(parameters);
   const {
@@ -626,9 +661,29 @@ export const buildDisplayRack3Template = (
   });
 
   items.forEach((item) => {
-    if (item.kind === 'profile') item.colorId = profileColorId;
-    if (item.kind === 'marine_board') item.colorId = marineBoardColorId;
+    if (item.kind === 'profile') {
+      item.colorId = profileColorId;
+      if (parameters.surfaceProcess || parameters.surfaceCutEnd) Object.assign(item, {
+        surfaceProcess: parameters.surfaceProcess,
+        surfaceProcessName: parameters.surfaceProcessName,
+        surfaceCutEnd: parameters.surfaceCutEnd,
+        finish: parameters.finish || (profileColorId === 'natural' ? 'oxidized' : parameters.surfaceCutEnd === 'natural' ? 'electrophoretic' : 'powder'),
+        colorNames: parameters.colorNames,
+        colorHex: parameters.colorHex,
+        colorImageUrl: parameters.colorImageUrl,
+      });
+    }
+    if (item.kind === 'marine_board') {
+      item.colorId = marineBoardColorId;
+      if (parameters.marineSurface) {
+        const error = getProductSurfaceError('marine_board', parameters.marineSurface, {width:item.width,height:item.height}, catalog);
+        if (error) throw new Error(error);
+        Object.assign(item, surfaceSnapshotFields(parameters.marineSurface));
+      }
+    }
   });
+  const surfaceValidation = validateDisplayRackProfileSurfaces(items, catalog);
+  if (!surfaceValidation.valid) throw new Error(surfaceValidation.message);
   const price = calculateDisplayRack3Price(parameters);
 
   if (items.filter((item) => item.kind === 'profile').length !== layout.counts.profiles
@@ -661,6 +716,16 @@ export const buildDisplayRack3Template = (
       upperLevels,
       lowerLevels,
       profileColorId,
+      ...(parameters.colorNames ? {
+        profileColorNameCn: parameters.colorNames.cn,
+        profileColorNameEn: parameters.colorNames.en,
+        profileColorNameJp: parameters.colorNames.jp,
+      } : {}),
+      ...(parameters.surfaceProcess ? {
+        surfaceProcess: parameters.surfaceProcess,
+        surfaceProcessName: parameters.surfaceProcessName || parameters.surfaceProcess,
+        surfaceCutEnd: parameters.surfaceCutEnd || (parameters.finish === 'powder' ? 'colored' : 'natural'),
+      } : {}),
       marineBoardColorId,
       totalPriceCny: price.totalPriceCny,
       trackLayoutMode: layout.trackLayoutMode || 'auto',

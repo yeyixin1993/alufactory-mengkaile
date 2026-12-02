@@ -7,6 +7,7 @@ import {
   type ImportedSourceMesh,
 } from './importedSourceMesh';
 import { hasImportedConnectionDraft, inspectImportedConnectionDraft } from './importedConnectionDraft';
+import { isSurfaceProcess } from '../data/profileColorProcesses';
 import { getAPillarMillingFaces, getAPillarMillingSpec } from '../data/aPillarMilling';
 
 /**
@@ -103,6 +104,8 @@ export const inspectDesignerImportItems = (value: unknown): DesignerImportPrefli
     } else if (typeof item.kind !== 'string' || !ITEM_KINDS.has(item.kind)) {
       addIssue('item_kind_unsupported', 'kind', '构件类别缺失或当前设计器不支持；不会将其替换成型材。');
     }
+    if (item.surfaceProcess !== undefined && !isSurfaceProcess(item.surfaceProcess)) addIssue('surface_process_invalid', 'surfaceProcess', '表面工艺不受支持，不能自动退回旧颜色配置。');
+    if (item.surfaceCutEnd !== undefined && item.surfaceCutEnd !== 'natural' && item.surfaceCutEnd !== 'colored') addIssue('surface_cut_end_invalid', 'surfaceCutEnd', '截面选项必须是 natural 或 colored，不能自动替换。');
     if (!isVec3(item.position)) addIssue('position_invalid', 'position', '位置必须是三个有限数值组成的毫米坐标。');
     if (!isVec3(item.rotation)) addIssue('rotation_invalid', 'rotation', '旋转必须是三个有限数值组成的角度，斜装角度可原样保留。');
     if (hasImportedConnectionDraft(item)) {

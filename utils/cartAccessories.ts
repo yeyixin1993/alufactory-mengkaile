@@ -1,3 +1,4 @@
+import { surfaceSnapshotFields } from './profileSurfaceSnapshot';
 import { profileScrewRequirements, reconcileScrewEstimates } from './screwEstimate';
 import { CartItem, ProductType, ProfileConfig } from '../types';
 import { getDiyScrewOrderSpec } from './screwCalculator';
@@ -17,6 +18,12 @@ export interface DiyScrewCartSummaryRow {
   includesElasticFastener: boolean;
   colorId: string;
   colorName: string;
+  surfaceProcess?: string;
+  surfaceProcessName?: string;
+  surfaceCutEnd?: 'natural' | 'colored';
+  colorNames?: Record<import('../types').Language, string>;
+  colorHex?: string;
+  colorImageUrl?: string;
   quantity: number;
   totalPrice: number;
   hideComponentPrice: boolean;
@@ -71,6 +78,7 @@ const screwGroupKey = (item: CartItem) => {
     profileSize: config.profileSize || config.size || config.variantId || '',
     colorMode: config.colorMode || '',
     colorId: config.colorId || '',
+    ...surfaceSnapshotFields(config),
     screwHead: config.screwHead || '',
     screwThreadSize: orderSpec.threadSize,
     screwLengthMm: orderSpec.lengthMm,
@@ -102,6 +110,7 @@ const accessoryGroupKey = (item: CartItem) => {
     profileSize: config.profileSize || config.size || config.variantId || '',
     colorMode: config.colorMode || '',
     colorId: config.colorId || '',
+    ...surfaceSnapshotFields(config),
     finish: config.finish || '',
     accessoryLengthMm: Number(config.accessoryLengthMm || 0),
     accessoryWidthMm: Number(config.accessoryWidthMm || 0),
@@ -326,7 +335,14 @@ export const getProfileManufacturingGroupKey = (item: CartItem) => {
     variantId: config.variantId || '',
     length: Number(config.length || 0),
     finish: config.finish || '',
+    surfaceProcess: config.surfaceProcess || '',
+    surfaceCutEnd: config.surfaceCutEnd || (config.surfaceProcess ? (config.finish === 'powder' ? 'colored' : 'natural') : ''),
+    surfaceProcessName: config.surfaceProcessName || '',
+    colorNames: config.colorNames || null,
+    colorHex: config.colorHex || '',
+    colorImageUrl: config.colorImageUrl || '',
     colorId: config.colorId || '',
+    ...surfaceSnapshotFields(config),
     unitPrice: Number(config.unitPrice ?? (Number(item.totalPrice || 0) / Math.max(1, Number(item.quantity || 0)))),
     labelService: Boolean(config.labelService),
     aPillarMilling: config.aPillarMilling
@@ -430,6 +446,7 @@ export const getFactoryPanelManufacturingGroupKey = (item: CartItem) => {
     height: Number(config.height || 0),
     thickness: Number(config.thickness || 0),
     colorId: String(config.colorId || ''),
+    ...surfaceSnapshotFields(config),
     pegHolePattern: String(config.pegHolePattern || ''),
     marineSpecId: String(config.marineSpecId || ''),
     doorOverlay: String(config.doorOverlay || ''),
@@ -529,6 +546,7 @@ export const summarizeDiyScrewCartItems = (cart: CartItem[]): DiyScrewCartSummar
       screwLengthMm: orderSpec.lengthMm,
       includesElasticFastener: Boolean(orderSpec.includesElasticFastener),
       colorId: String(config.colorId || ''),
+    ...surfaceSnapshotFields(config),
       colorName: String(config.colorName || ''),
       quantity,
       totalPrice: Number(item.totalPrice || config.unitTotal || 0),

@@ -2,6 +2,7 @@
 import re
 from app.ai_quote import CATALOG, quote_single, PROFILE_MACHINING_RATES, DANGER_FEE_PER_PIECE, DANGER_FEE_THRESHOLD_MM
 from app.profile_pricing import profile_price_per_meter, pricing_snapshot
+from app.ai_color_process import color_process_advice, enabled as color_process_enabled
 
 CONTACT = '复杂设计或需要进一步确认，可以加微信 19821200413，发送图片一起沟通。'
 
@@ -44,7 +45,10 @@ def end_tapping_spec_advice(message):
 
 SURFACE_PROCESS_ANSWER = '表面工艺有三种：喷砂阳极氧化、喷砂高定水性漆、喷涂砂纹。前两种支持截面彩色，喷涂砂纹只有截面本色。'
 
-def surface_process_advice(message):
+def surface_process_advice(message, membership="standard"):
+    if color_process_enabled():
+        from app.ai_product_surface import product_process_advice
+        return product_process_advice(message) or color_process_advice(message, membership)
     text = message.strip()
     if re.search(r'价格|多少钱|费用|起订|下单|改成|改为|加入购物车|取消|海洋板|木板', text):
         return None
@@ -131,6 +135,9 @@ def requested_catalog_color(text):
 def catalog_price_advice(message, membership="standard"):
     """Answer known catalog rates before sales guidance, independent of quote history."""
     text = re.sub(r'[\u200b-\u200f\ufeff]', '', message).strip()
+    surface = color_process_advice(text, membership)
+    if surface:
+        return surface
     coloring = supplied_material_coloring_advice(text)
     if coloring:
         return coloring
@@ -239,7 +246,7 @@ def catalog_price_advice(message, membership="standard"):
 
 def advice(message, membership="standard"):
     text = message.strip()
-    surface = surface_process_advice(text)
+    surface = surface_process_advice(text, membership)
     if surface:
         return surface
     tapping_specs = end_tapping_spec_advice(text)

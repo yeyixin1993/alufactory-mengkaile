@@ -1,0 +1,618 @@
+[
+  {
+    "id": "natural",
+    "name": {
+      "en": "Silver White",
+      "cn": "银白",
+      "jp": "シルバーホワイト"
+    },
+    "allowedProcesses": [
+      "anodized"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "natural"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 0,
+    "maxLength": 3000
+  },
+  {
+    "id": "silver",
+    "name": {
+      "en": "Bright Silver",
+      "cn": "亮银色",
+      "jp": "ブライトシルバー"
+    },
+    "allowedProcesses": [
+      "anodized",
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "natural",
+        "colored"
+      ],
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 3000,
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 1,
+    "maxLength": 3000
+  },
+  {
+    "id": "red",
+    "name": {
+      "en": "China Red",
+      "cn": "中国红",
+      "jp": "チャイナレッド"
+    },
+    "allowedProcesses": [
+      "anodized",
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "colored"
+      ],
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 1500,
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 2,
+    "maxLength": 3000
+  },
+  {
+    "id": "cola_red",
+    "name": {
+      "en": "Cola Red",
+      "cn": "可乐红",
+      "jp": "コーラレッド"
+    },
+    "allowedProcesses": [
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 3,
+    "maxLength": 3000
+  },
+  {
+    "id": "sapphire_blue",
+    "name": {
+      "en": "Gem Blue",
+      "cn": "宝石蓝",
+      "jp": "ジェムブルー"
+    },
+    "allowedProcesses": [
+      "anodized",
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "colored"
+      ],
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 1500,
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 4,
+    "maxLength": 3000
+  },
+  {
+    "id": "purple",
+    "name": {
+      "en": "Purple",
+      "cn": "紫色",
+      "jp": "パープル"
+    },
+    "allowedProcesses": [
+      "anodized",
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "colored"
+      ],
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 1500,
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 5,
+    "maxLength": 3000
+  },
+  {
+    "id": "sky_blue",
+    "name": {
+      "en": "Light Cyan Blue",
+      "cn": "浅青蓝/天蓝色",
+      "jp": "ライトシアンブルー"
+    },
+    "allowedProcesses": [
+      "anodized",
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "colored"
+      ],
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 1500,
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 6,
+    "maxLength": 3000
+  },
+  {
+    "id": "green",
+    "name": {
+      "en": "Pine Green",
+      "cn": "松绿",
+      "jp": "松緑"
+    },
+    "allowedProcesses": [
+      "anodized",
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "colored"
+      ],
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 1500,
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 7,
+    "maxLength": 3000
+  },
+  {
+    "id": "willow_green",
+    "name": {
+      "en": "Willow Green",
+      "cn": "柳绿",
+      "jp": "柳緑"
+    },
+    "allowedProcesses": [
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 8,
+    "maxLength": 3000
+  },
+  {
+    "id": "qingli_coffee",
+    "name": {
+      "en": "Qingli Coffee",
+      "cn": "青骊咖",
+      "jp": "青驪コーヒー"
+    },
+    "allowedProcesses": [
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 9,
+    "maxLength": 3000
+  },
+  {
+    "id": "beige",
+    "name": {
+      "en": "Beige",
+      "cn": "米白",
+      "jp": "ベージュ"
+    },
+    "allowedProcesses": [
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 10,
+    "maxLength": 3000
+  },
+  {
+    "id": "indigo_blue",
+    "name": {
+      "en": "Indigo Blue",
+      "cn": "黛蓝",
+      "jp": "インディゴブルー"
+    },
+    "allowedProcesses": [
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 11,
+    "maxLength": 3000
+  },
+  {
+    "id": "cool_green",
+    "name": {
+      "en": "Cool Cyan Green",
+      "cn": "冷青绿",
+      "jp": "クールシアングリーン"
+    },
+    "allowedProcesses": [
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 12,
+    "maxLength": 3000
+  },
+  {
+    "id": "ink_green",
+    "name": {
+      "en": "Ink Green",
+      "cn": "墨青绿",
+      "jp": "インクグリーン"
+    },
+    "allowedProcesses": [
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 13,
+    "maxLength": 3000
+  },
+  {
+    "id": "apple_gold",
+    "name": {
+      "en": "Apple Gold",
+      "cn": "金色(苹果金)",
+      "jp": "アップルゴールド"
+    },
+    "allowedProcesses": [
+      "anodized"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "natural",
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 14,
+    "maxLength": 3000
+  },
+  {
+    "id": "olive_brown",
+    "name": {
+      "en": "Olive Brown",
+      "cn": "橄榄棕",
+      "jp": "オリーブブラウン"
+    },
+    "allowedProcesses": [
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 15,
+    "maxLength": 3000
+  },
+  {
+    "id": "lime_gold",
+    "name": {
+      "en": "Qingjin",
+      "cn": "青金",
+      "jp": "青金"
+    },
+    "allowedProcesses": [
+      "anodized"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 1500
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 16,
+    "maxLength": 3000
+  },
+  {
+    "id": "pink",
+    "name": {
+      "en": "Lilac Pink",
+      "cn": "丁香粉",
+      "jp": "ライラックピンク"
+    },
+    "allowedProcesses": [],
+    "allowedCutEndsByProcess": {},
+    "maxLengthMmByProcess": {},
+    "mappingStatus": "pending",
+    "active": true,
+    "sortOrder": 17,
+    "maxLength": 3000
+  },
+  {
+    "id": "coffee",
+    "name": {
+      "en": "Mocha",
+      "cn": "摩卡咖",
+      "jp": "モカ"
+    },
+    "allowedProcesses": [
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 18,
+    "maxLength": 3000
+  },
+  {
+    "id": "black",
+    "name": {
+      "en": "Midnight Black",
+      "cn": "暗夜黑",
+      "jp": "ミッドナイトブラック"
+    },
+    "allowedProcesses": [
+      "anodized",
+      "water_based",
+      "textured"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "natural",
+        "colored"
+      ],
+      "water_based": [
+        "colored"
+      ],
+      "textured": [
+        "natural"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 3000,
+      "water_based": 3000,
+      "textured": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 19,
+    "maxLength": 3000
+  },
+  {
+    "id": "british_grey",
+    "name": {
+      "en": "Deep Space Gray",
+      "cn": "深空灰",
+      "jp": "ディープスペースグレー"
+    },
+    "allowedProcesses": [
+      "anodized",
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "natural",
+        "colored"
+      ],
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 3000,
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 20,
+    "maxLength": 3000
+  },
+  {
+    "id": "cream_white",
+    "name": {
+      "cn": "奶白",
+      "en": "奶白",
+      "jp": "奶白"
+    },
+    "allowedProcesses": [
+      "water_based"
+    ],
+    "allowedCutEndsByProcess": {
+      "water_based": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "water_based": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 21,
+    "maxLength": 3000
+  },
+  {
+    "id": "orange",
+    "name": {
+      "cn": "橙色",
+      "en": "橙色",
+      "jp": "橙色"
+    },
+    "allowedProcesses": [
+      "anodized"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 1500
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 22,
+    "maxLength": 3000
+  },
+  {
+    "id": "anodized_coffee",
+    "name": {
+      "cn": "咖啡",
+      "en": "咖啡",
+      "jp": "咖啡"
+    },
+    "allowedProcesses": [
+      "anodized"
+    ],
+    "allowedCutEndsByProcess": {
+      "anodized": [
+        "colored"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "anodized": 1500
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 23,
+    "maxLength": 3000
+  },
+  {
+    "id": "textured_brown",
+    "name": {
+      "cn": "棕砂纹",
+      "en": "棕砂纹",
+      "jp": "棕砂纹"
+    },
+    "allowedProcesses": [
+      "textured"
+    ],
+    "allowedCutEndsByProcess": {
+      "textured": [
+        "natural"
+      ]
+    },
+    "maxLengthMmByProcess": {
+      "textured": 3000
+    },
+    "mappingStatus": "confirmed",
+    "active": true,
+    "sortOrder": 24,
+    "maxLength": 3000
+  }
+]

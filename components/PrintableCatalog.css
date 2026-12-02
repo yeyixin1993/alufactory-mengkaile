@@ -115,3 +115,56 @@
 #catalog-profiles .mkl-profile-table th:first-child{width:25%;text-align:left}
 #catalog-profiles .mkl-note{font-size:10px;line-height:1.45;margin:0!important}
 @media screen and (max-width:700px){#catalog-profiles .mkl-profile-table{font-size:10px}#catalog-profiles .mkl-profile-table th,#catalog-profiles .mkl-profile-table td{padding:4px 2px;white-space:normal}}
+
+#catalog-profiles .mkl-profile-table thead th{white-space:normal}
+
+/* Adjacent price and finish guides share the same three purchasing categories. */
+.mkl-price-legend{display:grid;grid-template-columns:1fr 1.2fr 1.2fr;gap:3mm;margin:0;width:100%}
+.mkl-price-legend>div{display:flex;gap:2mm;align-items:flex-start;background:#f1f5eb;padding:2mm 3mm;border-radius:1mm;min-width:0}
+.mkl-price-legend>div>span{font-size:14px;font-weight:800;color:#73903d}
+.mkl-price-legend b{display:block;font-size:11px}.mkl-price-legend small{display:block;font-size:9px;line-height:1.45;color:#53645f}
+#catalog-color-guide .mkl-page-body{display:flex!important;flex-direction:column;gap:2mm;padding-top:3mm;padding-bottom:2mm}
+.mkl-surface-heading>span{font-size:9px;letter-spacing:.15em;color:#70876e;font-weight:700}
+.mkl-surface-heading h2{font-size:25px;line-height:1.2;margin:1mm 0 2mm;font-weight:750}
+.mkl-surface-heading p{font-size:11px;line-height:1.4;margin:0}
+.mkl-surface-layout{display:grid;grid-template-columns:1.65fr 1fr;gap:6mm;align-items:start;min-width:0}
+.mkl-surface-options,.mkl-surface-benefits{min-width:0}
+.mkl-cut-legend{display:grid;grid-template-columns:1fr 1fr;gap:3mm;margin-bottom:3mm}
+.mkl-cut-legend>div{display:flex;align-items:center;gap:2mm;background:#f3f6f1;padding:2mm}
+.mkl-cut-legend svg{width:24mm;flex:0 0 24mm;height:10mm}
+.mkl-cut-legend b{font-size:11px}.mkl-cut-legend p{font-size:9px;line-height:1.4;margin:0;color:#53645f}
+.mkl-surface-matrix{border-collapse:collapse;width:100%;table-layout:fixed;font-size:11px;line-height:1.5}
+.mkl-surface-matrix thead{background:#173d38;color:#fff}
+.mkl-surface-matrix th,.mkl-surface-matrix td{padding:2mm;border-bottom:1px solid #dce3dd;vertical-align:middle;text-align:center;overflow-wrap:break-word}
+.mkl-surface-matrix thead th{font-size:10px;font-weight:650;line-height:1.45}
+.mkl-surface-matrix th:first-child{width:40%;text-align:left}
+.mkl-surface-matrix tbody th{font-weight:600}
+.mkl-surface-matrix tbody tr:nth-child(even){background:#f3f6f1}
+.mkl-surface-matrix td b{font-size:10px;font-weight:700}.mkl-surface-matrix td small{display:block;font-size:10px;color:#63766c;font-variant-numeric:tabular-nums}
+.mkl-surface-matrix td.unavailable{color:#aab7b0}
+.mkl-surface-sale{font-size:10px!important;line-height:1.5;margin:2.5mm 0 0!important;background:#edf2de;border-left:2px solid #8c9d46;padding:2mm 3mm}
+.mkl-sandblast-note{background:#173d38;color:white;padding:3mm 4mm;margin-bottom:3mm}
+.mkl-sandblast-note h3{font-size:14px;color:#d6e590;margin:0 0 2mm}.mkl-sandblast-note p{font-size:11px;line-height:1.6;margin:0}
+.mkl-surface-benefits article{border-bottom:1px solid #cbd7cc;padding:2.5mm 0}
+.mkl-process-title{display:flex;gap:2mm;align-items:baseline;margin-bottom:1.5mm}
+.mkl-process-title span{font-size:11px;color:#789340;font-weight:700}.mkl-process-title h3{font-size:14px;margin:0;line-height:1.4}
+.mkl-surface-benefits article p{font-size:11px;line-height:1.6;margin:1.5mm 0;color:#53645f}
+.mkl-surface-benefits article p>b{font-size:10px;display:inline-block;margin-right:2mm;color:#173d38;font-weight:750}
+.mkl-surface-footnote{font-size:9px!important;color:#63766c;margin:0!important;line-height:1.5}
+.mkl-catalog:lang(en) .mkl-surface-matrix,.mkl-catalog:lang(ja) .mkl-surface-matrix{font-size:10px}
+.mkl-catalog:lang(en) .mkl-surface-matrix th,.mkl-catalog:lang(en) .mkl-surface-matrix td{padding:1.6mm 1.7mm}
+.mkl-catalog:lang(ja) .mkl-surface-matrix th,.mkl-catalog:lang(ja) .mkl-surface-matrix td{padding:1.6mm 1.7mm}
+.mkl-catalog:lang(en) .mkl-surface-benefits article p{font-size:10px;line-height:1.5}
+.mkl-catalog:lang(ja) .mkl-surface-benefits article p{font-size:10px;line-height:1.5}
+.mkl-catalog:lang(en) .mkl-process-title h3{font-size:13px}
+#catalog-profiles .mkl-page-body{gap:1mm}
+#catalog-profiles .mkl-profile-table{line-height:1.25}
+#catalog-profiles .mkl-profile-table th,#catalog-profiles .mkl-profile-table td{padding:.3mm 2mm}
+@media screen and (max-width:700px){
+ .mkl-price-legend{grid-template-columns:1fr;gap:5px}.mkl-price-legend>div{padding:7px 10px}.mkl-price-legend small{font-size:11px}
+ .mkl-surface-layout{grid-template-columns:1fr;gap:20px}.mkl-surface-matrix{font-size:11px}.mkl-surface-matrix th,.mkl-surface-matrix td{padding:8px 5px}
+ .mkl-cut-legend svg{width:42px;flex-basis:42px}.mkl-cut-legend>div{gap:5px;padding:6px}.mkl-surface-heading h2{font-size:24px}
+ .mkl-surface-benefits article p,.mkl-sandblast-note p{font-size:12px}.mkl-surface-footnote{font-size:10px!important}
+}
+
+.mkl-surface-benefits .mkl-product-surface-note{padding:1.5mm 0}.mkl-product-surface-note h3{font-size:12px;margin:0}.mkl-surface-benefits .mkl-product-surface-note p{font-size:9px!important;line-height:1.35!important;margin:1mm 0}

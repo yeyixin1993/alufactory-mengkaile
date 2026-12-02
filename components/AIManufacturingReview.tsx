@@ -1,3 +1,5 @@
+import { aiProfileSurfaceMetadata } from '../utils/aiProfileSurface';
+import { profileSnapshotColorLabel, profileSnapshotFinishLabel } from '../utils/profileSurfaceSnapshot';
 import {useAIText} from '../utils/aiLocale';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -9,8 +11,8 @@ import { INITIAL_PRODUCTS } from '../constants';
 import ProfileVisualizer from './ProfileVisualizer';
 import { ApiService } from '../services/apiService';
 const AIProfile3D = React.lazy(() => import('./AIProfile3D'));
-function configuration(row:any, accessories:string):ProfileConfig {
-  return {length:row.spec.length,variantId:row.spec.model,colorId:row.spec.color,
+export function configuration(row:any, accessories:string):ProfileConfig {
+  return {...aiProfileSurfaceMetadata(row.spec),length:row.spec.length,variantId:row.spec.model,colorId:row.spec.color,
     finish:row.spec.color==='natural'?'oxidized':row.spec.section==='colored'?'powder':'electrophoretic',
     holes:row.holes,tapping:row.spec.tapping_ports || {left:[['left','both'].includes(row.spec.tapping)],right:[['right','both'].includes(row.spec.tapping)]},
     miterCut:row.miter_cut||undefined,unitPrice:row.unit_price,
@@ -65,6 +67,7 @@ export default function AIManufacturingReview({review,requestId,visitorToken,onA
   };
   return <div className="ai-machining-review">
     <div className="ai-review-visual-header"><label>{tr("型材")}<select aria-label={tr("查看清单项")} value={index} onChange={e=>{setIndex(Number(e.target.value));setSide('A');}}>{review.items.map((r:any,i:number)=><option key={i} value={i}>{i+1}. {r.spec.model} / {r.spec.length}mm × {r.spec.quantity}</option>)}</select></label><span>{checked.length}/{configs.length} {tr("已核对")}</span></div>
+    {config.surfaceProcess && <p className="mb-3 text-sm font-bold text-slate-700">{profileSnapshotColorLabel(config, language)} · {profileSnapshotFinishLabel(config, language)}</p>}
     <React.Suspense fallback={<p>{tr("加载立体图…")}</p>}><AIProfile3D config={config}/></React.Suspense>
     {active&&<div className="flex justify-end mb-2"><button type="button" disabled={busy} className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-bold text-blue-600" onClick={()=>{setEditError('');setEditing(true);}}><Pencil size={15}/>{tr("编辑加工")}</button></div>}
     {editing&&createPortal(<div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={tr("编辑型材加工")}>

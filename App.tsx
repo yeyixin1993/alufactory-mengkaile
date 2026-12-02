@@ -1,5 +1,6 @@
 import InvoiceInfoForm from './components/InvoiceInfoForm';
 import { calculateInvoice, invoiceLabel, normalizeInvoiceType } from './utils/invoice';
+import { profileSnapshotColorLabel, profileSnapshotFinishLabel, productSnapshotProcessLabel } from './utils/profileSurfaceSnapshot';
 import type { InvoiceInfo, InvoiceType } from './types';
 import { repriceMetalBoards } from './utils/metalBoardPricing';
 import { useDeleteConfirmation } from './components/useDeleteConfirmation';
@@ -46,6 +47,7 @@ import {
 } from './utils/parametricFurniture';
 
 const DIYDesigner = React.lazy(() => import('./components/DIYDesigner'));
+const ColorProcessPreview = React.lazy(() => import('./components/ColorProcessPreview'));
 const FactorySheetPreviewPage = React.lazy(() => import('./components/FactorySheetPreviewPage'));
 const PrintableCatalog = React.lazy(() => import('./components/PrintableCatalog'));
 const QuickQuote = React.lazy(() => import('./components/QuickQuote'));
@@ -888,8 +890,9 @@ const getFinishedFurnitureParameterRows = (item: CartItem, language: Language) =
   if (summary.profileColorId) {
     rows.push({
       label: text.profileColor,
-      value: PROFILE_COLORS.find((color) => color.id === summary.profileColorId)?.name?.[language] || String(summary.profileColorId),
+      value: String(summary[language === 'cn' ? 'profileColorNameCn' : language === 'en' ? 'profileColorNameEn' : 'profileColorNameJp'] || summary.profileColorNameCn || PROFILE_COLORS.find((color) => color.id === summary.profileColorId)?.name?.[language] || summary.profileColorId),
     });
+    if (summary.surfaceProcess) rows.push({ label: language === 'cn' ? '上色工艺' : language === 'en' ? 'Surface process' : '表面処理', value: profileSnapshotFinishLabel({ surfaceProcess: String(summary.surfaceProcess), surfaceProcessName: String(summary.surfaceProcessName || ''), surfaceCutEnd: summary.surfaceCutEnd === 'colored' ? 'colored' : 'natural' }, language) });
   }
   if (summary.marineBoardColorId) {
     rows.push({
@@ -936,22 +939,43 @@ const Cart: React.FC<{
   const [addressDeleteError, setAddressDeleteError] = useState('');
   const [include304Screws, setInclude304Screws] = useState(false);
   const [includeLabelService, setIncludeLabelService] = useState(false);
-  const [invoiceType, setInvoiceType] = useState<InvoiceType>(() => normalizeInvoiceType(searchParams.get('invoiceType')));
+  const invoiceDraftKey = 'mengkaile-invoice:' + (user?.id || 'guest') + ':' + (editingOrderId || 'cart');
+  const readInvoiceDraft = (): InvoiceType => {
+    try { return normalizeInvoiceType(sessionStorage.getItem(invoiceDraftKey) || searchParams.get('invoiceType')); }
+    catch { return 'none'; }
+  };
+  const [invoiceType, setInvoiceType] = useState<InvoiceType>(readInvoiceDraft);
+  const chooseInvoiceType = (type: InvoiceType) => {
+    setInvoiceType(type);
+    try { sessionStorage.setItem(invoiceDraftKey, type); } catch { /* This cart still retains the selection in memory. */ }
+  };
+  const clearInvoiceDraft = () => { try { sessionStorage.removeItem(invoiceDraftKey); } catch {} };
   const [orderInvoiceInfo, setOrderInvoiceInfo] = useState<InvoiceInfo | undefined>();
   const [invoiceLoading, setInvoiceLoading] = useState(!!editingOrderId);
   const [invoiceLoadError, setInvoiceLoadError] = useState('');
   useEffect(() => {
     let cancelled = false;
-    setInvoiceType(normalizeInvoiceType(searchParams.get('invoiceType')));
+    setInvoiceType(readInvoiceDraft());
     setOrderInvoiceInfo(undefined);
     setInvoiceLoadError('');
     setInvoiceLoading(!!editingOrderId);
     if (editingOrderId) ApiService.getOrderById(editingOrderId).then(order => {
-      if (!cancelled) { setInvoiceType(order.invoiceType || 'none'); setOrderInvoiceInfo(order.invoiceInfo); }
+      if (!cancelled) {
+        let draft: string | null = null;
+        try { draft = sessionStorage.getItem(invoiceDraftKey); } catch {}
+        setInvoiceType(draft ? normalizeInvoiceType(draft) : order.invoiceType || 'none');
+        setOrderInvoiceInfo(order.invoiceInfo);
+        setIncludeLabelService(!!order.includeLabelService);
+        setInclude304Screws(typeof order.include304Screws === 'boolean' ? order.include304Screws
+          : inferInclude304ScrewsByTotal(order.items, order.shippingFee || 0, order.total - (order.invoiceFee || 0) - (order.labelFee || 0)));
+        const method = (Object.keys(SHIPPING_METHOD_NAMES) as ShippingMethod[])
+          .find(key => Object.values(SHIPPING_METHOD_NAMES[key]).includes(order.shippingMethod || ''));
+        if (method) setSelectedCourier(method);
+      }
     }).catch(error => { if (!cancelled) setInvoiceLoadError(String(error.message || error)); })
       .finally(() => { if (!cancelled) setInvoiceLoading(false); });
     return () => { cancelled = true; };
-  }, [editingOrderId]);
+  }, [editingOrderId, user?.id]);
   const invoiceInfo = orderInvoiceInfo ?? user?.invoiceInfo;
   const productionCart = React.useMemo(() => expandFinishedFurnitureCartItems(cart), [cart]);
 
@@ -1180,6 +1204,7 @@ const Cart: React.FC<{
       // cart that the UI displays so a refresh cannot bring them back.
       await ApiService.syncCart([]);
 
+      clearInvoiceDraft();
       setSaveCartStatus('saved');
       onSaveCartSuccess();
     } catch (error) {
@@ -1263,6 +1288,7 @@ const Cart: React.FC<{
       };
       
       const createdOrder = await ApiService.createOrder(newOrder);
+      clearInvoiceDraft();
       const orderRefForPdf = createdOrder?.orderNumber || createdOrder?.id;
       const withPricePdf = await handleGeneratePDF(true, true, orderRefForPdf);
       const noPricePdf = await handleGeneratePDF(false, true, orderRefForPdf);
@@ -1434,7 +1460,7 @@ const Cart: React.FC<{
             {!!cart.length && <DesignerOrderLinks items={cart} language={language} />}
             {cart.map(item => {
               const profileConfig = item.config as ProfileConfig;
-              const colorDef = profileConfig?.colorId ? PROFILE_COLORS.find(c => c.id === profileConfig.colorId) : null;
+              const profileColorLabel = profileSnapshotColorLabel(profileConfig || {}, language);
               const designSource = normalizeDesignSourceInfo((item.config as any)?.designSource);
               const isFinishedFurniture = isFinishedFurnitureCartItem(item);
               const finishedFurnitureParameters = getFinishedFurnitureParameterRows(item, language);
@@ -1450,6 +1476,7 @@ const Cart: React.FC<{
                           ? <time dateTime={item.config.cartAddedAt}>{formatEast8DateTime(item.config.cartAddedAt)}</time>
                           : (language === 'cn' ? '历史条目，时间未记录' : language === 'jp' ? '過去の項目・日時未記録' : 'Legacy item, time not recorded')}
                       </div>
+                      {item.product.type !== ProductType.PROFILE && (item.config as any)?.surfaceProcess && <p className="text-sm text-indigo-700">{profileSnapshotColorLabel(item.config as any, language)} · {productSnapshotProcessLabel(item.config as any, language, (item.config as any)?.frameType === 'aluminum')}</p>}
                       {designSource && (
                         <div className="mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-[10px] font-black text-emerald-700">
                           <span>{language === 'cn' ? '来源' : language === 'jp' ? '出所' : 'Source'}:</span>
@@ -1507,7 +1534,8 @@ const Cart: React.FC<{
                       <div className="flex flex-wrap gap-2 mb-6">
                         <span className="text-[10px] font-black px-3 py-1 bg-slate-100 rounded-full text-slate-500 uppercase">{profileConfig.variantId}</span>
                         <span className="text-[10px] font-black px-3 py-1 bg-blue-50 rounded-full text-blue-600 uppercase">{profileConfig.length}mm</span>
-                        {colorDef && <span className="text-[10px] font-black px-3 py-1 bg-orange-50 rounded-full text-orange-600 uppercase">{colorDef.name[language]}</span>}
+                        {profileConfig.colorId && <span className="text-[10px] font-black px-3 py-1 bg-orange-50 rounded-full text-orange-600 uppercase">{profileColorLabel}</span>}
+                        {profileConfig.surfaceProcess && <span className="text-[10px] font-black px-3 py-1 bg-indigo-50 rounded-full text-indigo-700">{profileSnapshotFinishLabel(profileConfig, language)}</span>}
                         {profileConfig.miterCut?.left?.enabled && <span className="text-[10px] font-black px-3 py-1 bg-amber-100 rounded-full text-amber-700 uppercase">L-45°({profileConfig.miterCut.left.side || 'AC'})</span>}
                         {profileConfig.miterCut?.right?.enabled && <span className="text-[10px] font-black px-3 py-1 bg-amber-100 rounded-full text-amber-700 uppercase">R-45°({profileConfig.miterCut.right.side || 'AC'})</span>}
                       </div>
@@ -1532,14 +1560,14 @@ const Cart: React.FC<{
                         const selectedLines = lines.filter((line: any) => Number(line?.quantity || 0) > 0);
                         const sizeText = cfg?.profileSize || cfg?.size || cfg?.variantId || '-';
                         const rawColorMode = String(cfg?.colorMode || '').toLowerCase();
-                        const selectedAccessoryColorName = (cfg?.colorId ? PROFILE_COLORS.find(c => c.id === cfg.colorId)?.name?.[language] : '') || cfg?.colorName;
+                        const selectedAccessoryColorName = cfg?.colorNames?.[language] || (cfg?.colorId ? PROFILE_COLORS.find(c => c.id === cfg.colorId)?.name?.[language] : '') || cfg?.colorName;
                         const colorModeText = rawColorMode === 'natural'
                           ? (language === 'cn' ? '银白' : language === 'jp' ? 'シルバーホワイト' : 'Silver White')
                           : rawColorMode === 'colored'
                             ? (selectedAccessoryColorName || (language === 'cn' ? '彩色' : language === 'jp' ? 'カラー' : 'Colored'))
                             : (cfg?.colorMode || '-');
                         const showAccessorySwatch = rawColorMode === 'colored' && !!cfg?.colorId;
-                        const accessorySwatchSrc = showAccessorySwatch ? `/images/color_${cfg.colorId}.png` : '';
+                        const accessorySwatchSrc = showAccessorySwatch ? cfg.colorImageUrl || `/images/color_${cfg.colorId}.png` : '';
                         const totalQty = Number(cfg?.totalQuantity || 0);
                         const accessoryUnitTotal = Number(cfg?.unitTotal || item.totalPrice || 0);
                         const detailSummary = selectedLines
@@ -1690,7 +1718,7 @@ const Cart: React.FC<{
                         const cfg: any = item.config || {};
                         const showSwatch = !!cfg?.colorId && String(cfg.colorId) !== 'natural';
                         const swatchSrc = showSwatch
-                          ? (String(cfg.colorId) === 'wood_natural'
+                          ? cfg.colorImageUrl || (String(cfg.colorId) === 'wood_natural'
                             ? '/images/color_wood_natural.svg'
                             : `/images/color_${cfg.colorId}.png`)
                           : '';
@@ -1907,7 +1935,7 @@ const Cart: React.FC<{
               </div>
               <div className="space-y-3">
                 <label htmlFor="invoice-type" className="block text-slate-300 font-bold">{language === 'cn' ? '开票选项' : language === 'jp' ? '発票の選択' : 'Invoice option'}</label>
-                <select id="invoice-type" value={invoiceType} disabled={invoiceLoading} onChange={e => setInvoiceType(e.target.value as InvoiceType)} className="w-full bg-slate-800 text-white border border-slate-700 rounded-2xl px-4 py-3 text-sm font-bold">
+                <select id="invoice-type" value={invoiceType} disabled={invoiceLoading} onChange={e => chooseInvoiceType(e.target.value as InvoiceType)} className="w-full bg-slate-800 text-white border border-slate-700 rounded-2xl px-4 py-3 text-sm font-bold">
                   {(['none', 'ordinary', 'vat'] as const).map(type => <option key={type} value={type}>{invoiceLabel(type, language)}</option>)}
                 </select>
                 {invoiceType !== 'none' && <>
@@ -2765,6 +2793,7 @@ const App: React.FC = () => {
           <Route path="/ai-chat" element={null} />
           <Route path="/" element={<div id="product-catalog" className="scroll-mt-28"><Catalog language={language} /></div>} />
           <Route path="/catalog" element={<React.Suspense fallback={<div className="p-12 text-center">正在加载画册…</div>}><PrintableCatalog user={user} language={language} /></React.Suspense>} />
+          <Route path="/color-process-preview" element={<React.Suspense fallback={<div className="p-12">正在加载试验预览…</div>}><ColorProcessPreview language={language} /></React.Suspense>} />
           <Route path="/diy-designer" element={(
             <React.Suspense fallback={<div className="min-h-[70vh] flex items-center justify-center text-slate-400 font-black">{language === 'cn' ? '正在加载 3D 设计器…' : language === 'jp' ? '3D デザイナーを読み込み中…' : 'Loading 3D designer…'}</div>}>
               <DIYDesigner

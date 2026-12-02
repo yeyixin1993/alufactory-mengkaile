@@ -8,6 +8,7 @@ from app.order_snapshot import refresh_order_json
 from app.security import get_request_json_secure
 from app.shipping_phone import SHIPPING_PHONE_ERROR, validate_shipping_phone
 from app.invoice import apply_order_invoice
+from app.profile_surface_validation import validate_surface_items
 import uuid
 import os
 import base64
@@ -73,6 +74,7 @@ def create_order():
         return jsonify({'error': SHIPPING_PHONE_ERROR}), 400
     
     try:
+        validate_surface_items(data['items'])
         # Generate order number. Use the Beijing calendar stamp so the human
         # readable prefix matches the date the admin actually sees (an order
         # placed at 10-01 00:29 CST must not be numbered ORD20260930...).
@@ -188,6 +190,8 @@ def update_order(order_id):
             # Customer can only update their own pending order draft details.
             if order.status != 'pending':
                 return jsonify({'error': 'Only pending orders can be edited'}), 400
+            if 'items' in data:
+                validate_surface_items(data['items'])
 
             if 'recipient_name' in data:
                 order.recipient_name = data['recipient_name']

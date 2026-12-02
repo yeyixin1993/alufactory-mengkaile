@@ -1,6 +1,7 @@
 import type { buildProductionData } from '../components/DIYDesigner';
 import { getReferenceHardwareBySceneType } from '../data/referenceHardwareCatalog';
 import { getStoolAccessory } from '../data/stoolAccessoryCatalog';
+import { profileSnapshotColorLabel, productSnapshotProcessLabel } from './profileSurfaceSnapshot';
 
 /**
  * A price-free, read-only projection of the current design. It must never be
@@ -186,6 +187,12 @@ const groupingKey = (part: ProductionPart, holes: ProductionHole[]): string => J
   heightMm: part.heightMm,
   thicknessMm: part.thicknessMm,
   finish: part.finish,
+  surfaceProcess: part.surfaceProcess,
+  surfaceCutEnd: part.surfaceCutEnd || (part.type === 'profile' && part.surfaceProcess ? (part.finish === 'powder' ? 'colored' : 'natural') : undefined),
+  surfaceProcessName: part.surfaceProcessName,
+  colorNames: part.colorNames,
+  colorHex: part.colorHex,
+  colorImageUrl: part.colorImageUrl,
   colorId: part.colorId,
   shelfSupportType: part.shelfSupportType,
   fixedReferenceId: part.fixedReferenceId,
@@ -249,6 +256,7 @@ const holeNote = (hole: ProductionHole, language: keyof typeof COPY): string => 
 const finishOf = (part: ProductionPart, language: keyof typeof COPY): string => {
   const accessory = getStoolAccessory(part.partCatalogRef?.sourceRecordId || '');
   if (accessory && accessory.catalogItemId === part.partCatalogRef?.catalogItemId) return accessory.material.label[language];
+  if (part.surfaceProcess) return `${profileSnapshotColorLabel(part, language)} · ${productSnapshotProcessLabel(part, language, part.type === 'profile')}`;
   const finishName = part.finish === 'oxidized'
     ? (language === 'cn' ? '氧化' : language === 'jp' ? 'アルマイト' : 'anodized')
     : part.finish === 'electrophoretic'

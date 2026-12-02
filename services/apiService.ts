@@ -73,6 +73,9 @@ const resolveApiBaseUrl = () => {
 };
 
 class ApiServiceClass {
+  async getProfileColorProcesses() {
+    return this.request('GET', '/profiles/color-processes');
+  }
   async aiRequest(endpoint: string, data?: unknown) {
     return this.request(data === undefined ? 'GET' : 'POST', `/ai${endpoint}`, data);
   }

@@ -6,6 +6,7 @@ import re
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from app.profile_pricing import profile_price_per_meter
+from app.ai_color_process import color_process_catalog, normalize_surface_spec
 
 CATALOG = json.loads(Path(__file__).with_name('ai_catalog.json').read_text())
 
@@ -38,7 +39,8 @@ def tap_ports(model):
     return max(1, round(max(a, b) / min(a, b)))
 
 def recognized_lines(spec):
-    names = {c['id']: c['name']['cn'] for c in CATALOG['colors']}
+    live = color_process_catalog()
+    names = {c['id']: c['name']['cn'] for c in (live['colors'] if live else CATALOG['colors'])}
     lines = []
     for index, row in enumerate(spec.get('items') or [spec]):
         if not isinstance(row, dict): continue
@@ -47,6 +49,10 @@ def recognized_lines(spec):
             lines.append(f'第{label}项：' + describe(row)); continue
         color = names.get(row.get('color'), row.get('color') or '颜色待确认')
         line = f"第{label}项：{row.get('model') or '型号待确认'} / {color} / {row.get('length') or '?'}mm × {row.get('quantity') or '?'}根"
+        if row.get('surfaceProcessName'):
+            line += ' / ' + row['surfaceProcessName']
+        if row.get('surfaceCutEnd') in ('natural', 'colored'):
+            line += ' / ' + ('截面本色' if row['surfaceCutEnd'] == 'natural' else '截面彩色')
         notes = row.get('source_notes')
         if isinstance(notes, str) and notes: line += '；' + notes[:300]
         elif row.get('tapping') == 'both': line += '；两端攻丝'
@@ -55,6 +61,13 @@ def recognized_lines(spec):
 
 def apply_catalog_defaults(spec):
     rows = spec.get('items') if isinstance(spec.get('items'), list) else [spec]
+    live = color_process_catalog()
+    if live:
+        for row in rows:
+            if isinstance(row, dict) and product_kind(row) == 'profile':
+                normalized, _ = normalize_surface_spec(row, live)
+                row.update(normalized)
+        return spec
     for row in rows:
         if not isinstance(row, dict) or product_kind(row) != 'profile':
             continue
@@ -129,10 +142,15 @@ def quote_single(spec, membership):
     if spec.get('unsupported'):
         return '已记录需求。目前自动估价支持单种型材；多种材料、家具结构或复杂加工请在设计器补充尺寸和连接方式，并联系人工复核。', None
     variants = {v['id']: v for v in CATALOG['variants']}
-    colors = {c['id']: c for c in CATALOG['colors']}
+    live = color_process_catalog()
+    if live:
+        spec, surface_error = normalize_surface_spec(spec, live)
+        if surface_error:
+            return surface_error, None
+    colors = {c['id']: c for c in (live['colors'] if live else CATALOG['colors'])}
     # A catalog-enforced finish is not a customer choice. Normalize it exactly
     # as QuickQuote does when selecting a colored-section-only color.
-    if spec.get('color') in CATALOG['coloredSectionOnly']:
+    if not live and spec.get('color') in CATALOG['coloredSectionOnly']:
         spec = {**spec, 'section': 'colored'}
     questions = []
     if spec.get('model') not in variants:
@@ -150,7 +168,7 @@ def quote_single(spec, membership):
         questions.append('切口截面要本色还是彩色？两者价格不同。')
     if questions:
         return '\n'.join(questions), None
-    if spec['length'] > color['maxLength']:
+    if not live and spec['length'] > color['maxLength']:
         return f"该颜色最大长度为 {color['maxLength']}mm，请调整长度或颜色。", None
     spec = dict(spec)
     holes = spec.get('holes', [])
@@ -212,7 +230,7 @@ def quote_profile(spec, membership):
         questions.append('还有目录外或结构要求需要确认；先核对下方能识别的型材，其余需求可以继续告诉我。')
     for index, item in enumerate(items):
         if not isinstance(item, dict): raise ValueError('清单行格式错误。')
-        line = {**{k: spec.get(k) for k in ('product','model','color','province','section','tapping')}, **item}
+        line = {**{k: spec.get(k) for k in ('product','model','color','province','section','tapping','surfaceProcess','surfaceProcessName','surfaceCutEnd','colorNames','colorHex','colorImageUrl')}, **item}
         line['province'] = spec.get('province') or line.get('province')
         if product_kind(line) == 'profile':
             line['color'] = normalize_profile_color(line.get('color'))

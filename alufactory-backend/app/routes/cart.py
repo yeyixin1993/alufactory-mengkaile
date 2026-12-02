@@ -1,7 +1,8 @@
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, current_app
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
 from app.models.user import db, User, Cart, CartItem
+from app.profile_surface_validation import validate_surface_config, validate_surface_item, validate_surface_items, has_surface_selection
 import uuid
 
 cart_bp = Blueprint('cart', __name__, url_prefix='/api/cart')
@@ -31,6 +32,10 @@ def add_to_cart():
     
     if not data or not all(k in data for k in ['product_id', 'product_name', 'product_type', 'quantity', 'unit_price']):
         return jsonify({'error': 'Missing required fields'}), 400
+    try:
+        validate_surface_item(data)
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
     
     try:
         cart = Cart.query.filter_by(user_id=current_user_id).first()
@@ -40,10 +45,16 @@ def add_to_cart():
             db.session.flush()
         
         # Check if item already exists
-        existing_item = CartItem.query.filter_by(
+        candidates = CartItem.query.filter_by(
             cart_id=cart.id,
             product_id=data['product_id']
-        ).first()
+        ).all()
+        existing_item = candidates[0] if candidates else None
+        if current_app.config.get('PROFILE_COLOR_PROCESSES_ENABLED') and (
+            has_surface_selection(data.get('config')) or any(has_surface_selection(item.config) for item in candidates)
+        ):
+            # Distinct manufacturing selections must remain distinct cart rows.
+            existing_item = next((item for item in candidates if item.config == data.get('config')), None)
         
         if existing_item:
             # Update quantity if item exists
@@ -90,6 +101,10 @@ def update_cart_item(item_id):
     cart = Cart.query.get(cart_item.cart_id)
     if cart.user_id != current_user_id:
         return jsonify({'error': 'Unauthorized'}), 403
+    try:
+        validate_surface_config(data.get('config', cart_item.config), product_id=cart_item.product_id, product_type=cart_item.product_type)
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
     
     try:
         if 'quantity' in data:
@@ -175,6 +190,10 @@ def sync_cart():
 
     if not isinstance(items, list):
         return jsonify({'error': 'items must be an array'}), 400
+    try:
+        validate_surface_items(items)
+    except ValueError as error:
+        return jsonify({'error': str(error)}), 400
 
     # Validate and normalize the complete snapshot before any delete/insert.
     # An invalid later line must not leave a partially replaced transaction.

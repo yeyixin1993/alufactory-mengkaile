@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>颜色与上色工艺 · 实验版</title>
+<style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#f4f7f6;color:#19302c;font:15px/1.6 system-ui,sans-serif}main{max-width:1200px;margin:auto}h1,h2,p{margin:0 0 12px}h1{font-size:27px}h2{font-size:19px}a{color:#175c50}.panel{background:white;border:1px solid #dce5e1;border-radius:14px;padding:22px;margin:18px 0}.layout{display:grid;grid-template-columns:1fr 420px;gap:22px}.muted{color:#64756f;font-size:13px}.toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}input,select,button{font:inherit;padding:8px 10px;border:1px solid #bbcfc5;border-radius:7px;background:white;color:inherit}button{cursor:pointer}button.primary{background:#195e50;color:white}button:disabled{opacity:.5;cursor:wait}label.field{display:block;margin:12px 0}label.field span{display:block;font-size:13px;margin-bottom:4px}label.field input,label.field select{width:100%}.checks label{display:block;margin:8px 0}.checks input{margin-right:7px}fieldset{border:0;padding:0;margin:0}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:10px 7px;border-bottom:1px solid #e4ece7}th{font-size:13px}.swatch{display:inline-block;width:26px;height:26px;border:1px solid #bbb;border-radius:6px;vertical-align:middle;margin-right:8px;background:repeating-linear-gradient(45deg,#eee,#eee 5px,#fff 5px,#fff 10px)}#notice{white-space:pre-wrap;min-height:24px}.error{color:#b32323}.ok{color:#176143}.preview{display:flex;align-items:center;padding:12px;background:#f4f8f5;border-radius:8px;min-height:64px}.preview img{width:52px;height:52px;object-fit:cover;margin-right:10px}code{font-size:12px;word-break:break-all}@media(max-width:900px){.layout{grid-template-columns:1fr}body{padding:12px}.panel{padding:16px}}</style></head>
+<body><main><a href="/admin/">← 返回后台</a>
+<section class="panel"><h1>颜色与上色工艺 · 实验版</h1><p>维护颜色名称、色样、启用状态及允许工艺。颜色 ID 固定保留，停用后仍可识别历史订单。</p><p class="muted">已确认的颜色对应关系可在下方调整；待确认颜色不会成为实验版的新购选项。可在工艺支持范围内设置每种颜色的销售截面选项与最大长度。原商品流程保持原样。</p><div id="processRules" class="muted"></div></section>
+<p id="notice" role="status" aria-live="polite">正在加载…</p>
+<div class="layout"><section class="panel"><div class="toolbar"><h2>颜色列表</h2><button id="newColor" type="button" disabled>新增颜色</button><button id="reload" type="button">刷新</button></div><div class="scroll"><table><thead><tr><th>颜色</th><th>工艺</th><th>状态</th><th>操作</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<section class="panel"><h2 id="editorTitle">新增颜色</h2><form id="form"><fieldset id="fields" disabled>
+<label class="field"><span>颜色 ID（创建后固定）</span><input id="colorId" required pattern="[a-z][a-z0-9_]{0,49}" maxlength="50" placeholder="例如：warm_white"></label>
+<label class="field"><span>中文名称</span><input id="nameCn" required maxlength="100"></label>
+<label class="field"><span>英文名称（可留空）</span><input id="nameEn" maxlength="100"></label>
+<label class="field"><span>日文名称（可留空）</span><input id="nameJp" maxlength="100"></label>
+<label class="field"><span>色值（可留空，#RRGGBB）</span><input id="hex" pattern="#[0-9a-fA-F]{6}" placeholder="#AABBCC"></label>
+<label class="field"><span>色样图片（可留空）</span><input id="imageUrl" maxlength="500" placeholder="/images/… 或 HTTPS 图片地址"></label>
+<p class="muted">未设置色值和图片时保留原颜色参考，不根据名字猜测真实颜色。</p><div class="preview" id="preview"></div>
+<h2 style="margin-top:18px">允许工艺与最大长度</h2><p class="muted">水性漆仅截面彩色，砂纹仅截面本色。阳极氧化的销售截面按颜色设置：黑色、金色(苹果金)、深空灰、亮银默认同时支持本色和彩色，其他彩色默认仅彩色。长度单位为毫米，最多 3000。</p><div class="checks" id="processChoices"></div>
+<label class="field"><span>工艺对应关系</span><select id="mappingStatus"><option value="pending">待确认（不开放新购）</option><option value="confirmed">已确认</option></select></label>
+<label class="field"><span>显示顺序（0–10000）</span><input id="sortOrder" type="number" min="0" max="10000" step="1" value="0" required></label>
+<label><input type="checkbox" id="active" checked> 启用颜色</label><div class="toolbar" style="margin-top:18px"><button type="submit" class="primary">保存颜色</button><button type="button" id="retire" hidden>停用颜色</button></div>
+</fieldset></form></section></div></main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+let colors=[],processes=[],editing=null,busy=false,dirty=false;
+const longAnodized=new Set(['black','apple_gold','british_grey','natural','silver']);
+function processName(id){return processes.find(p=>p.id===id)?.name.cn||id;}
+function notice(text,ok=false){el('notice').textContent=text;el('notice').className=ok?'ok':'error';}
+async function api(method='GET',path='',data){
+  const token=localStorage.getItem('authToken');
+  if(!token){location.href='/admin/login.html';throw Error('请先登录管理员账号。');}
+  const response=await fetch('/api/admin/profile-colors'+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:data===undefined?undefined:JSON.stringify(data)});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(response.status===404?'颜色工艺实验尚未启用。测试后端需设置 ENABLE_PROFILE_COLOR_PROCESSES=1。':result.error||'读取失败，请重试。');
+  return result;
+}
+function preview(){
+  const box=el('preview');box.replaceChildren();
+  const hex=el('hex').value.trim(),url=el('imageUrl').value.trim();
+  if(url.startsWith('/images/')||url.startsWith('https://')){
+    const image=document.createElement('img');image.alt='颜色参考';image.src=url;image.onerror=()=>image.remove();box.append(image);
+  }
+  const chip=document.createElement('span');chip.className='swatch';if(/^#[0-9a-f]{6}$/i.test(hex))chip.style.background=hex;box.append(chip);
+  const label=document.createElement('span');label.textContent=el('nameCn').value||'颜色预览';box.append(label);
+}
+function processControls(){
+  const natural=el('colorId').value.trim()==='natural';
+  for(const input of document.querySelectorAll('[name=process]')){
+    input.disabled=natural;
+    if(natural)input.checked=input.value==='anodized';
+    const length=el('max-'+input.value);length.disabled=!input.checked;
+    for(const end of processes.find(p=>p.id===input.value).allowedCutEnds){
+      const cut=el('cut-'+input.value+'-'+end);cut.disabled=!input.checked||(natural&&end==='colored');
+      if(natural)cut.checked=end==='natural';
+    }
+  }
+}
+function edit(color=null){
+  if(busy)return;if(dirty&&!confirm('放弃尚未保存的颜色修改？'))return;
+  editing=color?.id||null;el('editorTitle').textContent=editing?'编辑颜色':'新增颜色';
+  el('colorId').value=editing||'';el('colorId').readOnly=!!editing;
+  for(const [id,key] of [['nameCn','cn'],['nameEn','en'],['nameJp','jp']])el(id).value=color?.name?.[key]||'';
+  el('hex').value=color?.hex||'';el('imageUrl').value=color?.imageUrl||'';
+  el('active').checked=color?.active??true;el('mappingStatus').value=color?.mappingStatus||'pending';el('sortOrder').value=color?.sortOrder??colors.length;
+  for(const input of document.querySelectorAll('[name=process]')){
+    input.checked=!!color?.allowedProcesses?.includes(input.value);
+    for(const end of processes.find(p=>p.id===input.value).allowedCutEnds){
+      const defaults=color?.id==='natural'||input.value==='textured'?['natural']:input.value==='anodized'&&longAnodized.has(color?.id)?['natural','colored']:['colored'];
+      el('cut-'+input.value+'-'+end).checked=(color?.allowedCutEndsByProcess?.[input.value]||defaults).includes(end);
+    }
+    el('max-'+input.value).value=color?.maxLengthMmByProcess?.[input.value]??(input.value==='anodized'&&!longAnodized.has(color?.id)?1500:3000);
+  }
+  el('retire').hidden=!editing||!color.active;dirty=false;processControls();preview();
+}
+function render(){
+  el('rows').replaceChildren();
+  for(const color of colors){
+    const tr=document.createElement('tr'),first=document.createElement('td'),chip=document.createElement('span');
+    chip.className='swatch';if(color.hex)chip.style.background=color.hex;
+    const title=document.createElement('span');title.textContent=color.name.cn;const id=document.createElement('code');id.textContent=color.id;
+    first.append(chip,title,document.createElement('br'),id);tr.append(first);
+    for(const text of [color.allowedProcesses.map(p=>`${processName(p)}（${(color.allowedCutEndsByProcess?.[p]||[]).map(end=>end==='natural'?'本色':'彩色').join('/')}）≤${color.maxLengthMmByProcess?.[p]||3000}mm`).join('；')||'未指定',!color.active?'已停用':color.mappingStatus==='confirmed'?'已确认':'待确认']){
+      const td=document.createElement('td');td.textContent=text;tr.append(td);
+    }
+    const td=document.createElement('td'),button=document.createElement('button');button.textContent='编辑';button.onclick=()=>edit(color);td.append(button);tr.append(td);el('rows').append(tr);
+  }
+}
+async function load(){
+  if(busy)return;if(dirty&&!confirm('放弃尚未保存的颜色修改并刷新？'))return;
+  busy=true;el('fields').disabled=true;
+  try{
+    const data=await api();colors=data.colors;processes=data.processes;el('processChoices').replaceChildren();
+    el('processRules').textContent=processes.map(p=>`${p.name.cn}：${p.description.cn}`).join(' ');
+    for(const process of processes){
+      const group=document.createElement('div'),label=document.createElement('label'),checkbox=document.createElement('input');
+      checkbox.type='checkbox';checkbox.name='process';checkbox.value=process.id;label.append(checkbox,document.createTextNode(process.name.cn));group.append(label);
+      for(const end of process.allowedCutEnds){
+        const cutLabel=document.createElement('label'),cut=document.createElement('input');
+        cut.type='checkbox';cut.id='cut-'+process.id+'-'+end;
+        cutLabel.append(cut,document.createTextNode(end==='natural'?'销售截面本色':'销售截面彩色'));group.append(cutLabel);
+      }
+      const lengthLabel=document.createElement('label');lengthLabel.className='field';
+      const description=document.createElement('span');description.textContent=`${process.allowedCutEnds.map(end=>end==='natural'?'截面本色':'截面彩色').join(' / ')} · 最大长度（mm）`;
+      const input=document.createElement('input');input.type='number';input.id='max-'+process.id;input.min='21';input.max=String(process.maxLengthMm||3000);input.step='1';input.required=true;input.value=process.id==='anodized'?'1500':'3000';
+      lengthLabel.append(description,input);group.append(lengthLabel);el('processChoices').append(group);
+    }
+    render();dirty=false;busy=false;edit(colors.find(c=>c.id===editing)||null);el('fields').disabled=false;el('newColor').disabled=false;
+    notice(`已读取 ${colors.length} 个颜色。`,true);
+  }catch(error){notice(error.message);}finally{busy=false;}
+}
+el('form').oninput=event=>{dirty=true;processControls();if(['nameCn','hex','imageUrl'].includes(event.target.id))preview();};
+el('form').onsubmit=async event=>{
+  event.preventDefault();if(busy)return;
+  const selected=[...document.querySelectorAll('[name=process]:checked')].map(input=>input.value);
+  const data={id:el('colorId').value.trim(),name:{cn:el('nameCn').value,en:el('nameEn').value,jp:el('nameJp').value},hex:el('hex').value,imageUrl:el('imageUrl').value,active:el('active').checked,allowedProcesses:selected,allowedCutEndsByProcess:Object.fromEntries(selected.map(id=>[id,processes.find(p=>p.id===id).allowedCutEnds.filter(end=>el('cut-'+id+'-'+end).checked)])),maxLengthMmByProcess:Object.fromEntries(selected.map(id=>[id,Number(el('max-'+id).value)])),mappingStatus:el('mappingStatus').value,sortOrder:Number(el('sortOrder').value)};
+  busy=true;el('fields').disabled=true;
+  try{
+    const result=await api(editing?'PUT':'POST',editing?'/'+encodeURIComponent(editing):'',data);
+    colors=colors.filter(c=>c.id!==result.color.id).concat(result.color).sort((a,b)=>a.sortOrder-b.sortOrder||a.id.localeCompare(b.id));
+    dirty=false;render();busy=false;edit(result.color);notice('已保存。实验版新购选项仅显示启用且已确认的颜色。',true);
+  }catch(error){notice(error.message);}finally{busy=false;el('fields').disabled=false;}
+};
+el('retire').onclick=async()=>{
+  if(!editing||busy||!confirm('停用后该颜色不再用于新购，历史订单和颜色 ID 将保留。确定停用？'))return;
+  busy=true;el('fields').disabled=true;
+  try{const result=await api('DELETE','/'+encodeURIComponent(editing));colors=colors.map(c=>c.id===editing?result.color:c);dirty=false;render();busy=false;edit(result.color);notice(result.message,true);}
+  catch(error){notice(error.message);}finally{busy=false;el('fields').disabled=false;}
+};
+el('newColor').onclick=()=>edit();el('reload').onclick=load;
+window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});load();
+</script></body></html>

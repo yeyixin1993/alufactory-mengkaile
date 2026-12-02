@@ -1,3 +1,7 @@
+import { productSnapshotProcessLabel } from '../utils/profileSurfaceSnapshot';
+import { aiProfileSurfaceMetadata } from '../utils/aiProfileSurface';
+import { profileSnapshotColorLabel, profileSnapshotFinishLabel } from '../utils/profileSurfaceSnapshot';
+import { finishForCutEnd } from '../data/profileColorProcesses';
 import {useAIText} from '../utils/aiLocale';
 import React from 'react';
 import { PROFILE_COLORS, SHIPPING_METHOD_NAMES, getMarineBoardOrderColorName } from '../constants';
@@ -11,7 +15,7 @@ export default function AIQuoteCard({quote,requestId,visitorToken,onReview,canCo
   const materialRows=rows.filter((r:any)=>r.spec.product && r.spec.product!=='profile');
   const calculated=rows.filter((r:any)=>!r.spec.product || r.spec.product==='profile').map((r:any,index:number)=>{
     const s=r.spec;
-    const row:QuickProfileRow={id:String(index),model:s.model,colorId:s.color,section:s.color==='natural'?'natural':s.section,length:s.length,quantity:s.quantity,
+    const row:QuickProfileRow={...aiProfileSurfaceMetadata(s),id:String(index),model:s.model,colorId:s.color,section:s.surfaceCutEnd || (s.color==='natural'?'natural':s.section),length:s.length,quantity:s.quantity,
       tappingCount:s.tapping_ports ? [...s.tapping_ports.left,...s.tapping_ports.right].filter(Boolean).length : ({none:0,left:1,right:1,both:2} as Record<string,number>)[s.tapping]||0,
       throughHoleCount:s.through_hole_count||0,countersunkHoleCount:s.countersunk_count||0,threadedHoleCount:s.threaded_hole_count||0,miter45CutCount:s.miter45_count||0};
     return calculateQuickProfileRow(row,0,quote.membership);
@@ -19,10 +23,10 @@ export default function AIQuoteCard({quote,requestId,visitorToken,onReview,canCo
   const grouped=new Map<string,number>();
   const process={tapping:0,through:0,countersunk:0,threaded:0,miter45:0};
   const details=calculated.map(({row}:any)=>{
-    const name=`${row.model} · ${color(row.colorId)}`;grouped.set(name,(grouped.get(name)||0)+row.length*row.quantity/1000);
+    const name=`${row.model} · ${profileSnapshotColorLabel(row, language)}${row.surfaceProcess ? ` · ${profileSnapshotFinishLabel({...row, finish: finishForCutEnd(row.colorId, row.section)}, language)}` : ''}`;grouped.set(name,(grouped.get(name)||0)+row.length*row.quantity/1000);
     process.tapping+=row.tappingCount*row.quantity;process.through+=row.throughHoleCount*row.quantity;process.countersunk+=row.countersunkHoleCount*row.quantity;process.threaded+=row.threadedHoleCount*row.quantity;process.miter45+=row.miter45CutCount*row.quantity;
     const counts=[[tr("端面攻丝"),row.tappingCount],[tr("通孔"),row.throughHoleCount],[tr("沉头孔"),row.countersunkHoleCount],[tr("螺纹孔"),row.threadedHoleCount],[tr("45°斜切"),row.miter45CutCount]].filter(x=>Number(x[1])>0).map(x=>`${x[0]}:${x[1]}`).join(' · ');
-    return {id:row.id,text:`${name} · ${row.section==='natural'?tr("本色截面"):tr("彩色截面")} · ${row.length}mm × ${row.quantity}${counts?' · '+(language==='cn'?'每根':language==='en'?'per piece ':'1本あたり ')+counts:''}`};
+    return {id:row.id,text:`${name}${row.surfaceProcess ? '' : ` · ${row.section==='natural'?tr("本色截面"):tr("彩色截面")}`} · ${row.length}mm × ${row.quantity}${counts?' · '+(language==='cn'?'每根':language==='en'?'per piece ':'1本あたり ')+counts:''}`};
   });
   return <div className="ai-quote-card"><div className="ai-quote-sheet">
     <div data-pdf-block><h3>{quote.partial?tr("部分清单估价"):tr("快速报价")}{quote.recognition_pending?tr(" · 图片待核对"):''}</h3><p>{quote.membership==='vip'?tr("VIP 价"):quote.membership==='vip_plus'?tr("VIP+ 价"):tr("普通售价")} · {materialRows.length?(language==='cn'?'材料及已注明加工':language==='en'?'Materials and specified processing':'材料・指定加工'):tr('铝型材材料及加工')} {currency(quote.subtotal)}</p></div>
@@ -36,7 +40,8 @@ export default function AIQuoteCard({quote,requestId,visitorToken,onReview,canCo
         const name=s.names?.[language]||names[s.product]?.[langIndex]||s.product;
         const subtype=s.product==='marine_board'?(s.marine_spec==='marine_bbb_plain'?['BBB素板','BBB plain','BBB素板']:['BBB两面UV清漆+覆膜','BBB double-side UV + film','BBB両面UV+フィルム'])[langIndex]:s.product==='frame'?({wood:['木框','Wood','木製'],aluminum:['铝框','Aluminum','アルミ'],alu_wood:['铝木框','Aluminum/wood','アルミ・木製']} as any)[s.frame_type]?.[langIndex]:'';
         return <div key={i} className="py-3 border-b border-slate-100 text-sm">
-          <p>{name}{subtype?' · '+subtype:''}{s.color?' · '+(s.product==='marine_board'?getMarineBoardOrderColorName(s.color,language):color(s.color)):''} · {s.product==='accessory'?(s.length?`${s.length}mm · `:''):s.product==='frame'?`${s.inner_width}×${s.inner_height}mm · `:`${s.width}×${s.height}×${s.thickness}mm · `}× {s.quantity}</p>
+          <p>{name}{subtype?' · '+subtype:''}{s.color?' · '+(s.colorNames?.[language] || (s.product==='marine_board'?getMarineBoardOrderColorName(s.color,language):color(s.color))):''} · {s.product==='accessory'?(s.length?`${s.length}mm · `:''):s.product==='frame'?`${s.inner_width}×${s.inner_height}mm · `:`${s.width}×${s.height}×${s.thickness}mm · `}× {s.quantity}</p>
+          {s.surfaceProcess && <p>{productSnapshotProcessLabel(s, language, s.product === 'frame' && s.frame_type === 'aluminum')}</p>}
           {r.area_sqm!==undefined&&<p>{['实际面积','Actual area','実面積'][langIndex]} {(r.area_sqm*s.quantity).toFixed(3)}㎡{r.min_area_applied?` · ${['每张最低计费','Minimum per piece','1枚の最低課金面積'][langIndex]} ${r.charged_area_sqm}㎡`:''}</p>}
           {r.hinge_count&&<p>{['每扇铰链','Hinges per door','1枚あたりヒンジ'][langIndex]} × {r.hinge_count} · {['已计入','Included','料金に含む'][langIndex]}</p>}
           <p>{['小计','Subtotal','小計'][langIndex]} {currency(r.subtotal)}{r.free_shipping?` · ${['包邮','Shipping included','送料無料'][langIndex]}`:''}</p>

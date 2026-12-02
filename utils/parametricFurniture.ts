@@ -3,7 +3,7 @@ import { build3030CabinetFrame } from './parametricCabinetFrame';
 import type { ImportedSourceMesh } from './importedSourceMesh';
 import type { UnifiedPartReference } from '../data/stoolPartReference';
 import type { WheelGrade } from './designerComponentPricing';
-import type { DrillHole, ProfileFinish, ProfileSide } from '../types';
+import type { DrillHole, ProfileConfig, ProfileFinish, ProfileSide } from '../types';
 
 export type WardrobeFrameOption = '2020' | '2040_2020' | '2047_2020' | '3030';
 
@@ -44,6 +44,12 @@ export interface ParametricSceneItem {
   position: [number, number, number];
   rotation: [number, number, number];
   colorId: string;
+  surfaceProcess?: ProfileConfig['surfaceProcess'];
+  surfaceProcessName?: string;
+  surfaceCutEnd?: ProfileConfig['surfaceCutEnd'];
+  colorNames?: ProfileConfig['colorNames'];
+  colorHex?: string;
+  colorImageUrl?: string;
   quantity: number;
   variantId?: string;
   cabinetFrameLevel?: 'bottom' | 'top' | 'storage';

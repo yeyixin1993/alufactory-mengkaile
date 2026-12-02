@@ -25,6 +25,7 @@ import { expandFinishedFurnitureCartItems } from '../utils/finishedFurnitureCart
 // while the catalog still fell back to the whole 1–10 chart.
 import { ACCESSORY_CODE_IMAGE_MAP } from '../data/accessoryCatalog';
 import { describeAPillarMilling, getAPillarMillingLayout } from '../data/aPillarMilling';
+import { profileSnapshotColorLabel, profileSnapshotFinishLabel, productSnapshotProcessLabel } from '../utils/profileSurfaceSnapshot';
 
 interface FactorySheetProps {
   cart: CartItem[];
@@ -142,8 +143,10 @@ const resolveBoardColorLabel = (cfg: any, language: Language, productType?: Prod
     : '';
 
   return pickFirstNonEmpty(
-    mappedById,
+    cfg.colorNames?.[language],
+    cfg.colorNames?.cn,
     cfg.colorName,
+    mappedById,
     cfg.color_name,
     cfg.colorLabel,
     cfg.color_label,
@@ -188,12 +191,8 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
 
       const length = `${cfg.length}`;
       const model = getProfileModelLabel(cfg.variantId, language);
-      const colorDef = PROFILE_COLORS.find(c => c.id === cfg.colorId);
-      const colorName = colorDef?.name[language] || '';
-
-      const finishLabel = cfg.finish === 'oxidized' ? t.finishOxidized :
-                          cfg.finish === 'powder' ? t.finishPowder :
-                          cfg.finish === 'electrophoretic' ? t.finishElectrophoretic : cfg.finish;
+      const colorName = profileSnapshotColorLabel(cfg, language);
+      const finishLabel = profileSnapshotFinishLabel(cfg, language);
       const section = `${finishLabel}`.trim();
 
       // --- UPDATED DETECTION LOGIC START ---
@@ -319,16 +318,8 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
       const qty = Number(item.quantity) || 0;
       if (lengthMm <= 0 || qty <= 0) return;
 
-      const colorDef = PROFILE_COLORS.find((c) => c.id === cfg.colorId);
-      const colorName = colorDef?.name?.[language] || cfg.colorId || '-';
-      const finishLabel =
-        cfg.finish === 'oxidized'
-          ? t.finishOxidized
-          : cfg.finish === 'powder'
-            ? t.finishPowder
-            : cfg.finish === 'electrophoretic'
-              ? t.finishElectrophoretic
-              : cfg.finish || '-';
+      const colorName = profileSnapshotColorLabel(cfg, language);
+      const finishLabel = profileSnapshotFinishLabel(cfg, language);
       const modelId = String(cfg.variantId || '-');
       const key = `${modelId} · ${colorName} · ${finishLabel}`;
 
@@ -693,7 +684,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                       <td className="border border-slate-100 p-2 font-black">{profileSpec}</td>
                       <td className="border border-slate-100 p-2">{screwSpec ? `${screwType} · ${screwSpec}` : screwType}</td>
                       <td className="border border-slate-100 p-2">{row.screwLengthMm ? `${row.screwLengthMm}mm` : '-'}</td>
-                      <td className="border border-slate-100 p-2">{colorName}</td>
+                      <td className="border border-slate-100 p-2">{colorName}{row.surfaceProcess && <div className="mt-1 text-[10px]">{productSnapshotProcessLabel(row, language)}</div>}</td>
                       <td className="border border-slate-100 p-2 text-right font-black">{row.quantity}</td>
                       {showAnyDiyScrewPrice && <td className="border border-slate-100 p-2 text-right font-bold">{row.hideComponentPrice ? '' : `${currency}${row.totalPrice.toFixed(1)}`}</td>}
                     </tr>
@@ -737,14 +728,10 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                }))
                : [],
            } as ProfileConfig;
-           const colorDef = isProfile ? PROFILE_COLORS.find(c => c.id === profileCfg.colorId) : null;
+           const profileColorName = isProfile ? profileSnapshotColorLabel(profileCfg, language) : '';
 
            // Correctly translate finish to Chinese terms as requested
-           const finishLabel = isProfile
-             ? (profileCfg.finish === 'oxidized' ? t.finishOxidized :
-                profileCfg.finish === 'powder' ? t.finishPowder :
-                profileCfg.finish === 'electrophoretic' ? t.finishElectrophoretic : profileCfg.finish)
-             : '';
+           const finishLabel = isProfile ? profileSnapshotFinishLabel(profileCfg, language) : '';
 
            // Cut-only profiles never reach this point (see cardDisplayCart).
            return (
@@ -766,6 +753,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
              </div>
 
              <div className="p-6 factory-card-body">
+               {!isProfile && cfg.surfaceProcess && <p className="mb-4 text-sm font-bold text-slate-700">{productSnapshotProcessLabel(cfg, language, item.product.type === ProductType.FRAME && cfg.frameType === 'aluminum')}</p>}
                {isProfile ? (
                  <div className="space-y-8 factory-card-stack">
                     {/* Specs Information */}
@@ -774,7 +762,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                        <div className="grid grid-cols-4 gap-4 text-xs">
                           <div className="flex flex-col"><span className="text-slate-400 mb-1">{t.model}</span><span className="font-black">{getProfileModelLabel(profileCfg.variantId, language)}</span></div>
                           <div className="flex flex-col"><span className="text-slate-400 mb-1">{t.length}</span><span className="font-black">{profileCfg.length}mm</span></div>
-                          <div className="flex flex-col"><span className="text-slate-400 mb-1">{t.color}</span><span className="font-black">{colorDef?.name[language]}</span></div>
+                          <div className="flex flex-col"><span className="text-slate-400 mb-1">{t.color}</span><span className="font-black">{profileColorName}</span></div>
                           <div className="flex flex-col"><span className="text-slate-400 mb-1">{t.finish}</span><span className="font-black">{finishLabel}</span></div>
                        </div>
                        {profileCfg.aPillarMilling && (
@@ -932,7 +920,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                     const selectedLines = lines.filter((line: any) => Number(line?.quantity || 0) > 0);
                     const fitModel = getProfileModelLabel(cfg?.profileSize || cfg?.size || cfg?.variantId, language);
                     const rawColorMode = String(cfg?.colorMode || '').toLowerCase();
-                    const selectedAccessoryColorName = (cfg?.colorId ? PROFILE_COLORS.find(c => c.id === cfg.colorId)?.name?.[language] : '') || cfg?.colorName;
+                    const selectedAccessoryColorName = profileSnapshotColorLabel(cfg, language);
                     const colorModeText = rawColorMode === 'natural'
                       ? (language === 'cn' ? '银白' : language === 'jp' ? 'シルバーホワイト' : 'Silver White')
                       : rawColorMode === 'colored'
@@ -942,7 +930,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                     const pendingSource = cfg?.priceStatus === 'pending'
                       || (cfg?.importedSourcePart && selectedLines.length > 0 && selectedLines.every((line: any) => Number(line.subtotal || 0) === 0));
                     const showAccessorySwatch = rawColorMode === 'colored' && !!cfg?.colorId;
-                    const accessorySwatchSrc = showAccessorySwatch ? getProfileColorPhotoSrc(String(cfg.colorId)) : '';
+                    const accessorySwatchSrc = showAccessorySwatch ? (cfg.colorImageUrl || getProfileColorPhotoSrc(String(cfg.colorId))) : '';
 
                     return (
                       <>
@@ -1071,9 +1059,9 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                     {(() => {
                       const showSwatch = !!cfg?.colorId && (String(cfg.colorId) !== 'natural' || item.product.type === ProductType.MARINE_BOARD);
                       const swatchSrc = showSwatch
-                        ? (String(cfg.colorId) === 'wood_natural' || (item.product.type === ProductType.MARINE_BOARD && String(cfg.colorId) === 'natural')
+                        ? (cfg.colorImageUrl || (String(cfg.colorId) === 'wood_natural' || (item.product.type === ProductType.MARINE_BOARD && String(cfg.colorId) === 'natural')
                           ? '/images/color_wood_natural.svg'
-                          : getProfileColorPhotoSrc(String(cfg.colorId)))
+                          : getProfileColorPhotoSrc(String(cfg.colorId))))
                         : '';
                       return showSwatch && swatchSrc ? (
                         <div className="mt-3">

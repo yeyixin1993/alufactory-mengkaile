@@ -10,6 +10,9 @@ import {
   getProfileColorPhotoSrc,
 } from '../constants';
 import { normalizeMembershipLevel } from '../utils/membership';
+import ProductSurfaceSelector from './ProductSurfaceSelector';
+import { useColorProcessCatalog } from './ProfileSurfaceSelector';
+import { getProductSurfaceError, type ProductSurfaceKind, type ProductSurfaceSelection } from '../data/productSurfaceProcesses';
 
 interface BoardQuoteEditorProps {
   language: Language;
@@ -138,6 +141,8 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   const isDoor = product.id === 'p3';
   const isAluminumPlate = product.id === 'p5';
   const isMarineBoard = product.id === 'p6';
+  const surfaceKind: ProductSurfaceKind = isMarineBoard ? 'marine_board' : isPegboard ? 'pegboard' : 'aluminum_plate';
+  const { catalog: surfaceCatalog } = useColorProcessCatalog(!isDoor);
   const MARINE_SPECS = {
     marine_bbb_uv_film: {
       id: 'marine_bbb_uv_film' as const,
@@ -193,7 +198,16 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   const normalizedInitialColorId = isMarineBoard && initialCfg.colorId === 'natural'
     ? 'wood_natural'
     : initialCfg.colorId;
-  const [colorId, setColorId] = useState<string>((fullSheet ? 'wood_natural' : normalizedInitialColorId) || (isMarineBoard ? 'wood_natural' : 'natural'));
+  const [surface, setSurface] = useState<ProductSurfaceSelection>(() => ({
+    colorId: (fullSheet ? 'wood_natural' : normalizedInitialColorId) || (isMarineBoard ? 'wood_natural' : 'natural'),
+    ...(!fullSheet && !isDoor ? {
+      surfaceProcess: initialCfg.surfaceProcess, surfaceProcessName: initialCfg.surfaceProcessName,
+      colorNames: initialCfg.colorNames, colorHex: initialCfg.colorHex, colorImageUrl: initialCfg.colorImageUrl,
+    } : {}),
+  }));
+  const colorId = surface.colorId;
+  const setColorId = (value: string) => setSurface({ colorId: value });
+  const useSurfaceSelector = !isDoor && (surfaceCatalog.enabled || !!surface.surfaceProcess);
   const [swatchImgError, setSwatchImgError] = useState(false);
 
   const marineColorOptions = useMemo(() => MARINE_BOARD_COLORS.map((color) => (
@@ -203,13 +217,14 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   )), []);
 
   const selectedColorName = useMemo(() => {
+    if (surface.colorNames?.[language]) return surface.colorNames[language];
     const source = isMarineBoard ? marineColorOptions : PROFILE_COLORS;
     const hit = source.find((c) => c.id === colorId);
     return hit?.name?.[language] || colorId;
-  }, [isMarineBoard, marineColorOptions, colorId, language]);
-  const swatchPhotoSrc = colorId === 'wood_natural'
+  }, [isMarineBoard, marineColorOptions, colorId, language, surface.colorNames]);
+  const swatchPhotoSrc = surface.colorImageUrl || (colorId === 'wood_natural'
     ? '/images/color_wood_natural.svg'
-    : getProfileColorPhotoSrc(colorId);
+    : getProfileColorPhotoSrc(colorId));
   const defaultWidth = (isPegboard || isDoor) ? 500 : 0;
   const defaultHeight = (isPegboard || isDoor) ? 2000 : 0;
   const [width, setWidth] = useState<number>(isMarineBoard
@@ -240,6 +255,9 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   const pegboardShapeInvalid = isPegboard && rawWidth > 0 && rawHeight > 0 && !(Math.min(rawWidth, rawHeight) <= 1200 && Math.max(rawWidth, rawHeight) <= 2400);
   const marineShapeInvalid = isMarineBoard && Math.min(rawWidth, rawHeight) > MARINE_BOARD_MAX_HEIGHT_MM;
   const hasRangeError = marineShapeInvalid || widthOutOfRange || heightOutOfRange || pegboardShapeInvalid;
+  const surfaceError = useSurfaceSelector
+    ? getProductSurfaceError(surfaceKind, surface, { width: rawWidth, height: rawHeight }, surfaceCatalog)
+    : null;
 
   const calc = useMemo(() => {
     const rawW = Math.max(0, Number(width) || 0);
@@ -288,6 +306,10 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
       thickness: effectiveThickness,
       colorId,
       colorName: selectedColorName,
+      ...(!isDoor ? {
+        surfaceProcess: surface.surfaceProcess, surfaceProcessName: surface.surfaceProcessName,
+        colorNames: surface.colorNames, colorHex: surface.colorHex, colorImageUrl: surface.colorImageUrl,
+      } : {}),
       pegHolePattern: isPegboard ? 'ikea' : undefined,
       pegHolePatternName: isPegboard
         ? (language === 'cn' ? '宜家孔（竖向长圆孔）' : language === 'jp' ? 'IKEA穴（縦長穴）' : 'IKEA holes (vertical slots)')
@@ -340,6 +362,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   };
 
   const handleSubmit = () => {
+    if (surfaceError) { alert(surfaceError); return; }
     if (calc.w <= 0 || calc.h <= 0) {
       alert(language === 'cn' ? '请填写宽和高' : language === 'jp' ? '幅と高さを入力してください' : 'Please enter width and height');
       return;
@@ -463,7 +486,10 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
           </div>
         )}
 
-        <div>
+        {useSurfaceSelector ? <div className="md:col-span-2">
+          <ProductSurfaceSelector kind={surfaceKind} language={language} value={surface} disabled={fullSheet}
+            onChange={value => { setSurface(value); setSwatchImgError(false); }} />
+        </div> : <div>
           <label className="block text-xs font-black text-slate-400 uppercase mb-2">{t.qq_color || '颜色'}</label>
           <select
             disabled={fullSheet}
@@ -478,7 +504,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
               <option key={c.id} value={c.id}>{c.name[language]}</option>
             ))}
           </select>
-        </div>
+        </div>}
 
         <div>
           <label className="block text-xs font-black text-slate-400 uppercase mb-2">{t.qq_quantity || '数量'}</label>
@@ -500,6 +526,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
             : `${ui.rangeError}（${ui.widthShort}: ${minWidth}-${maxWidth}mm, ${ui.heightShort}: ${minHeight}-${maxHeight}mm）`}
         </div>
       )}
+      {surfaceError && <p role="alert" className="text-xs font-bold text-red-600">{surfaceError}</p>}
 
       {(colorId !== 'natural' || colorId === 'wood_natural') && (
         <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4">
@@ -697,7 +724,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
 
       <NumericActionButton
         onClick={handleSubmit}
-        disabled={hasRangeError || saving || !allowedThicknessSet.has(effectiveThickness)}
+        disabled={hasRangeError || !!surfaceError || saving || !allowedThicknessSet.has(effectiveThickness)}
         className="w-full bg-blue-600 text-white py-4 rounded-2xl font-black hover:bg-blue-500 transition-all"
       >
         {saving ? (language==='cn'?'保存中…':language==='en'?'Saving…':'保存中…') : onSaveConfiguration ? (language==='cn'?'保存并确认此项配置':language==='en'?'Save and confirm this item':'保存してこの項目を確認') : initialItem ? (language === 'cn' ? '更新并返回购物车' : language === 'jp' ? '更新してカートへ戻る' : 'Update & Back to Cart') : (language === 'cn' ? '加入购物车并去支付' : language === 'jp' ? 'カートに追加して支払いへ' : 'Add to Cart and Pay')}

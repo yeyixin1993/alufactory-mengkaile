@@ -4,9 +4,12 @@ import {aiText} from '../utils/aiLocale';
 
 // Add missing React import to fix namespace errors
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import ProfileSurfaceSelector, { useColorProcessCatalog } from './ProfileSurfaceSelector';
+import { validateSurfaceSelection, getSurfaceMaxLength, type SurfaceProcess } from '../data/profileColorProcesses';
 import { DrillHole, ProfileConfig, ProfileSide, TappingConfig, Language, HoleType, ProfileFinish, CartItem, Product, MiterCutConfig, MiterCutDirection, MiterCutSide, User, ThreadSize } from '../types';
 import { TRANSLATIONS, PROFILE_VARIANTS, PROFILE_COLORS, COLOR_ONLY_COLORED_SECTION_IDS, getProfileColorPhotoSrc } from '../constants';
+import { profileSnapshotColorLabel, profileSnapshotFinishLabel } from '../utils/profileSurfaceSnapshot';
 import { normalizeMembershipLevel } from '../utils/membership';
 import { displayGrooveToPhysical, getProfileGrooveCount, getProfileTapPortCount } from '../utils/profileMachining';
 import { Plus, Trash2, List, ShoppingCart, Pencil, X, Hammer, Settings2, Copy } from 'lucide-react';
@@ -68,6 +71,15 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   useProfileMaterialPricing();
   
   const initialConfig = initialItem?.config as ProfileConfig | undefined;
+  const [searchParams] = useSearchParams();
+  const processPreview = searchParams.get('colorProcessPreview') === '1' || !!initialConfig?.surfaceProcess;
+  const [surfaceProcess, setSurfaceProcess] = useState<SurfaceProcess | undefined>(initialConfig?.surfaceProcess);
+  const { catalog: processCatalog } = useColorProcessCatalog();
+  const [surfaceCutEnd, setSurfaceCutEnd] = useState<'natural' | 'colored' | undefined>(initialConfig?.surfaceCutEnd);
+  const [surfaceProcessName, setSurfaceProcessName] = useState(initialConfig?.surfaceProcessName);
+  const [colorNames, setColorNames] = useState(initialConfig?.colorNames);
+  const [colorHex, setColorHex] = useState(initialConfig?.colorHex);
+  const [colorImageUrl, setColorImageUrl] = useState(initialConfig?.colorImageUrl);
 
   const [variantId, setVariantId] = useState<string>(initialConfig?.variantId || '2020');
   const [finish, setFinish] = useState<ProfileFinish>(initialConfig?.finish || 'oxidized');
@@ -99,17 +111,17 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   const [inventoryLoaded, setInventoryLoaded] = useState(false);
 
   const selectedVariant = PROFILE_VARIANTS.find(v => v.id === variantId) || PROFILE_VARIANTS[0];
-  const selectedColor = PROFILE_COLORS.find(c => c.id === colorId) || PROFILE_COLORS[0];
-  const selectedColorPhotoSrc = getProfileColorPhotoSrc(colorId);
+  const selectedColor = { id: colorId, name: colorNames || PROFILE_COLORS.find(c => c.id === colorId)?.name || { cn: colorId, en: colorId, jp: colorId }, maxLength: getSurfaceMaxLength({ surfaceProcess, colorId }, processCatalog) };
+  const selectedColorPhotoSrc = colorImageUrl || getProfileColorPhotoSrc(colorId);
   const effectiveAPillar = normalizeAPillarMillingConfig(variantId, aPillarMilling);
-  const colorOnlyColoredSection = Boolean(effectiveAPillar) || COLOR_ONLY_COLORED_SECTION_IDS.includes(colorId as any);
+  const colorOnlyColoredSection = !surfaceProcess && (Boolean(effectiveAPillar) || COLOR_ONLY_COLORED_SECTION_IDS.includes(colorId as any));
   const effectiveFinish = colorOnlyColoredSection && finish === 'electrophoretic' ? 'powder' : finish;
   useEffect(() => {
     if (effectiveAPillar?.face) setSelectedSide(effectiveAPillar.face);
   }, [effectiveAPillar?.face]);
   const isTooShort = length <= MIN_PROFILE_LENGTH_MM;
   const isDangerous = membershipLevel !== 'vip_plus' && length > MIN_PROFILE_LENGTH_MM && length <= DANGER_FEE_THRESHOLD_MM;
-  const isTooLong = length > MAX_PROFILE_LENGTH_MM;
+  const isTooLong = length > selectedColor.maxLength;
 
   useEffect(() => {
     setHoles(prevHoles => prevHoles.filter(hole => hole.positionMm < length));
@@ -150,12 +162,13 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   }, [variantId, colorId]);
 
   useEffect(() => {
+    if (surfaceProcess) return;
     if (finish === 'oxidized') {
       setColorId('natural');
     } else if (colorId === 'natural') {
       setColorId('black');
     }
-  }, [finish]);
+  }, [finish, surfaceProcess]);
 
   useEffect(() => {
     if (colorOnlyColoredSection && finish === 'electrophoretic') {
@@ -256,6 +269,8 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   const defaultMiterCut: MiterCutConfig = { left: { enabled: false, direction: 'up', side: 'AC' }, right: { enabled: false, direction: 'up', side: 'AC' } };
 
   const addToBatch = () => {
+    if (processCatalog.enabled && !surfaceProcess) { alert('请先选择目录中可用的颜色与上色工艺。'); return; }
+    if (!validateSurfaceSelection({ surfaceProcess, surfaceCutEnd, length, colorId, finish: effectiveFinish }, !!effectiveAPillar, processCatalog)) { alert('此颜色与工艺组合尚未确认，请先选择可用组合。'); return; }
     if (length <= MIN_PROFILE_LENGTH_MM) { alert(t.minLengthDangerous); return; }
     if (length > selectedColor.maxLength) { alert(t.maxLengthExceeded); return; }
     const sortedHoles = roundHolePositionsToWholeMm(holes)
@@ -272,6 +287,12 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
       holes: sortedHoles,
       variantId,
       finish: effectiveFinish,
+      surfaceProcess,
+      surfaceProcessName,
+      surfaceCutEnd,
+      colorNames,
+      colorHex,
+      colorImageUrl,
       colorId,
       aPillarMilling: effectiveAPillar ? { ...effectiveAPillar } : undefined,
       unitPrice,
@@ -297,7 +318,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
     } else {
       const existingIdx = draftProfiles.findIndex(item => {
         const c = item.config as ProfileConfig;
-        return c.length === config.length && c.variantId === config.variantId && c.finish === config.finish && c.colorId === config.colorId && JSON.stringify(c.tapping) === JSON.stringify(config.tapping) && JSON.stringify(c.holes) === JSON.stringify(config.holes) && JSON.stringify(c.miterCut) === JSON.stringify(config.miterCut) && JSON.stringify(c.aPillarMilling) === JSON.stringify(config.aPillarMilling);
+        return c.surfaceProcess === config.surfaceProcess && c.surfaceCutEnd === config.surfaceCutEnd && c.length === config.length && c.variantId === config.variantId && c.finish === config.finish && c.colorId === config.colorId && JSON.stringify(c.tapping) === JSON.stringify(config.tapping) && JSON.stringify(c.holes) === JSON.stringify(config.holes) && JSON.stringify(c.miterCut) === JSON.stringify(config.miterCut) && JSON.stringify(c.aPillarMilling) === JSON.stringify(config.aPillarMilling);
       });
 
       if (existingIdx > -1) {
@@ -319,6 +340,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   };
 
   const handleBatchConfirm = () => {
+    if (draftProfiles.some(item => { const c = item.config as ProfileConfig; return (processCatalog.enabled && !c.surfaceProcess) || (c.surfaceProcess && !validateSurfaceSelection({ surfaceProcess: c.surfaceProcess, surfaceCutEnd: c.surfaceCutEnd, length: c.length, colorId: c.colorId || 'natural', finish: c.finish || 'oxidized' }, !!c.aPillarMilling, processCatalog)); })) { alert('部分颜色与工艺组合尚未确认，请编辑后重试。'); return; }
 
     const hasTooShortProfile = draftProfiles.some(item => {
       const cfg = item.config as ProfileConfig;
@@ -362,6 +384,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
           )}
         </div>
 
+        {(processCatalog.enabled || processPreview || surfaceProcess) && <div className="mb-6"><ProfileSurfaceSelector language={language} value={{ surfaceProcess, surfaceProcessName, surfaceCutEnd, colorNames, colorHex, colorImageUrl, colorId, finish: effectiveFinish }} milled={!!effectiveAPillar} onChange={value => { setSurfaceProcess(value.surfaceProcess); setSurfaceCutEnd(value.surfaceCutEnd); setSurfaceProcessName(value.surfaceProcessName); setColorNames(value.colorNames); setColorHex(value.colorHex); setColorImageUrl(value.colorImageUrl); setColorId(value.colorId); setFinish(value.finish); }} /></div>}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
           <div>
             <label className="block text-xs font-black text-slate-400 uppercase mb-2">{t.model}</label>
@@ -369,14 +392,14 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
               {PROFILE_VARIANTS.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
             </select>
           </div>
-          <div>
-            <div className="flex items-center justify-between text-xs font-black text-slate-400 uppercase mb-2"><span>{t.finish}</span><ProfileSectionGuide language={language} compact showPalette={!hasChosenColor}/></div>
-            <select value={effectiveFinish} onChange={(e) => setFinish(e.target.value as ProfileFinish)} className="w-full border border-slate-200 rounded-xl px-4 py-3 outline-none bg-slate-50 font-black text-slate-700">
+          {!processCatalog.enabled && !surfaceProcess && <div>
+            <div className="flex items-center justify-between text-xs font-black text-slate-400 uppercase mb-2"><span>{t.finish}</span><ProfileSectionGuide language={language} compact showPalette={!processCatalog.enabled && !hasChosenColor}/></div>
+            <select disabled={processCatalog.enabled || !!surfaceProcess} value={effectiveFinish} onChange={(e) => setFinish(e.target.value as ProfileFinish)} className="w-full border border-slate-200 rounded-xl px-4 py-3 outline-none bg-slate-50 font-black text-slate-700">
               <option value="oxidized">{t.finishOxidized}</option>
               <option value="electrophoretic" disabled={colorOnlyColoredSection} className={colorOnlyColoredSection ? 'text-slate-400' : ''}>{t.finishElectrophoretic}</option>
               <option value="powder">{t.finishPowder}</option>
             </select>
-          </div>
+          </div>}
         </div>
 
         {getAPillarMillingSpecs(variantId).length > 0 && (
@@ -395,7 +418,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
         )}
 
 
-        {(finish === 'powder' || finish === 'electrophoretic') && (
+        {!processCatalog.enabled && !surfaceProcess && (finish === 'powder' || finish === 'electrophoretic') && (
         <div className="mb-8">
             <label className="block text-xs font-black text-slate-400 uppercase mb-2">{t.color}</label>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
@@ -423,12 +446,12 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
         <div className="mb-8">
             <label className="block text-xs font-black text-slate-400 uppercase mb-2">{t.length} </label>
             <div className="relative">
-              <DraftNumberInput type="number" min={MIN_PROFILE_LENGTH_MM + 1} max={MAX_PROFILE_LENGTH_MM} value={length} onChange={(e) => setLength(Math.min(MAX_PROFILE_LENGTH_MM, Math.max(0, parseFloat(e.target.value))))} className={`w-full border rounded-xl px-4 py-3 outline-none font-black text-xl ${isTooLong || isTooShort ? 'border-red-300 text-red-600 bg-red-50' : isDangerous ? 'border-amber-300 text-amber-700 bg-amber-50' : 'border-slate-200 bg-slate-50'}`} />
+              <DraftNumberInput type="number" min={MIN_PROFILE_LENGTH_MM + 1} max={selectedColor.maxLength} value={length} onChange={(e) => setLength(surfaceProcess ? Math.max(0, parseFloat(e.target.value) || 0) : Math.min(MAX_PROFILE_LENGTH_MM, Math.max(0, parseFloat(e.target.value))))} className={`w-full border rounded-xl px-4 py-3 outline-none font-black text-xl ${isTooLong || isTooShort ? 'border-red-300 text-red-600 bg-red-50' : isDangerous ? 'border-amber-300 text-amber-700 bg-amber-50' : 'border-slate-200 bg-slate-50'}`} />
               <div className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-black">MM</div>
             </div>
             {isTooShort && <div className="text-red-600 text-xs mt-2 font-black">{t.minLengthDangerous} (&gt;{MIN_PROFILE_LENGTH_MM}mm)</div>}
             {isDangerous && <div className="text-amber-600 text-xs mt-2 font-black flex items-center gap-1">⚠️ {t.dangerFeeSurcharge}</div>}
-            {isTooLong && <div className="text-red-500 text-xs mt-2 font-bold">{t.maxLengthExceeded} ({MAX_PROFILE_LENGTH_MM}mm)</div>}
+            {isTooLong && <div className="text-red-500 text-xs mt-2 font-bold">{t.maxLengthExceeded} ({selectedColor.maxLength}mm)</div>}
         </div>
 
         <details className="mb-4 rounded-xl border border-slate-200 p-3">
@@ -723,7 +746,6 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
               <tbody className="divide-y divide-slate-50">
                 {draftProfiles.length === 0 && <tr><td colSpan={6} className="py-12 text-center text-slate-300 italic font-black">{t.emptyProfileList}</td></tr>}
                 {draftProfiles.map((item) => {
-                    const profileColor = PROFILE_COLORS.find(c => c.id === item.config.colorId);
                     return (
                       <tr key={item.id} className={`group ${item.id === editingId ? 'bg-blue-50/50' : 'hover:bg-slate-50/50'} transition-colors`}>
                         <td className="py-5 px-4">
@@ -733,9 +755,10 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
                         </td>
                         <td className="px-4">
                            <div className="flex items-center gap-2">
-                             <span className="w-3 h-3 rounded-full border border-slate-200" style={{ background: item.config.finish === 'oxidized' ? '#e2e8f0' : '#475569' }}></span>
-                             <span className="text-[10px] font-black text-slate-600 uppercase">{profileColor?.name[language]}</span>
+                             <span className="w-3 h-3 rounded-full border border-slate-200" style={{ background: item.config.colorHex || (item.config.finish === 'oxidized' ? '#e2e8f0' : '#475569') }}></span>
+                             <span className="text-[10px] font-black text-slate-600 uppercase">{profileSnapshotColorLabel(item.config, language)}</span>
                            </div>
+                           {item.config.surfaceProcess && <div className="mt-1 text-[10px] text-slate-500">{profileSnapshotFinishLabel(item.config, language)}</div>}
                         </td>
                         <td className="px-4">
                           <div className="flex flex-wrap gap-1">
@@ -754,7 +777,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
                         <td className="px-4 text-right">
                           <div className="flex gap-1 justify-end opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                             <button onClick={() => duplicateDraftItem(item)} title={t.copy} className="p-2 text-slate-400 hover:text-emerald-600 hover:bg-white rounded-xl transition-all"><Copy className="w-4 h-4"/></button>
-                            <button onClick={() => { setEditingId(item.id); setVariantId(item.config.variantId); setLength(item.config.length); setHoles(roundHolePositionsToWholeMm(item.config.holes)); setTapping(normalizeTappingForVariant(item.config.variantId, item.config.tapping)); setFinish(item.config.finish); setColorId(item.config.colorId); setAPillar(normalizeAPillarMillingConfig(item.config.variantId, item.config.aPillarMilling)); setRemark(item.config.remark || ''); const mc = item.config.miterCut || { left: { enabled: false, direction: 'up', side: 'AC' }, right: { enabled: false, direction: 'up', side: 'AC' } }; setMiterCut(mc); setShowMiterCut(!!(mc.left?.enabled || mc.right?.enabled)); }} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-white rounded-xl transition-all"><Pencil className="w-4 h-4"/></button>
+                            <button onClick={() => { setEditingId(item.id); setSurfaceProcess(item.config.surfaceProcess); setSurfaceCutEnd(item.config.surfaceCutEnd); setSurfaceProcessName(item.config.surfaceProcessName); setColorNames(item.config.colorNames); setColorHex(item.config.colorHex); setColorImageUrl(item.config.colorImageUrl); setVariantId(item.config.variantId); setLength(item.config.length); setHoles(roundHolePositionsToWholeMm(item.config.holes)); setTapping(normalizeTappingForVariant(item.config.variantId, item.config.tapping)); setFinish(item.config.finish); setColorId(item.config.colorId); setAPillar(normalizeAPillarMillingConfig(item.config.variantId, item.config.aPillarMilling)); setRemark(item.config.remark || ''); const mc = item.config.miterCut || { left: { enabled: false, direction: 'up', side: 'AC' }, right: { enabled: false, direction: 'up', side: 'AC' } }; setMiterCut(mc); setShowMiterCut(!!(mc.left?.enabled || mc.right?.enabled)); }} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-white rounded-xl transition-all"><Pencil className="w-4 h-4"/></button>
                             <button onClick={() => setDraftProfiles(draftProfiles.filter(x => x.id !== item.id))} className="p-2 text-slate-400 hover:text-red-500 hover:bg-white rounded-xl transition-all"><Trash2 className="w-4 h-4"/></button>
                           </div>
                         </td>

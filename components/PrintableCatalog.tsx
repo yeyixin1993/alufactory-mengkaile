@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
 import { getProfilePricePerMeter, hasProfilePricingWeight } from '../utils/profileMaterialPricing';
 import { useProfileMaterialPricing } from './useProfileMaterialPricing';
+import { useColorProcessCatalog } from './ProfileSurfaceSelector';
+import { CatalogSurfaceGuide, ProfilePriceLegend } from './CatalogSurfaceGuide';
+import surfaceColorSeeds from '../alufactory-backend/app/profile_colors_seed.json';
+import type { SurfaceColor } from '../data/profileColorProcesses';
 import { getProfileMaterialPricing, PROFILE_PRICING_WEIGHTS, type ProfileMaterialPricing } from '../data/profileMaterialPricing';
 import { INITIAL_PRODUCTS, PROFILE_VARIANTS } from '../constants';
 import { CUSTOMER_ACCESSORY_DEFINITIONS, ACCESSORY_IMAGE, type AccessoryProfileSize } from '../data/accessoryCatalog';
@@ -196,7 +200,7 @@ function CellText({ value, language }: { value: string; language: Language }) {
   return <>{localized}</>;
 }
 
-export function CatalogPages({ user, language = 'cn', profilePricing = getProfileMaterialPricing() }: { user?: User | null; language?: Language; profilePricing?: ProfileMaterialPricing } = {}) {
+export function CatalogPages({ user, language = 'cn', profilePricing = getProfileMaterialPricing(), surfaceColors = surfaceColorSeeds as unknown as SurfaceColor[] }: { user?: User | null; language?: Language; profilePricing?: ProfileMaterialPricing; surfaceColors?: SurfaceColor[] } = {}) {
   const vipPlus = !!user && normalizeMembershipLevel(user.membershipLevel) === 'vip_plus';
   return localizeCatalog(<div className="mkl-pages" lang={catalogLocale[language]}>
     <section className="mkl-page mkl-original-cover" id="catalog-cover" aria-label="萌开了家居"><img src="/images/catalog-editorial/cover-background.png" alt="" className="mkl-cover-background" /><div className="mkl-cover-copy"><b className="mkl-cover-brand">ALUMEN</b><h1>萌开了家居</h1><span className="mkl-cover-rule" /><p className="mkl-cover-tagline">探索金属的色彩美学</p><p className="mkl-cover-expertise">20多年经验 · 铝合金表面处理专家 · 为设计赋予色彩</p></div></section>
@@ -204,20 +208,24 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
       <Heading index="00" title="从铝材，到家居成品。" text="铝合金全制程制造与家居应用" />
       <div className="mkl-company-intro"><p>拥有20多年经验，生产基地位于山东临沂，拥有 30,000 多平方米生产车间。公司以艺术品装裱用实木线条、铝合金线条为基础，延伸至极简铝合金家居的成品与半成品制造。</p><p>从熔铸、挤压到表面处理与精密加工，将材料、色彩和成品制造衔接在一起，为不同的设计需求提供铝应用方案。</p></div>
       <div className="mkl-company-grid"><img src="/images/catalog-editorial/factory.jpg" alt="公司画册中的数控加工设备" /><div><h3>材料与成形</h3><p>熔铸、挤压，形成不同用途的铝合金线条与型材。</p><h3>表面与色彩</h3><p>阳极氧化、电泳、喷涂、木纹转印、水性烤漆，以及喷砂、拉丝与抛光。</p><h3>加工与成品</h3><p>CNC 加工、钻孔、铣槽与攻牙，连接家居成品及半成品制造。</p></div></div>
-      <div className="mkl-contents"><h3>画册导览</h3><div><span>工艺与色彩</span><b>03</b></div><div><span>铝型材规格与价格</span><b>04</b></div><div><span>板材与铝框门</span><b>06—07</b></div><div><span>连接配件与阶梯价格</span><b>09</b></div><div><span>家居应用与选购联系</span><b>10—17</b></div></div>
+      <div className="mkl-contents"><h3>画册导览</h3><div><span>工艺与色彩</span><b>03 / 05</b></div><div><span>铝型材规格与价格</span><b>04</b></div><div><span>板材与铝框门</span><b>06—07</b></div><div><span>连接配件与阶梯价格</span><b>09</b></div><div><span>家居应用与选购联系</span><b>10—17</b></div></div>
     </Page>
     <Page number={3} title="工艺与色彩" id="catalog-colors">
       <Heading index="01" title="金属的线条，生活的色彩。" text="从画册中的阳极氧化与水性喷漆工艺，到可以按尺寸选购的型材和板材，让材质与空间一起表达。" />
-      <div className="mkl-original-crafts"><figure><img src="/images/catalog-editorial/anodizing.jpg" alt="原画册阳极氧化彩色型材" /><figcaption><h3>阳极氧化</h3><p>保留金属质感，为型材与家居细节赋予色彩。</p></figcaption></figure><figure><img src="/images/catalog-editorial/painting.jpg" alt="原画册水性喷漆工艺" /><figcaption><h3>水性喷漆</h3><p>呈现柔和的色彩与触感。特殊颜色及非标工艺请联系确认。</p></figcaption></figure></div>
+      <div className="mkl-original-crafts"><figure><img src="/images/catalog-editorial/anodizing.jpg" alt="原画册阳极氧化彩色型材" /><figcaption><h3>{language === 'cn' ? '喷砂阳极氧化' : language === 'en' ? 'Sandblasted anodizing' : 'サンドブラストアルマイト'}</h3><p>保留金属质感，为型材与家居细节赋予色彩。</p></figcaption></figure><figure><img src="/images/catalog-editorial/painting.jpg" alt="原画册水性喷漆工艺" /><figcaption><h3>{language === 'cn' ? '喷砂高定水性漆' : language === 'en' ? 'Sandblasted custom water-based paint' : 'サンドブラスト特注水性塗装'}</h3><p>{language === 'cn' ? '色彩与细腻纹理兼顾。颜色、截面与工艺选项见第 05 页。' : language === 'en' ? 'Color with a fine surface texture. See page 05 for colors, cut ends and processes.' : '色彩と細かな質感を両立。色・断面・処理の選択肢は05ページへ。'}</p></figcaption></figure></div>
       <div className="mkl-palette-panel"><h3 className="mkl-section-label">型材实拍色卡</h3>
       <img className="mkl-color-overview" src="/images/profile-color-overview.jpg" alt="型材全部色卡合照及颜色名称" /></div>
     </Page>
     <Page number={4} title="铝型材规格与价格" id="catalog-profiles" className="mkl-profile-price-page">
       <Heading index="02" title="从一根线条开始。" text="按长度定制，用于收纳、家具框架、展示与空间构造。以下为材料米价，加工另计。" />
+      <ProfilePriceLegend language={language} />
       <ProfileTable start={0} end={PROFILE_VARIANTS.length} />
       <p className="mkl-note">{language === 'cn' ? '价格根据铝价调整。计价米重不含包装，运费另按包装重量计算。' : language === 'en' ? 'Prices adjust with aluminum prices. Pricing weights exclude packaging; shipping uses packaged weights.' : '価格はアルミ価格に応じて調整されます。計価重量は梱包を含まず、送料は梱包後重量で算出。'}</p>
-      <p className="mkl-note">N1 / N2 / N3 / N4 表示一至四面封边，N2 对边为相对两面封边。「截面本色」与「截面同色」为两种彩色截面处理选项。</p>
-      <p className="mkl-note">截面处理备注：型材可选截面本色（切口保留铝材银白本色）或截面彩色（表面与切口均为所选颜色，价格表称「截面同色」）。</p>
+      <p className="mkl-note">{language === 'cn' ? '截面本色 = 切口露出银白铝色；截面同色 = 切口也着色。可选颜色、工艺及长度上限见下一页。' : language === 'en' ? 'Natural ends expose silver aluminum; colored ends match the surface. See next page for available colors, processes and lengths.' : '素地断面はアルミ銀白色、同色断面は表面と同じ色。選択可能な色・処理・最大長は次ページへ。'}</p>
+      <p className="mkl-note">{language === 'cn' ? 'N1 / N2 / N3 / N4 表示一至四面封边；N2 对边为相对两面封边。' : language === 'en' ? 'N1 / N2 / N3 / N4 indicate one to four sealed faces; N2 opposite has two opposite sealed faces.' : 'N1 / N2 / N3 / N4 は1〜4面の閉鎖を示します。N2対向は向かい合う2面の閉鎖。'}</p>
+    </Page>
+    <Page number={5} title={language === 'cn' ? '颜色、工艺与截面选择' : language === 'en' ? 'Color, process and cut-end guide' : '色・表面処理・断面ガイド'} id="catalog-color-guide">
+      <CatalogSurfaceGuide language={language} colors={surfaceColors} />
     </Page>
     <Page number={6} title="铝板、洞洞板与铝框门" id="catalog-boards">
       <Heading index="03" title="一面墙，也可以有自己的秩序。" text="铝合金洞洞板用于收纳与展示；铝板适合桌面、层板及定制构件。按尺寸与厚度计价。" />
@@ -318,12 +326,13 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
 
 export default function PrintableCatalog({ user, language = 'cn' }: { user?: User | null; language?: Language } = {}) {
   const profilePricing = useProfileMaterialPricing();
+  const { catalog: surfaceCatalog } = useColorProcessCatalog();
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState('');
   const [printing, setPrinting] = useState(false);
   return localizeCatalog(<main className="mkl-catalog" lang={catalogLocale[language]}>
     <div className="mkl-toolbar"><div><a href="https://mengkaile.top">萌开了家居</a><span>产品与价格画册 · {CATALOG_EDITION}</span></div><button type="button" data-catalog-print disabled={printing} onClick={async () => { setPrinting(true); try { await printCatalog(); } finally { setPrinting(false); } }}>{printing ? '正在准备图片…' : '打印 / 保存 PDF'}</button></div>
     <div className="mkl-print-help">打印时选择 A4 横向、缩放 100%，关闭浏览器页眉页脚。目标打印机选择「另存为 PDF」。<button type="button" data-catalog-download disabled={downloading} onClick={async () => { setDownloading(true); setDownloadError(''); try { await downloadCatalogHtml(catalogCss, language); } catch { setDownloadError('下载失败，请检查网络后重试。'); } finally { setDownloading(false); } }}>{downloading ? '正在准备下载…' : '下载离线 HTML'}</button>{downloadError && <span role="alert">{downloadError}</span>}</div>
-    <CatalogPages user={user} language={language} profilePricing={profilePricing} />
+    <CatalogPages user={user} language={language} profilePricing={profilePricing} surfaceColors={surfaceCatalog.enabled ? surfaceCatalog.colors : surfaceColorSeeds as unknown as SurfaceColor[]} />
   </main>, language);
 }

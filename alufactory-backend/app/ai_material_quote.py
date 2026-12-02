@@ -23,6 +23,10 @@ def quote_material(row, membership, catalog, rounded):
     row = dict(row)
     kind = product_kind(row)
     row['product'] = kind
+    from app.ai_product_surface import normalize_material_surface_spec
+    row, surface_error = normalize_material_surface_spec(row, catalog)
+    if surface_error:
+        return surface_error, None
     rules = catalog['quickQuote']
     questions = []
     def integer(field, label, low=1, high=10000):
@@ -66,6 +70,10 @@ def quote_material(row, membership, catalog, rounded):
                 questions.append('海洋板要 BBB素板，还是 BBB两面UV清漆+覆膜？')
             color = row.get('color')
             colors = {c['id'] for c in catalog['colors']} | {c['id'] for c in catalog.get('marineColors',[])}
+            from app.ai_color_process import color_process_catalog
+            live_colors = color_process_catalog()
+            if live_colors:
+                colors |= {c['id'] for c in live_colors['colors']}
             if color not in colors: questions.append('海洋板要原木本色，还是其他颜色？请告诉我颜色。')
             if not questions:
                 rate = rules['MARINE_BOARD_SPEC_PRICE_PER_SQM'][spec_id][str(thickness)] + (rules['MARINE_BOARD_COLORED_SURCHARGE_PER_SQM'] if color not in ('natural','wood_natural') else 0)
@@ -97,7 +105,7 @@ def quote_material(row, membership, catalog, rounded):
             item = choices[0]
             row['name'] = item['name']['cn']
             row['names'] = item['name']
-            if not item.get('naturalOnly') and row.get('color') not in ('natural','colored'):
+            if not item.get('naturalOnly') and row.get('color') not in ('natural','colored') and not row.get('surfaceProcess'):
                 questions.append('配件要本色还是彩色？')
             length = integer('length','轴的长度mm',1,3000) if item.get('lengthPriced') else None
             if not questions:

@@ -1,0 +1,196 @@
+"""Product-aware validation of explicit experimental manufacturing selections."""
+from flask import current_app
+import json
+import math
+from pathlib import Path
+
+PRODUCT_KINDS = {'p1': 'pegboard', 'p2': 'profile', 'p3': 'cabinet_door', 'p4': 'frame',
+                 'p5': 'aluminum_plate', 'p6': 'marine_board', 'accessory': 'accessory',
+                 'p7': 'calligraphy_cabinet', 'p8': 'wardrobe', 'p9': 'display_rack_3_0'}
+PROCESS_KINDS = {'profile': ('anodized', 'water_based', 'textured'),
+                 'aluminum_frame': ('anodized', 'water_based', 'textured'),
+                 'aluminum_plate': ('anodized', 'water_based'), 'pegboard': ('anodized', 'water_based'),
+                 'marine_board': ('water_based',), 'wood_frame': ('water_based',), 'accessory': ('anodized', 'water_based'),
+                 'veneered_frame': ()}
+ACCESSORIES = json.loads(Path(__file__).with_name('ai_catalog.json').read_text())['accessories']
+
+
+def has_surface_selection(config):
+    if not isinstance(config, dict):
+        return False
+    if 'surfaceProcess' in config or 'surfaceCutEnd' in config:
+        return True
+    for field in ('productionItems', 'lines'):
+        values = config.get(field)
+        if isinstance(values, list) and any(has_surface_selection(item.get('config') if field == 'productionItems' else item)
+                                          for item in values if isinstance(item, dict)):
+            return True
+    return False
+
+
+def product_surface_kind(product_id, config, product_type=None):
+    kind = PRODUCT_KINDS.get(product_id) if isinstance(product_id, str) else None
+    if not kind:
+        raise ValueError('商品编号未对应已确认的工艺规则。')
+    if product_type and str(product_type).lower() != kind:
+        raise ValueError('商品编号与商品类别不一致，请重新选择商品。')
+    if kind != 'profile' and any(key in config for key in ('variantId', 'tapping', 'holes', 'aPillarMilling')):
+        raise ValueError('型材加工配置不能作为其他商品提交。')
+    if kind != 'accessory' and config.get('type') == 'profile_accessory':
+        raise ValueError('配件配置与商品编号不一致。')
+    if kind == 'frame':
+        kind = {'wood': 'wood_frame', 'aluminum': 'aluminum_frame', 'alu_wood': 'veneered_frame'}.get(config.get('frameType'))
+        if not kind:
+            raise ValueError('请选择木框、铝框或铝木框。')
+    return kind
+
+
+def _number(value):
+    return type(value) in (int, float) and not (isinstance(value, float) and not math.isfinite(value)) and value > 0
+
+
+def _dimensions(config, kind):
+    if kind.endswith('_frame'):
+        if config.get('dimensionBasis') == 'outer':
+            return config.get('width'), config.get('height')
+        return config.get('innerWidth', config.get('width')), config.get('innerHeight', config.get('height'))
+    return config.get('width'), config.get('height')
+
+
+def _accessory_row(line):
+    key = line.get('catalogKey') or line.get('accessoryKey') or line.get('id')
+    row = next((a for a in ACCESSORIES if a['key'] == key), None)
+    if row is None:
+        # Designer rows may use an instance ID; the catalog defId/imageKey is stable.
+        definition = line.get('imageKey')
+        matches = [a for a in ACCESSORIES if a.get('defId') == definition and a.get('code') == line.get('code') and str(a.get('series')) == str(line.get('series'))]
+        if matches and len({bool(a.get('naturalOnly')) for a in matches}) == 1:
+            row = matches[0]
+    if row is None and key in ('diy-profile-end-cap', 'diy-shelf-support', 'diy-12mm-board-shelf-support', 'diy-18mm-board-shelf-support') and line.get('code') == 0:
+        row = {'key': key, 'code': 0, 'series': line.get('series'), 'naturalOnly': False}
+    if row is not None and line.get('code') is not None and line['code'] != row.get('code'):
+        raise ValueError('配件编号与目录标识不一致。')
+    return row
+
+
+def accessory_processes(row):
+    code, series = row.get('code'), str(row.get('series', ''))
+    return ('anodized', 'water_based') if code in (2, 3, 7) or (code == 9 and series == '1515') else ('water_based',)
+
+
+def _validate_accessory_lines(config, color_limit):
+    lines = config.get('lines')
+    if not isinstance(lines, list) or not lines:
+        raise ValueError('彩色配件须包含可核对的配件明细。')
+    painted = 0
+    for line in lines:
+        if not isinstance(line, dict):
+            raise ValueError('配件明细格式错误。')
+        row = _accessory_row(line)
+        if row and row.get('naturalOnly') and (line.get('colorId') not in (None, 'natural', 'wood_natural') or line.get('colorMode') == 'colored'):
+            raise ValueError('仅供应原色的配件不能标记彩色。')
+        if not has_surface_selection(line):
+            if row and not row.get('naturalOnly') and not line.get('kitRole'):
+                raise ValueError('彩色配件明细须逐项记录工艺，不能仅记录整组工艺。')
+            continue  # Unmarked installation hardware remains unpainted.
+        if row is None or row.get('naturalOnly'):
+            raise ValueError('该配件未确认可上色或仅供应原色，不能标记涂装工艺。')
+        if line.get('surfaceProcess') != config.get('surfaceProcess') or line.get('surfaceProcess') not in accessory_processes(row) or 'surfaceCutEnd' in line:
+            raise ValueError('该组配件不全部支持所选工艺，请改用水性漆或拆分选择；配件不使用型材截面选项。')
+        if line['surfaceProcess'] == 'anodized':
+            for key in ('length', 'width', 'height', 'accessoryLengthMm', 'accessoryWidthMm', 'accessoryHeightMm'):
+                value = line.get(key, config.get(key))
+                if value is not None and (not _number(value) or not color_limit or value > color_limit):
+                    raise ValueError('该配件尺寸超出所选颜色阳极氧化长度上限。')
+        if line.get('colorId', config.get('colorId')) != config.get('colorId'):
+            raise ValueError('配件明细颜色与当前涂装颜色不一致。')
+        painted += 1
+    if not painted:
+        raise ValueError('彩色配件组中至少一项可上色配件须明确所选涂装工艺。')
+
+
+def validate_surface_config(config, depth=0, *, product_id='p2', product_type=None):
+    if not isinstance(config, dict):
+        return
+    if depth > 12:
+        raise ValueError('工艺配置嵌套过深，请重新选择制造配置。')
+    direct = 'surfaceProcess' in config or 'surfaceCutEnd' in config
+    line_selection = any(has_surface_selection(line) for line in config.get('lines', []) if isinstance(line, dict)) if isinstance(config.get('lines'), list) else False
+    if direct or line_selection:
+        if not current_app.config.get('PROFILE_COLOR_PROCESSES_ENABLED'):
+            raise ValueError('颜色工艺实验尚未启用，暂不能提交带新工艺的制造配置。')
+        kind = product_surface_kind(product_id, config, product_type)
+        from app.models.user import db
+        from app.profile_colors import ProfileColor, PROCESSES
+        process_id = config.get('surfaceProcess')
+        process = next((p for p in PROCESSES if p['id'] == process_id), None)
+        if not process or process_id not in PROCESS_KINDS.get(kind, ()):
+            raise ValueError('该商品不支持所选表面工艺。')
+        color_id = config.get('colorId')
+        if kind in ('marine_board', 'wood_frame') and color_id in ('natural', 'wood_natural'):
+            raise ValueError('原木本色不增加涂装工艺，请清除表面工艺选择。')
+        if kind == 'accessory' and config.get('colorMode') != 'colored':
+            raise ValueError('原色配件不增加涂装工艺。')
+        color = db.session.get(ProfileColor, color_id) if isinstance(color_id, str) else None
+        if not color or not color.active or color.mapping_status != 'confirmed' or process_id not in color.allowed_processes:
+            raise ValueError('该颜色与工艺的对应关系尚未确认或已停用，请重新选择。')
+        rules = color.to_dict()
+        limit = rules['maxLengthMmByProcess'].get(process_id)
+        if kind in ('profile', 'aluminum_frame'):
+            finish = config.get('finish')
+            cut_end = config.get('surfaceCutEnd', 'colored' if finish == 'powder' else 'natural')
+            if cut_end not in ('natural', 'colored'):
+                raise ValueError('截面处理须为本色或彩色。')
+            if kind == 'profile':
+                expected_finish = 'oxidized' if color_id == 'natural' else 'powder' if cut_end == 'colored' else 'electrophoretic'
+                if finish != expected_finish:
+                    raise ValueError('型材颜色、截面选项与计价档不一致。')
+                if color_id != 'natural' and config.get('aPillarMilling') and cut_end != 'colored':
+                    raise ValueError('彩色 A 柱铣槽型材必须使用截面彩色。')
+            if cut_end not in process['allowedCutEnds'] or cut_end not in rules['allowedCutEndsByProcess'].get(process_id, []):
+                raise ValueError('所选颜色与工艺不支持该截面处理，请重新选择。')
+        elif 'surfaceCutEnd' in config:
+            raise ValueError('该商品不使用型材截面选项。')
+        if kind == 'profile':
+            length = config.get('length')
+            if not _number(length) or length <= 20:
+                raise ValueError('型材长度须大于 20 毫米。')
+            if not limit or length > limit:
+                raise ValueError(f"{color.name['cn']} · {process['name']['cn']}最长为 {limit or process['maxLengthMm']} 毫米。")
+        elif kind == 'accessory':
+            _validate_accessory_lines(config, limit)
+        else:
+            width, height = _dimensions(config, kind)
+            if not _number(width) or not _number(height):
+                raise ValueError('请提供大于 0 的有效宽度和高度。')
+            if kind in ('aluminum_plate', 'pegboard') and (max(width, height) > 2400 or min(width, height) > 1200):
+                raise ValueError('板材长边不能超过2400mm，短边不能超过1200mm。')
+            if kind == 'marine_board' and (max(width, height) > 2440 or min(width, height) > 1220):
+                raise ValueError('海洋板长边不能超过2440mm，短边不能超过1220mm。')
+            if (kind == 'aluminum_frame' or (kind in ('aluminum_plate', 'pegboard') and process_id == 'anodized')) and (not limit or width > limit or height > limit):
+                raise ValueError(f"{color.name['cn']} · {process['name']['cn']}宽度和高度均不能超过{limit or 0}mm。")
+    for item in config.get('productionItems', []) if isinstance(config.get('productionItems'), list) else []:
+        if isinstance(item, dict):
+            validate_surface_item(item, depth + 1)
+
+
+def validate_surface_item(item, depth=0):
+    product = item.get('product') if isinstance(item.get('product'), dict) else {}
+    product_id = item.get('product_id', product.get('id'))
+    product_type = item.get('product_type', product.get('type'))
+    if item.get('product_id') and product.get('id') and item['product_id'] != product['id'] and has_surface_selection(item.get('config')):
+        raise ValueError('商品编号不一致。')
+    validate_surface_config(item.get('config'), depth, product_id=product_id, product_type=product_type)
+
+
+def validate_surface_items(items):
+    if not isinstance(items, list):
+        if not current_app.config.get('PROFILE_COLOR_PROCESSES_ENABLED'):
+            return
+        raise ValueError('items must be an array')
+    for item in items:
+        if not isinstance(item, dict):
+            if not current_app.config.get('PROFILE_COLOR_PROCESSES_ENABLED'):
+                continue
+            raise ValueError('Invalid order item')
+        validate_surface_item(item)

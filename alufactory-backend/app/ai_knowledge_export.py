@@ -16,8 +16,9 @@ def workbook_rows():
     rows = [[r.question, r.answer, r.category, '已启用' if r.enabled else '未启用',
              '\n'.join(r.aliases or []), r.notes or '', r.source or '', r.id, r.version]
             for r in AIFaqRule.query.order_by(AIFaqRule.category, AIFaqRule.question).all()]
+    from app.ai_color_process import process_knowledge_text
     policies = [('型材端面攻丝规格', END_TAPPING_STANDARD_ANSWER),
-                ('彩色是什么表面工艺', SURFACE_PROCESS_ANSWER),
+                ('彩色是什么表面工艺', process_knowledge_text() or SURFACE_PROCESS_ANSWER),
                 ('来料上色怎么收费', supplied_material_coloring_advice('来料上色')['answer']),
                 ('设备树光轴和打印件材质', equipment_tree_advice('设备树材料规格')['answer'])]
     for question, answer in policies:

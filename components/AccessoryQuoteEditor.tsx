@@ -28,8 +28,11 @@ import {
 import { normalizeMembershipLevel } from '../utils/membership';
 import { ApiService } from '../services/apiService';
 import { SHOW_STOREFRONT_INVENTORY } from '../utils/storefrontFeatures';
+import ProductSurfaceSelector from './ProductSurfaceSelector';
+import { useColorProcessCatalog } from './ProfileSurfaceSelector';
+import { canAnodizeAccessorySelection, getProductSurfaceError, type ProductSurfaceSelection } from '../data/productSurfaceProcesses';
 
-interface AccessoryConfig {
+interface AccessoryConfig extends Partial<Pick<ProductSurfaceSelection, 'surfaceProcess' | 'surfaceProcessName' | 'colorNames' | 'colorHex' | 'colorImageUrl'>> {
   type: 'profile_accessory';
   /** Description only: the profile series covered by the selection. */
   profileSize: string;
@@ -50,6 +53,13 @@ interface AccessoryConfig {
     unitPrice: number;
     subtotal: number;
     isBulk: boolean;
+    colorId?: string;
+    colorName?: string;
+    surfaceProcess?: ProductSurfaceSelection['surfaceProcess'];
+    surfaceProcessName?: string;
+    colorNames?: ProductSurfaceSelection['colorNames'];
+    colorHex?: string;
+    colorImageUrl?: string;
   }>;
   unitTotal: number;
 }
@@ -72,9 +82,11 @@ const AccessoryQuoteEditor: React.FC<{
   user: User | null;
   initialItem?: CartItem;
   returnCartPath: string;
+  onSaveConfiguration?: (item: CartItem) => void;
+  saving?: boolean;
   onAddToCart: (item: CartItem) => void;
   onUpdateItem: (item: CartItem) => void;
-}> = ({ language, product, user, initialItem, returnCartPath, onAddToCart, onUpdateItem }) => {
+}> = ({ language, product, user, initialItem, returnCartPath, onAddToCart, onUpdateItem, onSaveConfiguration, saving = false }) => {
   const navigate = useNavigate();
   const isVipPlus = Boolean(user) && normalizeMembershipLevel(user?.membershipLevel) === 'vip_plus';
 
@@ -83,7 +95,14 @@ const AccessoryQuoteEditor: React.FC<{
   const [colorMode, setColorMode] = useState<AccessoryColorMode>(
     normalizeAccessoryColorMode(seeded.colorMode),
   );
-  const [colorId, setColorId] = useState<string>(seeded.colorId || 'black');
+  const [surface, setSurface] = useState<ProductSurfaceSelection>({
+    colorId: seeded.colorId || 'black', surfaceProcess: seeded.surfaceProcess,
+    surfaceProcessName: seeded.surfaceProcessName, colorNames: seeded.colorNames,
+    colorHex: seeded.colorHex, colorImageUrl: seeded.colorImageUrl,
+  });
+  const colorId = surface.colorId;
+  const setColorId = (value: string) => setSurface({ colorId: value });
+  const { catalog: surfaceCatalog } = useColorProcessCatalog();
   const [qtyMap, setQtyMap] = useState<Record<string, number>>(() => (
     migrateLegacyAccessoryQuantities(seeded.kitEnabled ? seeded.quantities : Object.fromEntries(Object.entries(seeded.quantities || {}).filter(([key]) => !seeded.lines?.some((line: any) => line.kitRole && line.id === key))), seeded.profileSize)
   ));
@@ -92,7 +111,7 @@ const AccessoryQuoteEditor: React.FC<{
   const [search, setSearch] = useState('');
   const [imgError, setImgError] = useState(false);
   const [colorImgError, setColorImgError] = useState(false);
-  const colorPhotoSrc = getProfileColorPhotoSrc(colorId);
+  const colorPhotoSrc = surface.colorImageUrl || getProfileColorPhotoSrc(colorId);
   const [zoomPreview, setZoomPreview] = useState<{ src: string; alt: string } | null>(null);
   const [inventoryByRowKey, setInventoryByRowKey] = useState<Record<string, number>>({});
   const [inventoryLoaded, setInventoryLoaded] = useState(false);
@@ -253,8 +272,23 @@ const AccessoryQuoteEditor: React.FC<{
 
   const kitLines = baseSummary.lines.flatMap(({ row, quantity }) => kitEnabled[row.key] === false ? [] : buildAccessoryKitLines(row.defId, row.series, quantity, colorMode, language));
   const summary = { ...baseSummary, total: roundKitMoney(baseSummary.total + kitLinesTotal(kitLines)), totalQuantity: baseSummary.totalQuantity + kitLines.reduce((n, line) => n + line.quantity, 0) };
+  const hasColoredEligibleRows = colorMode === 'colored' && baseSummary.lines.some(({ row }) => !row.naturalOnly);
+  const surfaceKind = canAnodizeAccessorySelection(baseSummary.lines.map(({ row, quantity }) => ({
+    code: row.code, series: row.series, naturalOnly: row.naturalOnly, quantity,
+  }))) ? 'anodizable_accessory' : 'accessory';
+  const useSurfaceSelector = surfaceCatalog.enabled || !!surface.surfaceProcess;
+  const surfaceError = hasColoredEligibleRows && useSurfaceSelector
+    ? getProductSurfaceError(surfaceKind, surface, {}, surfaceCatalog)
+    : null;
+  const coatingSnapshot = hasColoredEligibleRows ? {
+    surfaceProcess: surface.surfaceProcess, surfaceProcessName: surface.surfaceProcessName,
+    colorNames: surface.colorNames, colorHex: surface.colorHex, colorImageUrl: surface.colorImageUrl,
+  } : {};
+  const selectedColorName = surface.colorNames?.[language] || PROFILE_COLORS.find(color => color.id === colorId)?.name?.[language] || colorId;
 
   const submit = () => {
+    if (saving) return;
+    if (surfaceError) { alert(surfaceError); return; }
     if (summary.totalQuantity <= 0) {
       alert(ui.pickFirst);
       return;
@@ -265,10 +299,11 @@ const AccessoryQuoteEditor: React.FC<{
       shaftLengthMm,
       profileSize: buildConfigSeriesLabel(summary.lines.map((line) => line.row)),
       colorMode,
+      ...coatingSnapshot,
       colorId: colorMode === 'colored' ? colorId : undefined,
       colorName:
         colorMode === 'colored'
-          ? (PROFILE_COLORS.find((c) => c.id === colorId)?.name?.[language] || colorId)
+          ? selectedColorName
           : undefined,
       quantities: qtyMap,
       kitEnabled,
@@ -289,6 +324,7 @@ const AccessoryQuoteEditor: React.FC<{
         unitPrice,
         subtotal,
         isBulk,
+        ...(!row.naturalOnly && colorMode === 'colored' ? { colorId, colorName: selectedColorName, ...coatingSnapshot } : {}),
       })), ...kitLines],
       unitTotal: summary.total,
     };
@@ -301,6 +337,7 @@ const AccessoryQuoteEditor: React.FC<{
       totalPrice: summary.total,
     };
 
+    if (onSaveConfiguration) { onSaveConfiguration(nextItem); return; }
     if (initialItem) {
       onUpdateItem(nextItem);
       navigate(returnCartPath);
@@ -347,7 +384,7 @@ const AccessoryQuoteEditor: React.FC<{
                 <div className="text-slate-500 text-sm text-center font-bold py-20">{ui.noColorImage}</div>
               )}
               <div className="mt-2 text-xs text-slate-500 font-bold">
-                {PROFILE_COLORS.find((c) => c.id === colorId)?.name?.[language] || colorId}
+                {selectedColorName}
               </div>
             </div>
           )}
@@ -366,7 +403,7 @@ const AccessoryQuoteEditor: React.FC<{
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setColorMode('natural')}
+                onClick={() => { setColorMode('natural'); setSurface({ colorId }); }}
                 className={`px-3 py-2.5 rounded-xl border text-sm font-black ${
                   colorMode === 'natural' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'
                 }`}
@@ -387,7 +424,12 @@ const AccessoryQuoteEditor: React.FC<{
           </div>
 
           {colorMode === 'colored' && (
-            <div>
+            useSurfaceSelector ? <div className="md:col-span-2">
+              <ProductSurfaceSelector kind={surfaceKind} language={language} value={surface} allowUnpainted={false}
+                onChange={value => { setSurface(value); setColorImgError(false); }} />
+              {surface.surfaceProcess === 'anodized' && surfaceKind === 'accessory' && hasColoredEligibleRows
+                && <p className="mt-2 text-xs text-red-600">{language === 'cn' ? '当前清单包含不能阳极氧化的彩色配件，请改选水性漆或拆分清单。' : 'This selection includes colored accessories that cannot be anodized. Choose water-based paint or split the selection.'}</p>}
+            </div> : <div>
               <label className="block text-xs font-black text-slate-500 mb-2">{ui.color}</label>
               <select
                 value={colorId}
@@ -415,6 +457,7 @@ const AccessoryQuoteEditor: React.FC<{
             />
           </div>
         </div>
+        {surfaceError && <p role="alert" className="text-sm font-bold text-red-600">{surfaceError}</p>}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm font-bold text-slate-700">
@@ -560,6 +603,7 @@ const AccessoryQuoteEditor: React.FC<{
         <div className="flex gap-3">
           <NumericActionButton
             onClick={submit}
+            disabled={!!surfaceError || saving}
             className="bg-slate-900 text-white px-6 py-3 rounded-2xl font-black hover:bg-blue-600 transition-all"
           >
             {initialItem ? ui.update : ui.add}

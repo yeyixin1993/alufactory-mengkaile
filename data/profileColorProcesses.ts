@@ -1,0 +1,77 @@
+import { PROFILE_COLORS } from '../constants';
+import type { Language, ProfileFinish } from '../types';
+
+export type SurfaceProcess = 'anodized' | 'water_based' | 'textured';
+export type CutEnd = 'natural' | 'colored';
+type Names = Record<Language, string>;
+export interface SurfaceProcessDefinition { id: SurfaceProcess; name: Names; description: Names; allowedCutEnds: CutEnd[]; defaultCutEnd: CutEnd; maxLengthMm?: number; }
+export interface SurfaceColor { id: string; name: Names; hex?: string; imageUrl?: string; active: boolean; allowedProcesses: SurfaceProcess[]; allowedCutEndsByProcess?: Partial<Record<SurfaceProcess, CutEnd[]>>; maxLengthMmByProcess?: Partial<Record<SurfaceProcess, number>>; mappingStatus: 'confirmed' | 'pending'; }
+export interface ColorProcessCatalog { enabled: boolean; processes: SurfaceProcessDefinition[]; colors: SurfaceColor[]; legacyColors: SurfaceColor[]; retiredColors: SurfaceColor[]; }
+export interface SurfaceSelection { surfaceProcess?: SurfaceProcess; surfaceProcessName?: string; surfaceCutEnd?: CutEnd; length?: number; colorId: string; colorNames?: Names; colorHex?: string; colorImageUrl?: string; finish: ProfileFinish; }
+
+export const SURFACE_PROCESSES: SurfaceProcessDefinition[] = [
+  { id: 'anodized', name: { cn: '喷砂阳极氧化', en: 'Sandblasted anodizing', jp: 'サンドブラスト・アルマイト' }, description: { cn: '喷砂阳极氧化', en: 'Sandblasted anodizing', jp: 'サンドブラスト・アルマイト' }, allowedCutEnds: ['natural', 'colored'], defaultCutEnd: 'natural' },
+  { id: 'water_based', name: { cn: '喷砂高定水性漆', en: 'Sandblasted custom water-based paint', jp: 'サンドブラスト・水性塗装' }, description: { cn: '喷砂高定水性漆', en: 'Sandblasted custom water-based paint', jp: 'サンドブラスト・水性塗装' }, allowedCutEnds: ['colored'], defaultCutEnd: 'colored' },
+  { id: 'textured', name: { cn: '喷涂砂纹', en: 'Textured powder coating', jp: '砂目粉体塗装' }, description: { cn: '喷涂砂纹', en: 'Textured powder coating', jp: '砂目粉体塗装' }, allowedCutEnds: ['natural'], defaultCutEnd: 'natural' },
+];
+let catalog: ColorProcessCatalog = { enabled: false, processes: SURFACE_PROCESSES, colors: [], legacyColors: PROFILE_COLORS.map(c => ({ ...c, active: true, allowedProcesses: [], mappingStatus: 'pending' })), retiredColors: [] };
+const listeners = new Set<() => void>();
+export const getColorProcessCatalog = () => catalog;
+export const subscribeColorProcessCatalog = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+export function setColorProcessCatalog(value: ColorProcessCatalog) {
+  if (!value || !Array.isArray(value.processes) || !Array.isArray(value.colors)) throw new Error('Invalid color/process catalog');
+  catalog = { ...value, legacyColors: value.legacyColors || [], retiredColors: value.retiredColors || [] };
+  listeners.forEach(listener => listener());
+}
+export const isSurfaceProcess = (value: unknown): value is SurfaceProcess => SURFACE_PROCESSES.some(p => p.id === value);
+export const finishForCutEnd = (colorId: string, cutEnd: CutEnd): ProfileFinish => colorId === 'natural' ? 'oxidized' : cutEnd === 'natural' ? 'electrophoretic' : 'powder';
+export const cutEndForFinish = (finish?: ProfileFinish): CutEnd => finish === 'powder' ? 'colored' : 'natural';
+export function availableProcessColors(process: SurfaceProcess, source = catalog) {
+  return source.colors.filter(c => c.active && c.mappingStatus === 'confirmed' && c.allowedProcesses.includes(process));
+}
+export const availableSurfaceColors = (source = catalog) => source.colors.filter(color => color.active && color.mappingStatus === 'confirmed');
+export function selectProfileSurface(colorId: string, preferredProcess?: SurfaceProcess, previous?: SurfaceSelection, milled = false, source = catalog): SurfaceSelection | null {
+  if (!source.enabled) return null;
+  const color = availableSurfaceColors(source).find(candidate => candidate.id === colorId);
+  if (!color) return null;
+  const processes = SURFACE_PROCESSES.filter(process => color.allowedProcesses.includes(process.id) && allowedProcessCutEnds(process.id, colorId, milled, source).length);
+  const process = processes.find(candidate => candidate.id === preferredProcess) || processes[0];
+  if (!process) return null;
+  const ends = allowedProcessCutEnds(process.id, colorId, milled, source);
+  const oldEnd = previous?.surfaceCutEnd || cutEndForFinish(previous?.finish);
+  const end = previous?.colorId === colorId && previous.surfaceProcess === process.id && ends.includes(oldEnd) ? oldEnd : ends[0];
+  const definition = source.processes.find(candidate => candidate.id === process.id) || process;
+  return { colorId, surfaceProcess: process.id, surfaceProcessName: definition.name.cn, surfaceCutEnd: end,
+    finish: finishForCutEnd(colorId, end), colorNames: color.name, colorHex: color.hex, colorImageUrl: color.imageUrl };
+}
+export function allowedProcessCutEnds(process: SurfaceProcess, colorId: string, milled = false, source = catalog): CutEnd[] {
+  const definition = SURFACE_PROCESSES.find(p => p.id === process);
+  const color = availableProcessColors(process, source).find(c => c.id === colorId);
+  if (!definition || !color) return [];
+  // The published per-color sales options can narrow the process's physical capabilities.
+  const fallback: CutEnd[] = process !== 'anodized' ? definition.allowedCutEnds
+    : colorId === 'natural' ? ['natural']
+    : ['black', 'apple_gold', 'british_grey', 'silver'].includes(colorId) ? ['natural', 'colored'] : ['colored'];
+  const configured = color.allowedCutEndsByProcess?.[process] ?? fallback;
+  return definition.allowedCutEnds.filter(end => configured.includes(end) && (!milled || colorId === 'natural' || end === 'colored'));
+}
+export function getSurfaceMaxLength(selection: Pick<SurfaceSelection, 'surfaceProcess' | 'colorId'>, source = catalog) {
+  if (!selection.surfaceProcess) return 3000;
+  const color = source.colors.find(c => c.id === selection.colorId);
+  const configured = color?.maxLengthMmByProcess?.[selection.surfaceProcess];
+  const fallback = selection.surfaceProcess === 'anodized' ? 1500 : 3000;
+  return typeof configured === 'number' && Number.isFinite(configured) && configured > 0 ? Math.min(3000, configured) : fallback;
+}
+export function validateSurfaceSelection(selection: SurfaceSelection, milled = false, source = catalog) {
+  if (!selection.surfaceProcess) return true; // Historical records retain their original semantics.
+  const end = selection.surfaceCutEnd || cutEndForFinish(selection.finish);
+  return source.enabled && allowedProcessCutEnds(selection.surfaceProcess, selection.colorId, milled, source).includes(end)
+    && selection.finish === finishForCutEnd(selection.colorId, end)
+    && (selection.length === undefined || (Number.isFinite(selection.length) && selection.length > 20 && selection.length <= getSurfaceMaxLength(selection, source)));
+}
+
+/** Reject explicit unknown manufacturing metadata before any legacy normalization. */
+export function assertSurfaceIdentity(value: { surfaceProcess?: unknown; surfaceCutEnd?: unknown }) {
+  if (value.surfaceProcess !== undefined && !isSurfaceProcess(value.surfaceProcess)) throw new Error('不支持的表面工艺，不能将其转成旧颜色配置。');
+  if (value.surfaceCutEnd !== undefined && value.surfaceCutEnd !== 'natural' && value.surfaceCutEnd !== 'colored') throw new Error('不支持的截面选项，不能自动替换。');
+}

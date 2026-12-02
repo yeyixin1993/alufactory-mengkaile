@@ -36,7 +36,13 @@ import { calculateQuickProfileRow, normalizeQuickProfileRow } from '../utils/qui
 import { getAPillarMillingSpec, getAPillarMillingSpecs, normalizeAPillarMilling, type APillarMillingOption } from '../data/aPillarMilling';
 import QuickQuoteProfileDetails from './QuickQuoteProfileDetails';
 import ProfileSectionGuide from './ProfileSectionGuide';
+import ProfileSurfaceSelector, { useColorProcessCatalog } from './ProfileSurfaceSelector';
+import { getSurfaceMaxLength, cutEndForFinish, finishForCutEnd, type SurfaceProcess } from '../data/profileColorProcesses';
 import { useProfileMaterialPricing } from './useProfileMaterialPricing';
+
+import ProductSurfaceSelector from './ProductSurfaceSelector';
+import { clearProductSurface, getProductSurfaceError, canAnodizeAccessorySelection, type ProductSurfaceKind, type ProductSurfaceSelection } from '../data/productSurfaceProcesses';
+const frameSurfaceKind = (kind: string): ProductSurfaceKind => kind === 'aluminum' ? 'aluminum_frame' : kind === 'alu_wood' ? 'veneered_frame' : 'wood_frame';
 
 type QuickQuoteProduct = 'profile' | 'aluminum_plate' | 'pegboard' | 'marine_board' | 'frame' | 'accessory';
 type ProfileSection = 'natural' | 'colored';
@@ -55,6 +61,12 @@ interface ShippingOption {
 }
 
 interface ProfileRow {
+  surfaceProcess?: SurfaceProcess;
+  surfaceProcessName?: string;
+  surfaceCutEnd?: 'natural' | 'colored';
+  colorNames?: Record<Language, string>;
+  colorHex?: string;
+  colorImageUrl?: string;
   id: string;
   model: string;
   length: number;
@@ -69,7 +81,7 @@ interface ProfileRow {
   quantity: number;
 }
 
-interface BoardRow {
+interface BoardRow extends ProductSurfaceSelection {
   id: string;
   thickness: number;
   colorId: string;
@@ -80,7 +92,7 @@ interface BoardRow {
   quantity: number;
 }
 
-interface FrameRow {
+interface FrameRow extends ProductSurfaceSelection {
   id: string;
   frameType: FrameType;
   innerWidth: number;
@@ -143,6 +155,7 @@ const createBoardRow = (thickness: number, patch?: Partial<BoardRow>): BoardRow 
 const createFrameRow = (): FrameRow => ({
   id: Math.random().toString(36).slice(2, 10),
   frameType: 'wood',
+  colorId: 'wood_natural',
   innerWidth: 0,
   innerHeight: 0,
   quantity: 0,
@@ -215,6 +228,8 @@ const calcShippingOptionsByProvince = (
 const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ language, user }) => {
   useEffect(() => { window.scrollTo(0, 0); }, []);
   const [searchParams] = useSearchParams();
+  const processPreview = searchParams.get('colorProcessPreview') === '1';
+  const { catalog: processCatalog } = useColorProcessCatalog();
   const t = TRANSLATIONS[language];
   const currency = getCurrency(language);
   const millingText = {
@@ -251,7 +266,9 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
   const [frameRows, setFrameRows] = useState<FrameRow[]>([createFrameRow()]);
   const [accessoryQtyMap, setAccessoryQtyMap] = useState<Record<string, number>>({});
   const [accessoryColorMode, setAccessoryColorMode] = useState<AccessoryColorMode>('natural');
-  const [accessoryColorId, setAccessoryColorId] = useState<string>('silver');
+  const [accessorySurface, setAccessorySurface] = useState<ProductSurfaceSelection>({colorId: 'silver'});
+  const accessoryColorId = accessorySurface.colorId;
+  const setAccessoryColorId = (colorId: string) => setAccessorySurface({colorId});
   const [accessorySearch, setAccessorySearch] = useState('');
   const [showSummary, setShowSummary] = useState(false);
 
@@ -301,7 +318,9 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
 
   const profileRowsCalculated = useMemo(() => {
     return profileRows.map(row => calculateQuickProfileRow(row, 0, membershipLevel));
-  }, [profileRows, profilePricing, membershipLevel]);
+  }, [profileRows, profilePricing, membershipLevel, processCatalog]);
+
+  const pricedProfileRows = useMemo(() => profileRowsCalculated.filter(result => !result.pricingUnavailable).map(result => result.row), [profileRowsCalculated]);
 
   const profileSummary = useMemo(() => {
     const itemTotal = round1(profileRowsCalculated.reduce((sum, x) => sum + x.subtotal, 0));
@@ -314,31 +333,35 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
     priceMap: Record<number, number>,
     maxWidthMm = MAX_BOARD_WIDTH_MM,
     maxHeightMm = MAX_BOARD_HEIGHT_MM,
-    unitRateResolver?: (row: BoardRow) => number
+    unitRateResolver?: (row: BoardRow) => number,
+    kind: ProductSurfaceKind = 'aluminum_plate'
   ) => {
     return rows.map((row) => {
       const width = Math.max(0, row.width);
       const height = Math.max(0, row.height);
       const qty = Math.max(0, row.quantity || 0);
       const areaSqm = (width * height) / 1_000_000;
-      const groupArea = unitRateResolver ? areaSqm : rows.filter(other => other.thickness === row.thickness && other.colorId === row.colorId && other.width > 0 && other.height > 0 && other.width <= maxWidthMm && other.height <= maxHeightMm).reduce((sum, other) => sum + other.width * other.height * Math.max(0, other.quantity) / 1e6, 0);
+      const groupArea = unitRateResolver ? areaSqm : rows.filter(other => other.thickness === row.thickness && other.colorId === row.colorId && other.width > 0 && other.height > 0 && other.width <= maxWidthMm && other.height <= maxHeightMm && other.quantity > 0 && Number.isInteger(other.quantity) && !getProductSurfaceError(kind, other, {width:other.width,height:other.height}, processCatalog)).reduce((sum, other) => sum + other.width * other.height * Math.max(0, other.quantity) / 1e6, 0);
       const chargedArea = groupArea > 0 ? areaSqm * Math.max(0.2, groupArea) / groupArea : 0;
       const unitRate = unitRateResolver ? unitRateResolver(row) : (priceMap[row.thickness] || 0);
+      const incomplete = !width || !height || !qty;
+      const surfaceError = incomplete ? null : getProductSurfaceError(kind, row, {width, height}, processCatalog);
       const invalidSize = width > maxWidthMm || height > maxHeightMm || (Boolean(row.marineSpecId) && Math.min(width, height) > MARINE_BOARD_MAX_HEIGHT_MM);
-      const unitPrice = invalidSize ? 0 : row.boardPurchaseMode === 'full_sheet'
+      const pricingUnavailable = incomplete || invalidSize || !!surfaceError || !Number.isInteger(qty) || !Number.isFinite(width) || !Number.isFinite(height);
+      const unitPrice = pricingUnavailable ? 0 : row.boardPurchaseMode === 'full_sheet'
         ? MARINE_BOARD_FULL_SHEET_PRICE[row.marineSpecId || 'marine_bbb_uv_film'][row.thickness]
         : round1(chargedArea * unitRate);
       const subtotal = round1(unitPrice * qty);
       const minAreaApplied = areaSqm > 0 && areaSqm < MIN_BOARD_CHARGE_AREA_SQM;
-      return { row, areaSqm, chargedArea, unitRate, unitPrice, subtotal, minAreaApplied, invalidSize };
+      return { row, areaSqm, chargedArea, unitRate, unitPrice, subtotal, minAreaApplied, invalidSize, surfaceError, incomplete, pricingUnavailable };
     });
   };
 
   const aluPlatePriceMap = isVipPlus ? VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM : ALUMINUM_PLATE_PRICE_PER_SQM;
   const pegboardPriceMap = isVipPlus ? VIP_PLUS_PEGBOARD_PRICE_PER_SQM : PEGBOARD_PRICE_PER_SQM;
 
-  const aluPlateCalculated = useMemo(() => calcBoardRows(aluPlateRows, aluPlatePriceMap), [aluPlateRows, aluPlatePriceMap]);
-  const pegboardCalculated = useMemo(() => calcBoardRows(pegboardRows, pegboardPriceMap), [pegboardRows, pegboardPriceMap]);
+  const aluPlateCalculated = useMemo(() => calcBoardRows(aluPlateRows, aluPlatePriceMap), [aluPlateRows, aluPlatePriceMap, processCatalog]);
+  const pegboardCalculated = useMemo(() => calcBoardRows(pegboardRows, pegboardPriceMap, MAX_BOARD_WIDTH_MM, MAX_BOARD_HEIGHT_MM, undefined, 'pegboard'), [pegboardRows, pegboardPriceMap, processCatalog]);
   const marineBoardCalculated = useMemo(
     () => calcBoardRows(
       marineBoardRows,
@@ -348,38 +371,43 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
       (row) => {
         const specId: MarineSpecId = row.marineSpecId === 'marine_bbb_plain' ? 'marine_bbb_plain' : 'marine_bbb_uv_film';
         const baseRate = MARINE_BOARD_SPEC_PRICE_PER_SQM[specId]?.[row.thickness] || 0;
-        const colorSurcharge = row.colorId !== 'natural' ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0;
+        const colorSurcharge = !['natural', 'wood_natural'].includes(row.colorId) ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0;
         return baseRate + colorSurcharge;
-      }
+      }, 'marine_board'
     ),
-    [marineBoardRows]
+    [marineBoardRows, processCatalog]
   );
 
   const marineBoardWeightKg = useMemo(() => {
     return marineBoardCalculated.reduce((sum, x) => {
       const qty = Math.max(0, x.row.quantity || 0);
-      if (qty <= 0) return sum;
+      if (qty <= 0 || x.pricingUnavailable) return sum;
       const weightPerSqm = MARINE_BOARD_WEIGHT_PER_SQM[x.row.thickness] || 0;
       return sum + (x.areaSqm * weightPerSqm * qty);
     }, 0);
   }, [marineBoardCalculated]);
 
-  const accessorySummary = useMemo(
+  const rawAccessorySummary = useMemo(
     () => summarizeAccessoryQuote(accessoryQtyMap, accessoryColorMode, language, 1000),
     [accessoryColorMode, accessoryQtyMap, language],
   );
 
+  const accessoryKind = canAnodizeAccessorySelection(rawAccessorySummary.lines.map(({row,quantity}) => ({...row,quantity}))) ? 'anodizable_accessory' : 'accessory';
+  const accessorySurfaceError = accessoryColorMode === 'colored' && rawAccessorySummary.lines.some(({row}) => !row.naturalOnly)
+    ? getProductSurfaceError(accessoryKind, accessorySurface, {}, processCatalog) : null;
+  const accessorySummary = accessorySurfaceError ? {...rawAccessorySummary, total: 0, totalQuantity: 0, lines: []} : rawAccessorySummary;
+
   // Blank/default rows are not goods; check every non-accessory category,
   // including categories whose shipping weight is not calculated here.
-  const hasOtherQuotedItems = profileRows.some(row => row.quantity > 0 && row.length > 0)
-    || [...aluPlateRows, ...pegboardRows, ...marineBoardRows].some(row => row.quantity > 0 && row.width > 0 && row.height > 0)
-    || frameRows.some(row => row.quantity > 0 && (row.innerWidth > 0 || row.innerHeight > 0));
+  const hasOtherQuotedItems = pricedProfileRows.some(row => row.quantity > 0 && row.length > 0)
+    || [...aluPlateCalculated, ...pegboardCalculated, ...marineBoardCalculated].some(result => !result.pricingUnavailable)
+    || frameRows.some(row => row.quantity > 0 && row.innerWidth >= 15 && row.innerHeight >= 15 && !getProductSurfaceError(frameSurfaceKind(row.frameType), row, {width:row.innerWidth*10,height:row.innerHeight*10}, processCatalog));
   const accessoryWeightKg = accessorySummary.totalQuantity > 0 && !hasOtherQuotedItems ? 1 : 0;
 
   const shippingSummary = useMemo(() => {
     const exactTotalWeightKg = profileSummary.totalWeightKg + marineBoardWeightKg + accessoryWeightKg;
     const totalWeightKg = round1(exactTotalWeightKg);
-    const hasOverlength = profileRows.some((row) => row.length > 1500 && row.quantity > 0);
+    const hasOverlength = pricedProfileRows.some((row) => row.length > 1500 && row.quantity > 0);
     const options = selectedProvince
       ? calcShippingOptionsByProvince(selectedProvince, exactTotalWeightKg, hasOverlength)
       : [];
@@ -410,7 +438,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
       options,
       cheapestMethod: cheapestOption.method,
     };
-  }, [accessoryWeightKg, marineBoardWeightKg, profileRows, profileSummary.totalWeightKg, selectedProvince, shippingSelection]);
+  }, [accessoryWeightKg, marineBoardWeightKg, pricedProfileRows, profileSummary.totalWeightKg, selectedProvince, shippingSelection]);
 
   const shippingMethods: QuickQuoteShippingMethod[] = ['express', 'standard', 'sf', 'anneng'];
   const cheapestShippingOption = shippingSummary.options.find(
@@ -420,11 +448,13 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
   const frameCalculated = useMemo(() => {
     return frameRows.map((row) => {
       const qty = Math.max(0, row.quantity || 0);
-      const unitPrice = row.innerWidth >= 15 && row.innerHeight >= 15 ? calculateFrameUnitPrice(row.innerWidth * 10, row.innerHeight * 10) : 0;
+      const incomplete = !row.innerWidth || !row.innerHeight || !qty;
+      const surfaceError = incomplete ? null : getProductSurfaceError(frameSurfaceKind(row.frameType), row, {width: row.innerWidth * 10, height: row.innerHeight * 10}, processCatalog);
+      const unitPrice = !surfaceError && row.innerWidth >= 15 && row.innerHeight >= 15 ? calculateFrameUnitPrice(row.innerWidth * 10, row.innerHeight * 10) : 0;
       const subtotal = round1(unitPrice * qty);
-      return { row, unitPrice, subtotal };
+      return { row, unitPrice, subtotal, surfaceError, incomplete };
     });
-  }, [frameRows]);
+  }, [frameRows, processCatalog]);
 
   const accessoryRowsFiltered = useMemo(() => {
     const needle = accessorySearch.trim().toLowerCase();
@@ -441,13 +471,13 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
 
   const compactSummary = useMemo(() => {
     const profileMetersMap = new Map<string, number>();
-    profileRows.forEach((row) => {
+    pricedProfileRows.forEach((row) => {
       const qty = Math.max(0, row.quantity || 0);
       const lengthMm = Math.max(0, row.length || 0);
       if (qty <= 0 || lengthMm <= 0) return;
-      const colorName = (PROFILE_COLORS.find((c) => c.id === row.colorId) || PROFILE_COLORS[0]).name[language];
+      const colorName = row.colorNames?.[language] || PROFILE_COLORS.find(c => c.id === row.colorId)?.name[language] || row.colorId;
       const milling = getAPillarMillingSpec(row.model, row.aPillarMilling);
-      const key = `${row.model} · ${colorName}${milling ? ` · ${millingText.title} ${milling.name[language]}` : ''}`;
+      const key = `${row.model} · ${colorName}${row.surfaceProcessName ? ` · ${row.surfaceProcessName} · ${row.section === 'natural' ? t.qq_sectionNatural : t.qq_sectionColored}` : ''}${milling ? ` · ${millingText.title} ${milling.name[language]}` : ''}`;
       const prev = profileMetersMap.get(key) || 0;
       profileMetersMap.set(key, prev + (lengthMm * qty) / 1000);
     });
@@ -456,7 +486,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
       const byThickness = new Map<number, number>();
       rowsCalculated.forEach((x) => {
         const qty = Math.max(0, x.row.quantity || 0);
-        if (qty <= 0 || x.chargedArea <= 0) return;
+        if (x.pricingUnavailable || qty <= 0 || x.chargedArea <= 0) return;
         const prev = byThickness.get(x.row.thickness) || 0;
         byThickness.set(x.row.thickness, prev + x.chargedArea * qty);
       });
@@ -466,7 +496,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
     };
 
     const frameMetersMap = new Map<FrameType, number>();
-    frameRows.forEach((row) => {
+    frameCalculated.filter(x => x.subtotal > 0).map(x => x.row).forEach((row) => {
       const qty = Math.max(0, row.quantity || 0);
       const w = Math.max(0, row.innerWidth || 0);
       const h = Math.max(0, row.innerHeight || 0);
@@ -475,12 +505,12 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
       frameMetersMap.set(row.frameType, prev + ((w + h) * qty) / 100);
     });
 
-    const profileDetails = profileRows
+    const profileDetails = pricedProfileRows
       .map((row) => {
         const qty = safeNonNegative(row.quantity || 0);
         const lengthMm = safeNonNegative(row.length || 0);
         if (qty <= 0 || lengthMm <= 0) return null;
-        const colorName = (PROFILE_COLORS.find((c) => c.id === row.colorId) || PROFILE_COLORS[0]).name[language];
+        const colorName = row.colorNames?.[language] || PROFILE_COLORS.find(c => c.id === row.colorId)?.name[language] || row.colorId;
         const milling = getAPillarMillingSpec(row.model, row.aPillarMilling);
         const millingDetail = milling ? ` · ${millingText.title} ${milling.name[language]}（${milling.dimensions[language]}） +${milling.feePerMeter} ${millingText.perMeter}` : '';
         const countParts = [
@@ -495,12 +525,12 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
           .join(' · ');
         return {
           id: row.id,
-          text: `${row.model} · ${colorName} · ${row.section === 'natural' ? t.qq_sectionNatural : t.qq_sectionColored} · ${lengthMm}mm × ${qty}${millingDetail}${countParts ? ` · ${countParts}` : ''}`,
+          text: `${row.model} · ${colorName}${row.surfaceProcessName ? ` · ${row.surfaceProcessName}` : ''} · ${row.section === 'natural' ? t.qq_sectionNatural : t.qq_sectionColored} · ${lengthMm}mm × ${qty}${millingDetail}${countParts ? ` · ${countParts}` : ''}`,
         };
       })
       .filter((x): x is { id: string; text: string } => Boolean(x));
 
-    const profileProcessTotals = profileRows.reduce(
+    const profileProcessTotals = pricedProfileRows.reduce(
       (acc, row) => {
         const qty = safeNonNegative(row.quantity || 0);
         acc.tapping += safeNonNegative(row.tappingCount || 0) * qty;
@@ -520,15 +550,15 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
           const width = Math.max(0, row.width || 0);
           const height = Math.max(0, row.height || 0);
           if (qty <= 0 || width <= 0 || height <= 0) return null;
-          const colorName = (PROFILE_COLORS.find((c) => c.id === row.colorId) || PROFILE_COLORS[0]).name[language];
+          const colorName = row.colorNames?.[language] || PROFILE_COLORS.find(c => c.id === row.colorId)?.name[language] || row.colorId;
           return {
             id: row.id,
-            text: `${row.thickness}mm · ${colorName} · ${width}×${height}mm × ${qty}`,
+            text: `${row.thickness}mm · ${colorName}${row.surfaceProcessName ? ` · ${row.surfaceProcessName}` : ''} · ${width}×${height}mm × ${qty}`,
           };
         })
         .filter((x): x is { id: string; text: string } => Boolean(x));
 
-    const frameDetails = frameRows
+    const frameDetails = frameCalculated.filter(x => x.subtotal > 0).map(x => x.row)
       .map((row) => {
         const qty = Math.max(0, row.quantity || 0);
         const w = Math.max(0, row.innerWidth || 0);
@@ -538,7 +568,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
           row.frameType === 'wood' ? t.qq_woodFrame : row.frameType === 'aluminum' ? t.qq_aluFrame : t.qq_aluWoodFrame;
         return {
           id: row.id,
-          text: `${frameTypeLabel} · ${w*10}×${h*10}mm × ${qty}`,
+          text: `${frameTypeLabel} · ${row.colorNames?.[language] || row.colorId}${row.surfaceProcessName ? ` · ${row.surfaceProcessName}` : ''} · ${w*10}×${h*10}mm × ${qty}`,
         };
       })
       .filter((x): x is { id: string; text: string } => Boolean(x));
@@ -556,9 +586,9 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
         .map((x) => ({ label: x.label, meters: round1(frameMetersMap.get(x.type) || 0) }))
         .filter((x) => x.meters > 0),
       profileDetails,
-      aluminumPlateDetails: buildBoardDetails(aluPlateRows),
-      pegboardDetails: buildBoardDetails(pegboardRows),
-      marineBoardDetails: marineBoardRows
+      aluminumPlateDetails: buildBoardDetails(aluPlateCalculated.filter(x => !x.pricingUnavailable).map(x => x.row)),
+      pegboardDetails: buildBoardDetails(pegboardCalculated.filter(x => !x.pricingUnavailable).map(x => x.row)),
+      marineBoardDetails: marineBoardCalculated.filter(x => !x.pricingUnavailable).map(x => x.row)
         .map((row) => {
           const qty = Math.max(0, row.quantity || 0);
           const width = Math.max(0, row.width || 0);
@@ -569,20 +599,20 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
           const colorName = (marineBoardColorOptions.find((c) => c.id === row.colorId) || marineBoardColorOptions[0]).name[language];
           return {
             id: row.id,
-            text: `${row.boardPurchaseMode === 'full_sheet' ? (language === 'cn' ? '整张板 · ' : language === 'jp' ? '原板 · ' : 'Full sheet · ') : ''}${specName} · ${row.thickness}mm · ${colorName} · ${width}×${height}mm × ${qty}`,
+            text: `${row.boardPurchaseMode === 'full_sheet' ? (language === 'cn' ? '整张板 · ' : language === 'jp' ? '原板 · ' : 'Full sheet · ') : ''}${specName} · ${row.thickness}mm · ${colorName}${row.surfaceProcessName ? ` · ${row.surfaceProcessName}` : ''} · ${width}×${height}mm × ${qty}`,
           };
         })
         .filter((x): x is { id: string; text: string } => Boolean(x)),
       frameDetails,
       accessoryDetails: accessorySummary.lines.map((line) => ({
         id: line.key,
-        text: `${line.row.name[language]} · ${getAccessoryRowSeriesLabel(line.row, language)}${line.row.lengthPriced ? ' · 1000mm' : ''} · ×${line.quantity}`,
+        text: `${line.row.name[language]}${!line.row.naturalOnly && accessoryColorMode === 'colored' ? ` · ${accessorySurface.colorNames?.[language] || accessoryColorId} · ${accessorySurface.surfaceProcessName || ''}` : ''} · ${getAccessoryRowSeriesLabel(line.row, language)}${line.row.lengthPriced ? ' · 1000mm' : ''} · ×${line.quantity}`,
       })),
       accessoryColorMode,
       profileProcessTotals,
     };
   }, [
-    profileRows,
+    pricedProfileRows,
     language,
     aluPlateCalculated,
     pegboardCalculated,
@@ -604,6 +634,8 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
     marineBoardColorOptions,
     accessorySummary,
     accessoryColorMode,
+    accessorySurface,
+    frameCalculated,
   ]);
 
   const categorySummary = useMemo(() => {
@@ -706,7 +738,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 <label className="block text-xs font-black text-slate-500 mb-1">{language === 'cn' ? '购买方式' : language === 'jp' ? '購入方法' : 'Purchase option'}</label>
                 <select value={row.boardPurchaseMode || 'custom'} onChange={e => updateBoardRows(setter, row.id, {
                   boardPurchaseMode: e.target.value as 'custom' | 'full_sheet',
-                  ...(e.target.value === 'full_sheet' ? { width: 2440, height: 1220, colorId: 'natural', quantity: Math.max(1, row.quantity) } : {}),
+                  ...(e.target.value === 'full_sheet' ? { ...clearProductSurface, width: 2440, height: 1220, colorId: 'natural', quantity: Math.max(1, row.quantity) } : {}),
                 })} className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white">
                   <option value="custom">{language === 'cn' ? '定制尺寸（按平方米计价）' : language === 'jp' ? 'カスタムサイズ（㎡単価）' : 'Custom size (per m²)'}</option>
                   <option value="full_sheet">{language === 'cn' ? 'BBB 整张板（2440 × 1220 mm，按张计价）' : language === 'jp' ? 'BBB 原板（2440 × 1220 mm、枚単価）' : 'BBB full sheet (2440 × 1220 mm, per sheet)'}</option>
@@ -774,7 +806,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
               </div>
 
               <div className={`grid gap-2 sm:gap-3 ${showColorSelector ? 'grid-cols-3' : 'grid-cols-2'}`}>
-                {showColorSelector && (
+                {showColorSelector && !processCatalog.enabled && (
                   <div>
                     <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_color}</label>
                     <select
@@ -811,6 +843,8 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 </div>
               </div>
 
+              {(processCatalog.enabled || row.surfaceProcess) && <ProductSurfaceSelector kind={showMarineSpecSelector ? 'marine_board' : selectedProduct === 'pegboard' ? 'pegboard' : 'aluminum_plate'} language={language} value={row} disabled={row.boardPurchaseMode === 'full_sheet'} onChange={value => updateBoardRows(setter, row.id, value)} />}
+              {calc.surfaceError && <p role="alert" className="text-sm text-red-700">{calc.surfaceError}</p>}
               {calc.invalidSize && <div className="text-sm font-bold text-red-600">{language === 'cn' ? '尺寸超出板材范围，此项未计入总价，请修正尺寸。' : language === 'jp' ? 'サイズ超過。この項目は合計に含まれません。修正してください。' : 'Size exceeds sheet limits. This row is excluded from the total; correct its dimensions.'}</div>}
               <div className="text-sm text-slate-600 flex flex-wrap items-center gap-x-5 gap-y-1">
                 <span>
@@ -822,7 +856,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 <span className="font-black text-blue-600">
                   {t.qq_subtotal}: {currency}{calc.subtotal.toFixed(1)}
                 </span>
-                {showColorSelector && (
+                {showColorSelector && !processCatalog.enabled && (
                   <span>
                     {t.qq_color}: {boardColor.name[language]}
                   </span>
@@ -927,16 +961,17 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
 
         {selectedProduct === 'profile' && (
           <div className="space-y-4">
-            <ProfileSectionGuide language={language} showPalette={!hasChosenProfileColor} />
+            <ProfileSectionGuide language={language} showPalette={!processCatalog.enabled && !hasChosenProfileColor} />
             {profileRows.map((row, index) => {
               const calc = profileRowsCalculated[index];
-              const color = PROFILE_COLORS.find((c) => c.id === row.colorId) || PROFILE_COLORS[0];
+              const color = { id: row.colorId, name: row.colorNames || PROFILE_COLORS.find(c => c.id === row.colorId)?.name || { cn: row.colorId, en: row.colorId, jp: row.colorId }, maxLength: getSurfaceMaxLength(row, processCatalog) };
               const shouldShowDangerFee = !isVipPlus && row.length > 0 && row.length <= PROFILE_DANGER_FEE_THRESHOLD_MM;
-              const colorOnlyColoredSection = COLOR_ONLY_COLORED_SECTION_IDS.includes(row.colorId as any);
+              const colorOnlyColoredSection = !row.surfaceProcess && COLOR_ONLY_COLORED_SECTION_IDS.includes(row.colorId as any);
               const millingSpecs = getAPillarMillingSpecs(row.model);
               const milling = getAPillarMillingSpec(row.model, row.aPillarMilling);
               return (
                 <div key={row.id} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 md:p-5 space-y-4">
+                  {(processCatalog.enabled || processPreview || row.surfaceProcess) && <ProfileSurfaceSelector language={language} value={{ surfaceProcess: row.surfaceProcess, surfaceProcessName: row.surfaceProcessName, surfaceCutEnd: row.surfaceCutEnd, colorNames: row.colorNames, colorHex: row.colorHex, colorImageUrl: row.colorImageUrl, colorId: row.colorId, finish: finishForCutEnd(row.colorId, row.section) }} milled={!!milling} onChange={value => updateProfileRow(row.id, { surfaceProcess: value.surfaceProcess, surfaceProcessName: value.surfaceProcessName, surfaceCutEnd: value.surfaceCutEnd, colorNames: value.colorNames, colorHex: value.colorHex, colorImageUrl: value.colorImageUrl, colorId: value.colorId, section: cutEndForFinish(value.finish) })} />}
                   <div className="grid grid-cols-2 gap-2 sm:gap-3">
                     <div>
                       <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_model}</label>
@@ -957,9 +992,9 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                       <DraftNumberInput
                         type="number"
                         min={1}
-                        max={MAX_PROFILE_LENGTH_MM}
+                        max={getSurfaceMaxLength(row, processCatalog)}
                         value={row.length === 0 ? '' : row.length}
-                        onChange={(e) => updateProfileRow(row.id, { length: e.target.value === '' ? 0 : Math.min(MAX_PROFILE_LENGTH_MM, Number(e.target.value) || 0) })}
+                        onChange={(e) => updateProfileRow(row.id, { length: e.target.value === '' ? 0 : row.surfaceProcess ? Math.max(0, Number(e.target.value) || 0) : Math.min(MAX_PROFILE_LENGTH_MM, Number(e.target.value) || 0) })}
                         className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white"
                       />
                     </div>
@@ -985,7 +1020,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                  {!processCatalog.enabled && !row.surfaceProcess && <div className="grid grid-cols-2 gap-2 sm:gap-3">
                     <div>
                       <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_color}</label>
                       <select
@@ -1029,6 +1064,9 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                     </div>
                   </div>
 
+                  }
+                  {calc.incomplete && <p className="text-sm text-slate-500">{language === 'cn' ? '填写长度和数量后显示报价。' : language === 'en' ? 'Enter length and quantity to see a quote.' : '長さと数量を入力すると見積を表示します。'}</p>}
+                  {calc.validationMessage && <p role="alert" className="text-sm font-bold text-red-700">{calc.validationMessage}</p>}
                   {milling && <div className="text-xs font-bold text-slate-500">{millingText.finish}</div>}
                   {!milling && colorOnlyColoredSection && (
                     <div className="text-xs font-bold text-slate-500">{t.qq_coloredSectionOnly}</div>
@@ -1148,6 +1186,9 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                       model: first.model,
                       colorId: first.colorId,
                       section: first.section,
+                      surfaceProcess: first.surfaceProcess,
+                      surfaceProcessName: first.surfaceProcessName, surfaceCutEnd: first.surfaceCutEnd,
+                      colorNames: first.colorNames, colorHex: first.colorHex, colorImageUrl: first.colorImageUrl,
                       aPillarMilling: first.aPillarMilling,
                       quantity: 1,
                     },
@@ -1225,7 +1266,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                       <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_frameType}</label>
                       <select
                         value={row.frameType}
-                        onChange={(e) => updateFrameRow(row.id, { frameType: e.target.value as FrameType })}
+                        onChange={(e) => updateFrameRow(row.id, { ...clearProductSurface, finish: undefined, colorId: e.target.value === 'aluminum' ? 'natural' : e.target.value === 'wood' ? 'wood_natural' : '', frameType: e.target.value as FrameType })}
                         className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white"
                       >
                         <option value="wood">{t.qq_woodFrame}</option>
@@ -1278,6 +1319,8 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                     </div>
                   </div>
 
+                  {(processCatalog.enabled || row.surfaceProcess || row.frameType === 'alu_wood') && <ProductSurfaceSelector kind={frameSurfaceKind(row.frameType)} language={language} value={row} onChange={value => updateFrameRow(row.id, value)} />}
+                  {calc.surfaceError && <p role="alert" className="text-sm text-red-700">{calc.surfaceError}</p>}
                   <div className="text-sm text-slate-600 flex flex-wrap items-center gap-x-5 gap-y-1">
                     <span>{t.qq_priceFormula}</span>
                     <span>
@@ -1314,7 +1357,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setAccessoryColorMode('natural')}
+                    onClick={() => {setAccessoryColorMode('natural'); setAccessorySurface({colorId: accessoryColorId});}}
                     className={`px-3 py-2.5 rounded-xl border text-sm font-black ${
                       accessoryColorMode === 'natural' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'
                     }`}
@@ -1333,7 +1376,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 </div>
               </div>
 
-              {accessoryColorMode === 'colored' && (
+              {accessoryColorMode === 'colored' && (processCatalog.enabled ? <ProductSurfaceSelector kind={accessoryKind} language={language} value={accessorySurface} allowUnpainted={false} onChange={setAccessorySurface} /> : (
                 <div>
                   <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_accessoryColor}</label>
                   <select
@@ -1346,7 +1389,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                     ))}
                   </select>
                 </div>
-              )}
+              ))}
 
               <div className={accessoryColorMode === 'colored' ? '' : 'md:col-span-2'}>
                 <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_accessorySearch}</label>
@@ -1360,6 +1403,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
               </div>
             </div>
 
+            {accessorySurfaceError && <p role="alert" className="text-sm text-red-700">{accessorySurfaceError}</p>}
             <p className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">{t.qq_accessoryNote}</p>
 
             <div className="max-h-[560px] overflow-auto border border-slate-200 rounded-2xl">

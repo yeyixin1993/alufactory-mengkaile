@@ -130,6 +130,12 @@ export interface MiterCutConfig {
 }
 
 export interface ProfileConfig {
+  surfaceProcess?: 'anodized' | 'water_based' | 'textured';
+  surfaceProcessName?: string;
+  surfaceCutEnd?: 'natural' | 'colored';
+  colorNames?: Record<Language, string>;
+  colorHex?: string;
+  colorImageUrl?: string;
   length: number;
   tapping: TappingConfig;
   holes: DrillHole[];
