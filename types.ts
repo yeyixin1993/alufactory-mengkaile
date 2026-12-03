@@ -47,7 +47,8 @@ export interface InvoiceInfo {
 }
 
 export interface User {
-  id: string; // Phone number
+  id: string; // Account identifier
+  phone?: string;
   name: string;
   password?: string;
   role: 'admin' | 'customer';

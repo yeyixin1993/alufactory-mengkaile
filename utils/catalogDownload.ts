@@ -29,7 +29,7 @@ export async function downloadCatalogHtml(css: string, language: Language = 'cn'
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = pages.querySelector('#catalog-vip-plus') ? `Mengkaile-2026-${language}-VIP+.html` : `Mengkaile-2026-${language}.html`;
+  anchor.download = pages.querySelector('#catalog-vip-plus') ? `Mengkaile-2026-${language}-VIP+.html` : pages.querySelector('#catalog-member-profiles') ? `Mengkaile-2026-${language}-VIP.html` : `Mengkaile-2026-${language}.html`;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

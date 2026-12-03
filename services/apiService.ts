@@ -250,6 +250,7 @@ class ApiServiceClass {
     }
     return {
       id: data.user.id,
+      phone: data.user.phone,
       name: data.user.username,
       password: '',
       role: 'customer' as const,
@@ -272,6 +273,7 @@ class ApiServiceClass {
     const user = await this.getCurrentUser();
     return user || {
       id: data.user.id,
+      phone: data.user.phone,
       name: data.user.username,
       password: '',
       role: 'customer' as const,
@@ -293,6 +295,7 @@ class ApiServiceClass {
       const user = data.user || data;
       return {
         id: user.id,
+        phone: user.phone,
         name: user.username,
         password: '',
         role: 'customer' as const,
@@ -336,6 +339,7 @@ class ApiServiceClass {
     });
     return {
       id: data.id,
+      phone: data.phone || user.phone,
       name: data.username,
       password: '',
       role: 'customer' as const,

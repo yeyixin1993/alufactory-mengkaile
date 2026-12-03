@@ -248,8 +248,8 @@
     "jp": "収納・展示用のアルミ有孔板、天板・棚板・特注部材用のアルミ板。寸法と厚さで価格を計算します。"
   },
   "铝合金洞洞板": {
-    "en": "Aluminum pegboard",
-    "jp": "アルミ有孔板"
+    "en": "Aluminum alloy pegboard",
+    "jp": "アルミ合金ペグボード"
   },
   "铝板": {
     "en": "Aluminum panel",
@@ -1446,5 +1446,17 @@
   "设计器结构螺丝 · 3030 · ISO 7380-1＋弹性紧固件 · 3030槽内半圆头连接：M8×20＋弹性紧固件": {
     "en": "Designer structural screw · 3030 · ISO 7380-1 + spring fastener · in-slot button-head joint: M8×20 + spring fastener",
     "jp": "設計ツール用構造ねじ・3030・ISO 7380-1＋スプリングファスナー・溝内ボタンボルト接合：M8×20＋スプリングファスナー"
+  },
+  "铝板、铝合金洞洞板与铝框门": {
+    "en": "Aluminum plates, aluminum alloy pegboards & aluminum doors",
+    "jp": "アルミ板・アルミ合金ペグボード・アルミ枠扉"
+  },
+  "常规规格为 2mm、5mm。铝合金洞洞板最长边 ≤2400mm、最短边 ≤1200mm；具体尺寸范围以对应产品页面为准。": {
+    "en": "Standard thicknesses: 2 mm and 5 mm. Aluminum alloy pegboards: longest side ≤2400 mm, shortest side ≤1200 mm. See the product page for available dimensions.",
+    "jp": "標準厚さは2mm・5mm。アルミ合金ペグボードは長辺2400mm以下、短辺1200mm以下。対応寸法は各製品ページをご確認ください。"
+  },
+  "按长度定制，用于收纳、家具框架、展示与空间构造。以下为材料米价，税运另计。": {
+    "en": "Cut to length for storage, furniture frames, displays and spatial structures. Material prices per metre; tax and shipping are extra.",
+    "jp": "収納・家具フレーム・展示・空間構成に合わせて長さを指定できます。以下は材料のメートル単価です。税・送料別。"
   }
 }

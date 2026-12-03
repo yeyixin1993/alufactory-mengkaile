@@ -72,11 +72,11 @@ export function ProfilePriceLegend({ language }: { language: Language }) {
   const entries = language === 'cn' ? [
     ['银白', '喷砂阳极氧化 · 最长 3 米'],
     ['彩色截面本色', '黑 / 金 / 灰 / 亮银：默认氧化；砂纹另选'],
-    ['彩色截面同色', '按颜色选氧化 / 水性漆；长度见下一页'],
+    ['彩色截面同色', '按颜色选氧化 / 水性漆；长度见第 05 页'],
   ] : language === 'en' ? [
-    ['Silver white', 'Sandblasted anodizing · up to 3 m'], ['Colored / natural ends', 'Black, gold, gray, bright silver: anodizing by default; textured options separate'], ['Colored / colored ends', 'Anodizing or water-based paint; see next page for lengths'],
+    ['Silver white', 'Sandblasted anodizing · up to 3 m'], ['Colored / natural ends', 'Black, gold, gray, bright silver: anodizing by default; textured options separate'], ['Colored / colored ends', 'Anodizing or water-based paint; lengths on page 05'],
   ] : [
-    ['銀白', 'サンドブラストアルマイト・最大3m'], ['カラー・素地断面', '黒・金・灰・亮銀は標準でアルマイト。砂目は別選択'], ['カラー・同色断面', '色ごとにアルマイト／水性塗装。最大長は次ページへ'],
+    ['銀白', 'サンドブラストアルマイト・最大3m'], ['カラー・素地断面', '黒・金・灰・亮銀は標準でアルマイト。砂目は別選択'], ['カラー・同色断面', '色ごとにアルマイト／水性塗装。最大長は05ページへ'],
   ];
   return <div className="mkl-price-legend">{entries.map(([title, detail], i) => <div key={title}><span>{String.fromCharCode(65 + i)}</span><section><b>{title}</b><small>{detail}</small></section></div>)}</div>;
 }

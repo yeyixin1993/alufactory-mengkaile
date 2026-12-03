@@ -104,19 +104,19 @@
 }
 
 /* Full profile price list: one printable landscape page, without section images. */
-#catalog-profiles .mkl-page-body{display:flex!important;flex-direction:column;gap:1.5mm;padding-top:3mm;padding-bottom:2mm}
-#catalog-profiles .mkl-heading{margin:0}
-#catalog-profiles .mkl-heading h2{font-size:22px;margin:0 0 1mm}
-#catalog-profiles .mkl-eyebrow{display:none}
-#catalog-profiles .mkl-heading p{font-size:11px;line-height:1.4}
-#catalog-profiles .mkl-profile-table{width:100%;font-size:11px;line-height:1.3;table-layout:fixed;margin:1mm 0}
-#catalog-profiles .mkl-profile-table caption{font-size:10px;padding-bottom:1mm}
-#catalog-profiles .mkl-profile-table th,#catalog-profiles .mkl-profile-table td{padding:.45mm 2mm;max-width:none;white-space:nowrap}
-#catalog-profiles .mkl-profile-table th:first-child{width:25%;text-align:left}
-#catalog-profiles .mkl-note{font-size:10px;line-height:1.45;margin:0!important}
-@media screen and (max-width:700px){#catalog-profiles .mkl-profile-table{font-size:10px}#catalog-profiles .mkl-profile-table th,#catalog-profiles .mkl-profile-table td{padding:4px 2px;white-space:normal}}
+.mkl-profile-price-page .mkl-page-body{display:flex!important;flex-direction:column;gap:1.5mm;padding-top:3mm;padding-bottom:2mm}
+.mkl-profile-price-page .mkl-heading{margin:0}
+.mkl-profile-price-page .mkl-heading h2{font-size:22px;margin:0 0 1mm}
+.mkl-profile-price-page .mkl-eyebrow{display:none}
+.mkl-profile-price-page .mkl-heading p{font-size:11px;line-height:1.4}
+.mkl-profile-price-page .mkl-profile-table{width:100%;font-size:11px;line-height:1.3;table-layout:fixed;margin:1mm 0}
+.mkl-profile-price-page .mkl-profile-table caption{font-size:10px;padding-bottom:1mm}
+.mkl-profile-price-page .mkl-profile-table th,.mkl-profile-price-page .mkl-profile-table td{padding:.45mm 2mm;max-width:none;white-space:nowrap}
+.mkl-profile-price-page .mkl-profile-table th:first-child{width:25%;text-align:left}
+.mkl-profile-price-page .mkl-note{font-size:10px;line-height:1.45;margin:0!important}
+@media screen and (max-width:700px){.mkl-profile-price-page .mkl-profile-table{font-size:10px}.mkl-profile-price-page .mkl-profile-table th,.mkl-profile-price-page .mkl-profile-table td{padding:4px 2px;white-space:normal}}
 
-#catalog-profiles .mkl-profile-table thead th{white-space:normal}
+.mkl-profile-price-page .mkl-profile-table thead th{white-space:normal}
 
 /* Adjacent price and finish guides share the same three purchasing categories. */
 .mkl-price-legend{display:grid;grid-template-columns:1fr 1.2fr 1.2fr;gap:3mm;margin:0;width:100%}
@@ -161,9 +161,9 @@
 .mkl-catalog:lang(en) .mkl-surface-benefits article p{font-size:10px;line-height:1.5}
 .mkl-catalog:lang(ja) .mkl-surface-benefits article p{font-size:10px;line-height:1.5}
 .mkl-catalog:lang(en) .mkl-process-title h3{font-size:13px}
-#catalog-profiles .mkl-page-body{gap:1mm}
-#catalog-profiles .mkl-profile-table{line-height:1.25}
-#catalog-profiles .mkl-profile-table th,#catalog-profiles .mkl-profile-table td{padding:.2mm 2mm}
+.mkl-profile-price-page .mkl-page-body{gap:1mm}
+.mkl-profile-price-page .mkl-profile-table{line-height:1.25}
+.mkl-profile-price-page .mkl-profile-table th,.mkl-profile-price-page .mkl-profile-table td{padding:.2mm 2mm}
 @media screen and (max-width:700px){
  .mkl-price-legend{grid-template-columns:1fr;gap:5px}.mkl-price-legend>div{padding:7px 10px}.mkl-price-legend small{font-size:11px}
  .mkl-surface-layout{grid-template-columns:1fr;gap:20px}.mkl-surface-matrix{font-size:11px}.mkl-surface-matrix th,.mkl-surface-matrix td{padding:8px 5px}
@@ -204,3 +204,28 @@
 .mkl-catalog:lang(en) #catalog-boards .mkl-color-plate-showcase img{height:34mm}
 .mkl-catalog:lang(en) #catalog-accessories .mkl-consolidated-table th,
 .mkl-catalog:lang(en) #catalog-accessories .mkl-consolidated-table td{padding-top:.15mm;padding-bottom:.15mm}
+
+.mkl-profile-price-page .mkl-heading{width:100%}
+
+/* VIP+ benefits: split the long accessory list to fit a single landscape sheet. */
+#catalog-vip-plus .mkl-page-body{grid-template-columns:1fr 2fr;gap:3mm 5mm;align-content:start}
+#catalog-vip-plus .mkl-vip-accessory-pair{grid-column:2;grid-row:1 / span 5;display:grid;grid-template-columns:1fr 1fr;gap:4mm;align-items:start}
+#catalog-vip-plus .mkl-vip-accessory-pair .mkl-vip-accessories{grid-column:auto;grid-row:auto;table-layout:fixed;width:100%;font-size:9px!important;line-height:1.3;margin:0}
+#catalog-vip-plus .mkl-vip-accessory-pair th,#catalog-vip-plus .mkl-vip-accessory-pair td{padding:1mm .6mm!important;white-space:normal;overflow-wrap:break-word}
+#catalog-vip-plus .mkl-vip-accessory-pair th:first-child{width:52%}
+#catalog-vip-plus .mkl-vip-accessory-pair caption{font-size:9px;line-height:1.4;padding-bottom:2mm}
+#catalog-vip-plus .mkl-heading h2{font-size:21px}
+#catalog-vip-plus .mkl-heading p{font-size:11px;line-height:1.4}
+#catalog-vip-plus .mkl-vip-account h3{font-size:15px;margin:2mm 0}
+#catalog-vip-plus .mkl-vip-account span{font-size:11px}
+#catalog-vip-plus .mkl-note{font-size:9px;line-height:1.4}
+@media screen and (max-width:700px){#catalog-vip-plus .mkl-page-body{display:flex!important;flex-direction:column}#catalog-vip-plus .mkl-vip-accessory-pair{width:100%;grid-template-columns:1fr}}
+
+#catalog-vip-plus .mkl-vip-right{grid-column:2;grid-row:1 / span 4;min-width:0;display:flex;flex-direction:column;gap:3mm}
+#catalog-vip-plus .mkl-vip-right .mkl-vip-accessory-pair{grid-column:auto;grid-row:auto}
+#catalog-vip-plus .mkl-vip-common-profiles{margin:0;padding:2mm 3mm}
+#catalog-vip-plus .mkl-vip-common-profiles h3{font-size:14px;margin-bottom:1mm}
+#catalog-vip-plus .mkl-vip-common-profiles .mkl-table{font-size:10px;line-height:1.25;margin:1mm 0}
+#catalog-vip-plus .mkl-vip-common-profiles th,#catalog-vip-plus .mkl-vip-common-profiles td{padding:.6mm 2mm}
+#catalog-vip-plus .mkl-vip-common-profiles p{font-size:10px;line-height:1.3;margin:0}
+@media screen and (max-width:700px){#catalog-vip-plus .mkl-vip-right{width:100%}}
