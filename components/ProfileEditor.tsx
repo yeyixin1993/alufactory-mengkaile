@@ -129,7 +129,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   }, [length]);
 
   useEffect(() => {
-    if (variantId.endsWith('R') && (selectedSide === 'C' || selectedSide === 'D')) setSelectedSide('A');
+    if (variantId !== '6630R' && variantId.endsWith('R') && (selectedSide === 'C' || selectedSide === 'D')) setSelectedSide('A');
     setSelectedGrooveIndex(0);
     setProfileImgError(false);
   }, [variantId, selectedSide]);

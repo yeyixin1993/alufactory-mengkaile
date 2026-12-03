@@ -1565,7 +1565,7 @@
                             <td>${shippingMethodTextProfile}</td>
                             <td>¥${profileFeeProfile.toFixed(2)}</td>
                             <td>¥${shippingFeeProfile.toFixed(2)}</td>
-                            <td>¥${totalAmountProfile.toFixed(2)}<div style="font-size:12px;color:#64748b;">${escapeHtml(invoiceSummary(order))}</div></td>
+                            <td>¥${totalAmountProfile.toFixed(2)}${order.invoice_type && order.invoice_type !== 'none' ? `<div style="font-size:12px;color:#64748b;">${escapeHtml(invoiceSummary(order))}</div>` : ''}</td>
                             <td><span class="status-badge status-${order.status}">${getStatusText(order.status)}</span></td>
                             <td>${profileDate}</td>
                             <td>${pdfLinkProfile}</td>

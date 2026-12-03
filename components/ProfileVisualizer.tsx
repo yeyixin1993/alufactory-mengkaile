@@ -9,7 +9,7 @@ import {
   getProfileVisualGrooveCount,
   getProfileTapPortCountForSide,
   physicalGrooveToDisplay,
-  OPPOSITE_PROFILE_SIDE,
+  getHoleExitSide,
 } from '../utils/profileMachining';
 
 interface ProfileVisualizerProps {
@@ -135,11 +135,11 @@ const ProfileVisualizer: React.FC<ProfileVisualizerProps> = ({
   const selectedVariant = PROFILE_VARIANTS.find(v => v.id === variantId) || PROFILE_VARIANTS[0];
 
   // Helper logic extracted from Editor
-  const isRadiusProfile = selectedVariant.id.endsWith('R');
+  const isRadiusProfile = selectedVariant.id !== '6630R' && selectedVariant.id.endsWith('R');
   const availableSides: ProfileSide[] = isRadiusProfile ? ['A', 'B'] : ['A', 'B', 'C', 'D'];
   
   const isRectangular = ['2040', '3060', '3060-N1-60', '2040-N1-20', '2040-N1-40', '2047', '2060', '20100', '4080'].includes(selectedVariant.id);
-  const isWideFace = isRectangular && (selectedSide === 'B' || selectedSide === 'D');
+  const isWideFace = selectedVariant.id === '6630R' ? selectedSide === 'B' || selectedSide === 'C' : isRectangular && (selectedSide === 'B' || selectedSide === 'D');
   
   // Even wider faces for 2060 and 20100
   const isExtraWideFace = ['2060', '20100'].includes(selectedVariant.id) && (selectedSide === 'B' || selectedSide === 'D');
@@ -151,9 +151,8 @@ const ProfileVisualizer: React.FC<ProfileVisualizerProps> = ({
 
   const visualGrooveCount = getProfileVisualGrooveCount(selectedVariant.id, selectedSide);
   const getVisibleHoles = (side: ProfileSide) => {
-    const opposite = OPPOSITE_PROFILE_SIDE[side];
     if (isRadiusProfile) return holes.filter(h => h.side === side);
-    return holes.filter(h => h.side === side || h.side === opposite);
+    return holes.filter(h => h.side === side || getHoleExitSide(h, selectedVariant.id) === side);
   };
 
   const visibleHoles = getVisibleHoles(selectedSide);

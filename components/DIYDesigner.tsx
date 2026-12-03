@@ -113,6 +113,7 @@ import {
   profileSectionCenters,
   grooveOrdinal,
   OPPOSITE_PROFILE_SIDE,
+  getHoleExitSide,
   physicalGrooveToDisplay,
 } from '../utils/profileMachining';
 import { buildProductionXlsx, parseProductionXlsx, type ProductionWorkbookData } from '../utils/productionXlsx';
@@ -1715,11 +1716,11 @@ export const buildProductionData = (items: DIYSceneItem[], language: Language) =
     const variantId = item.variantId || '2020';
     const length = item.length || 1000;
     return (item.holes || []).map((hole, holeIndex) => {
-      const exitSide = OPPOSITE_PROFILE_SIDE[hole.side];
+      const exitSide = getHoleExitSide(hole, variantId);
       const entryCount = getProfileGrooveCount(variantId, hole.side);
-      const exitCount = getProfileGrooveCount(variantId, exitSide);
+      const exitCount = exitSide ? getProfileGrooveCount(variantId, exitSide) : 0;
       const entryDisplay = getHoleDisplayGrooveIndex(hole, hole.side, variantId);
-      const exitDisplay = getHoleDisplayGrooveIndex(hole, exitSide, variantId);
+      const exitDisplay = exitSide ? getHoleDisplayGrooveIndex(hole, exitSide, variantId) : 0;
       return {
         partLine: index + 1,
         partId: item.id,
@@ -1729,7 +1730,7 @@ export const buildProductionData = (items: DIYSceneItem[], language: Language) =
         jointKey: hole.jointKey,
         entryFace: hole.side,
         entryGroove: entryCount >= 2 ? grooveOrdinal(entryDisplay, language) : '-',
-        exitFace: exitSide,
+        exitFace: exitSide || '-',
         exitGroove: exitCount >= 2 ? grooveOrdinal(exitDisplay, language) : '-',
         physicalGrooveId: `P${getHolePhysicalGrooveIndex(hole, variantId) + 1}`,
         leftDistanceMm: hole.positionMm,

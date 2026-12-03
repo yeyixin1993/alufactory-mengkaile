@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PROFILE_MACHINING_RATES } from '../data/profilePricing';
 import { getProfilePricePerMeter, hasProfilePricingWeight } from '../utils/profileMaterialPricing';
 import { useProfileMaterialPricing } from './useProfileMaterialPricing';
 import { useColorProcessCatalog } from './ProfileSurfaceSelector';
@@ -201,6 +202,14 @@ function CellText({ value, language }: { value: string; language: Language }) {
   return <>{localized}</>;
 }
 
+function MemberProfileSummary({ language, membership }: { language: Language; membership: 'vip' | 'vip_plus' }) {
+  return (        <div className="mkl-callout mkl-vip-common-profiles"><h3>铝型材专属价格</h3>
+          <p>{language === 'cn' ? '价格根据铝价调整，税运另计。' : language === 'en' ? 'Prices adjust with aluminum prices. Tax and shipping are extra.' : '価格はアルミ相場に応じて調整されます。税・送料別。'}</p>
+          <table className="mkl-table"><thead><tr><th>型号</th><th>喷砂氧化银白</th><th>彩色截面本色</th><th>彩色截面同色</th></tr></thead><tbody>{['1515', '2020', '2040', '3030', '4040', '6630R'].map(model => <tr key={model}><th>{model}</th>{(['oxidized', 'electrophoretic', 'powder'] as const).map(finish => <td key={finish}>{money(getProfilePricePerMeter(model, finish, membership))}</td>)}</tr>)}</tbody></table>
+          <p>{language === 'cn' ? '人民币元 / 米 · 完整型材报价见前页。' : language === 'en' ? 'CNY / m · Full profile prices on the preceding page.' : '人民元 / m・全形材の価格は前ページへ。'}</p>
+        </div>);
+}
+
 function ProfilePricePage({ language, membership = 'standard', user }: { language: Language; membership?: string; user?: User | null }) {
   const member = membership !== 'standard';
   const tier = membership === 'vip_plus' ? 'VIP+' : 'VIP';
@@ -239,6 +248,12 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
     <ProfilePricePage language={language} />
     <Page number={5} title={language === 'cn' ? '颜色、工艺与截面选择' : language === 'en' ? 'Color, process and cut-end guide' : '色・表面処理・断面ガイド'} id="catalog-color-guide">
       <CatalogSurfaceGuide language={language} colors={surfaceColors} />
+      <table className="mkl-table mkl-machining-prices"><thead><tr><th>{language === 'cn' ? '加工项目' : language === 'en' ? 'Machining' : '加工項目'}</th><th>{language === 'cn' ? '单价' : language === 'en' ? 'Unit price' : '単価'}</th></tr></thead><tbody>{[
+        ['普通通孔', 'Through hole', '貫通穴', PROFILE_MACHINING_RATES.through_hole_count],
+        ['沉头孔', 'Countersunk hole', '皿穴', PROFILE_MACHINING_RATES.countersunk_count],
+        ['螺纹孔', 'Threaded hole', 'ねじ穴', PROFILE_MACHINING_RATES.threaded_hole_count],
+        ['端面攻丝', 'End tapping', '端面タップ', PROFILE_MACHINING_RATES.end_tapping],
+      ].map(([cn, en, jp, rate]) => <tr key={cn}><th>{language === 'cn' ? cn : language === 'en' ? en : jp}</th><td>{money(Number(rate))} / {language === 'cn' ? '孔' : language === 'en' ? 'hole' : '穴'}</td></tr>)}</tbody></table>
     </Page>
     <Page number={6} title="铝板、铝合金洞洞板与铝框门" id="catalog-boards">
       <Heading index="03" title="一面墙，也可以有自己的秩序。" text="铝合金洞洞板用于收纳与展示；铝板适合桌面、层板及定制构件。按尺寸与厚度计价。" />
@@ -329,6 +344,11 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
       <div className="mkl-price-notes"><h3>价格阅读说明</h3><p>本画册以人民币标价，按材料的米、平方米或件计价。除明确标注的配件批量价外，均为标准零售价。运输费用按实际订单计算。</p><p>画册版本 {CATALOG_EDITION}。下载的 HTML、PDF 与 Excel 为当时价格快照；下单前请在网站确认当前价格、账户资格、可选规格和库存。</p><p>品牌与应用图片参考《萌开了家居画册2026》。定制项目以双方确认的尺寸、工艺、图纸和最终订单为准。</p></div>
     </Page>
     {member && <ProfilePricePage language={language} membership={membership} user={user} />}
+    {member && !vipPlus && <Page number={20} title="VIP · 铝型材专属价格摘要" id="catalog-vip-summary">
+      <Heading index="08" title="VIP · 铝型材专属价格" text="人民币元 / 米 · 常用型号价格摘要" />
+      <div className="mkl-vip-account"><span>本页专属于 VIP 用户</span><h3>账号手机号：{user.phone || '—'}</h3></div>
+      <MemberProfileSummary language={language} membership="vip" />
+    </Page>}
     {vipPlus && <><Page number={20} title="VIP+ 专属权益" id="catalog-vip-plus">
       <Heading index="08" title="为你专属，更多选择。" text="VIP+ 用户专属权益 · 本页仅向已登录的 VIP+ 账户提供" />
       <div className="mkl-vip-account"><span>本页专属于 VIP+ 用户</span><h3>账号手机号：{user.phone || '—'}</h3><p>此为该账号的专属权益页，随画册浏览、下载及打印一同附在最后。</p></div>
@@ -337,11 +357,7 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
       <div className="mkl-callout"><h3>铝框门专属价格</h3><p>2mm 门板 · 18mm 门框：{money(VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM[2])} / ㎡，每扇最低计费 {MIN_BOARD_CHARGE_AREA_SQM}㎡，另加铰链 {money(DOOR_HINGE_UNIT_PRICE)} / 个。</p></div>
       <div className="mkl-vip-right">
         <VipAccessoryTable />
-        <div className="mkl-callout mkl-vip-common-profiles"><h3>铝型材专属价格</h3>
-          <p>{language === 'cn' ? '价格根据铝价调整，税运另计。' : language === 'en' ? 'Prices adjust with aluminum prices. Tax and shipping are extra.' : '価格はアルミ相場に応じて調整されます。税・送料別。'}</p>
-          <table className="mkl-table"><thead><tr><th>型号</th><th>喷砂氧化银白</th><th>彩色截面本色</th><th>彩色截面同色</th></tr></thead><tbody>{['1515', '2020', '2040', '3030', '4040'].map(model => <tr key={model}><th>{model}</th>{(['oxidized', 'electrophoretic', 'powder'] as const).map(finish => <td key={finish}>{money(getProfilePricePerMeter(model, finish, 'vip_plus'))}</td>)}</tr>)}</tbody></table>
-          <p>{language === 'cn' ? '人民币元 / 米 · 完整型材报价见前页。' : language === 'en' ? 'CNY / m · Full profile prices on the preceding page.' : '人民元 / m・全形材の価格は前ページへ。'}</p>
-        </div>
+        <MemberProfileSummary language={language} membership="vip_plus" />
       </div>
       <p className="mkl-note">板材按块计费，每块最低 {MIN_BOARD_CHARGE_AREA_SQM}㎡。上述权益仅适用于本页所列 VIP+ 账号，下单时以该账号当前资格及网站报价为准。</p>
     </Page>

@@ -9,6 +9,7 @@ export const OPPOSITE_PROFILE_SIDE: Record<ProfileSide, ProfileSide> = {
 };
 
 export const getProfileGrooveCount = (variantId = '2020', side: ProfileSide): number => {
+  if (variantId === '6630R') return side === 'B' || side === 'C' ? 2 : 1;
   if (variantId === '2020-N4-SQ' || variantId === '2020-N4-RD') return 0;
   if (variantId === '2020R' || variantId === '3030R') {
     return side === 'C' || side === 'D' ? 1 : 0;
@@ -43,7 +44,7 @@ export const getProfileVisualGrooveCount = (variantId = '2020', side: ProfileSid
 };
 
 export const getProfileTapPortCount = (variantId = '2020'): number => {
-  if (variantId === '2047') return 3;
+  if (variantId === '2047' || variantId === '6630R') return 3;
   const sizeMatch = variantId.match(/^(\d{2})(\d{2,3})/);
   if (!sizeMatch) return 1;
   const width = Number(sizeMatch[1]);
@@ -69,6 +70,7 @@ export const getProfileTapPortCountForSide = (
   variantId = '2020',
   side: ProfileSide,
 ): number => {
+  if (variantId === '6630R') return side === 'B' || side === 'C' ? 3 : 0;
   if (WIDE_FACE_ONLY_TAPPING_VARIANTS.has(variantId) && (side === 'A' || side === 'C')) return 0;
   if (side === 'B' || side === 'D') return getProfileTapPortCount(variantId);
   return Math.max(1, getProfileGrooveCount(variantId, side));
@@ -104,11 +106,26 @@ export const getHolePhysicalGrooveIndex = (hole: DrillHole, variantId = '2020') 
   return displayGrooveToPhysical(hole.side, hole.grooveIndex || 0, count);
 };
 
+/** Display-row mapping for the asymmetric 6630R section. No exit means
+ * the drilled row has no corresponding opposite exterior face. */
+export const getHoleExitSide = (hole: DrillHole, variantId = '2020'): ProfileSide | null => {
+  if (variantId !== '6630R') return OPPOSITE_PROFILE_SIDE[hole.side];
+  const row = physicalGrooveToDisplay(hole.side, getHolePhysicalGrooveIndex(hole, variantId), getProfileGrooveCount(variantId, hole.side));
+  if (hole.side === 'A') return 'C';
+  if (hole.side === 'D') return 'B';
+  if (hole.side === 'C' && row === 0) return 'A';
+  if (hole.side === 'B' && row === 1) return 'D';
+  return null;
+};
+
 export const getHoleDisplayGrooveIndex = (
   hole: DrillHole,
   viewedSide: ProfileSide,
   variantId = '2020',
 ) => {
+  if (variantId === '6630R' && viewedSide !== hole.side) {
+    return viewedSide === 'B' ? 1 : 0;
+  }
   const count = Math.max(1, getProfileGrooveCount(variantId, viewedSide));
   return physicalGrooveToDisplay(viewedSide, getHolePhysicalGrooveIndex(hole, variantId), count);
 };
@@ -120,7 +137,8 @@ export const grooveOrdinal = (index: number, language: Language) => {
 };
 
 export const describeHolePassage = (hole: DrillHole, variantId: string, language: Language) => {
-  const exitSide = OPPOSITE_PROFILE_SIDE[hole.side];
+  const exitSide = getHoleExitSide(hole, variantId);
+  if (!exitSide) return `${hole.side} ${grooveOrdinal(getHoleDisplayGrooveIndex(hole, hole.side, variantId), language)} → ${language === 'cn' ? '无对面映射' : language === 'jp' ? '対面への反映なし' : 'No opposite-face reflection'}`;
   const entryCount = getProfileGrooveCount(variantId, hole.side);
   const exitCount = getProfileGrooveCount(variantId, exitSide);
   const entryGroove = entryCount >= 2
