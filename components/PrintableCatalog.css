@@ -269,3 +269,5 @@
  .mkl-catalog .mkl-iron-gallery .mkl-iron-hero img{aspect-ratio:4/3}
  .mkl-iron-gallery figcaption{padding:16px}.mkl-iron-gallery figcaption b{font-size:17px}.mkl-iron-gallery figcaption span{font-size:13px}
 }
+
+@media print{.mkl-catalog .mkl-iron-gallery img{height:100mm}#catalog-iron-gallery .mkl-page-body{gap:3mm}.mkl-iron-gallery figcaption{padding:3mm}}

@@ -255,15 +255,6 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
         ['端面攻丝', 'End tapping', '端面タップ', PROFILE_MACHINING_RATES.end_tapping],
       ].map(([cn, en, jp, rate]) => <tr key={cn}><th>{language === 'cn' ? cn : language === 'en' ? en : jp}</th><td>{money(Number(rate))} / {language === 'cn' ? '孔' : language === 'en' ? 'hole' : '穴'}</td></tr>)}</tbody></table>
     </Page>
-    <Page number="6A" title="金属洞洞板与金属板 · 实景" id="catalog-iron-gallery">
-      <Heading index="MATERIAL / IRON" title="把喜欢的日常，留在墙上。" text="1mm 铁洞洞板与铁板 · 彩色喷漆 · 展厅实拍" />
-      <div className="mkl-iron-gallery">
-        <figure className="mkl-iron-hero"><img src="/images/catalog-editorial/iron-board-1424.jpg" alt="多色铁洞洞板与铁板组成的展示墙" /><figcaption><b>一面墙，多种生活方式</b><span>洞洞板收纳与平板陈列，自由搭配。</span></figcaption></figure>
-        <figure><img src="/images/catalog-editorial/iron-board-1426.jpg" alt="铁洞洞板孔型与日常收纳细节" /><figcaption><b>金属洞洞板 · 铁</b><span>1mm · ¥300 / ㎡ · 最低计费 0.3㎡</span></figcaption></figure>
-        <figure><img src="/images/catalog-editorial/iron-board-1427.jpg" alt="彩色铁板上的磁吸纪念品陈列" /><figcaption><b>金属板 · 铁</b><span>1mm · ¥250 / ㎡ · 最低计费 0.2㎡</span></figcaption></figure>
-      </div>
-      <p className="mkl-iron-gallery-note">铝、铁共用喷漆颜色，铁材质不做阳极氧化。Standard / VIP / VIP+ 铁材质同价。图中挂件与陈列物仅作搭配展示，颜色以实物色卡为准。</p>
-    </Page>
     <Page number={6} title="金属洞洞板、金属板与铝框门" id="catalog-boards">
       <Heading index="03" title="一面墙，也可以有自己的秩序。" text="金属洞洞板用于收纳与展示；金属板适合桌面、层板及定制构件。铝、铁两种材质，按尺寸与厚度计价。" />
       <div className="mkl-color-plate-showcase">
@@ -281,6 +272,15 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
 <div className="mkl-door-description">      <div className="mkl-callout"><h3>铝框门 / 2mm 门板 · 18mm 门框</h3><p>标准价 {money(ALUMINUM_PLATE_PRICE_PER_SQM[2])} / ㎡；每扇最低 {MIN_BOARD_CHARGE_AREA_SQM}㎡。另加铰链 {money(DOOR_HINGE_UNIT_PRICE)} / 个。</p><p>门高 ≤1500 / ≤2000 / ≤2500 / ≤3000mm，分别配置 2 / 3 / 4 / 5 个铰链。最大单扇 1500 × 3000mm，默认 200mm 居中拉手。</p></div>
       <p className="mkl-note">计价示例：标准价 500 × 2000mm 铝框门，面积 1㎡ + 3 个铰链，共 {money(ALUMINUM_PLATE_PRICE_PER_SQM[2] + 3 * DOOR_HINGE_UNIT_PRICE)} / 扇。</p>
 </div>
+    </Page>
+    <Page number="6A" title="金属洞洞板与金属板 · 实景" id="catalog-iron-gallery">
+      <Heading index="MATERIAL / IRON" title="把喜欢的日常，留在墙上。" text="1mm 铁洞洞板与铁板 · 彩色喷漆 · 展厅实拍" />
+      <div className="mkl-iron-gallery">
+        <figure className="mkl-iron-hero"><img src="/images/catalog-editorial/iron-board-1424.jpg" alt="多色铁洞洞板与铁板组成的展示墙" /><figcaption><b>一面墙，多种生活方式</b><span>洞洞板收纳与平板陈列，自由搭配。</span></figcaption></figure>
+        <figure><img src="/images/catalog-editorial/iron-board-1426.jpg" alt="铁洞洞板孔型与日常收纳细节" /><figcaption><b>金属洞洞板 · 铁</b><span>1mm · ¥300 / ㎡ · 最低计费 0.3㎡</span></figcaption></figure>
+        <figure><img src="/images/catalog-editorial/iron-board-1427.jpg" alt="彩色铁板上的磁吸纪念品陈列" /><figcaption><b>金属板 · 铁</b><span>1mm · ¥250 / ㎡ · 最低计费 0.2㎡</span></figcaption></figure>
+      </div>
+      <p className="mkl-iron-gallery-note">铝、铁共用喷漆颜色，铁材质不做阳极氧化。Standard / VIP / VIP+ 铁材质同价。图中挂件与陈列物仅作搭配展示，颜色以实物色卡为准。</p>
     </Page>
     <Page number={7} title="BBB 海洋板">
       <Heading index="03" title="木的温度，铝的轮廓。" text="俄罗斯全进口 BBB 海洋板，为框架补上温润的面。" />
