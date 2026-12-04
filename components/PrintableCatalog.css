@@ -240,3 +240,32 @@
 #catalog-color-guide .mkl-surface-swatches{width:70%;min-height:29mm}
 #catalog-color-guide .mkl-surface-swatches img{height:24mm}
 #catalog-color-guide .mkl-machining-prices{position:absolute;top:35mm;right:12mm;width:24%;min-width:0;margin:0}
+
+.mkl-metal-board-prices small{display:block;font-size:11px;font-weight:400;color:#667064;margin-top:3px}
+/* Keep the compact print tariff, but return it to normal flow on small screens. */
+@media screen and (max-width:700px){
+  #catalog-color-guide .mkl-surface-swatches{width:100%;min-height:0}
+  #catalog-color-guide .mkl-machining-prices{position:static;inset:auto;width:100%;min-width:0;margin:4px 0 0;font-size:14px;table-layout:fixed;border:1px solid #dce2d8}
+  #catalog-color-guide .mkl-machining-prices th,#catalog-color-guide .mkl-machining-prices td{padding:12px 14px;line-height:1.5}
+  #catalog-color-guide .mkl-machining-prices th:first-child{width:62%}
+  #catalog-color-guide .mkl-machining-prices td{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  #catalog-color-guide .mkl-machining-prices tbody tr:nth-child(even){background:#f4f6f1}
+  .mkl-metal-board-prices{font-size:13px;width:100%;table-layout:fixed}
+  .mkl-metal-board-prices th,.mkl-metal-board-prices td{padding:10px 6px}
+}
+
+#catalog-iron-gallery .mkl-page-body{display:flex;flex-direction:column;gap:5mm}
+#catalog-iron-gallery .mkl-heading{margin:0}
+.mkl-iron-gallery{display:grid;grid-template-columns:1.65fr 1fr 1fr;gap:4mm;width:100%}
+.mkl-iron-gallery figure{margin:0;min-width:0;background:#f3f1eb}
+.mkl-catalog .mkl-iron-gallery img{display:block;width:100%;height:124mm;object-fit:cover!important;object-position:center}
+.mkl-iron-gallery figcaption{padding:4mm;display:flex;flex-direction:column;gap:2mm;color:#263a32}
+.mkl-iron-gallery figcaption b{font-size:15px}.mkl-iron-gallery figcaption span{font-size:11px;line-height:1.6}
+.mkl-iron-gallery-note{font-size:11px;color:#687369;margin:0;line-height:1.6}
+@media screen and (max-width:700px){
+ #catalog-iron-gallery .mkl-page-body{gap:20px}
+ .mkl-iron-gallery{grid-template-columns:1fr;gap:20px}
+ .mkl-catalog .mkl-iron-gallery img{height:auto;max-height:none;aspect-ratio:4/3;object-position:center}
+ .mkl-catalog .mkl-iron-gallery .mkl-iron-hero img{aspect-ratio:4/3}
+ .mkl-iron-gallery figcaption{padding:16px}.mkl-iron-gallery figcaption b{font-size:17px}.mkl-iron-gallery figcaption span{font-size:13px}
+}

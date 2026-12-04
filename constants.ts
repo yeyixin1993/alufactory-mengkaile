@@ -196,7 +196,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qq_selectProvince: "Select Shipping Province",
     qq_selectProduct: "Select Product Type",
     qq_aluminumProfile: "Aluminum Profile",
-    qq_aluminumPlate: "Aluminum Plate",
+    qq_aluminumPlate: "Metal Plate",
     qq_pegboard: "Pegboard",
     qq_marineBoard: "Marine Board",
     qq_frame: "Picture Frame",
@@ -461,7 +461,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qq_selectProvince: "选择收货省份",
     qq_selectProduct: "选择产品类型",
     qq_aluminumProfile: "铝型材",
-    qq_aluminumPlate: "铝板",
+    qq_aluminumPlate: "金属板",
     qq_pegboard: "洞洞板",
     qq_marineBoard: "海洋板",
     qq_frame: "相框",
@@ -731,7 +731,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qq_selectProvince: "配送先の省を選択",
     qq_selectProduct: "製品タイプを選択",
     qq_aluminumProfile: "アルミプロファイル",
-    qq_aluminumPlate: "アルミ板",
+    qq_aluminumPlate: "金属板",
     qq_pegboard: "ペグボード",
     qq_marineBoard: "マリンボード",
     qq_frame: "額縁",
@@ -1467,7 +1467,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     type: ProductType.PEGBOARD,
     name: {
       en: "Aluminum Pegboard",
-      cn: "铝合金洞洞板",
+      cn: "洞洞板",
       jp: "アルミペグボード",
     },
     description: {
@@ -1505,7 +1505,7 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: "p5",
     type: ProductType.ALUMINUM_PLATE,
-    name: { en: "Aluminum Plate", cn: "铝板", jp: "アルミ板" },
+    name: { en: "Metal Plate", cn: "金属板", jp: "金属板" },
     description: {
       en: "Same configuration workflow as aluminum pegboard.",
       cn: "与铝合金洞洞板使用相同配置流程。",

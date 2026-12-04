@@ -141,7 +141,10 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   const isDoor = product.id === 'p3';
   const isAluminumPlate = product.id === 'p5';
   const isMarineBoard = product.id === 'p6';
-  const surfaceKind: ProductSurfaceKind = isMarineBoard ? 'marine_board' : isPegboard ? 'pegboard' : 'aluminum_plate';
+  const [boardMaterial, setBoardMaterial] = useState<'aluminum' | 'iron'>(initialItem?.config?.boardMaterial === 'iron' ? 'iron' : 'aluminum');
+  const isIron = (isPegboard || isAluminumPlate) && boardMaterial === 'iron';
+  const minimumArea = isIron && isPegboard ? 0.3 : MIN_BOARD_CHARGE_AREA_SQM;
+  const surfaceKind: ProductSurfaceKind = isIron ? 'iron_board' : isMarineBoard ? 'marine_board' : isPegboard ? 'pegboard' : 'aluminum_plate';
   const { catalog: surfaceCatalog } = useColorProcessCatalog(!isDoor);
   const MARINE_SPECS = {
     marine_bbb_uv_film: {
@@ -164,6 +167,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   type MarineSpecId = keyof typeof MARINE_SPECS;
 
   const getPriceMap = (): Record<number, number> => {
+    if (isIron) return { 1: isPegboard ? 300 : 250 };
     if (isPegboard) return isVipPlus ? VIP_PLUS_PEGBOARD_PRICE_PER_SQM : PEGBOARD_PRICE_PER_SQM;
     if (isAluminumPlate) return isVipPlus ? VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM : ALUMINUM_PLATE_PRICE_PER_SQM;
     if (isMarineBoard) return MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film;
@@ -180,7 +184,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   const allThicknessOptions = isMarineBoard ? [6, 9, 12, 15, 18] : [1, 2, 3, 4, 5];
   const allowedThicknessSet = new Set<number>(
     isPegboard || isAluminumPlate
-      ? ENABLED_METAL_BOARD_THICKNESSES
+      ? (isIron ? [1] : ENABLED_METAL_BOARD_THICKNESSES)
       : isMarineBoard
         ? [12, 18]
         : isDoor
@@ -208,7 +212,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   }));
   const colorId = surface.colorId;
   const setColorId = (value: string) => setSurface({ colorId: value });
-  const useSurfaceSelector = !isDoor && (surfaceCatalog.enabled || !!surface.surfaceProcess);
+  const useSurfaceSelector = !isDoor && (isIron || surfaceCatalog.enabled || !!surface.surfaceProcess);
   const [swatchImgError, setSwatchImgError] = useState(false);
 
   const marineColorOptions = useMemo(() => MARINE_BOARD_COLORS.map((color) => (
@@ -268,7 +272,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
     const qty = Math.max(1, Number(quantity) || 1);
     const areaSqm = (w * h) / 1_000_000;
     const basisArea = isMarineBoard || isDoor ? areaSqm : areaSqm * qty;
-    const chargedArea = basisArea > 0 ? Math.max(MIN_BOARD_CHARGE_AREA_SQM, basisArea) / (isMarineBoard || isDoor ? 1 : qty) : 0;
+    const chargedArea = basisArea > 0 ? Math.max(minimumArea, basisArea) / (isMarineBoard || isDoor ? 1 : qty) : 0;
     const marineBaseRate = isMarineBoard
       ? (MARINE_BOARD_SPEC_PRICE_PER_SQM[marineSpecId]?.[effectiveThickness] || 0)
       : 0;
@@ -285,7 +289,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
     const hingeFeePerPiece = isDoor ? hingeCount * DOOR_HINGE_UNIT_PRICE : 0;
     const unitPrice = Number((boardUnitPrice + hingeFeePerPiece).toFixed(1));
     const subtotal = Number((unitPrice * qty).toFixed(1));
-    const minAreaApplied = basisArea > 0 && basisArea < MIN_BOARD_CHARGE_AREA_SQM;
+    const minAreaApplied = basisArea > 0 && basisArea < minimumArea;
 
     return { w, h, qty, areaSqm, chargedArea, unitRate, boardUnitPrice, hingeCount, hingeFeePerPiece, unitPrice, subtotal, minAreaApplied };
   }, [fullSheet, width, height, quantity, effectiveThickness, maxHeight, maxWidth, isDoor, isMarineBoard, marineSpecId, colorId, priceMap]);
@@ -304,6 +308,8 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
 
   const buildItem = (): CartItem => {
     const config = {
+      boardMaterial: isPegboard || isAluminumPlate ? boardMaterial : undefined,
+      materialName: isIron ? '铁' : '铝',
       thickness: effectiveThickness,
       colorId,
       colorName: selectedColorName,
@@ -405,6 +411,11 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
           </select>
         </div>
       )}
+      {(isPegboard || isAluminumPlate) && <label className="block font-bold">{language === 'cn' ? '材质' : 'Material'}
+        <select value={boardMaterial} onChange={e => { const material = e.target.value as 'aluminum' | 'iron'; setBoardMaterial(material); setThickness(material === 'iron' ? 1 : 2); setSurface({ colorId: '', surfaceProcess: undefined }); }} className="ml-4 border rounded-xl p-3">
+          <option value="aluminum">{language === 'cn' ? '铝' : 'Aluminum'}</option><option value="iron">{language === 'cn' ? '铁' : 'Iron'}</option>
+        </select>
+      </label>}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         <div>
           <label className="block text-xs font-black text-slate-400 uppercase mb-2">{t.qq_thickness || '厚度'}</label>
@@ -528,7 +539,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
             : `${ui.rangeError}（${ui.widthShort}: ${minWidth}-${maxWidth}mm, ${ui.heightShort}: ${minHeight}-${maxHeight}mm）`}
         </div>
       )}
-      {surfaceError && <p role="alert" className="text-xs font-bold text-red-600">{surfaceError}</p>}
+      {surfaceError && !!surface.colorId && <p role="alert" className="text-xs font-bold text-red-600">{surfaceError}</p>}
 
       {(colorId !== 'natural' || colorId === 'wood_natural') && (
         <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4">
@@ -696,7 +707,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
           <span>{currency}{calc.subtotal.toFixed(1)}</span>
         </div>
         {calc.minAreaApplied && (
-          <div className="text-xs font-bold text-orange-600">{isMarineBoard ? t.qq_minAreaWarning : (language === 'cn' ? '同品类、同厚度、同颜色累计不足0.2㎡，按0.2㎡计费；购物车合并计算。' : 'Matching material, thickness and color share a 0.2m² minimum in the cart.')}</div>
+          <div className="text-xs font-bold text-orange-600">{isMarineBoard ? t.qq_minAreaWarning : (language === 'cn' ? `同品类、同材质、同厚度、同颜色累计不足${minimumArea}㎡，按${minimumArea}㎡计费；购物车合并计算。` : 'Matching material, thickness and color share a 0.2m² minimum in the cart.')}</div>
         )}
         {isDoor && <div className="text-xs font-bold text-slate-600">{ui.doorNote}</div>}
         {isDoor && <div className="text-xs font-bold text-slate-600">{ui.doorSizeLimit}</div>}

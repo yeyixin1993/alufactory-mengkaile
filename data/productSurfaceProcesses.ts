@@ -1,7 +1,7 @@
 import type { Language, ProfileFinish } from '../types';
 import { allowedProcessCutEnds, finishForCutEnd, getColorProcessCatalog, getSurfaceMaxLength, SURFACE_PROCESSES, anodizedFinishesFor, defaultAnodizedFinish, type ColorProcessCatalog, type CutEnd, type SurfaceColor, type SurfaceProcess, type AnodizedFinish } from './profileColorProcesses';
 
-export type ProductSurfaceKind = 'aluminum_plate' | 'pegboard' | 'marine_board' | 'wood_frame' | 'aluminum_frame' | 'veneered_frame' | 'accessory' | 'anodizable_accessory';
+export type ProductSurfaceKind = 'iron_board' | 'aluminum_plate' | 'pegboard' | 'marine_board' | 'wood_frame' | 'aluminum_frame' | 'veneered_frame' | 'accessory' | 'anodizable_accessory';
 export interface ProductSurfaceSelection {
   colorId: string;
   surfaceProcess?: SurfaceProcess;
@@ -34,7 +34,7 @@ export function canAnodizeAccessorySelection(rows: Array<{ code?: number | strin
 
 export function productSurfaceProcesses(kind: ProductSurfaceKind): SurfaceProcess[] {
   if (kind === 'veneered_frame') return [];
-  if (woodKinds.includes(kind) || kind === 'accessory') return ['water_based'];
+  if (woodKinds.includes(kind) || kind === 'iron_board' || kind === 'accessory') return ['water_based'];
   if (kind === 'aluminum_frame') return ['anodized', 'water_based', 'textured'];
   return ['anodized', 'water_based'];
 }

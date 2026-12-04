@@ -83,6 +83,7 @@ interface ProfileRow {
 }
 
 interface BoardRow extends ProductSurfaceSelection {
+  boardMaterial?: 'aluminum' | 'iron';
   id: string;
   thickness: number;
   colorId: string;
@@ -342,11 +343,11 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
       const height = Math.max(0, row.height);
       const qty = Math.max(0, row.quantity || 0);
       const areaSqm = (width * height) / 1_000_000;
-      const groupArea = unitRateResolver ? areaSqm : rows.filter(other => other.thickness === row.thickness && other.colorId === row.colorId && other.width > 0 && other.height > 0 && other.width <= maxWidthMm && other.height <= maxHeightMm && other.quantity > 0 && Number.isInteger(other.quantity) && !getProductSurfaceError(kind, other, {width:other.width,height:other.height}, processCatalog)).reduce((sum, other) => sum + other.width * other.height * Math.max(0, other.quantity) / 1e6, 0);
-      const chargedArea = groupArea > 0 ? areaSqm * Math.max(0.2, groupArea) / groupArea : 0;
-      const unitRate = unitRateResolver ? unitRateResolver(row) : (priceMap[row.thickness] || 0);
+      const groupArea = unitRateResolver ? areaSqm : rows.filter(other => (other.boardMaterial || 'aluminum') === (row.boardMaterial || 'aluminum') && other.thickness === row.thickness && other.colorId === row.colorId && other.width > 0 && other.height > 0 && other.width <= maxWidthMm && other.height <= maxHeightMm && other.quantity > 0 && Number.isInteger(other.quantity) && !getProductSurfaceError(other.boardMaterial === 'iron' ? 'iron_board' : kind, other, {width:other.width,height:other.height}, processCatalog)).reduce((sum, other) => sum + other.width * other.height * Math.max(0, other.quantity) / 1e6, 0);
+      const chargedArea = groupArea > 0 ? areaSqm * Math.max(row.boardMaterial === 'iron' && kind === 'pegboard' ? 0.3 : 0.2, groupArea) / groupArea : 0;
+      const unitRate = row.boardMaterial === 'iron' ? (kind === 'pegboard' ? 300 : 250) : unitRateResolver ? unitRateResolver(row) : (priceMap[row.thickness] || 0);
       const incomplete = !width || !height || !qty;
-      const surfaceError = incomplete ? null : getProductSurfaceError(kind, row, {width, height}, processCatalog);
+      const surfaceError = incomplete ? null : getProductSurfaceError(row.boardMaterial === 'iron' ? 'iron_board' : kind, row, {width, height}, processCatalog);
       const invalidSize = width > maxWidthMm || height > maxHeightMm || (Boolean(row.marineSpecId) && Math.min(width, height) > MARINE_BOARD_MAX_HEIGHT_MM);
       const pricingUnavailable = incomplete || invalidSize || !!surfaceError || !Number.isInteger(qty) || !Number.isFinite(width) || !Number.isFinite(height);
       const unitPrice = pricingUnavailable ? 0 : row.boardPurchaseMode === 'full_sheet'
@@ -754,8 +755,8 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                     className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white"
                   >
                     {thicknessOptions.map((v) => (
-                      <option key={v} value={v} disabled={!showMarineSpecSelector && !ENABLED_METAL_BOARD_THICKNESSES.includes(v)}>
-                        {v}mm{!showMarineSpecSelector && !ENABLED_METAL_BOARD_THICKNESSES.includes(v) ? (language==='cn'?'（暂未开放）':language==='en'?' (Unavailable)':'（選択不可）') : ''}
+                      <option key={v} value={v} disabled={!showMarineSpecSelector && !(row.boardMaterial === 'iron' ? [1] : ENABLED_METAL_BOARD_THICKNESSES).includes(v)}>
+                        {v}mm{!showMarineSpecSelector && !(row.boardMaterial === 'iron' ? [1] : ENABLED_METAL_BOARD_THICKNESSES).includes(v) ? (language==='cn'?'（暂未开放）':language==='en'?' (Unavailable)':'（選択不可）') : ''}
                       </option>
                     ))}
                   </select>
@@ -806,6 +807,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 </div>
               </div>
 
+              {!showMarineSpecSelector && <label>材质 <select value={row.boardMaterial || 'aluminum'} onChange={e => updateBoardRows(setter, row.id, { boardMaterial: e.target.value as 'aluminum' | 'iron', thickness: e.target.value === 'iron' ? 1 : 2, colorId: '', surfaceProcess: undefined, anodizedFinish: undefined })}><option value="aluminum">铝 / Aluminum</option><option value="iron">铁 / Iron</option></select></label>}
               <div className={`grid gap-2 sm:gap-3 ${showColorSelector ? 'grid-cols-3' : 'grid-cols-2'}`}>
                 {showColorSelector && !processCatalog.enabled && (
                   <div>
@@ -844,8 +846,8 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 </div>
               </div>
 
-              {(processCatalog.enabled || row.surfaceProcess) && <ProductSurfaceSelector kind={showMarineSpecSelector ? 'marine_board' : selectedProduct === 'pegboard' ? 'pegboard' : 'aluminum_plate'} language={language} value={row} disabled={row.boardPurchaseMode === 'full_sheet'} onChange={value => updateBoardRows(setter, row.id, value)} />}
-              {calc.surfaceError && <p role="alert" className="text-sm text-red-700">{calc.surfaceError}</p>}
+              {(processCatalog.enabled || row.surfaceProcess) && <ProductSurfaceSelector kind={row.boardMaterial === 'iron' ? 'iron_board' : showMarineSpecSelector ? 'marine_board' : selectedProduct === 'pegboard' ? 'pegboard' : 'aluminum_plate'} language={language} value={row} disabled={row.boardPurchaseMode === 'full_sheet'} onChange={value => updateBoardRows(setter, row.id, value)} />}
+              {calc.surfaceError && !!row.colorId && <p role="alert" className="text-sm text-red-700">{calc.surfaceError}</p>}
               {calc.invalidSize && <div className="text-sm font-bold text-red-600">{language === 'cn' ? '尺寸超出板材范围，此项未计入总价，请修正尺寸。' : language === 'jp' ? 'サイズ超過。この項目は合計に含まれません。修正してください。' : 'Size exceeds sheet limits. This row is excluded from the total; correct its dimensions.'}</div>}
               <div className="text-sm text-slate-600 flex flex-wrap items-center gap-x-5 gap-y-1">
                 <span>
@@ -1321,7 +1323,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                   </div>
 
                   {(processCatalog.enabled || row.surfaceProcess || row.frameType === 'alu_wood') && <ProductSurfaceSelector kind={frameSurfaceKind(row.frameType)} language={language} value={row} onChange={value => updateFrameRow(row.id, value)} />}
-                  {calc.surfaceError && <p role="alert" className="text-sm text-red-700">{calc.surfaceError}</p>}
+                  {calc.surfaceError && !!row.colorId && <p role="alert" className="text-sm text-red-700">{calc.surfaceError}</p>}
                   <div className="text-sm text-slate-600 flex flex-wrap items-center gap-x-5 gap-y-1">
                     <span>{t.qq_priceFormula}</span>
                     <span>

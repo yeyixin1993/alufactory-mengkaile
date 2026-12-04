@@ -37,7 +37,7 @@ export default function ProductSurfaceSelector({ kind, language, value, onChange
       {colors.map(c => <option key={c.id} value={c.id}>{c.name[language] || c.name.cn}</option>)}
     </select></label>
     {natural && <p className="text-xs text-slate-600">{label('保留本色，不增加上色工艺。', 'Natural finish, with no added coloring process.', '素地のままで、追加の着色は行いません。')}</p>}
-    {!natural && <div><p className="mb-2 font-bold">{label('上色工艺', 'Surface process', '表面処理')}</p><div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+    {!natural && color && <div><p className="mb-2 font-bold">{label('上色工艺', 'Surface process', '表面処理')}</p><div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
       {processes.map(process => <button key={process} type="button" aria-pressed={value.surfaceProcess === process} onClick={() => pick(value.colorId, process)} className={`rounded-xl border-2 px-3 py-3 text-left font-bold ${value.surfaceProcess === process ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-slate-200 bg-white text-slate-700'}`}>{productSurfaceProcessName(kind, process, language, catalog)}</button>)}
     </div></div>}
     {!natural && value.surfaceProcess === 'anodized' && finishes.length > 1 && <div><p className="mb-2 font-bold">{label('表面效果', 'Surface finish', '表面仕上げ')}</p><div className="grid grid-cols-2 gap-2">
@@ -51,7 +51,7 @@ export default function ProductSurfaceSelector({ kind, language, value, onChange
       {ends.map(end => <option key={end} value={end}>{end === 'natural' ? label('截面本色', 'Natural ends', '素地断面') : label('截面彩色', 'Colored ends', '同色断面')}</option>)}
     </select></label>}
     {!natural && value.surfaceProcess && limit !== undefined && <p className="text-xs text-slate-600">{label('此颜色与工艺：任意一边最长', 'Maximum for either dimension:', 'この色と処理の各辺の最大長：')} {limit} mm</p>}
-    {(!color || (!natural && (!processes.length || (value.surfaceProcess && !processes.includes(value.surfaceProcess))))) && <p role="alert" className="text-xs text-red-700">{label('当前颜色与工艺不适用于此类商品，请重新选择。', 'This color/process is unavailable for this product. Please choose again.', 'この商品では選択できない色・処理です。再選択してください。')}</p>}
+    {catalog.enabled && !!value.colorId && (!color || (!natural && (!processes.length || (value.surfaceProcess && !processes.includes(value.surfaceProcess))))) && <p role="alert" className="text-xs text-red-700">{label('当前颜色与工艺不适用于此类商品，请重新选择。', 'This color/process is unavailable for this product. Please choose again.', 'この商品では選択できない色・処理です。再選択してください。')}</p>}
     {error && <p role="status" className="text-xs text-amber-800">{error}</p>}
   </fieldset>;
 }

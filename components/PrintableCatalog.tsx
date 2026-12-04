@@ -255,17 +255,29 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
         ['端面攻丝', 'End tapping', '端面タップ', PROFILE_MACHINING_RATES.end_tapping],
       ].map(([cn, en, jp, rate]) => <tr key={cn}><th>{language === 'cn' ? cn : language === 'en' ? en : jp}</th><td>{money(Number(rate))} / {language === 'cn' ? '孔' : language === 'en' ? 'hole' : '穴'}</td></tr>)}</tbody></table>
     </Page>
-    <Page number={6} title="铝板、铝合金洞洞板与铝框门" id="catalog-boards">
-      <Heading index="03" title="一面墙，也可以有自己的秩序。" text="铝合金洞洞板用于收纳与展示；铝板适合桌面、层板及定制构件。按尺寸与厚度计价。" />
+    <Page number="6A" title="金属洞洞板与金属板 · 实景" id="catalog-iron-gallery">
+      <Heading index="MATERIAL / IRON" title="把喜欢的日常，留在墙上。" text="1mm 铁洞洞板与铁板 · 彩色喷漆 · 展厅实拍" />
+      <div className="mkl-iron-gallery">
+        <figure className="mkl-iron-hero"><img src="/images/catalog-editorial/iron-board-1424.jpg" alt="多色铁洞洞板与铁板组成的展示墙" /><figcaption><b>一面墙，多种生活方式</b><span>洞洞板收纳与平板陈列，自由搭配。</span></figcaption></figure>
+        <figure><img src="/images/catalog-editorial/iron-board-1426.jpg" alt="铁洞洞板孔型与日常收纳细节" /><figcaption><b>金属洞洞板 · 铁</b><span>1mm · ¥300 / ㎡ · 最低计费 0.3㎡</span></figcaption></figure>
+        <figure><img src="/images/catalog-editorial/iron-board-1427.jpg" alt="彩色铁板上的磁吸纪念品陈列" /><figcaption><b>金属板 · 铁</b><span>1mm · ¥250 / ㎡ · 最低计费 0.2㎡</span></figcaption></figure>
+      </div>
+      <p className="mkl-iron-gallery-note">铝、铁共用喷漆颜色，铁材质不做阳极氧化。Standard / VIP / VIP+ 铁材质同价。图中挂件与陈列物仅作搭配展示，颜色以实物色卡为准。</p>
+    </Page>
+    <Page number={6} title="金属洞洞板、金属板与铝框门" id="catalog-boards">
+      <Heading index="03" title="一面墙，也可以有自己的秩序。" text="金属洞洞板用于收纳与展示；金属板适合桌面、层板及定制构件。铝、铁两种材质，按尺寸与厚度计价。" />
       <div className="mkl-color-plate-showcase">
         <figure><img src="/images/catalog-editorial/color-plates-gloss.jpg" alt="彩色铝板 · 阳极氧化亮光" /><figcaption>彩色铝板 · 阳极氧化亮光</figcaption></figure>
         <figure><img src="/images/catalog-editorial/color-plates-matte.jpg" alt="彩色铝板 · 阳极氧化哑光" /><figcaption>彩色铝板 · 阳极氧化哑光</figcaption></figure>
       </div>
-      <div className="mkl-two-products"><figure><img src={productImage('p1')} alt="铝合金洞洞板" /><figcaption>铝合金洞洞板</figcaption></figure><figure><img src={productImage('p5')} alt="铝板" /><figcaption>铝板</figcaption></figure><figure><img src={productImage('p3')} alt="铝框门" /><figcaption>铝框门</figcaption></figure></div>
-      <table className="mkl-table"><caption>标准零售价 · 人民币元 / ㎡</caption><thead><tr><th>厚度</th><th>铝合金洞洞板</th><th>铝板</th></tr></thead><tbody>{[2, 5].map(t => <tr key={t}><th>{t}mm</th><td>{money(PEGBOARD_PRICE_PER_SQM[t])}</td><td>{money(ALUMINUM_PLATE_PRICE_PER_SQM[t])}</td></tr>)}</tbody></table>
+      <div className="mkl-two-products"><figure><img src={productImage('p1')} alt="铝合金洞洞板" /><figcaption>金属洞洞板 · 铝 / 铁</figcaption></figure><figure><img src={productImage('p5')} alt="铝板" /><figcaption>金属板 · 铝 / 铁</figcaption></figure><figure><img src={productImage('p3')} alt="铝框门" /><figcaption>铝框门</figcaption></figure></div>
+      <table className="mkl-table mkl-metal-board-prices"><caption>金属板材价格 · 人民币元 / ㎡</caption><thead><tr><th>材质 / 厚度</th><th>金属洞洞板</th><th>金属板</th></tr></thead><tbody>
+        <tr><th>铁 · 1mm</th><td>{money(300)}<small>最低 0.3㎡</small></td><td>{money(250)}<small>最低 0.2㎡</small></td></tr>
+        {[2, 5].map(t => <tr key={t}><th>铝 · {t}mm</th><td>{money(PEGBOARD_PRICE_PER_SQM[t])}<small>最低 0.2㎡</small></td><td>{money(ALUMINUM_PLATE_PRICE_PER_SQM[t])}<small>最低 0.2㎡</small></td></tr>)}
+      </tbody></table>
+      <div className="mkl-callout"><h3>材质、颜色与计费</h3><p>铁材质 Standard、VIP、VIP+ 同价；上表铝材为标准零售价。铝、铁共用喷漆颜色，铝另可选氧化，铁不支持氧化。</p><p>同品类、同材质、同厚度、同颜色累计面积计费：铁洞洞板最低0.3㎡，铁板与铝板材最低0.2㎡；购物车合并计算。</p><p>铁洞洞板最低 {money(90)}，铁板最低 {money(50)}。尺寸单位为 mm。</p></div>
+      <p className="mkl-note">铁：1mm；铝：2mm、5mm。洞洞板最长边 ≤2400mm、最短边 ≤1200mm；具体尺寸范围以对应产品页面为准。</p>
 
-      <div className="mkl-callout"><h3>按块计费，最低 {MIN_BOARD_CHARGE_AREA_SQM}㎡</h3><p>每块金额 = max（宽 × 高 ÷ 1,000,000，{MIN_BOARD_CHARGE_AREA_SQM}）× 平方米单价。尺寸单位为 mm，单块金额保留一位小数，再乘数量。</p><p>例：2mm 铝板 500 × 300mm，按 0.2㎡计，标准零售价为 {money(ALUMINUM_PLATE_PRICE_PER_SQM[2] * MIN_BOARD_CHARGE_AREA_SQM)} / 块。</p></div>
-      <p className="mkl-note">常规规格为 2mm、5mm。铝合金洞洞板最长边 ≤2400mm、最短边 ≤1200mm；具体尺寸范围以对应产品页面为准。</p>
 <div className="mkl-door-description">      <div className="mkl-callout"><h3>铝框门 / 2mm 门板 · 18mm 门框</h3><p>标准价 {money(ALUMINUM_PLATE_PRICE_PER_SQM[2])} / ㎡；每扇最低 {MIN_BOARD_CHARGE_AREA_SQM}㎡。另加铰链 {money(DOOR_HINGE_UNIT_PRICE)} / 个。</p><p>门高 ≤1500 / ≤2000 / ≤2500 / ≤3000mm，分别配置 2 / 3 / 4 / 5 个铰链。最大单扇 1500 × 3000mm，默认 200mm 居中拉手。</p></div>
       <p className="mkl-note">计价示例：标准价 500 × 2000mm 铝框门，面积 1㎡ + 3 个铰链，共 {money(ALUMINUM_PLATE_PRICE_PER_SQM[2] + 3 * DOOR_HINGE_UNIT_PRICE)} / 扇。</p>
 </div>
