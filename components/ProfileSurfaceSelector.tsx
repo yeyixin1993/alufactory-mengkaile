@@ -1,29 +1,12 @@
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useSyncExternalStore } from 'react';
 import type { Language } from '../types';
-import { availableSurfaceColors, selectProfileSurface, allowedProcessCutEnds, cutEndForFinish, finishForCutEnd, anodizedFinishesFor, getColorProcessCatalog, getSurfaceMaxLength, setColorProcessCatalog, subscribeColorProcessCatalog, SURFACE_PROCESSES, type SurfaceProcess, type SurfaceSelection, type AnodizedFinish } from '../data/profileColorProcesses';
+import { availableSurfaceColors, selectProfileSurface, allowedProcessCutEnds, cutEndForFinish, finishForCutEnd, anodizedFinishesFor, getColorProcessCatalog, getSurfaceMaxLength, subscribeColorProcessCatalog, SURFACE_PROCESSES, type SurfaceProcess, type SurfaceSelection, type AnodizedFinish } from '../data/profileColorProcesses';
 import { getAnodizedFinishPhotoSrc, getProfileColorPhotoSrc } from '../constants';
 
-let loading: Promise<void> | null = null;
-let lastLoaded = 0;
-export function useColorProcessCatalog(enabled = true) {
+// Colors and process rules ship with the application; no API activation required.
+export function useColorProcessCatalog(_enabled = true) {
   const catalog = useSyncExternalStore(subscribeColorProcessCatalog, getColorProcessCatalog, getColorProcessCatalog);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    const refresh = () => {
-      if (!loading && Date.now() - lastLoaded > 10000) {
-        loading = import('../services/apiService').then(({ ApiService }) => ApiService.getProfileColorProcesses()).then(value => {
-          setColorProcessCatalog(value); lastLoaded = Date.now();
-        }).finally(() => { loading = null; });
-      }
-      loading?.then(() => { if (active) setError(''); }).catch(() => { if (active) setError('工艺试验目录暂未启用或加载失败，请在后台启用后重试。'); });
-    };
-    refresh();
-    window.addEventListener('focus', refresh);
-    return () => { active = false; window.removeEventListener('focus', refresh); };
-  }, [enabled]);
-  return { catalog, error };
+  return { catalog, error: '' };
 }
 
 export default function ProfileSurfaceSelector({ language, value, onChange, milled = false, initializeLegacy = true }: {

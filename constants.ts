@@ -1481,10 +1481,10 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: "p3",
     type: ProductType.CABINET_DOOR,
-    name: { en: "Aluminum Frame Door", cn: "铝框门", jp: "アルミフレームドア" },
+    name: { en: "Metal Door", cn: "金属门", jp: "金属ドア" },
     description: {
       en: "Uses the same setup and pricing as 2mm aluminum plate.",
-      cn: "配置与2mm铝板一致，价格与2mm铝板相同。",
+      cn: "可选金属板门或金属洞洞板门，铝板2/5mm、镀锌板1mm，按对应板材计价。",
       jp: "2mmアルミ板と同じ設定・価格です。",
     },
     basePrice: 700,

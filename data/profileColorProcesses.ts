@@ -1,4 +1,4 @@
-import { PROFILE_COLORS } from '../constants';
+import colorSeeds from '../alufactory-backend/app/profile_colors_seed.json';
 import type { Language, ProfileFinish } from '../types';
 
 export type SurfaceProcess = 'anodized' | 'water_based' | 'textured';
@@ -15,7 +15,7 @@ export const SURFACE_PROCESSES: SurfaceProcessDefinition[] = [
   { id: 'water_based', name: { cn: '喷砂高定水性漆', en: 'Sandblasted custom water-based paint', jp: 'サンドブラスト・水性塗装' }, description: { cn: '喷砂高定水性漆', en: 'Sandblasted custom water-based paint', jp: 'サンドブラスト・水性塗装' }, allowedCutEnds: ['colored'], defaultCutEnd: 'colored' },
   { id: 'textured', name: { cn: '喷涂砂纹', en: 'Textured powder coating', jp: '砂目粉体塗装' }, description: { cn: '喷涂砂纹', en: 'Textured powder coating', jp: '砂目粉体塗装' }, allowedCutEnds: ['natural'], defaultCutEnd: 'natural' },
 ];
-let catalog: ColorProcessCatalog = { enabled: false, processes: SURFACE_PROCESSES, colors: [], legacyColors: PROFILE_COLORS.map(c => ({ ...c, active: true, allowedProcesses: [], mappingStatus: 'pending' })), retiredColors: [] };
+let catalog: ColorProcessCatalog = { enabled: true, processes: SURFACE_PROCESSES, colors: colorSeeds.map(color => ({ ...color, active: true })) as SurfaceColor[], legacyColors: [], retiredColors: [] };
 const listeners = new Set<() => void>();
 export const getColorProcessCatalog = () => catalog;
 export const subscribeColorProcessCatalog = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };

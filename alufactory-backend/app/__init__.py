@@ -32,7 +32,7 @@ def create_app(config_name='development', instance_path=None):
     
     # Load configuration
     app.config.from_object(config[config_name])
-    app.config['PROFILE_COLOR_PROCESSES_ENABLED'] = os.getenv('ENABLE_PROFILE_COLOR_PROCESSES', '0') == '1'
+    app.config['PROFILE_COLOR_PROCESSES_ENABLED'] = True
     
     # Initialize extensions
     db.init_app(app)
@@ -73,14 +73,8 @@ def create_app(config_name='development', instance_path=None):
     app.register_blueprint(accessory_bp)
     app.register_blueprint(payment_bp)
     app.register_blueprint(ai_bp)
-    if app.config['PROFILE_COLOR_PROCESSES_ENABLED']:
-        from app.profile_colors import profile_colors_bp, seed_profile_colors, ensure_profile_colors_schema
-        app.register_blueprint(profile_colors_bp)
-    else:
-        @app.get('/api/profiles/colors')
-        @app.get('/api/profiles/color-processes')
-        def profile_colors_disabled():
-            return {'error': 'Color/process experiment is disabled'}, 404
+    from app.profile_colors import profile_colors_bp
+    app.register_blueprint(profile_colors_bp)
     # AI reconstruction stays off unless a future deployment explicitly opts
     # in after its provider and API keys are ready.
     if os.getenv('ENABLE_MAYCAD_AI_IMPORT', '0') == '1':
@@ -89,9 +83,6 @@ def create_app(config_name='development', instance_path=None):
     # Create database tables and run auto-migrations
     with app.app_context():
         db.create_all()
-        if app.config['PROFILE_COLOR_PROCESSES_ENABLED']:
-            ensure_profile_colors_schema()
-            seed_profile_colors()
         ensure_invoice_schema()
         seed_faq_rules()
         init_product_order_db(app.instance_path)

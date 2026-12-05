@@ -1025,7 +1025,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                         <div>{cfg.dimensionBasis === 'outer' ? (language === 'cn' ? '外宽（外径）' : 'Outer width') : (language === 'cn' ? '内宽（内径）' : 'Inner width')}: <strong>{cfg.width ?? cfg.innerWidth ?? '-'}mm</strong></div>
                         <div>{cfg.dimensionBasis === 'outer' ? (language === 'cn' ? '外高（外径）' : 'Outer height') : (language === 'cn' ? '内高（内径）' : 'Inner height')}: <strong>{cfg.height ?? cfg.innerHeight ?? '-'}mm</strong></div>
                       </> : <>
-                      <div><span className="text-slate-400">{language === 'cn' ? '厚度' : language === 'jp' ? '厚さ' : 'Thickness'}:</span> <span className="font-black">{cfg.boardMaterial === 'iron' ? '铁 / Iron · ' : ''}{cfg.thickness ?? '-'}mm</span></div>
+                      <div><span className="text-slate-400">{language === 'cn' ? '厚度' : language === 'jp' ? '厚さ' : 'Thickness'}:</span> <span className="font-black">{cfg.doorPanelType === 'pegboard' ? '金属洞洞板门 · ' : cfg.doorPanelType === 'plate' ? '金属板门 · ' : ''}{cfg.boardMaterial === 'iron' ? '镀锌板 / Galvanized steel · ' : ''}{cfg.thickness ?? '-'}mm</span></div>
                       <div><span className="text-slate-400">{language === 'cn' ? '宽' : language === 'jp' ? '幅' : 'Width'}:</span> <span className="font-black">{cfg.width ?? '-'}mm</span></div>
                       <div><span className="text-slate-400">{language === 'cn' ? '高' : language === 'jp' ? '高さ' : 'Height'}:</span> <span className="font-black">{cfg.height ?? '-'}mm</span></div>
                       </>}

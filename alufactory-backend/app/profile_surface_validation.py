@@ -42,6 +42,8 @@ def product_surface_kind(product_id, config, product_type=None):
         kind = {'wood': 'wood_frame', 'aluminum': 'aluminum_frame', 'alu_wood': 'veneered_frame'}.get(config.get('frameType'))
         if not kind:
             raise ValueError('请选择木框、铝框或铝木框。')
+    if kind == 'cabinet_door':
+        kind = 'pegboard' if config.get('doorPanelType') == 'pegboard' else 'aluminum_plate'
     return kind
 
 
@@ -120,8 +122,7 @@ def validate_surface_config(config, depth=0, *, product_id='p2', product_type=No
         if not current_app.config.get('PROFILE_COLOR_PROCESSES_ENABLED'):
             raise ValueError('颜色工艺实验尚未启用，暂不能提交带新工艺的制造配置。')
         kind = product_surface_kind(product_id, config, product_type)
-        from app.models.user import db
-        from app.profile_colors import ProfileColor, PROCESSES
+        from app.profile_colors import registry_payload, PROCESSES
         process_id = config.get('surfaceProcess')
         process = next((p for p in PROCESSES if p['id'] == process_id), None)
         if not process or process_id not in PROCESS_KINDS.get(kind, ()):
@@ -131,10 +132,11 @@ def validate_surface_config(config, depth=0, *, product_id='p2', product_type=No
             raise ValueError('原木本色不增加涂装工艺，请清除表面工艺选择。')
         if kind == 'accessory' and config.get('colorMode') != 'colored':
             raise ValueError('原色配件不增加涂装工艺。')
-        color = db.session.get(ProfileColor, color_id) if isinstance(color_id, str) else None
-        if not color or not color.active or color.mapping_status != 'confirmed' or process_id not in color.allowed_processes:
-            raise ValueError('该颜色与工艺的对应关系尚未确认或已停用，请重新选择。')
-        rules = color.to_dict()
+        rules = next((c for c in registry_payload()['colors'] if c['id'] == color_id), None)
+        if not rules or process_id not in rules['allowedProcesses']:
+            raise ValueError('该颜色不支持所选工艺，请重新选择。')
+        if config.get('boardMaterial') == 'iron' and process_id != 'water_based':
+            raise ValueError('铁板仅支持水性漆。')
         limit = rules['maxLengthMmByProcess'].get(process_id)
         anodized_finish = config.get('anodizedFinish')
         if anodized_finish is not None:
@@ -163,7 +165,7 @@ def validate_surface_config(config, depth=0, *, product_id='p2', product_type=No
             if not _number(length) or length <= 20:
                 raise ValueError('型材长度须大于 20 毫米。')
             if not limit or length > limit:
-                raise ValueError(f"{color.name['cn']} · {process['name']['cn']}最长为 {limit or process['maxLengthMm']} 毫米。")
+                raise ValueError(f"{rules['name']['cn']} · {process['name']['cn']}最长为 {limit or process['maxLengthMm']} 毫米。")
         elif kind == 'accessory':
             _validate_accessory_lines(config, limit)
         else:
@@ -175,7 +177,7 @@ def validate_surface_config(config, depth=0, *, product_id='p2', product_type=No
             if kind == 'marine_board' and (max(width, height) > 2440 or min(width, height) > 1220):
                 raise ValueError('海洋板长边不能超过2440mm，短边不能超过1220mm。')
             if (kind == 'aluminum_frame' or (kind in ('aluminum_plate', 'pegboard') and process_id == 'anodized')) and (not limit or width > limit or height > limit):
-                raise ValueError(f"{color.name['cn']} · {process['name']['cn']}宽度和高度均不能超过{limit or 0}mm。")
+                raise ValueError(f"{rules['name']['cn']} · {process['name']['cn']}宽度和高度均不能超过{limit or 0}mm。")
     for item in config.get('productionItems', []) if isinstance(config.get('productionItems'), list) else []:
         if isinstance(item, dict):
             validate_surface_item(item, depth + 1)

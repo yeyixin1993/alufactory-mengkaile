@@ -271,3 +271,6 @@
 }
 
 @media print{.mkl-catalog .mkl-iron-gallery img{height:100mm}#catalog-iron-gallery .mkl-page-body{gap:3mm}.mkl-iron-gallery figcaption{padding:3mm}}
+
+/* Catalog actions follow the last page instead of floating over content. */
+.mkl-catalog .mkl-toolbar{position:static;inset:auto;margin:0 auto;max-width:1123px}

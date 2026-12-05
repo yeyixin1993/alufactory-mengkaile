@@ -447,6 +447,7 @@ export const getFactoryPanelManufacturingGroupKey = (item: CartItem) => {
     thickness: Number(config.thickness || 0),
     colorId: String(config.colorId || ''),
     ...surfaceSnapshotFields(config),
+    doorPanelType: String(config.doorPanelType || ''),
     boardMaterial: String(config.boardMaterial || 'aluminum'),
     pegHolePattern: String(config.pegHolePattern || ''),
     marineSpecId: String(config.marineSpecId || ''),

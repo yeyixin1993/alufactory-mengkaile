@@ -55,7 +55,7 @@ const UI_TEXT: Record<Language, {
     openingSide: '开门方向',
     leftOpen: '左开',
     rightOpen: '右开',
-    doorNote: '注：门板厚度2mm；门框厚度18mm；拉手默认200mm并居中。',
+    doorNote: '注：门板厚度按所选规格；门框厚度18mm；拉手默认200mm并居中。',
     previewTitle: '预览图',
     handle: '拉手',
     hinge: '铰链',
@@ -76,7 +76,7 @@ const UI_TEXT: Record<Language, {
     openingSide: 'Opening Side',
     leftOpen: 'Left Open',
     rightOpen: 'Right Open',
-    doorNote: 'Note: panel 2mm, frame 18mm, default centered handle length 200mm.',
+    doorNote: 'Note: panel thickness as selected, frame 18mm, default centered handle length 200mm.',
     previewTitle: 'Preview',
     handle: 'Handle',
     hinge: 'Hinge',
@@ -97,7 +97,7 @@ const UI_TEXT: Record<Language, {
     openingSide: '開閉方向',
     leftOpen: '左開き',
     rightOpen: '右開き',
-    doorNote: '注: パネル2mm、フレーム18mm、取っ手は200mmで中央。',
+    doorNote: '注: パネルは選択厚さ、フレーム18mm、取っ手は200mmで中央。',
     previewTitle: 'プレビュー',
     handle: '取っ手',
     hinge: 'ヒンジ',
@@ -140,11 +140,14 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   const isPegboard = product.id === 'p1';
   const isDoor = product.id === 'p3';
   const isAluminumPlate = product.id === 'p5';
+  const [doorPanelType, setDoorPanelType] = useState<'plate' | 'pegboard'>(initialItem?.config?.doorPanelType === 'pegboard' ? 'pegboard' : 'plate');
+  const isPegPanel = isPegboard || (isDoor && doorPanelType === 'pegboard');
+  const isMetalBoard = isPegboard || isAluminumPlate;
   const isMarineBoard = product.id === 'p6';
   const [boardMaterial, setBoardMaterial] = useState<'aluminum' | 'iron'>(initialItem?.config?.boardMaterial === 'iron' ? 'iron' : 'aluminum');
-  const isIron = (isPegboard || isAluminumPlate) && boardMaterial === 'iron';
-  const minimumArea = isIron && isPegboard ? 0.3 : MIN_BOARD_CHARGE_AREA_SQM;
-  const surfaceKind: ProductSurfaceKind = isIron ? 'iron_board' : isMarineBoard ? 'marine_board' : isPegboard ? 'pegboard' : 'aluminum_plate';
+  const isIron = (isPegboard || isAluminumPlate || isDoor) && boardMaterial === 'iron';
+  const minimumArea = isIron && isPegPanel ? 0.3 : MIN_BOARD_CHARGE_AREA_SQM;
+  const surfaceKind: ProductSurfaceKind = isIron ? 'iron_board' : isMarineBoard ? 'marine_board' : isPegPanel ? 'pegboard' : 'aluminum_plate';
   const { catalog: surfaceCatalog } = useColorProcessCatalog(!isDoor);
   const MARINE_SPECS = {
     marine_bbb_uv_film: {
@@ -167,23 +170,17 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   type MarineSpecId = keyof typeof MARINE_SPECS;
 
   const getPriceMap = (): Record<number, number> => {
-    if (isIron) return { 1: isPegboard ? 300 : 250 };
-    if (isPegboard) return isVipPlus ? VIP_PLUS_PEGBOARD_PRICE_PER_SQM : PEGBOARD_PRICE_PER_SQM;
-    if (isAluminumPlate) return isVipPlus ? VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM : ALUMINUM_PLATE_PRICE_PER_SQM;
+    if (isIron) return { 1: isPegPanel ? 300 : 250 };
+    if (isPegPanel) return isVipPlus ? VIP_PLUS_PEGBOARD_PRICE_PER_SQM : PEGBOARD_PRICE_PER_SQM;
+    if (isAluminumPlate || isDoor) return isVipPlus ? VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM : ALUMINUM_PLATE_PRICE_PER_SQM;
     if (isMarineBoard) return MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film;
-    if (isDoor) {
-      const doorRate = isVipPlus
-        ? (VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM[2] || 420)
-        : (ALUMINUM_PLATE_PRICE_PER_SQM[2] || 700);
-      return { 2: doorRate };
-    }
     return ALUMINUM_PLATE_PRICE_PER_SQM;
   };
 
   const priceMap = getPriceMap();
   const allThicknessOptions = isMarineBoard ? [6, 9, 12, 15, 18] : [1, 2, 3, 4, 5];
   const allowedThicknessSet = new Set<number>(
-    isPegboard || isAluminumPlate
+    isPegboard || isAluminumPlate || isDoor
       ? (isIron ? [1] : ENABLED_METAL_BOARD_THICKNESSES)
       : isMarineBoard
         ? [12, 18]
@@ -191,7 +188,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
           ? [2]
           : allThicknessOptions
   );
-  const defaultThickness = isDoor ? 2 : (allThicknessOptions.find((x) => allowedThicknessSet.has(x)) || 2);
+  const defaultThickness = (allThicknessOptions.find((x) => allowedThicknessSet.has(x)) || 2);
 
   const initialCfg = (initialItem?.config || {}) as any;
   const [thickness, setThickness] = useState<number>(allowedThicknessSet.has(initialCfg.thickness) ? initialCfg.thickness : defaultThickness);
@@ -204,7 +201,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
     : initialCfg.colorId;
   const [surface, setSurface] = useState<ProductSurfaceSelection>(() => ({
     colorId: (fullSheet ? 'wood_natural' : normalizedInitialColorId) || (isMarineBoard ? 'wood_natural' : 'natural'),
-    ...(!fullSheet && !isDoor ? {
+    ...(!fullSheet ? {
       surfaceProcess: initialCfg.surfaceProcess, surfaceProcessName: initialCfg.surfaceProcessName,
       colorNames: initialCfg.colorNames, colorHex: initialCfg.colorHex, colorImageUrl: initialCfg.colorImageUrl,
       anodizedFinish: initialCfg.anodizedFinish,
@@ -212,7 +209,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   }));
   const colorId = surface.colorId;
   const setColorId = (value: string) => setSurface({ colorId: value });
-  const useSurfaceSelector = !isDoor && (isIron || surfaceCatalog.enabled || !!surface.surfaceProcess);
+  const useSurfaceSelector = (isIron || surfaceCatalog.enabled || !!surface.surfaceProcess);
   const [swatchImgError, setSwatchImgError] = useState(false);
 
   const marineColorOptions = useMemo(() => MARINE_BOARD_COLORS.map((color) => (
@@ -243,21 +240,21 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
 
   const maxHeight = isDoor
     ? MAX_DOOR_HEIGHT_MM
-    : isPegboard
+    : isMetalBoard
       ? 2400
       : isMarineBoard
         ? MARINE_BOARD_MAX_WIDTH_MM
         : MAX_BOARD_HEIGHT_MM;
-  const minWidth = (isPegboard || isDoor) ? 101 : 1;
-  const minHeight = isDoor ? 230 : ((isPegboard || isDoor) ? 101 : 1);
+  const minWidth = (isMetalBoard || isDoor) ? 101 : 1;
+  const minHeight = isDoor ? 230 : ((isMetalBoard || isDoor) ? 101 : 1);
   const maxWidth = isDoor ? MAX_DOOR_WIDTH_MM : (isMarineBoard ? MARINE_BOARD_MAX_WIDTH_MM : MAX_BOARD_WIDTH_MM);
 
-  const effectiveThickness = isDoor ? 2 : thickness;
+  const effectiveThickness = thickness;
   const rawWidth = Number(width) || 0;
   const rawHeight = Number(height) || 0;
   const widthOutOfRange = rawWidth < minWidth || rawWidth > maxWidth;
   const heightOutOfRange = rawHeight < minHeight || rawHeight > maxHeight;
-  const pegboardShapeInvalid = isPegboard && rawWidth > 0 && rawHeight > 0 && !(Math.min(rawWidth, rawHeight) <= 1200 && Math.max(rawWidth, rawHeight) <= 2400);
+  const pegboardShapeInvalid = isMetalBoard && rawWidth > 0 && rawHeight > 0 && !(Math.min(rawWidth, rawHeight) <= 1200 && Math.max(rawWidth, rawHeight) <= 2400);
   const marineShapeInvalid = isMarineBoard && Math.min(rawWidth, rawHeight) > MARINE_BOARD_MAX_HEIGHT_MM;
   const hasRangeError = marineShapeInvalid || widthOutOfRange || heightOutOfRange || pegboardShapeInvalid;
   const surfaceError = useSurfaceSelector
@@ -271,8 +268,8 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
     const h = isMarineBoard ? Math.round(rawH) : rawH;
     const qty = Math.max(1, Number(quantity) || 1);
     const areaSqm = (w * h) / 1_000_000;
-    const basisArea = isMarineBoard || isDoor ? areaSqm : areaSqm * qty;
-    const chargedArea = basisArea > 0 ? Math.max(minimumArea, basisArea) / (isMarineBoard || isDoor ? 1 : qty) : 0;
+    const basisArea = isMarineBoard ? areaSqm : areaSqm * qty;
+    const chargedArea = basisArea > 0 ? Math.max(minimumArea, basisArea) / (isMarineBoard ? 1 : qty) : 0;
     const marineBaseRate = isMarineBoard
       ? (MARINE_BOARD_SPEC_PRICE_PER_SQM[marineSpecId]?.[effectiveThickness] || 0)
       : 0;
@@ -308,18 +305,18 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
 
   const buildItem = (): CartItem => {
     const config = {
-      boardMaterial: isPegboard || isAluminumPlate ? boardMaterial : undefined,
-      materialName: isIron ? '铁' : '铝',
+      boardMaterial: isPegboard || isAluminumPlate || isDoor ? boardMaterial : undefined,
+      materialName: isIron ? '镀锌板' : '铝板',
       thickness: effectiveThickness,
       colorId,
       colorName: selectedColorName,
-      ...(!isDoor ? {
+      ...({
         surfaceProcess: surface.surfaceProcess, surfaceProcessName: surface.surfaceProcessName,
         colorNames: surface.colorNames, colorHex: surface.colorHex, colorImageUrl: surface.colorImageUrl,
         anodizedFinish: surface.anodizedFinish,
-      } : {}),
-      pegHolePattern: isPegboard ? 'ikea' : undefined,
-      pegHolePatternName: isPegboard
+      }),
+      pegHolePattern: isPegPanel ? 'ikea' : undefined,
+      pegHolePatternName: isPegPanel
         ? (language === 'cn' ? '宜家孔（竖向长圆孔）' : language === 'jp' ? 'IKEA穴（縦長穴）' : 'IKEA holes (vertical slots)')
         : undefined,
       boardPurchaseMode: isMarineBoard ? (fullSheet ? 'full_sheet' : 'custom') : undefined,
@@ -335,7 +332,8 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
       ...(isDoor
         ? {
             openingSide,
-            panelThickness: 2,
+            doorPanelType,
+            panelThickness: effectiveThickness,
             frameThickness: 18,
             handleLength: 200,
             handlePosition: openingSide === 'left' ? 'right_center' : 'left_center',
@@ -377,7 +375,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
     }
 
     if (hasRangeError) {
-      if (isPegboard) {
+      if (isMetalBoard) {
         alert(`${ui.pegboardRangeText}，${ui.pegboardLimit}`);
       } else {
         alert(`${ui.rangeError}（${ui.widthShort}: ${minWidth}-${maxWidth}mm, ${ui.heightShort}: ${minHeight}-${maxHeight}mm）`);
@@ -411,21 +409,21 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
           </select>
         </div>
       )}
-      {(isPegboard || isAluminumPlate) && <label className="block font-bold">{language === 'cn' ? '材质' : 'Material'}
+      {(isPegboard || isAluminumPlate || isDoor) && <label className="block font-bold">{language === 'cn' ? '材质' : 'Material'}
         <select value={boardMaterial} onChange={e => { const material = e.target.value as 'aluminum' | 'iron'; setBoardMaterial(material); setThickness(material === 'iron' ? 1 : 2); setSurface({ colorId: '', surfaceProcess: undefined }); }} className="ml-4 border rounded-xl p-3">
-          <option value="aluminum">{language === 'cn' ? '铝' : 'Aluminum'}</option><option value="iron">{language === 'cn' ? '铁' : 'Iron'}</option>
+          <option value="aluminum">{language === 'cn' ? '铝板' : 'Aluminum plate'}</option><option value="iron">{language === 'cn' ? '镀锌板' : 'Galvanized steel'}</option>
         </select>
       </label>}
+      {isDoor && <label className="block font-bold">{language === 'cn' ? '门板类型' : 'Door panel'}<select aria-label="门板类型" className="ml-4 border rounded-xl p-3" value={doorPanelType} onChange={e => setDoorPanelType(e.target.value as 'plate' | 'pegboard')}><option value="plate">{language === 'cn' ? '金属板门' : 'Solid metal door'}</option><option value="pegboard">{language === 'cn' ? '金属洞洞板门' : 'Metal pegboard door'}</option></select></label>}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         <div>
           <label className="block text-xs font-black text-slate-400 uppercase mb-2">{t.qq_thickness || '厚度'}</label>
           <select
             value={effectiveThickness}
             onChange={(e) => setThickness(Number(e.target.value))}
-            disabled={isDoor}
             className="w-full border border-slate-200 rounded-xl px-4 py-3 outline-none bg-slate-50 font-black text-slate-700 disabled:opacity-60"
           >
-            {allThicknessOptions.map((x) => (
+            {(isIron ? [1] : isDoor ? [2, 5] : allThicknessOptions).map((x) => (
               <option key={x} value={x} disabled={!allowedThicknessSet.has(x)}>
                 {x}mm{allowedThicknessSet.has(x) ? '' : ` (${ui.unavailable})`}
               </option>
@@ -534,7 +532,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
       {isMarineBoard && <p className="text-xs font-bold text-slate-500">{language === 'cn' ? '海洋板最大尺寸：2440 × 1220 mm，可横竖放置。整张板为原色 BBB，按张计价。' : language === 'jp' ? '最大2440 × 1220 mm、縦横入替可能。原板は原色BBB、枚単価。' : 'Maximum 2440 × 1220 mm in either orientation. Full sheets are natural BBB, priced per sheet.'}</p>}
       {hasRangeError && (
         <div className="text-xs font-bold text-red-600">
-          {isPegboard
+          {isMetalBoard
             ? `${ui.pegboardRangeText}，${ui.pegboardLimit}`
             : `${ui.rangeError}（${ui.widthShort}: ${minWidth}-${maxWidth}mm, ${ui.heightShort}: ${minHeight}-${maxHeight}mm）`}
         </div>
@@ -589,7 +587,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
                 <>
                   <rect x={rx} y={ry} width={rw} height={rh} fill="#ffffff" stroke="#334155" strokeWidth="2" rx="4" />
 
-                  {isPegboard && (
+                  {isPegPanel && (
                     <>
                       {Array.from({ length: pegCols }).map((_, c) =>
                         Array.from({ length: pegRows }).map((__, r) => {
@@ -711,7 +709,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
         )}
         {isDoor && <div className="text-xs font-bold text-slate-600">{ui.doorNote}</div>}
         {isDoor && <div className="text-xs font-bold text-slate-600">{ui.doorSizeLimit}</div>}
-        {isPegboard && (
+        {isPegPanel && (
           <div className="text-xs font-bold text-slate-600">
             {language === 'cn' ? '默认孔型：宜家孔（竖向长圆孔）。' : language === 'jp' ? '標準穴：IKEA穴（縦長穴）。' : 'Default hole pattern: IKEA vertical slots.'}
           </div>

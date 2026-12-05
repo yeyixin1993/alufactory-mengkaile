@@ -235,7 +235,7 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
       <Heading index="00" title="从铝材，到家居成品。" text="铝合金全制程制造与家居应用" />
       <div className="mkl-company-intro"><p>拥有20多年经验，生产基地位于山东临沂，拥有 30,000 多平方米生产车间。公司以艺术品装裱用实木线条、铝合金线条为基础，延伸至极简铝合金家居的成品与半成品制造。</p><p>从熔铸、挤压到表面处理与精密加工，将材料、色彩和成品制造衔接在一起，为不同的设计需求提供铝应用方案。</p></div>
       <div className="mkl-company-grid"><img src="/images/catalog-editorial/factory.jpg" alt="公司画册中的数控加工设备" /><div><h3>材料与成形</h3><p>熔铸、挤压，形成不同用途的铝合金线条与型材。</p><h3>表面与色彩</h3><p>阳极氧化、电泳、喷涂、木纹转印、水性烤漆，以及喷砂、拉丝与抛光。</p><h3>加工与成品</h3><p>CNC 加工、钻孔、铣槽与攻牙，连接家居成品及半成品制造。</p></div></div>
-      <div className="mkl-contents"><h3>画册导览</h3><div><span>工艺与色彩</span><b>03 / 05</b></div><div><span>铝型材规格与价格</span><b>04</b></div><div><span>板材与铝框门</span><b>06—07</b></div><div><span>连接配件与阶梯价格</span><b>08</b></div><div><span>家居应用与选购联系</span><b>09—18</b></div></div>
+      <div className="mkl-contents"><h3>画册导览</h3><div><span>工艺与色彩</span><b>03 / 05</b></div><div><span>铝型材规格与价格</span><b>04</b></div><div><span>板材与金属门</span><b>06—07</b></div><div><span>连接配件与阶梯价格</span><b>08</b></div><div><span>家居应用与选购联系</span><b>09—18</b></div></div>
     </Page>
     <Page number={3} title="工艺与色彩" id="catalog-colors">
       <Heading index="01" title="金属的线条，生活的色彩。" text="从画册中的阳极氧化与水性喷漆工艺，到可以按尺寸选购的型材和板材，让材质与空间一起表达。" />
@@ -255,13 +255,13 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
         ['端面攻丝', 'End tapping', '端面タップ', PROFILE_MACHINING_RATES.end_tapping],
       ].map(([cn, en, jp, rate]) => <tr key={cn}><th>{language === 'cn' ? cn : language === 'en' ? en : jp}</th><td>{money(Number(rate))} / {language === 'cn' ? '孔' : language === 'en' ? 'hole' : '穴'}</td></tr>)}</tbody></table>
     </Page>
-    <Page number={6} title="金属洞洞板、金属板与铝框门" id="catalog-boards">
+    <Page number={6} title="金属洞洞板、金属板与金属门" id="catalog-boards">
       <Heading index="03" title="一面墙，也可以有自己的秩序。" text="金属洞洞板用于收纳与展示；金属板适合桌面、层板及定制构件。铝、铁两种材质，按尺寸与厚度计价。" />
       <div className="mkl-color-plate-showcase">
         <figure><img src="/images/catalog-editorial/color-plates-gloss.jpg" alt="彩色铝板 · 阳极氧化亮光" /><figcaption>彩色铝板 · 阳极氧化亮光</figcaption></figure>
         <figure><img src="/images/catalog-editorial/color-plates-matte.jpg" alt="彩色铝板 · 阳极氧化哑光" /><figcaption>彩色铝板 · 阳极氧化哑光</figcaption></figure>
       </div>
-      <div className="mkl-two-products"><figure><img src={productImage('p1')} alt="铝合金洞洞板" /><figcaption>金属洞洞板 · 铝 / 铁</figcaption></figure><figure><img src={productImage('p5')} alt="铝板" /><figcaption>金属板 · 铝 / 铁</figcaption></figure><figure><img src={productImage('p3')} alt="铝框门" /><figcaption>铝框门</figcaption></figure></div>
+      <div className="mkl-two-products"><figure><img src={productImage('p1')} alt="铝合金洞洞板" /><figcaption>金属洞洞板 · 铝 / 铁</figcaption></figure><figure><img src={productImage('p5')} alt="铝板" /><figcaption>金属板 · 铝 / 铁</figcaption></figure><figure><img src={productImage('p3')} alt="金属门" /><figcaption>金属门</figcaption></figure></div>
       <table className="mkl-table mkl-metal-board-prices"><caption>金属板材价格 · 人民币元 / ㎡</caption><thead><tr><th>材质 / 厚度</th><th>金属洞洞板</th><th>金属板</th></tr></thead><tbody>
         <tr><th>铁 · 1mm</th><td>{money(300)}<small>最低 0.3㎡</small></td><td>{money(250)}<small>最低 0.2㎡</small></td></tr>
         {[2, 5].map(t => <tr key={t}><th>铝 · {t}mm</th><td>{money(PEGBOARD_PRICE_PER_SQM[t])}<small>最低 0.2㎡</small></td><td>{money(ALUMINUM_PLATE_PRICE_PER_SQM[t])}<small>最低 0.2㎡</small></td></tr>)}
@@ -269,8 +269,8 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
       <div className="mkl-callout"><h3>材质、颜色与计费</h3><p>铁材质 Standard、VIP、VIP+ 同价；上表铝材为标准零售价。铝、铁共用喷漆颜色，铝另可选氧化，铁不支持氧化。</p><p>同品类、同材质、同厚度、同颜色累计面积计费：铁洞洞板最低0.3㎡，铁板与铝板材最低0.2㎡；购物车合并计算。</p><p>铁洞洞板最低 {money(90)}，铁板最低 {money(50)}。尺寸单位为 mm。</p></div>
       <p className="mkl-note">铁：1mm；铝：2mm、5mm。洞洞板最长边 ≤2400mm、最短边 ≤1200mm；具体尺寸范围以对应产品页面为准。</p>
 
-<div className="mkl-door-description">      <div className="mkl-callout"><h3>铝框门 / 2mm 门板 · 18mm 门框</h3><p>标准价 {money(ALUMINUM_PLATE_PRICE_PER_SQM[2])} / ㎡；每扇最低 {MIN_BOARD_CHARGE_AREA_SQM}㎡。另加铰链 {money(DOOR_HINGE_UNIT_PRICE)} / 个。</p><p>门高 ≤1500 / ≤2000 / ≤2500 / ≤3000mm，分别配置 2 / 3 / 4 / 5 个铰链。最大单扇 1500 × 3000mm，默认 200mm 居中拉手。</p></div>
-      <p className="mkl-note">计价示例：标准价 500 × 2000mm 铝框门，面积 1㎡ + 3 个铰链，共 {money(ALUMINUM_PLATE_PRICE_PER_SQM[2] + 3 * DOOR_HINGE_UNIT_PRICE)} / 扇。</p>
+<div className="mkl-door-description">      <div className="mkl-callout"><h3>金属门 / 平板门 · 洞洞板门</h3><p>铝板2/5mm、镀锌板1mm，复用上表对应板材价格与最低面积；同类门板累计计费。另加铰链 {money(DOOR_HINGE_UNIT_PRICE)} / 个。</p><p>门高 ≤1500 / ≤2000 / ≤2500 / ≤3000mm，分别配置 2 / 3 / 4 / 5 个铰链。最大单扇 1500 × 3000mm，默认 200mm 居中拉手。</p></div>
+      <p className="mkl-note">计价示例：标准价 500 × 2000mm 金属门，面积 1㎡ + 3 个铰链，共 {money(ALUMINUM_PLATE_PRICE_PER_SQM[2] + 3 * DOOR_HINGE_UNIT_PRICE)} / 扇。</p>
 </div>
     </Page>
     <Page number="6A" title="金属洞洞板与金属板 · 实景" id="catalog-iron-gallery">
@@ -366,7 +366,7 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
       <div className="mkl-vip-account"><span>本页专属于 VIP+ 用户</span><h3>账号手机号：{user.phone || '—'}</h3><p>此为该账号的专属权益页，随画册浏览、下载及打印一同附在最后。</p></div>
 
       <table className="mkl-table mkl-compact"><caption>VIP+ 专享规格与价格 · 人民币元 / ㎡</caption><thead><tr><th>厚度</th>{[1, 2, 3, 4, 5].map(t => <th key={t}>{t}mm</th>)}</tr></thead><tbody><tr><th>铝合金洞洞板</th>{[1, 2, 3, 4, 5].map(t => <td key={t}>{money(VIP_PLUS_PEGBOARD_PRICE_PER_SQM[t])}</td>)}</tr><tr><th>铝板</th>{[1, 2, 3, 4, 5].map(t => <td key={t}>{money(VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM[t])}</td>)}</tr></tbody></table>
-      <div className="mkl-callout"><h3>铝框门专属价格</h3><p>2mm 门板 · 18mm 门框：{money(VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM[2])} / ㎡，每扇最低计费 {MIN_BOARD_CHARGE_AREA_SQM}㎡，另加铰链 {money(DOOR_HINGE_UNIT_PRICE)} / 个。</p></div>
+      <div className="mkl-callout"><h3>金属门专属价格</h3><p>铝门板按对应平板／洞洞板的VIP+价格；镀锌板所有会员同价，最低面积按对应板材规则，另加铰链 {money(DOOR_HINGE_UNIT_PRICE)} / 个。</p></div>
       <div className="mkl-vip-right">
         <VipAccessoryTable />
         <MemberProfileSummary language={language} membership="vip_plus" />
@@ -384,8 +384,9 @@ export default function PrintableCatalog({ user, language = 'cn' }: { user?: Use
   const [downloadError, setDownloadError] = useState('');
   const [printing, setPrinting] = useState(false);
   return localizeCatalog(<main className="mkl-catalog" lang={catalogLocale[language]}>
+    <CatalogPages user={user} language={language} profilePricing={profilePricing} surfaceColors={surfaceCatalog.enabled ? surfaceCatalog.colors : surfaceColorSeeds as unknown as SurfaceColor[]} />
     <div className="mkl-toolbar"><div><a href="https://mengkaile.top">萌开了家居</a><span>产品与价格画册 · {CATALOG_EDITION}</span></div><button type="button" data-catalog-print disabled={printing} onClick={async () => { setPrinting(true); try { await printCatalog(); } finally { setPrinting(false); } }}>{printing ? '正在准备图片…' : '打印 / 保存 PDF'}</button></div>
     <div className="mkl-print-help">打印时选择 A4 横向、缩放 100%，关闭浏览器页眉页脚。目标打印机选择「另存为 PDF」。<button type="button" data-catalog-download disabled={downloading} onClick={async () => { setDownloading(true); setDownloadError(''); try { await downloadCatalogHtml(catalogCss, language); } catch { setDownloadError('下载失败，请检查网络后重试。'); } finally { setDownloading(false); } }}>{downloading ? '正在准备下载…' : '下载离线 HTML'}</button>{downloadError && <span role="alert">{downloadError}</span>}</div>
-    <CatalogPages user={user} language={language} profilePricing={profilePricing} surfaceColors={surfaceCatalog.enabled ? surfaceCatalog.colors : surfaceColorSeeds as unknown as SurfaceColor[]} />
+
   </main>, language);
 }
