@@ -28,6 +28,7 @@ dist-ssr
 *.sln
 *.sw?
 *.pdf
+!docs/references/zhizhen-profile-sections.pdf
 *.db
 .env
 *.pyc

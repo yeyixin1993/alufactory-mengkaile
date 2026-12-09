@@ -10,6 +10,7 @@ import { scaleAccessoryKitConfig } from './utils/accessoryKit';
 import { DraftNumberInput, NumericActionButton } from './components/DraftNumberInput';
 import { frameTypeName } from './utils/framePricing';
 import FrameQuoteEditor from './components/FrameQuoteEditor';
+import FrameSimulationDetails from './components/FrameSimulationDetails';
 
 import React, { useState, useEffect, useRef } from 'react';
 import AIChatBar from './components/AIChatBar';
@@ -1477,6 +1478,7 @@ const Cart: React.FC<{
                           : (language === 'cn' ? '历史条目，时间未记录' : language === 'jp' ? '過去の項目・日時未記録' : 'Legacy item, time not recorded')}
                       </div>
                       {item.product.type !== ProductType.PROFILE && (item.config as any)?.surfaceProcess && <p className="text-sm text-indigo-700">{profileSnapshotColorLabel(item.config as any, language)} · {productSnapshotProcessLabel(item.config as any, language, (item.config as any)?.frameType === 'aluminum')}</p>}
+                      {item.product.type === ProductType.FRAME && <FrameSimulationDetails config={item.config} language={language}/>}
                       {designSource && (
                         <div className="mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-[10px] font-black text-emerald-700">
                           <span>{language === 'cn' ? '来源' : language === 'jp' ? '出所' : 'Source'}:</span>
@@ -2318,7 +2320,7 @@ const ProductDetail: React.FC<{
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-12">
-        <div className="lg:col-span-1">
+        {product.type !== ProductType.FRAME && <div className="lg:col-span-1">
            <div className="bg-white p-8 rounded-[3rem] shadow-2xl border border-slate-100 overflow-hidden sticky top-24">
              <img src={product.imageUrl || undefined} alt={product.name[language]} className="w-full h-56 object-cover rounded-3xl mb-8 shadow-md" />
              <h2 className="text-3xl font-black text-slate-900 mb-4">{product.name[language]}</h2>
@@ -2327,8 +2329,8 @@ const ProductDetail: React.FC<{
                <Package className="w-4 h-4" /> {product.type}
              </div>
            </div>
-        </div>
-        <div className="lg:col-span-3">
+        </div>}
+        <div className={product.type === ProductType.FRAME ? 'lg:col-span-4' : 'lg:col-span-3'}>
           {product.type === ProductType.PROFILE ? (
             <ProfileEditor 
               language={language} 

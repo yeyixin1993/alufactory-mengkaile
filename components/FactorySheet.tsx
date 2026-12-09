@@ -1,6 +1,7 @@
 import { calculateInvoice, invoiceLabel } from '../utils/invoice';
 import type { InvoiceType, InvoiceInfo } from '../types';
 import { frameTypeName } from '../utils/framePricing';
+import FrameSimulationDetails from './FrameSimulationDetails';
 import { withIncludedAccessoryPacking } from '../utils/accessoryKit';
 
 import React from 'react';
@@ -1021,6 +1022,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                     <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest border-b border-slate-200 pb-2 mb-3">{t.specs}</h4>
                     <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-xs">
                       {item.product.type === ProductType.FRAME ? <>
+                        <div className="col-span-2 md:col-span-3"><FrameSimulationDetails config={cfg} language={language} production/></div>
                         <div>{language === 'cn' ? '相框类型' : language === 'jp' ? '額縁の種類' : 'Frame type'}: <strong>{frameTypeName(cfg.frameType || '', language) || (language === 'cn' ? '未记录，待确认' : 'Not recorded')}</strong></div>
                         <div>{cfg.dimensionBasis === 'outer' ? (language === 'cn' ? '外宽（外径）' : 'Outer width') : (language === 'cn' ? '内宽（内径）' : 'Inner width')}: <strong>{cfg.width ?? cfg.innerWidth ?? '-'}mm</strong></div>
                         <div>{cfg.dimensionBasis === 'outer' ? (language === 'cn' ? '外高（外径）' : 'Outer height') : (language === 'cn' ? '内高（内径）' : 'Inner height')}: <strong>{cfg.height ?? cfg.innerHeight ?? '-'}mm</strong></div>
