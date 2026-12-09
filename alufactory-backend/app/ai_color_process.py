@@ -7,6 +7,26 @@ PROCESS_NOTES = {
     'water_based': '喷砂高定水性漆可选色丰富，批次颜色较稳定；喷砂有助于涂层附着和表面质感，耐磨性通常低于阳极氧化。',
     'textured': '喷涂砂纹较经济、耐磨，但涂层较厚，可能影响部分配件配合；只销售截面本色。',
 }
+TEXTURED_CUT_END_RULE = '喷涂砂纹只支持截面本色，不能做截面彩色；黑色截面也属于截面彩色。喷砂是表面预处理，不能据此判断为喷涂砂纹。'
+BLACK_CUT_END_RULE = '黑色型材需要黑色截面时，可选喷砂阳极氧化或喷砂高定水性漆，不能选喷涂砂纹。'
+PAINT_ALIAS_RULE = '客户说“喷漆”或“喷砂喷漆”就是水性漆，型材对应喷砂高定水性漆（water_based）；这是明确工艺选择，不得改成阳极氧化或喷涂砂纹。'
+
+
+def correct_surface_process_answer(answer):
+    """Replace conflicting free-text process claims with confirmed catalog facts.
+
+    Structured quote selections are separately validated by normalize_surface_spec.
+    Never rewrite customer input or silently switch their selected process.
+    """
+    sentences = re.split(r'(?<=[。！？!?\n])', answer)
+    approved = set(re.split(r'(?<=。)', TEXTURED_CUT_END_RULE + BLACK_CUT_END_RULE))
+    for index, sentence in enumerate(sentences):
+        if sentence.strip() in approved:
+            continue
+        if (re.search(r'[砂沙]纹', sentence) and
+                re.search(r'(?:截面|切口|端面)(?:为|是|要|做成|做|颜色为)?[：:\s]*(?:彩色|同色|黑色)|(?:彩色|黑色|同色)(?:截面|切口|端面)', sentence)):
+            sentences[index] = TEXTURED_CUT_END_RULE + (BLACK_CUT_END_RULE if '黑色' in sentence else '') + ('\n' if sentence.endswith('\n') else '')
+    return ''.join(sentences)
 ALIASES = {
     'natural': ['银白色', '银白', '银色', '本色', '原色'],
     'silver': ['亮银色', '亮银'], 'black': ['黑色'],
@@ -35,6 +55,9 @@ def color_process_catalog():
         'rules': [
             '实际可售组合以每种颜色的 allowedCutEndsByProcess 和 maxLengthMmByProcess 为准，不能仅看工艺技术能力。',
             '金色和苹果金是同一种颜色；不可替客户编造未确认颜色的工艺或长度。',
+            TEXTURED_CUT_END_RULE,
+            BLACK_CUT_END_RULE,
+            PAINT_ALIAS_RULE,
             '工艺咨询不改已有清单。不要承诺所有颜色永久不褪色、绝对环保或只用原生铝。',
         ],
     }
@@ -69,8 +92,18 @@ def _matches(text, colors):
 
 def _processes(text):
     return [key for key, pattern in (
-        ('anodized', r'阳极|氧化|anodiz'), ('water_based', r'水性漆|高定漆|water.based'),
+        ('anodized', r'阳极|氧化|anodiz'), ('water_based', r'喷漆|水性漆|高定漆|water.based'),
         ('textured', r'砂纹|textured')) if re.search(pattern, text, re.I)]
+
+
+def is_surface_selection(message):
+    """A process selection in an active BOM is not a request for the process menu."""
+    return bool(_processes(message) and not re.search(
+        r'[?？]|吗|么|是否|能否|可以|能不能|支持|哪些|什么|怎么|如何|区别|优缺点|耐磨|褪色|色差|多少钱|价格|单价|费用|每米|一米', message))
+
+
+def normalize_process_id(value):
+    return 'water_based' if value in ('喷漆', '喷砂喷漆', '水性漆', '喷砂高定水性漆') else value
 
 
 def _choices(color, processes):
@@ -117,7 +150,7 @@ def normalize_surface_spec(spec, catalog=None):
         if any(c['id'] == color_id for c in catalog['pendingColors']):
             return result, '该颜色的工艺关系尚未确认，请选择已确认的可售颜色。'
         return result, None
-    process_id = result.get('surfaceProcess')
+    process_id = normalize_process_id(result.get('surfaceProcess'))
     if process_id is None:
         choices = color['allowedProcesses']
         process_id = 'anodized' if 'anodized' in choices else choices[0] if len(choices) == 1 else None
@@ -139,6 +172,8 @@ def normalize_surface_spec(spec, catalog=None):
     if end is not None:
         result.update(section=end, surfaceCutEnd=end)
         if end not in ends:
+            if process_id == 'textured' and end == 'colored':
+                return result, '喷涂砂纹只支持截面本色，不能做截面彩色。请确认保留喷涂砂纹并改为截面本色，还是选择支持截面彩色的工艺。'
             return result, f"{color['name']['cn']} · {process['name']['cn']}不销售该截面方式。"
     length = result.get('length')
     if type(length) is int and length > maximum:
@@ -171,7 +206,7 @@ def color_process_advice(message, membership='standard'):
     if not (process_question or colors or pending or retired) and not re.search(r'型材|铝材|颜色|色号|有哪些色', text):
         return None
     processes = [p for p in catalog['processes'] if not selected_processes or p['id'] in selected_processes]
-    wanted_end = 'natural' if re.search(r'(?:截面|切口|端面)本色', text) else 'colored' if re.search(r'(?:截面|切口|端面)(?:彩色|同色)', text) else None
+    wanted_end = 'natural' if re.search(r'(?:截面|切口|端面)本色', text) else 'colored' if re.search(r'(?:截面|切口|端面)(?:彩色|同色|黑色)|(?:彩色|同色|黑色)(?:截面|切口|端面)', text) else None
     lengths = re.findall(r'(\d+(?:\.\d+)?)\s*(mm|毫米|米|m)(?![a-z])', text, re.I)
     requested_length = max((float(value) * (1 if unit.lower() in ('mm', '毫米') else 1000) for value, unit in lengths), default=0)
     lines = []

@@ -53,7 +53,9 @@ class ReviewRouteTest(fixtures.unittest.TestCase):
         self.assertTrue(result.json['review']['ready'])
         spec['holes'][0]['positionMm']=None
         provider.return_value=(json.dumps(spec),100000,{})
-        self.chat(index=2)
+        self.client.post('/api/ai/chat', headers=self.headers(), json={
+            'message': '第一个孔的位置还没确定',
+            'request_id': '00000000-0000-4000-8000-000000000002'})
         data['request_id']='00000000-0000-4000-8000-000000000002'
         self.assertEqual(self.client.post('/api/ai/quote',json=data,headers=self.headers()).status_code,400)
 

@@ -3,8 +3,26 @@ import re
 from app.ai_quote import CATALOG, quote_single, PROFILE_MACHINING_RATES, DANGER_FEE_PER_PIECE, DANGER_FEE_THRESHOLD_MM
 from app.profile_pricing import profile_price_per_meter, pricing_snapshot
 from app.ai_color_process import color_process_advice, enabled as color_process_enabled
+from app.ai_quote_edits import is_machining_removal
 
 CONTACT = '复杂设计或需要进一步确认，可以加微信 19821200413，发送图片一起沟通。'
+SAMPLE_SHOP_URL = 'https://m.tb.cn/h.jtDqssoOtmO3FF6'
+SAMPLE_SHOP_ANSWER = ('色卡、样品暂时请到淘宝「萌开了家居」店铺查看或咨询。\n'
+    + SAMPLE_SHOP_URL + '\n点击下方按钮打开店铺，也可以在淘宝搜索「萌开了家居」。\n'
+    '淘宝口令：79💲VNXe696pzA7💲 CZ225 萌开了家居')
+
+
+def sample_shop_advice(message):
+    text = message.strip()
+    if not re.search(r'色卡|样品|小样|淘宝店|店铺链接', text):
+        return None
+    if re.search(r'收到|色差|损坏|退货|投诉|不需要|不要|取消', text):
+        return None
+    if not (re.search(r'链接|怎么买|购买|哪里|在哪|怎么[买拿领]|寄|发.*(?:我|份|张|套)|想要|要[一份张套]|有.*吗|多少钱|价格|淘宝|店铺', text)
+            or re.fullmatch(r'(?:请问)?(?:色卡|样品|小样)[？?]?', text)):
+        return None
+    return {'id': 'sample-taobao-shop', 'version': 1, 'answer': SAMPLE_SHOP_ANSWER,
+            'guidance': [{'kind': 'sample_shop'}]}
 
 # End tapping is distinct from the screws used by individual accessories.
 END_TAPPING_SPECS = {'1515': ('M4', 10), '2020': ('M6', 20),
@@ -92,6 +110,8 @@ def supplied_material_coloring_advice(message):
 def machining_price_advice(message, membership="standard"):
     """Fixed unit prices are answered even during a quote; order edits are not."""
     text = re.sub(r'[\u200b-\u200f\ufeff]', '', message).strip()
+    if is_machining_removal(text):
+        return None
     if not re.search(r'加工|工费|工钱|危险费|打孔|通孔|沉头孔|螺纹孔|攻丝|斜切|斜割', text):
         return None
     if not (is_price_question(text) or re.search(r'加工费|工费|工钱|打孔费|危险费|攻丝费|通孔费|沉头孔费|螺纹孔费|斜切费|怎么收|如何收|怎么算|如何计算|怎么计算|怎么计费|如何计费|咋算|价目', text)):
@@ -141,7 +161,7 @@ def catalog_price_advice(message, membership="standard"):
     coloring = supplied_material_coloring_advice(text)
     if coloring:
         return coloring
-    machining = machining_price_advice(re.sub(r'不含加工(?:费)?|不包括加工(?:费)?', '', text), membership)
+    machining = machining_price_advice(text, membership)
     board_query = bool(re.search(r'海洋板|BBB|洞洞板|铝板|柜门|铝框门', text, re.I))
     if not is_price_question(text) and not machining:
         return None
@@ -246,6 +266,9 @@ def catalog_price_advice(message, membership="standard"):
 
 def advice(message, membership="standard"):
     text = message.strip()
+    shop = sample_shop_advice(text)
+    if shop:
+        return shop
     surface = surface_process_advice(text, membership)
     if surface:
         return surface

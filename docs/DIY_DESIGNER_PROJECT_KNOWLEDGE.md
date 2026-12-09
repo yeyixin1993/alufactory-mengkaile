@@ -780,8 +780,10 @@ Save separate conversations in the server database, with request membership and 
 2026-10-20展示调整：衣柜配置页不展示“默认不内退…删除大弯门或更换门型后自动恢复”的说明块；自动退让规则保持，作为内部产品知识。
 
 ### AI sales consultation routing (2026-10-20)
+- 2026-12-07 临时色卡/样品入口：客户索取色卡、样品、小样或店铺链接时，统一引导淘宝「萌开了家居」https://m.tb.cn/h.jtDqssoOtmO3FF6，口令 `79💲VNXe696pzA7💲 CZ225 萌开了家居`；提供可点击店铺按钮及淘宝搜索店名的替代方式。不编造单品链接、样品价格、库存或免费寄送承诺；已有报价及附件待确认状态保留，收到样品后的售后问题不由此规则拦截。
 - Informational questions are answered before quote-field collection. End tapping follows the series-specific thread and minimum-length rules in §10.4; cross-section and wall-thickness questions show the same `/images/profile_<variant>.png` assets as P2.
 - Freight explanations use the current shipping catalog and quote calculator, including a 2020 natural 1000mm × 1 Shanghai example. Do not invent freight prices.
+- 2026-12-07 指定承运商：报价顶层保存 `shipping_method`，德邦快递为 `standard`、普通快递为 `express`、顺丰为 `sf`、安能为 `anneng`。未指定才按最低运费选择；客户明确指定时按该承运商现行费率、总重量及超长规则重算，后续补充不清空配送选择，明确改回最便宜时用 `auto`。单纯改快递直接更新当前完整清单，不调用模型，不改变材料、加工或图片待确认状态。缺省份、清单不完整或指定快递暂无运价时保留选择并显示运费待定，不能静默换快递；包邮品保留包邮规则，指定承运商需下单确认。本次覆盖AI估价和清单快照，最终配送仍在购物车地址环节确认。
 - Cabinet/rack/design requests can open the existing wardrobe configurator inside chat; explicitly labelled mm/cm dimensions seed its inputs. Trolley proposals start with the supported caster frame. This is a preliminary editable design, not a load-bearing certification.
 - Accessory browsing uses the existing accessory quote editor and cart path. No automatic screw purchase. Explicit accessory quote requests remain in the normal quote flow.
 - Glass and polycarbonate are self-sourced; show aluminum-frame doors and marine board as alternatives, subject to customer choice. Complex/uncertain needs show contact WeChat 19821200413 and the contact QR (not the payment QR).
@@ -809,6 +811,8 @@ Save separate conversations in the server database, with request membership and 
 ### AI progressive clarification (2026-10-29)
 
 Maintain the complete current BOM across incremental replies and explanatory questions. Remove resolved questions and prioritize one or two useful questions per turn. Catalog-only finishes are persisted in the specification and stated rather than requested (including purple colored sections). When customers explicitly delegate a routine non-machining choice, offer a catalog-supported provisional choice with a visible note and allow correction. Never fabricate dimensions, quantities or machining coordinates; quote known portions and defer production details to review. Shipping and optional accessories can be supplied later.
+
+2026-12-07 附件连续对话修复：客户在PDF/图片识别后主动补充的条件，即使AI上一轮没有问，也属于当前清单的增量信息。后续模型调用可重新读取当前账号、当前对话最近一次上传的原附件批次（沿用原上传大小与页数限制）；确认识别后仍可核对原件，但不因内部复用附件重新要求识别确认。最新结构化清单及客户修改优先，旧附件不能复活已删除的行或覆盖新规格。多轮咨询只固定保留最新清单，答案JSON不能替代清单上下文。整批型号、颜色、截面等明确补充优先进入需求提取，不被通用问答拦截；新对话不带入旧附件。
 
 
 ### 2026-10-31 — 衣柜小尺寸与零中间层板
@@ -865,12 +869,20 @@ End caps are 4mm thick. All profiles are sandblasted by default, including natur
 ### 2026-11-23 — 加工单价直接回答
 客户询问加工价格、工费怎么算或粘贴加工费清单时，直接从共享价目表输出危险费、攻丝费、通孔费、沉头孔费、45°斜切费；问螺纹孔时补其单价。危险费只附长度≤100mm、VIP+免收的必要条件，斜切按端计；不索要型号/颜色/数量、不输出“需核实/不能凭空报价”或微信引导。已有报价上下文也必须命中单价回答，并保留原清单。实际整单总价、修改制造配置仍走正常报价/确认。`data/profilePricing.ts`为加工费常量源，型材编辑器、快速报价、导出的AI目录与后端报价/答复共用。
 
+2026-12-06–07（修复及业主纠正）：已有报价后说“不加工价格”“清单的价格，不打孔攻丝”，先核对实际清单，不能命中加工单价问答。原清单本来无打孔攻丝（包括未说明加工、暂按不含加工估价）时，明确答“这已经是不打孔、不攻丝的价格”，不虚构减费或声称取消了原有加工。助手自行提出的加工建议不等于客户要求，不能计入报价；客户询问攻丝方法，随后只确认立柱通长1540mm和长沙地址，并未授权攻丝。尺寸、数量、颜色或地址的续答应保留此前结构化清单的加工状态，仅客户明确要求或明确接受该加工方案才可新增加工。
+
+只有清单确含对应加工时才移除并重算，保留型号、颜色、尺寸、数量和省份；明确整单请求走确定性更新，不调用模型、不扣模型费用。取消打孔同时清除孔位和对应孔数，取消攻丝同时清除端面孔位选择；“不加工”还取消斜切。仅取消一种加工不能删除其他加工；板材、配件及短料危险费仍按原规则处理。指定行、同时变更其他规格或语义有歧义时交需求提取器，不擅自全单清空。无清单时询问必要规格，不虚构清单；真实单价询问仍直接回答且不改原清单。
+
 2026-11-23（补）：单价咨询独立于定制/下单流程，优先直接从目录报金额。问2020多少钱一米时，默认银白色优先，列银白色、彩色截面本色、彩色截面彩色三档每米价及会员档位，不追问颜色/长度/数量/用途，不自动推荐柜子、配件编辑器或微信。铝板/洞洞板列可售厚度的平方米单价，海洋板列定制或整张价，已明确编号/型号的配件列对应单价。已有清单不妨碍询价；询价不修改清单。无法确定商品或目录没有定价时仅询问确定价格必需的信息，不能虚构金额。真正整单总价与配置修改保持原报价流程。
 
 2026-11-24：以上询价规则覆盖型材、铝板、铝洞洞板、海洋板及目录配件；会员价格从服务器认证账号读取，答复注明当前档位，不采纳消息或请求体自称的会员等级。型材原有VIP/VIP+每米优惠2/4元已由2026-11-27动态铝价规则取代，不再叠加固定减价；铝板、洞洞板仅VIP+使用专属价目表，普通与VIP同价；海洋板（定制/整张）与配件各会员等级同价，不虚构折扣。海洋板定制同时列原色与含加色费的彩色金额，整张仅原色。明确询问仅支持彩色截面的型材颜色时，只报可购买的截面价格。同句询问型材与板材时保留各自价格，不能把型材加工价套给板材；未知型号、不支持的厚度不得替换成相近商品。询问壁厚/攻丝深度等规格不应命中价格规则。
 
 ### 表面工艺咨询（2026-11-27 业主确认）
 表面工艺有三种：喷砂阳极氧化、喷砂高定水性漆、喷涂砂纹。前两种支持截面彩色，喷涂砂纹只有截面本色。AI直接回答此工艺规则，不能仅解释切口颜色；已有报价中咨询也保留原清单。本次调整咨询话术，不改现有商品价格或配置字段。
+
+2026-12-07（AI答复纠错）：喷砂是表面预处理，不能把“黑色喷砂截面黑色”推断为喷涂砂纹。黑色截面属于截面彩色，黑色型材该需求可选喷砂阳极氧化或喷砂高定水性漆；喷涂砂纹只能截面本色，即使长度不超过3米也不能据此允许彩色截面。AI知识、截面用语识别及模型自然语言答复校验遵循此规则；非法结构化组合明确提示客户选择，不自动偷换工艺或截面。
+
+2026-12-07（业主用语确认）：客户说“喷漆”或“喷砂喷漆”就是水性漆，型材对应喷砂高定水性漆（water_based）；不再视为未指定工艺。已有清单时，“都是3060，喷砂喷漆黑色截面彩色”应更新适用型材行的型号、颜色、工艺和截面，并保留其他规格与加工，不能被工艺知识问答截走后列出三种工艺。真正询问工艺区别或单价仍按咨询处理。单独“喷砂”仍只是表面预处理，不推断成喷漆或喷涂砂纹。
 
 
 ### 2026-11-27–28 — 动态型材米价、开票与目录

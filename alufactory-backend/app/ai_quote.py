@@ -7,6 +7,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from app.profile_pricing import profile_price_per_meter
 from app.ai_color_process import color_process_catalog, normalize_surface_spec
+from app.ai_shipping import select_shipping, normalize_shipping, NAMES as SHIPPING_NAMES
 
 CATALOG = json.loads(Path(__file__).with_name('ai_catalog.json').read_text())
 
@@ -208,8 +209,7 @@ def quote_single(spec, membership):
         else:
             fee = tariff['first'] + (max(1, math.ceil(weight)) - 1) * tariff['next'] + (20 if spec['length'] > 1500 else 0)
         options[method] = rounded(fee)
-    method = min(options, key=options.get) if options else None
-    fee = options.get(method)
+    method, fee = select_shipping(options, spec.get('shipping_method'))
     result = {'spec': spec, 'unit_price': unit, 'subtotal': subtotal, 'shipping_fee': fee, 'shipping_pending': fee is None,
               'shipping_method': method, 'total': rounded(subtotal + (fee or 0)), 'weight_kg': weight,
               'membership': membership, 'estimate_only': True}
@@ -296,8 +296,8 @@ def quote_profile(spec, membership):
             tariff = rates[province]
             fee = (tariff['first'] + max(0, math.ceil(weight-15))*tariff['next'] if method == 'anneng' else tariff['first']+(max(1,math.ceil(weight))-1)*tariff['next']+(20 if overlength else 0))
             options[method] = rounded(fee)
-    method = min(options,key=options.get) if options else None
-    fee = options.get(method)
+    requested_method = normalize_shipping(spec.get('shipping_method'))
+    method, fee = select_shipping(options, requested_method)
     subtotal = rounded(sum(row['subtotal'] for row in rows))
     total = rounded(subtotal+(fee or 0))
     count = sum(row['spec']['quantity'] for row in rows)
@@ -307,8 +307,12 @@ def quote_profile(spec, membership):
     if fee is None:
         shipping_question = '待清单补齐后合并计算运费。' if pending else '发哪个省或直辖市？也可在购物车填写地址后计算运费。'
         questions.append('铝框门或混合配件的运费尚待核实，当前金额不含运费。' if unknown_weight else shipping_question)
+        if requested_method not in (None, '', 'auto') and requested_method not in CATALOG['shipping']:
+            questions.append('指定配送方式暂无可用运价，请确认配送方式或联系人工核算；不会自动改用其他快递。')
     prefix = '已明确部分' if pending or clarification_questions(spec,'quote') else '材料及已注明加工'
     lines = [f'{prefix} ¥{subtotal:.1f}；' + (f'运费 ¥{fee:.1f}，预估合计 ¥{total:.1f}。' if fee is not None else '运费待定，当前金额不含运费。'),f'已计价 {len(rows)} 项、{count} 件，其中型材{meters:g} 米。']
+    if requested_method in SHIPPING_NAMES:
+        lines.insert(1, '指定配送：' + SHIPPING_NAMES[requested_method] + ('；该商品包邮，指定承运商需在下单时确认。' if free_shipping else '。'))
     for r in rows:
         row = r['spec']
         if product_kind(row) != 'profile':
