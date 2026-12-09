@@ -11,6 +11,8 @@ export const FRAME_STYLES = [
 export const FRAME_MATS = [
   { id: 'warm-white', name: { cn: '暖白', en: 'Warm white', jp: '暖白' }, hex: '#f5f2e9' },
   { id: 'white', name: { cn: '纯白', en: 'White', jp: '白' }, hex: '#ffffff' },
+];
+export const FRAME_MAT_REFERENCE = [...FRAME_MATS,
   { id: 'ivory', name: { cn: '象牙', en: 'Ivory', jp: 'アイボリー' }, hex: '#e8ddc8' },
   { id: 'gray', name: { cn: '浅灰', en: 'Light gray', jp: 'ライトグレー' }, hex: '#b9bcbc' },
   { id: 'black', name: { cn: '黑色', en: 'Black', jp: '黒' }, hex: '#252a2e' },

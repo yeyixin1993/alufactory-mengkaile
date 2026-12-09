@@ -1,14 +1,14 @@
 import React from 'react';
 import type { Language } from '../types';
 import type { FrameSimulation } from '../utils/frameSimulation';
-import { FRAME_MATS, FRAME_STYLES, framePreviewColor } from '../data/frameSimulationCatalog';
+import { FRAME_MAT_REFERENCE, FRAME_STYLES, framePreviewColor } from '../data/frameSimulationCatalog';
 import FrameSimulationPreview from './FrameSimulationPreview';
 
 export default function FrameSimulationDetails({ config, language, production = false }: { config:any; language:Language; production?:boolean }) {
   const s:FrameSimulation | undefined = config?.frameSimulation;
   if (!s || s.version!==1) return null;
   const label=(cn:string,en:string,jp:string)=>language==='cn'?cn:language==='en'?en:jp;
-  const mat=FRAME_MATS.find(m=>m.id===s.mat.colorId);
+  const mat=FRAME_MAT_REFERENCE.find(m=>m.id===s.mat.colorId);
   const style=FRAME_STYLES.find(f=>f.id===s.styleId);
   return <div className="my-3 rounded-xl border border-slate-200 bg-white p-3" data-testid="frame-simulation-details">
     <div className="flex flex-wrap gap-4 items-center">

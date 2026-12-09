@@ -5,6 +5,7 @@ export interface FrameArtwork {
 }
 export interface FrameMat { enabled: boolean; colorId: string; top: number; right: number; bottom: number; left: number; }
 export interface FrameSimulation {
+  dimensionBasis?: 'inner' | 'outer'; outerWidth?: number; outerHeight?: number;
   version: 1; artwork?: FrameArtwork; artworkWidth: number; artworkHeight: number;
   ratioLocked: boolean; fit: 'contain' | 'cover'; positionX: number; positionY: number;
   material: FrameMaterial; styleId: FrameStyle; profileId: string; profileModel?: string;
@@ -28,6 +29,9 @@ export function frameInnerSize(sim: Pick<FrameSimulation,'artworkWidth'|'artwork
   return { width: sim.artworkWidth + (sim.mat.enabled ? sim.mat.left + sim.mat.right : 0),
     height: sim.artworkHeight + (sim.mat.enabled ? sim.mat.top + sim.mat.bottom : 0) };
 }
+export function frameOrderSize(sim: FrameSimulation) {
+  return sim.dimensionBasis === 'outer' ? {width: sim.outerWidth ?? NaN, height: sim.outerHeight ?? NaN} : frameInnerSize(sim);
+}
 export function croppedAreaFraction(photoRatio: number, targetRatio: number) {
   return 1 - Math.min(photoRatio / targetRatio, targetRatio / photoRatio);
 }
@@ -37,6 +41,11 @@ export function validateFrameSimulation(sim: FrameSimulation) {
   if (sim.mat.enabled && [sim.mat.top,sim.mat.right,sim.mat.bottom,sim.mat.left].some(v => !Number.isInteger(v) || v < 0 || v > 300)) return '卡纸每边留白须为0–300mm的整数。';
   const inner = frameInnerSize(sim);
   if (inner.width > 10000 || inner.height > 10000) return '含卡纸后的框内宽、高不能超过10000mm。';
+  if (sim.dimensionBasis === 'outer') {
+    const outer = frameOrderSize(sim);
+    if ([outer.width, outer.height].some(v => !Number.isInteger(v) || v < 150 || v > 10000)) return '请填写150–10000mm的外径宽、高。';
+    if (outer.width <= inner.width || outer.height <= inner.height) return '外径宽、高须分别大于作品与卡纸的合计尺寸。';
+  }
   return null;
 }
 
