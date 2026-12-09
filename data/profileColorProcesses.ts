@@ -77,11 +77,11 @@ export function allowedProcessCutEnds(process: SurfaceProcess, colorId: string, 
   return definition.allowedCutEnds.filter(end => configured.includes(end) && (!milled || colorId === 'natural' || end === 'colored'));
 }
 export function getSurfaceMaxLength(selection: Pick<SurfaceSelection, 'surfaceProcess' | 'colorId'>, source = catalog) {
-  if (!selection.surfaceProcess) return 3000;
+  if (!selection.surfaceProcess) return 3150;
   const color = source.colors.find(c => c.id === selection.colorId);
   const configured = color?.maxLengthMmByProcess?.[selection.surfaceProcess];
-  const fallback = selection.surfaceProcess === 'anodized' ? 1500 : 3000;
-  return typeof configured === 'number' && Number.isFinite(configured) && configured > 0 ? Math.min(3000, configured) : fallback;
+  const fallback = selection.surfaceProcess === 'anodized' ? 1500 : 3150;
+  return typeof configured === 'number' && Number.isFinite(configured) && configured > 0 ? Math.min(3150, configured) : fallback;
 }
 export function validateSurfaceSelection(selection: SurfaceSelection, milled = false, source = catalog) {
   if (!selection.surfaceProcess) return true; // Historical records retain their original semantics.

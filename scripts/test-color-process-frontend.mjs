@@ -34,7 +34,7 @@ api.setColorProcessCatalog(catalog);
 assert.deepEqual(api.allowedProcessCutEnds('anodized', 'natural'), ['natural']);
 for (const id of ['black', 'apple_gold', 'british_grey', 'silver']) {
   assert.deepEqual(api.allowedProcessCutEnds('anodized', id), ['natural', 'colored']);
-  assert.equal(api.getSurfaceMaxLength({ surfaceProcess: 'anodized', colorId: id }), 3000);
+  assert.equal(api.getSurfaceMaxLength({ surfaceProcess: 'anodized', colorId: id }), 3150);
 }
 for (const color of catalog.colors) for (const process of color.allowedProcesses) {
   const ends = api.allowedProcessCutEnds(process, color.id);
@@ -174,4 +174,4 @@ console.log('PASS: product-specific processes, wood/unpainted, both board axes, 
 const frameConfig = {...api.selectProductSurface('aluminum_frame','black','anodized'),frameType:'aluminum',width:500,height:700};
 const restoredFrame = {...scene,kind:'plate',catalogPreviewOnly:true,originalCartItem:{product:{id:'p4',type:'FRAME'},config:frameConfig}};
 assert.equal(api.inspectDesignerSurfaceSelections([restoredFrame]).length,0,'An unchanged tagged frame restored from cart remains releasable');
-assert.equal(api.inspectDesignerSurfaceSelections([{...restoredFrame,originalCartItem:{...restoredFrame.originalCartItem,config:{...frameConfig,width:3001}}}]).length,1);
+assert.equal(api.inspectDesignerSurfaceSelections([{...restoredFrame,originalCartItem:{...restoredFrame.originalCartItem,config:{...frameConfig,width:3151}}}]).length,1);

@@ -952,3 +952,9 @@ End caps are 4mm thick. All profiles are sandblasted by default, including natur
 
 ### Designer color selection (2026-12-09)
 Changing a profile color, including batch selection, chooses a permitted process separately for each member's actual length. Prefer water-based paint, then anodizing, then textured coating. Pink supports anodizing according to the published catalog. Preserve geometry and use the published catalog limits. Automatic shelves requested in full-overlay (No.3 fittings) and inset (shelf supports) modes remain pending implementation.
+
+
+2026-12-09：铝型材通用单根最大长度由3000mm调整为3150mm（含边界）；配置器、快速报价、设计器绘制/编辑、家具型材上限及后端AI报价与颜色目录同步更新。原有更严格的颜色/工艺长度限制（如1500mm）继续生效。门板、板材、轴件及展示架整体尺寸限制不随型材上限调整。此前文档中的型材3000mm上限以本条为准。
+
+
+2026-12-09 快速报价：首次选择或切换颜色时，若支持水性漆则默认水性漆；工艺选项按水性漆、氧化、喷涂排列。用户仍可手动切换工艺，既有明确选择不因重渲染被覆盖。最终报价小结不显示表面工艺名称，配置与计价仍保留工艺信息。此默认偏好仅用于快速报价。

@@ -158,7 +158,7 @@ def quote_single(spec, membership):
         questions.append('需要哪个型材型号（例如 2020）？')
     if spec.get('color') not in colors:
         questions.append('需要什么颜色？请明确具体色号或颜色名称。')
-    for field, label, low, high in [('length', '每根长度（21–3000mm）', 21, 3000), ('quantity', '数量（根）', 1, 10000)]:
+    for field, label, low, high in [('length', '每根长度（21–3150mm）', 21, 3150), ('quantity', '数量（根）', 1, 10000)]:
         value = spec.get(field)
         if type(value) is not int or not low <= value <= high:
             questions.append(f'请提供{label}。')

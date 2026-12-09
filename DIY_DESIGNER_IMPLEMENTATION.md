@@ -151,3 +151,6 @@ Wardrobe inset-door clearance (2026-10-20): generators now default to flush shel
 2026-12-01 颜色工艺实验（2026-12-02 已授权合入 main）：后端在自身目录运行 `ENABLE_PROFILE_COLOR_PROCESSES=1 .venv-local/bin/python run_local.py`，使用独立 `instance/alufactory-local.db`，端口5001；前端在本分支运行 `npm run dev -- --host 127.0.0.1`，端口3000。常规型材编辑、快速报价、设计器以及展示架均先选颜色、再选允许的上色工艺，截面/单根最大长度来自同一后台目录。集中预览 `#/color-process-preview`，画册 `#/catalog`，颜色后台 `http://127.0.0.1:5001/admin/profile-colors.html`。管理员可增改停用颜色；历史订单保留名称与工艺快照。共享初始种子 `alufactory-backend/app/profile_colors_seed.json` 同时供后端、离线目录及前端回归使用；在线目录和AI读取当前数据库。检查：`node scripts/test-color-process-frontend.mjs`、`node scripts/test-color-production.mjs`、后端 `test_profile_colors.py`/`test_ai_color_process.py` 和 `npm run build`。本地预览不调用支付或外部AI模型，确定性工艺知识回复可用。
 
 Product surface controls now cover plates, pegboards, marine boards and eligible accessories using data/productSurfaceProcesses.ts. Bulk edits are grouped by product surface kind; production release checks both board axes and accessory exceptions. Historical untagged items remain readable.
+
+
+2026-12-09：铝型材通用单根最大长度由3000mm调整为3150mm（含边界）；配置器、快速报价、设计器绘制/编辑、家具型材上限及后端AI报价与颜色目录同步更新。原有更严格的颜色/工艺长度限制（如1500mm）继续生效。门板、板材、轴件及展示架整体尺寸限制不随型材上限调整。此前文档中的型材3000mm上限以本条为准。

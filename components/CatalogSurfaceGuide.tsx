@@ -53,7 +53,7 @@ export function CatalogSurfaceGuide({ language, colors }: { language: Language; 
             if (!color.allowedProcesses.includes(p.id)) return <td key={p.id} className="unavailable">—</td>;
             const ends = color.allowedCutEndsByProcess?.[p.id] || p.allowedCutEnds;
             const label = ends.length > 1 ? t.both : ends[0] === 'natural' ? t.natural : t.colored;
-            return <td key={p.id}><b>{label}</b><small>≤ {(color.maxLengthMmByProcess?.[p.id] || 3000) / 1000} m</small></td>;
+            return <td key={p.id}><b>{label}</b><small>≤ {(color.maxLengthMmByProcess?.[p.id] || 3150) / 1000} m</small></td>;
           })}</tr>)}
         </tbody></table>
         <p className="mkl-surface-sale">{t.sale}</p>

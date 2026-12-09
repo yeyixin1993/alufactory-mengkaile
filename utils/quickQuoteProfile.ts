@@ -23,7 +23,7 @@ export function calculateQuickProfileRow<T extends QuickProfileRow>(input:T, leg
   const row = normalizeQuickProfileRow(input);
   const variant = PROFILE_VARIANTS.find(v=>v.id===row.model)||PROFILE_VARIANTS[0];
   const finish = row.colorId==='natural'?'oxidized':row.section==='natural'?'electrophoretic':'powder';
-  const length = Math.min(3000,safe(row.length));
+  const length = Math.min(3150,safe(row.length));
   const incomplete = !row.length || !row.quantity;
   const surfaceUnavailable = (getColorProcessCatalog().enabled && !row.surfaceProcess) || !!row.surfaceProcess && !validateSurfaceSelection({ surfaceProcess: row.surfaceProcess, surfaceCutEnd: row.surfaceCutEnd, colorId: row.colorId, finish }, row.aPillarMilling !== 'none');
   const maximumLength = getSurfaceMaxLength(row);

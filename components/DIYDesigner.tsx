@@ -265,7 +265,7 @@ const SCENE_SCALE = 100;
 const DEFAULT_ORBIT_MAX_DISTANCE = 55;
 const VIEW_FIT_PADDING = 1.22;
 const MIN_PROFILE_LENGTH_MM = 21;
-const MAX_PROFILE_LENGTH_MM = 3000;
+const MAX_PROFILE_LENGTH_MM = 3150;
 const CABINET_DOOR_PERIMETER_GAP_MM = 3;
 const CABINET_DOOR_ALUMINUM_DEPTH_MM = 18;
 const PROFILE_CONTACT_TOLERANCE = 1.5 / SCENE_SCALE;
@@ -609,7 +609,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     understood: '知道了',
     moveDistance: '平移距离',
     currentLength: '当前长度',
-    profileLengthInvalid: '型材长度需在 21–3000mm 之间，请修改后再确认',
+    profileLengthInvalid: '型材长度需在 21–3150mm 之间，请修改后再确认',
     sceneLength: '长度',
     connectionReady: '连接到位',
     language: '语言',
@@ -928,7 +928,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     understood: 'Got it',
     moveDistance: 'Move distance',
     currentLength: 'Current length',
-    profileLengthInvalid: 'Profile length must be between 21 and 3000 mm. Please revise it before applying.',
+    profileLengthInvalid: 'Profile length must be between 21 and 3150 mm. Please revise it before applying.',
     sceneLength: 'Length',
     connectionReady: 'Connection aligned',
     language: 'Language',
@@ -1252,7 +1252,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     understood: '確認',
     moveDistance: '移動距離',
     currentLength: '現在の長さ',
-    profileLengthInvalid: '形材の長さは 21〜3000mm の範囲で入力し、修正後に確定してください',
+    profileLengthInvalid: '形材の長さは 21〜3150mm の範囲で入力し、修正後に確定してください',
     sceneLength: '長さ',
     connectionReady: '接続位置合わせ済み',
     language: '言語',
@@ -9155,7 +9155,7 @@ const ThreeAssembly: React.FC<{
             showProfileDrawContact(0, startSnap);
             updateProfileDrawPreview(event.clientX, event.clientY);
           } else if (profileDrawPointerTravel >= 7 && !profileDrawBlocked) {
-            const length = THREE.MathUtils.clamp(Math.round(profileDrawLength * SCENE_SCALE), 21, 3000);
+            const length = THREE.MathUtils.clamp(Math.round(profileDrawLength * SCENE_SCALE), 21, MAX_PROFILE_LENGTH_MM);
             const direction = profileDrawSignedLength < 0 ? -1 : 1;
             const effectiveAnchor = profileDrawEffectiveAnchor(profileDrawAxis, profileDrawPreview.quaternion) || profileDrawAnchor;
             const center = effectiveAnchor.clone().addScaledVector(profileDrawAxis, direction * (length / SCENE_SCALE) / 2);
@@ -12300,7 +12300,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       colorNames: profileDrawTemplate.colorNames, colorHex: profileDrawTemplate.colorHex, colorImageUrl: profileDrawTemplate.colorImageUrl,
       position: draft.position,
       rotation: draft.rotation,
-      length: THREE.MathUtils.clamp(Math.round(draft.length), 21, 3000),
+      length: THREE.MathUtils.clamp(Math.round(draft.length), 21, MAX_PROFILE_LENGTH_MM),
       holes: [],
       tappingLeft: false,
       tappingRight: false,

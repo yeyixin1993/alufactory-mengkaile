@@ -312,7 +312,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
           cn: '原色',
           jp: '原色',
         },
-        maxLength: 3000,
+        maxLength: 3150,
       },
       ...base,
     ];
@@ -482,7 +482,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
       if (qty <= 0 || lengthMm <= 0) return;
       const colorName = row.colorNames?.[language] || PROFILE_COLORS.find(c => c.id === row.colorId)?.name[language] || row.colorId;
       const milling = getAPillarMillingSpec(row.model, row.aPillarMilling);
-      const key = `${row.model} · ${colorName}${row.surfaceProcessName ? ` · ${row.surfaceProcessName} · ${row.section === 'natural' ? t.qq_sectionNatural : t.qq_sectionColored}` : ''}${milling ? ` · ${millingText.title} ${milling.name[language]}` : ''}`;
+      const key = `${row.model} · ${colorName}${row.surfaceProcessName ? ` · ${row.section === 'natural' ? t.qq_sectionNatural : t.qq_sectionColored}` : ''}${milling ? ` · ${millingText.title} ${milling.name[language]}` : ''}`;
       const prev = profileMetersMap.get(key) || 0;
       profileMetersMap.set(key, prev + (lengthMm * qty) / 1000);
     });
@@ -530,7 +530,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
           .join(' · ');
         return {
           id: row.id,
-          text: `${row.model} · ${colorName}${row.surfaceProcessName ? ` · ${row.surfaceProcessName}` : ''} · ${row.section === 'natural' ? t.qq_sectionNatural : t.qq_sectionColored} · ${lengthMm}mm × ${qty}${millingDetail}${countParts ? ` · ${countParts}` : ''}`,
+          text: `${row.model} · ${colorName} · ${row.section === 'natural' ? t.qq_sectionNatural : t.qq_sectionColored} · ${lengthMm}mm × ${qty}${millingDetail}${countParts ? ` · ${countParts}` : ''}`,
         };
       })
       .filter((x): x is { id: string; text: string } => Boolean(x));
@@ -558,7 +558,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
           const colorName = row.colorNames?.[language] || PROFILE_COLORS.find(c => c.id === row.colorId)?.name[language] || row.colorId;
           return {
             id: row.id,
-            text: `${row.thickness}mm · ${colorName}${row.surfaceProcessName ? ` · ${row.surfaceProcessName}` : ''} · ${width}×${height}mm × ${qty}`,
+            text: `${row.thickness}mm · ${colorName} · ${width}×${height}mm × ${qty}`,
           };
         })
         .filter((x): x is { id: string; text: string } => Boolean(x));
@@ -573,7 +573,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
           row.frameType === 'wood' ? t.qq_woodFrame : row.frameType === 'aluminum' ? t.qq_aluFrame : t.qq_aluWoodFrame;
         return {
           id: row.id,
-          text: `${frameTypeLabel} · ${row.colorNames?.[language] || row.colorId}${row.surfaceProcessName ? ` · ${row.surfaceProcessName}` : ''} · ${w*10}×${h*10}mm × ${qty}`,
+          text: `${frameTypeLabel} · ${row.colorNames?.[language] || row.colorId} · ${w*10}×${h*10}mm × ${qty}`,
         };
       })
       .filter((x): x is { id: string; text: string } => Boolean(x));
@@ -604,14 +604,14 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
           const colorName = (marineBoardColorOptions.find((c) => c.id === row.colorId) || marineBoardColorOptions[0]).name[language];
           return {
             id: row.id,
-            text: `${row.boardPurchaseMode === 'full_sheet' ? (language === 'cn' ? '整张板 · ' : language === 'jp' ? '原板 · ' : 'Full sheet · ') : ''}${specName} · ${row.thickness}mm · ${colorName}${row.surfaceProcessName ? ` · ${row.surfaceProcessName}` : ''} · ${width}×${height}mm × ${qty}`,
+            text: `${row.boardPurchaseMode === 'full_sheet' ? (language === 'cn' ? '整张板 · ' : language === 'jp' ? '原板 · ' : 'Full sheet · ') : ''}${specName} · ${row.thickness}mm · ${colorName} · ${width}×${height}mm × ${qty}`,
           };
         })
         .filter((x): x is { id: string; text: string } => Boolean(x)),
       frameDetails,
       accessoryDetails: accessorySummary.lines.map((line) => ({
         id: line.key,
-        text: `${line.row.name[language]}${!line.row.naturalOnly && accessoryColorMode === 'colored' ? ` · ${accessorySurface.colorNames?.[language] || accessoryColorId} · ${accessorySurface.surfaceProcessName || ''}` : ''} · ${getAccessoryRowSeriesLabel(line.row, language)}${line.row.lengthPriced ? ' · 1000mm' : ''} · ×${line.quantity}`,
+        text: `${line.row.name[language]}${!line.row.naturalOnly && accessoryColorMode === 'colored' ? ` · ${accessorySurface.colorNames?.[language] || accessoryColorId}` : ''} · ${getAccessoryRowSeriesLabel(line.row, language)}${line.row.lengthPriced ? ' · 1000mm' : ''} · ×${line.quantity}`,
       })),
       accessoryColorMode,
       profileProcessTotals,
@@ -849,7 +849,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 </div>
               </div>
 
-              {(processCatalog.enabled || row.surfaceProcess) && <ProductSurfaceSelector kind={row.boardMaterial === 'iron' ? 'iron_board' : showMarineSpecSelector ? 'marine_board' : selectedProduct === 'pegboard' ? 'pegboard' : 'aluminum_plate'} language={language} value={row} disabled={row.boardPurchaseMode === 'full_sheet'} onChange={value => updateBoardRows(setter, row.id, value)} />}
+              {(processCatalog.enabled || row.surfaceProcess) && <ProductSurfaceSelector preferWaterBased kind={row.boardMaterial === 'iron' ? 'iron_board' : showMarineSpecSelector ? 'marine_board' : selectedProduct === 'pegboard' ? 'pegboard' : 'aluminum_plate'} language={language} value={row} disabled={row.boardPurchaseMode === 'full_sheet'} onChange={value => updateBoardRows(setter, row.id, value)} />}
               {calc.surfaceError && !!row.colorId && <p role="alert" className="text-sm text-red-700">{calc.surfaceError}</p>}
               {calc.invalidSize && <div className="text-sm font-bold text-red-600">{language === 'cn' ? '尺寸超出板材范围，此项未计入总价，请修正尺寸。' : language === 'jp' ? 'サイズ超過。この項目は合計に含まれません。修正してください。' : 'Size exceeds sheet limits. This row is excluded from the total; correct its dimensions.'}</div>}
               <div className="text-sm text-slate-600 flex flex-wrap items-center gap-x-5 gap-y-1">
@@ -977,7 +977,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
               const milling = getAPillarMillingSpec(row.model, row.aPillarMilling);
               return (
                 <div key={row.id} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 md:p-5 space-y-4">
-                  {(processCatalog.enabled || processPreview || row.surfaceProcess) && <ProfileSurfaceSelector language={language} value={{ surfaceProcess: row.surfaceProcess, surfaceProcessName: row.surfaceProcessName, surfaceCutEnd: row.surfaceCutEnd, colorNames: row.colorNames, colorHex: row.colorHex, colorImageUrl: row.colorImageUrl, colorId: row.colorId, finish: finishForCutEnd(row.colorId, row.section), anodizedFinish: row.anodizedFinish }} milled={!!milling} onChange={value => updateProfileRow(row.id, { surfaceProcess: value.surfaceProcess, surfaceProcessName: value.surfaceProcessName, surfaceCutEnd: value.surfaceCutEnd, colorNames: value.colorNames, colorHex: value.colorHex, colorImageUrl: value.colorImageUrl, colorId: value.colorId, section: cutEndForFinish(value.finish), anodizedFinish: value.anodizedFinish })} />}
+                  {(processCatalog.enabled || processPreview || row.surfaceProcess) && <ProfileSurfaceSelector preferWaterBased language={language} value={{ surfaceProcess: row.surfaceProcess, surfaceProcessName: row.surfaceProcessName, surfaceCutEnd: row.surfaceCutEnd, colorNames: row.colorNames, colorHex: row.colorHex, colorImageUrl: row.colorImageUrl, colorId: row.colorId, finish: finishForCutEnd(row.colorId, row.section), anodizedFinish: row.anodizedFinish }} milled={!!milling} onChange={value => updateProfileRow(row.id, { surfaceProcess: value.surfaceProcess, surfaceProcessName: value.surfaceProcessName, surfaceCutEnd: value.surfaceCutEnd, colorNames: value.colorNames, colorHex: value.colorHex, colorImageUrl: value.colorImageUrl, colorId: value.colorId, section: cutEndForFinish(value.finish), anodizedFinish: value.anodizedFinish })} />}
                   <div className="grid grid-cols-2 gap-2 sm:gap-3">
                     <div>
                       <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_model}</label>
@@ -1325,7 +1325,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                     </div>
                   </div>
 
-                  {(processCatalog.enabled || row.surfaceProcess || row.frameType === 'alu_wood') && <ProductSurfaceSelector kind={frameSurfaceKind(row.frameType)} language={language} value={row} onChange={value => updateFrameRow(row.id, value)} />}
+                  {(processCatalog.enabled || row.surfaceProcess || row.frameType === 'alu_wood') && <ProductSurfaceSelector preferWaterBased kind={frameSurfaceKind(row.frameType)} language={language} value={row} onChange={value => updateFrameRow(row.id, value)} />}
                   {calc.surfaceError && !!row.colorId && <p role="alert" className="text-sm text-red-700">{calc.surfaceError}</p>}
                   <div className="text-sm text-slate-600 flex flex-wrap items-center gap-x-5 gap-y-1">
                     <span>{t.qq_priceFormula}</span>
@@ -1382,7 +1382,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 </div>
               </div>
 
-              {accessoryColorMode === 'colored' && (processCatalog.enabled ? <ProductSurfaceSelector kind={accessoryKind} language={language} value={accessorySurface} allowUnpainted={false} onChange={setAccessorySurface} /> : (
+              {accessoryColorMode === 'colored' && (processCatalog.enabled ? <ProductSurfaceSelector preferWaterBased kind={accessoryKind} language={language} value={accessorySurface} allowUnpainted={false} onChange={setAccessorySurface} /> : (
                 <div>
                   <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_accessoryColor}</label>
                   <select
