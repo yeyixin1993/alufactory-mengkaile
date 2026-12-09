@@ -949,3 +949,6 @@ End caps are 4mm thick. All profiles are sandblasted by default, including natur
 ## 2026-12-05 金属门
 
 原p3铝框门改为金属门：门板类型plate/pegboard，材质aluminum/iron；铝板2/5mm，镀锌板1mm。复用相应板材单价、会员档和最低计费面积（镀锌洞洞板0.3㎡，其他0.2㎡），同类门板在购物车累计面积，门与散板分组。现有门框18mm、200mm拉手、铰链每个10元与门尺寸限制保留。保存doorPanelType、boardMaterial、panelThickness与工艺快照，旧门缺省为铝平板。
+
+### Designer color selection (2026-12-09)
+Changing a profile color, including batch selection, chooses a permitted process separately for each member's actual length. Prefer water-based paint, then anodizing, then textured coating. Pink supports anodizing according to the published catalog. Preserve geometry and use the published catalog limits. Automatic shelves requested in full-overlay (No.3 fittings) and inset (shelf supports) modes remain pending implementation.

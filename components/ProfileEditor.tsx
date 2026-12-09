@@ -1,3 +1,4 @@
+import { notice } from '../utils/notices';
 import { PROFILE_MACHINING_RATES, DANGER_FEE_THRESHOLD_MM, DANGER_FEE_PER_PIECE } from '../data/profilePricing';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 import {aiText} from '../utils/aiLocale';
@@ -270,8 +271,8 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   const defaultMiterCut: MiterCutConfig = { left: { enabled: false, direction: 'up', side: 'AC' }, right: { enabled: false, direction: 'up', side: 'AC' } };
 
   const addToBatch = () => {
-    if (processCatalog.enabled && !surfaceProcess) { alert('请先选择目录中可用的颜色与上色工艺。'); return; }
-    if (!validateSurfaceSelection({ surfaceProcess, surfaceCutEnd, length, colorId, finish: effectiveFinish }, !!effectiveAPillar, processCatalog)) { alert('此颜色与工艺组合尚未确认，请先选择可用组合。'); return; }
+    if (processCatalog.enabled && !surfaceProcess) { alert(notice(language, 'pickSurface')); return; }
+    if (!validateSurfaceSelection({ surfaceProcess, surfaceCutEnd, length, colorId, finish: effectiveFinish }, !!effectiveAPillar, processCatalog)) { alert(notice(language, 'invalidSurface')); return; }
     if (length <= MIN_PROFILE_LENGTH_MM) { alert(t.minLengthDangerous); return; }
     if (length > selectedColor.maxLength) { alert(t.maxLengthExceeded); return; }
     const sortedHoles = roundHolePositionsToWholeMm(holes)
@@ -342,7 +343,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   };
 
   const handleBatchConfirm = () => {
-    if (draftProfiles.some(item => { const c = item.config as ProfileConfig; return (processCatalog.enabled && !c.surfaceProcess) || (c.surfaceProcess && !validateSurfaceSelection({ surfaceProcess: c.surfaceProcess, surfaceCutEnd: c.surfaceCutEnd, length: c.length, colorId: c.colorId || 'natural', finish: c.finish || 'oxidized' }, !!c.aPillarMilling, processCatalog)); })) { alert('部分颜色与工艺组合尚未确认，请编辑后重试。'); return; }
+    if (draftProfiles.some(item => { const c = item.config as ProfileConfig; return (processCatalog.enabled && !c.surfaceProcess) || (c.surfaceProcess && !validateSurfaceSelection({ surfaceProcess: c.surfaceProcess, surfaceCutEnd: c.surfaceCutEnd, length: c.length, colorId: c.colorId || 'natural', finish: c.finish || 'oxidized' }, !!c.aPillarMilling, processCatalog)); })) { alert(notice(language, 'draftSurface')); return; }
 
     const hasTooShortProfile = draftProfiles.some(item => {
       const cfg = item.config as ProfileConfig;

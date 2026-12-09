@@ -1,3 +1,4 @@
+import { notice } from './utils/notices';
 import InvoiceInfoForm from './components/InvoiceInfoForm';
 import { calculateInvoice, invoiceLabel, normalizeInvoiceType } from './utils/invoice';
 import { profileSnapshotColorLabel, profileSnapshotFinishLabel, productSnapshotProcessLabel } from './utils/profileSurfaceSnapshot';
@@ -143,7 +144,7 @@ const Auth: React.FC<{ language: Language, onLogin: (user: User) => void }> = ({
       const redirectTo = new URLSearchParams(location.search).get('redirect') || '/';
       navigate(redirectTo);
     } catch (err: any) {
-      setError(err.toString());
+      setError(notice(language, 'failed'));
     }
   };
 
@@ -221,11 +222,11 @@ const UserProfile: React.FC<{
 
   const saveAddress = (addr: Address) => {
     if (!addr.recipient_name || !addr.phone || !addr.province || !addr.detail) {
-      alert("Please fill all fields");
+      alert(notice(language, 'fillFields'));
       return;
     }
     const nextAddrs = isEditingAddress === 'new' ? [...user.addresses, addr] : user.addresses.map(a => a.id === addr.id ? addr : a);
-    if (nextAddrs.length > 10) return alert("Maximum 10 addresses allowed");
+    if (nextAddrs.length > 10) return alert(notice(language, 'addressLimit'));
     
     ApiService.updateUserAddresses(nextAddrs)
       .then(u => {
@@ -234,7 +235,7 @@ const UserProfile: React.FC<{
       })
       .catch(err => {
         console.error("Failed to update address", err);
-        alert("Failed to save address. Please ensure you are logged in.");
+        alert(notice(language, 'addressSave'));
       });
   };
 
@@ -249,7 +250,7 @@ const UserProfile: React.FC<{
       const updatedUser = await ApiService.deleteAddress(address.id);
       if (updatedUser) setUser(updatedUser);
     } catch (error) {
-      alert(String((error as Error)?.message || error));
+      alert(notice(language, 'failed'));
     }
   };
 
@@ -265,13 +266,13 @@ const UserProfile: React.FC<{
       await ApiService.deleteOrder(order.id);
       setOrders((current) => current.filter((entry) => entry.id !== order.id));
     } catch (error) {
-      alert(String((error as Error)?.message || error));
+      alert(notice(language, 'failed'));
     }
   };
 
   const updatePass = () => {
     if (!newPass) return;
-    ApiService.changePassword('', newPass).then(() => { alert("Password changed!"); setNewPass(''); });
+    ApiService.changePassword('', newPass).then(() => { alert(notice(language, 'passwordSaved')); setNewPass(''); }).catch(() => alert(notice(language, 'failed')));
   };
 
   const getOrderTotal = (order: Order) => {
@@ -1245,7 +1246,7 @@ const Cart: React.FC<{
     } catch (error) {
       if (returnBase64) throw error; // Checkout owns its error message and must stop submission.
       console.error('PDF export failed', error);
-      alert('PDF 导出失败，购物车数据仍保留。请重试或分批导出。' + (error instanceof Error ? '\n' + error.message : ''));
+      alert(notice(language, 'pdfFailed'));
     } finally {
       if (!returnBase64) setIsExporting(false);
     }
@@ -1253,10 +1254,10 @@ const Cart: React.FC<{
 
   const handleCheckout = async () => {
     if (!user) {
-      alert("Please login or register to proceed with checkout.");
+      alert(notice(language, 'loginCheckout'));
       return navigate('/login?redirect=/cart');
     }
-    if (!selectedAddress) return alert("Please add and select a shipping address first.");
+    if (!selectedAddress) return alert(notice(language, 'selectAddress'));
     
     setIsExporting(true);
     try {
@@ -1313,7 +1314,7 @@ const Cart: React.FC<{
       navigate(`/payment/${createdOrder.id}`, { state: { order: createdOrder } });
     } catch (e) {
       console.error(e);
-      alert("Checkout failed. Please try again.");
+      alert(notice(language, 'checkoutFailed'));
     } finally {
       setIsExporting(false);
     }
@@ -1321,7 +1322,7 @@ const Cart: React.FC<{
 
   const handleAddNewAddress = () => {
     if (!user) {
-       alert("Please register an account to save shipping addresses.");
+       alert(notice(language, 'registerAddress'));
        return navigate('/login?redirect=/cart');
     }
     setIsEditingAddress('new');
@@ -1416,7 +1417,7 @@ const Cart: React.FC<{
               })
               .catch(err => {
                 console.error("Failed to update address in Cart", err);
-                alert("Failed to save address. Please ensure you are logged in.");
+                alert(notice(language, 'addressSave'));
               });
           }} 
         />
@@ -2054,9 +2055,9 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
         if (!cancelled) {
           if (stateOrder) {
             setOrder((prev) => prev || stateOrder);
-            setError(e?.message || 'Failed to refresh order from server');
+            setError(notice(language, 'failed'));
           } else {
-            setError(e?.message || 'Failed to load payment page');
+            setError(notice(language, 'failed'));
           }
         }
       } finally {
@@ -2090,7 +2091,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
       const updated = await ApiService.processOrderPayment(orderId, paymentMethod, transactionNo);
       setOrder((prev) => ({ ...(prev || ({} as Order)), ...updated }));
     } catch (e: any) {
-      setError(e?.message || 'Payment process failed');
+      setError(notice(language, 'failed'));
     } finally {
       setSubmitting(false);
     }
@@ -2109,7 +2110,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
       const data = await ApiService.createAlipayPagePayment(orderId);
       const payUrl = data?.pay_url;
       if (!payUrl) {
-        throw new Error(language === 'cn' ? '未获取到支付宝支付链接' : 'Failed to get Alipay payment URL');
+        throw new Error(language === 'cn' ? '未获取到支付宝支付链接' : language === 'jp' ? 'Alipayの支払いリンクを取得できませんでした。' : 'Failed to get Alipay payment URL');
       }
 
       if (popup) {
@@ -2140,7 +2141,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
             try {
               if (popup && !popup.closed) popup.close();
             } catch {}
-            alert(language === 'cn' ? '支付成功，订单已更新为已付款。' : 'Payment successful. Order marked as paid.');
+            alert(language === 'cn' ? '支付成功，订单已更新为已付款。' : language === 'jp' ? '支払いが完了しました。注文を支払い済みに更新しました。' : 'Payment successful. Order marked as paid.');
             setPayingAlipay(false);
             navigate('/history');
             return;
@@ -2153,7 +2154,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
               alipayPollRef.current = null;
             }
             setPayingAlipay(false);
-            alert(language === 'cn' ? '支付未成功，请在当前页面重试。' : 'Payment was not successful. Please retry on this page.');
+            alert(language === 'cn' ? '支付未成功，请在当前页面重试。' : language === 'jp' ? '支払いが完了していません。このページで再試行してください。' : 'Payment was not successful. Please retry on this page.');
             return;
           }
 
@@ -2163,7 +2164,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
               alipayPollRef.current = null;
             }
             setPayingAlipay(false);
-            alert(language === 'cn' ? '支付结果未确认，请稍后在订单记录查看。' : 'Payment status not confirmed yet. Please check order history later.');
+            alert(language === 'cn' ? '支付结果未确认，请稍后在订单记录查看。' : language === 'jp' ? '支払い状況を確認できませんでした。後ほど注文履歴をご確認ください。' : 'Payment status not confirmed yet. Please check order history later.');
           }
         } catch (pollErr: any) {
           if (alipayPollRef.current) {
@@ -2171,7 +2172,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
             alipayPollRef.current = null;
           }
           setPayingAlipay(false);
-          setError(pollErr?.message || 'Payment status check failed');
+          setError(notice(language, 'failed'));
         }
       }, 2500);
     } catch (e: any) {
@@ -2179,8 +2180,8 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
         if (popup && !popup.closed) popup.close();
       } catch {}
       setPayingAlipay(false);
-      setError(e?.message || 'Alipay start failed');
-      alert(language === 'cn' ? '支付未成功，请在当前页面重试。' : 'Payment was not successful. Please retry on this page.');
+      setError(notice(language, 'failed'));
+      alert(language === 'cn' ? '支付未成功，请在当前页面重试。' : language === 'jp' ? '支払いが完了していません。このページで再試行してください。' : 'Payment was not successful. Please retry on this page.');
     }
   };
 

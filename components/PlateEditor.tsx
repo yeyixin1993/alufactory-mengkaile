@@ -1,3 +1,4 @@
+import { notice } from '../utils/notices';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 
 import React, { useState, useEffect, useMemo } from 'react';
@@ -72,7 +73,7 @@ const PlateEditor: React.FC<PlateEditorProps> = ({ language, onSave }) => {
       };
       setUserItems([...userItems, newItem]);
     } else {
-      alert("No space left on the current plate for this size! Try smaller dimensions.");
+      alert(notice(language, 'plateSpace'));
     }
   };
 

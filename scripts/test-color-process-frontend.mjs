@@ -49,7 +49,8 @@ for (const color of catalog.colors) for (const process of color.allowedProcesses
 assert.deepEqual(api.allowedProcessCutEnds('anodized', 'red'), ['colored']);
 assert.deepEqual(api.allowedProcessCutEnds('anodized', 'silver', true), ['colored']);
 assert.deepEqual(api.allowedProcessCutEnds('textured', 'black', true), []);
-assert(!api.availableProcessColors('anodized').some(color => color.id === 'pink'));
+assert(api.availableProcessColors('anodized').some(color => color.id === 'pink'));
+assert.equal(api.selectProfileSurface('pink', 'anodized')?.surfaceProcess, 'anodized');
 assert(api.validateSurfaceSelection({ colorId: 'legacy-unmapped', finish: 'powder' }));
 assert(!api.validateSurfaceSelection({ surfaceProcess: 'anodized', surfaceCutEnd: 'colored', colorId: 'natural', finish: 'oxidized' }));
 assert(!api.validateSurfaceSelection({ surfaceProcess: 'anodized', surfaceCutEnd: 'natural', colorId: 'red', finish: 'electrophoretic' }));
@@ -134,7 +135,7 @@ assert.equal(api.selectProfileSurface('black', 'water_based').surfaceProcess, 'w
 assert.equal(api.selectProfileSurface('red', 'textured').surfaceProcess, 'anodized');
 assert.equal(api.selectProfileSurface('red', 'textured').surfaceCutEnd, 'colored');
 assert.equal(api.selectProfileSurface('silver').surfaceCutEnd, 'natural');
-assert.equal(api.selectProfileSurface('pink'), null);
+assert.equal(api.selectProfileSurface('pink').surfaceProcess, 'anodized');
 assert(api.calculateQuickProfileRow(row).pricingUnavailable, 'A new enabled-catalog quote requires an explicit valid process');
 assert(selectorMarkup.includes('whitespace-normal'));
 api.setColorProcessCatalog({ ...catalog, enabled: false });
