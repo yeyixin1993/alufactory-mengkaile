@@ -1,0 +1,225 @@
+{
+  "path": "/Users/eliye/mengkaile/alufactory-mengkaile/output/customer-l-cabinet-20261211/L型储物架_2020_修正待核对.json",
+  "counts": {
+    "profiles": 50,
+    "cubes": 8
+  },
+  "bounds": {
+    "min": [
+      -1570.0000000000002,
+      -9.237055564881302e-14,
+      -465.0000000000002
+    ],
+    "max": [
+      -29.99999999999975,
+      2280,
+      1035.0000000000002
+    ]
+  },
+  "overlaps": [],
+  "contactCount": 98,
+  "components": [
+    [
+      "maycad_profile_60_6fzgn",
+      "customer-l-cube-6",
+      "maycad_profile_121_cl5sv",
+      "customer-l-cube-3",
+      "diy_mxbiyjtq_8sj81",
+      "maycad_profile_120_cqaj6",
+      "customer-l-cube-7",
+      "maycad_profile_119_ra76c",
+      "maycad_profile_79_9zyl2",
+      "maycad_profile_56_ru53e",
+      "customer-l-cube-8",
+      "diy_mxbdyl2l_emlgq",
+      "maycad_profile_82_1qdsn",
+      "maycad_profile_104_9a2ka",
+      "customer-l-added-bottom-front-rail",
+      "maycad_profile_150_dq41s",
+      "customer-l-cube-2",
+      "maycad_profile_139_9c3ws",
+      "customer-l-cube-1",
+      "maycad_profile_142_f2o94",
+      "maycad_profile_122_ay68p",
+      "customer-l-cube-4",
+      "maycad_profile_152_kcorm",
+      "customer-l-cube-5",
+      "maycad_profile_127_7attv",
+      "maycad_profile_86_sz57s",
+      "maycad_profile_145_tau37",
+      "maycad_profile_101_lu1qf",
+      "diy_mxbiq4xz_3rgkm",
+      "maycad_profile_92_86o8k",
+      "maycad_profile_84_xg334",
+      "maycad_profile_153_2q2ss",
+      "maycad_profile_100_8x78q",
+      "maycad_profile_98_6ofek",
+      "maycad_profile_99_0uvmy",
+      "maycad_profile_91_epess",
+      "maycad_profile_90_wf2xe",
+      "diy_mxbjal0n_ucybv",
+      "maycad_profile_85_cnsv1",
+      "diy_mxbjl2l4_wxtbk",
+      "maycad_profile_83_lksod",
+      "diy_mxaxslni_s5si8",
+      "maycad_profile_55_1pygu",
+      "diy_mxbj18wj_nxnso",
+      "maycad_profile_132_4fhfe",
+      "maycad_profile_135_y8l8j",
+      "maycad_profile_134_e7a9p",
+      "maycad_profile_138_op1ov",
+      "maycad_profile_124_gmt89",
+      "maycad_profile_87_qilb6",
+      "maycad_profile_89_l4jsm",
+      "maycad_profile_88_gvwyj",
+      "maycad_profile_137_0nxbh",
+      "maycad_profile_136_vd0wt",
+      "maycad_profile_103_apjtx",
+      "maycad_profile_102_3eeqb",
+      "maycad_profile_96_mmi5n",
+      "maycad_profile_118_4919n"
+    ]
+  ],
+  "uprightBases": [
+    {
+      "id": "maycad_profile_122_ay68p",
+      "yBottom": 20,
+      "floorSupported": false,
+      "baseContacts": [
+        "customer-l-cube-1"
+      ]
+    },
+    {
+      "id": "maycad_profile_127_7attv",
+      "yBottom": 20,
+      "floorSupported": false,
+      "baseContacts": [
+        "customer-l-cube-2"
+      ]
+    },
+    {
+      "id": "maycad_profile_120_cqaj6",
+      "yBottom": 20,
+      "floorSupported": false,
+      "baseContacts": [
+        "diy_mxbiyjtq_8sj81"
+      ]
+    },
+    {
+      "id": "maycad_profile_121_cl5sv",
+      "yBottom": 20,
+      "floorSupported": false,
+      "baseContacts": [
+        "customer-l-cube-3"
+      ]
+    },
+    {
+      "id": "maycad_profile_145_tau37",
+      "yBottom": 20,
+      "floorSupported": false,
+      "baseContacts": [
+        "maycad_profile_150_dq41s"
+      ]
+    },
+    {
+      "id": "diy_mxbdyl2l_emlgq",
+      "yBottom": 20,
+      "floorSupported": false,
+      "baseContacts": [
+        "maycad_profile_142_f2o94"
+      ]
+    },
+    {
+      "id": "maycad_profile_153_2q2ss",
+      "yBottom": 1060,
+      "floorSupported": false,
+      "baseContacts": [
+        "maycad_profile_82_1qdsn"
+      ]
+    },
+    {
+      "id": "maycad_profile_132_4fhfe",
+      "yBottom": 20,
+      "floorSupported": false,
+      "baseContacts": [
+        "maycad_profile_139_9c3ws"
+      ]
+    },
+    {
+      "id": "maycad_profile_104_9a2ka",
+      "yBottom": 20,
+      "floorSupported": false,
+      "baseContacts": [
+        "customer-l-added-bottom-front-rail"
+      ]
+    },
+    {
+      "id": "diy_mxbiq4xz_3rgkm",
+      "yBottom": 20,
+      "floorSupported": false,
+      "baseContacts": [
+        "maycad_profile_150_dq41s"
+      ]
+    },
+    {
+      "id": "diy_mxbj18wj_nxnso",
+      "yBottom": 20,
+      "floorSupported": false,
+      "baseContacts": [
+        "maycad_profile_139_9c3ws"
+      ]
+    },
+    {
+      "id": "diy_mxbjal0n_ucybv",
+      "yBottom": 1060,
+      "floorSupported": false,
+      "baseContacts": [
+        "maycad_profile_90_wf2xe"
+      ]
+    },
+    {
+      "id": "diy_mxbjl2l4_wxtbk",
+      "yBottom": 1480,
+      "floorSupported": false,
+      "baseContacts": [
+        "maycad_profile_85_cnsv1"
+      ]
+    }
+  ],
+  "duplicateAttachmentKeys": [],
+  "nearGaps": [
+    {
+      "ids": [
+        "maycad_profile_91_epess",
+        "maycad_profile_99_0uvmy"
+      ],
+      "gaps": [
+        20.000000000000085,
+        20,
+        -20
+      ]
+    },
+    {
+      "ids": [
+        "maycad_profile_98_6ofek",
+        "maycad_profile_86_sz57s"
+      ],
+      "gaps": [
+        20.000000000000085,
+        20,
+        -20
+      ]
+    },
+    {
+      "ids": [
+        "maycad_profile_92_86o8k",
+        "maycad_profile_101_lu1qf"
+      ],
+      "gaps": [
+        20.000000000000085,
+        20,
+        -20
+      ]
+    }
+  ]
+}
