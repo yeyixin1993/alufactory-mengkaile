@@ -84,6 +84,7 @@ if (sourceGeometries !== undefined) {
 
 const ids = new Set();
 const profileIds = new Set();
+const itemsById = new Map();
 (Array.isArray(document?.items) ? document.items : []).forEach((item, itemIndex) => {
   const label = `items[${itemIndex}]`;
   if (!item || typeof item !== 'object') {
@@ -92,7 +93,10 @@ const profileIds = new Set();
   }
   if (typeof item.id !== 'string' || !item.id.trim()) errors.push(`${label}.id is required.`);
   else if (ids.has(item.id)) errors.push(`${label}.id duplicates "${item.id}".`);
-  else ids.add(item.id);
+  else {
+    ids.add(item.id);
+    itemsById.set(item.id, item);
+  }
   if (!finiteVec3(item.position)) errors.push(`${label}.position must contain three finite numbers.`);
   if (!finiteVec3(item.rotation)) errors.push(`${label}.rotation must contain three finite numbers.`);
   if (!Number.isInteger(item.quantity) || item.quantity < 1) errors.push(`${label}.quantity must be a positive integer.`);
@@ -161,7 +165,30 @@ if (registeredGeometries.size && !usedGeometryRefs.size) {
 }
 
 (Array.isArray(document?.items) ? document.items : []).forEach((item, itemIndex) => {
-  (Array.isArray(item?.attachedProfileIds) ? item.attachedProfileIds : []).forEach((profileId) => {
+  const attachments = Array.isArray(item?.attachedProfileIds) ? item.attachedProfileIds : [];
+  const autoShelfHardware = typeof item?.attachmentKey === 'string'
+    && item.attachmentKey.startsWith('PANEL:AUTO-SHELF:')
+    && (item.kind === 'shelf_support'
+      || (item.kind === 'imported_component' && item.variantId === 'catalog-no3'));
+  if (autoShelfHardware) {
+    // Auto shelves encode [boardId, railId] in this legacy field. Limit the
+    // exception to hardware belonging to that exact generated board assembly.
+    const board = itemsById.get(attachments[0]);
+    const assemblyKey = item.attachmentKey.replace(/:(left|right|front|back):[01]$/, '');
+    const matchingBoard = board?.kind === 'marine_board'
+      && board.attachmentKey === `${assemblyKey}:BOARD`;
+    if (attachments.length !== 2) {
+      errors.push(`items[${itemIndex}].attachedProfileIds must contain [boardId, railId] for automatic shelf hardware.`);
+    }
+    if (!matchingBoard) {
+      errors.push(`items[${itemIndex}] must reference its matching automatic-shelf marine_board first.`);
+    }
+    if (matchingBoard && (!Array.isArray(board.attachedProfileIds) || !board.attachedProfileIds.includes(attachments[1]))) {
+      errors.push(`items[${itemIndex}] references a rail outside its automatic-shelf board frame.`);
+    }
+  }
+  attachments.forEach((profileId, attachmentIndex) => {
+    if (autoShelfHardware && attachmentIndex === 0) return;
     if (!profileIds.has(profileId)) errors.push(`items[${itemIndex}] references missing profile "${profileId}".`);
   });
   if (item?.linkedProfileId && !profileIds.has(item.linkedProfileId)) {

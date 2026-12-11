@@ -29,11 +29,15 @@ import {
   isMovableAccessoryKind,
 } from '../utils/designerGroupMove';
 import { isMoveGizmoSuppressed } from '../utils/designerDrillMode';
+import { advanceProfileResize, findProfileResizeContacts, resizeCenterFromFixedEnd, type ResizeBox, type ResizeContact, type ResizeDragValue } from '../utils/designerResizeSnap';
 import StoolAssemblyReviewPanel from './StoolAssemblyReviewPanel';
 import StoolGenerator from './StoolGenerator';
 import { DISPLAY_RACK_COMPONENT_CATALOG } from '../data/displayRackComponentCatalog';
 export { completeStoolConnectionSystem, inspectGuidedConnectionSystem };
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import DesignerShelfTool from './DesignerShelfTool';
+import { syncAutoShelves, expandAutoShelfRemovalIds } from '../utils/designerShelves';
+import { createNo3ShelfBracket, createNo3ShelfBracketObject, isNo3ShelfBracket, no3ShelfBracketPrice } from '../utils/designerShelfBracket';
 import ProfileSurfaceSelector, { useColorProcessCatalog } from './ProfileSurfaceSelector';
 import ProductSurfaceSelector from './ProductSurfaceSelector';
 import { getProductSurfaceError, type ProductSurfaceKind } from '../data/productSurfaceProcesses';
@@ -1305,7 +1309,7 @@ const isStoolItem = (item: DIYSceneItem) => item.id.startsWith('parametric-stool
   || Boolean(item.linkedProfileId?.startsWith('parametric-stool-'));
 
 export const synchronizeDesignerSceneItems = (source: DIYSceneItem[]): DIYSceneItem[] => {
-  const clearance = syncWardrobeDoorClearance(normalizeManufacturingMeasurements(source));
+  const clearance = syncWardrobeDoorClearance(normalizeManufacturingMeasurements(syncAutoShelves(source) as DIYSceneItem[]));
   const normalized = clearance.items;
   const stool = normalized.filter(isStoolItem);
   let ordinary: DIYSceneItem[] = normalized.filter(item => !isStoolItem(item));
@@ -1426,7 +1430,7 @@ function getCasterUnitPrice(item: Pick<DIYSceneItem, 'accessoryThreadSize' | 'ha
 }
 
 /** One place to read every imported source component through the pricing rules. */
-const getImportedComponentPrice = (item: DIYSceneItem): ImportedComponentPrice => resolveImportedComponentPrice({
+const getImportedComponentPrice = (item: DIYSceneItem): ImportedComponentPrice => isNo3ShelfBracket(item) ? no3ShelfBracketPrice(item) : resolveImportedComponentPrice({
   semanticType: item.sourceMesh?.source.semanticType,
   componentName: item.sourceMesh?.source.componentName || item.name,
   catalogItemId: item.partCatalogRef?.catalogItemId,
@@ -2650,6 +2654,16 @@ export const inspectDesignerSurfaceSelections = (items: DIYSceneItem[], source: 
 
 export const itemsFromProductionWorkbook = (production: ProductionWorkbookData): DIYSceneItem[] => production.parts.flatMap((part, index) => {
   assertSurfaceIdentity(part);
+  if (part.type === 'imported_component' && part.model === 'catalog-no3'
+    && (part.accessoryProfileSize === '2020' || part.accessoryProfileSize === '3030')) {
+    return [{ ...createNo3ShelfBracket(part.accessoryProfileSize, part.id || makeId()),
+      position: part.positionMm as Vec3, rotation: part.rotationDeg as Vec3,
+      quantity: Math.max(1, Math.round(part.quantity || 1)), colorId: part.colorId || 'natural',
+      installationKit: part.installationKit, attachedProfileIds: part.attachedProfileIds,
+      attachmentKey: part.attachmentKey, lockedPosition: part.lockedPosition,
+      remark: part.remark,
+    } as DIYSceneItem];
+  }
   if (!IMPORTABLE_ITEM_KINDS.includes(part.type as DIYItemKind)) return [];
   const kind = part.type as DIYItemKind;
   const requestedSeries = ACCESSORY_PROFILE_SIZES.includes(part.accessoryProfileSize as DIYAccessoryProfileSize)
@@ -6133,6 +6147,7 @@ export const createAccessoryObject = (
   linkedHoleType?: HoleType,
   linkedHoleSeat?: DrillHole['fastenerSeat'],
 ) => {
+  if (isNo3ShelfBracket(item)) return createNo3ShelfBracketObject(item, selected);
   if (hasImportedSourceMesh(item) || isStoolItem(item)) {
     return createStoolAccessoryObject(item, selected, showInternalHardware, linkedHoleType, linkedHoleSeat);
   }
@@ -8464,6 +8479,10 @@ const ThreeAssembly: React.FC<{
       fixedEnd: THREE.Vector3;
       validLength: number;
       validPosition: THREE.Vector3;
+      validPositionMm: Vec3;
+      dragValue: ResizeDragValue;
+      contacts: ResizeContact[];
+      acquireMm: number;
     };
     let lengthResizeState: LengthResizeState | null = null;
     type FreeMoveState = {
@@ -9208,6 +9227,17 @@ const ThreeAssembly: React.FC<{
             const startPoint = raycaster.ray.intersectPlane(resizePlane, new THREE.Vector3());
             if (startPoint) {
               const fixedEnd = object.position.clone().addScaledVector(axis, -side * startLength / 2);
+              const toResizeBox = (profile: DIYSceneItem): ResizeBox => {
+                const box = profileBoxFromItem(profile);
+                return {
+                  id: profile.id,
+                  center: box.center.toArray().map(value => value * SCENE_SCALE) as Vec3,
+                  axes: box.axes.map(value => value.toArray()) as ResizeBox['axes'],
+                  halfSizes: box.halfSizes.map(value => value * SCENE_SCALE) as Vec3,
+                };
+              };
+              const sourceBox = toResizeBox(item);
+              const startLengthMm = Math.round(startLength * SCENE_SCALE);
               lengthResizeState = {
                 item,
                 object,
@@ -9219,9 +9249,17 @@ const ThreeAssembly: React.FC<{
                 fixedEnd,
                 validLength: startLength,
                 validPosition: object.position.clone(),
+                validPositionMm: [...item.position] as Vec3,
+                dragValue: { lengthMm: startLengthMm, continuousLengthMm: startLengthMm, contact: null },
+                contacts: findProfileResizeContacts(
+                  sourceBox,
+                  fixedEnd.toArray().map(value => value * SCENE_SCALE) as Vec3,
+                  axis.clone().multiplyScalar(side).toArray() as Vec3,
+                  itemsRef.current.filter(entry => entry.kind === 'profile').map(toResizeBox),
+                ),
+                acquireMm: Math.min(6, Math.max(sourceBox.halfSizes[1], sourceBox.halfSizes[2]) * 0.4),
               };
               const editorPosition = getOperationEditorPosition(event.clientX, event.clientY);
-              const startLengthMm = Math.round(startLength * SCENE_SCALE);
               setOperationEditor({
                 kind: 'length',
                 itemId: item.id,
@@ -9672,26 +9710,51 @@ const ThreeAssembly: React.FC<{
       setPointerRay(event.clientX, event.clientY);
       const currentPoint = raycaster.ray.intersectPlane(resizePlane, new THREE.Vector3());
       if (!currentPoint) return;
-      const delta = currentPoint.clone().sub(state.startPoint).dot(state.axis);
-      const nextLength = THREE.MathUtils.clamp(
-        state.startLength + state.side * delta,
-        MIN_PROFILE_LENGTH_MM / SCENE_SCALE,
-        getSurfaceMaxLength(state.item) / SCENE_SCALE,
+      const deltaMm = currentPoint.clone().sub(state.startPoint).dot(state.axis) * state.side * SCENE_SCALE;
+      state.startPoint.copy(currentPoint);
+      state.dragValue = advanceProfileResize(
+        state.dragValue, deltaMm, state.contacts,
+        MIN_PROFILE_LENGTH_MM, getSurfaceMaxLength(state.item), state.acquireMm, event.altKey,
       );
-      const nextPosition = state.fixedEnd.clone().addScaledVector(state.axis, state.side * nextLength / 2);
+      const nextLengthMm = state.dragValue.lengthMm;
+      const nextLength = nextLengthMm / SCENE_SCALE;
+      const positionMm = resizeCenterFromFixedEnd(
+        state.fixedEnd.toArray().map(value => value * SCENE_SCALE) as Vec3,
+        state.axis.clone().multiplyScalar(state.side).toArray() as Vec3,
+        nextLengthMm,
+      );
+      const nextPosition = new THREE.Vector3(...positionMm).multiplyScalar(1 / SCENE_SCALE);
       const candidate: DIYSceneItem = {
         ...state.item,
-        length: Math.round(nextLength * SCENE_SCALE),
-        position: scenePositionToMm(nextPosition),
+        length: nextLengthMm,
+        position: positionMm,
       };
       state.validLength = nextLength;
       state.validPosition.copy(nextPosition);
+      state.validPositionMm = positionMm;
       state.object.position.copy(nextPosition);
       state.object.scale.set(nextLength / state.startLength, 1, 1);
       setLiveProfileInterference(state.object, profileItemCollides(candidate, itemsRef.current));
       syncProfileLengthHandles(lengthHandles, state.object, state.item, nextLength, nextPosition);
+      const contact = state.dragValue.contact;
+      const target = contact ? itemsRef.current.find(entry => entry.id === contact.targetId) : undefined;
+      const patch = target ? profileContact(profileBoxFromItem(candidate), profileBoxFromItem(target)) : null;
+      if (contact && patch) {
+        showSnapVisual({
+          position: nextPosition, point: patch.point, label: 'end', alignment: 'end',
+          key: `RESIZE:${state.item.id}:${contact.targetId}`, targetItemId: contact.targetId,
+          targetName: target?.name || '', targetPort: '', movingPort: '',
+          targetEndDistances: { left: 0, right: 0 },
+          flushFaces: [{ center: patch.point, size: patch.size }],
+        }, state.object, state.item);
+        setSnapHint(contact.gapMm < 0.05
+          ? `${operationLabelsRef.current.connectionReady} · 0.0 mm`
+          : `${contact.gapMm.toFixed(1)} mm`);
+      } else {
+        hideSnapVisual();
+        setSnapHint(null);
+      }
       const editorPosition = getOperationEditorPosition(event.clientX, event.clientY);
-      const nextLengthMm = Math.round(nextLength * SCENE_SCALE);
       setOperationEditor((current) => ({
         kind: 'length',
         itemId: state.item.id,
@@ -9706,7 +9769,6 @@ const ThreeAssembly: React.FC<{
         side: state.side,
         dragging: true,
       }));
-      setSnapHint(null);
       event.preventDefault();
     };
     const onPointerUp = (event: PointerEvent) => {
@@ -9845,7 +9907,8 @@ const ThreeAssembly: React.FC<{
       if (lengthResizeState) {
         const state = lengthResizeState;
         lengthResizeState = null;
-        state.object.scale.set(1, 1, 1);
+        // Keep the committed preview until React replaces this group's geometry;
+        // resetting its scale here briefly restores the pre-drag length.
         state.object.position.copy(state.validPosition);
         transform.enabled = true;
         orbit.enabled = true;
@@ -9854,20 +9917,23 @@ const ThreeAssembly: React.FC<{
         }
         onResizeProfileRef.current(
           state.item.id,
-          Math.round(state.validLength * SCENE_SCALE),
-          scenePositionToMm(state.validPosition),
+          state.dragValue.lengthMm,
+          state.validPositionMm,
         );
         setOperationEditor((current) => (
           current?.kind === 'length' && current.itemId === state.item.id
             ? {
               ...current,
-              valueMm: Math.round(state.validLength * SCENE_SCALE),
-              draftValue: String(Math.round(state.validLength * SCENE_SCALE)),
+              valueMm: state.dragValue.lengthMm,
+              draftValue: String(state.dragValue.lengthMm),
               dragging: false,
               error: undefined,
             }
             : current
         ));
+        hideSnapVisual(260);
+        window.clearTimeout(snapHintTimerRef.current);
+        snapHintTimerRef.current = window.setTimeout(() => setSnapHint(null), 1400);
         transformWasDragging = false;
         event.preventDefault();
         event.stopPropagation();
@@ -11567,6 +11633,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
 
   const updateSelected = (patch: Partial<DIYSceneItem>) => {
     if (!selected) return;
+    if (isNo3ShelfBracket(selected) && Object.keys(patch).some(key => !['quantity', 'position', 'rotation', 'remark', 'installationKit'].includes(key))) return;
     if (selected.catalogPreviewOnly && Object.keys(patch).some(key => !['quantity', 'position', 'rotation', 'remark'].includes(key))) {
       showNotice(language === 'cn' ? '此商品为平铺示意，请在商品详情修改规格。' : 'Edit this catalog product in its product details.');
       return;
@@ -11623,13 +11690,13 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   };
 
   const requestDeleteItems = (ids: string[]) => {
-    const requested = new Set(ids);
+    const requested = expandAutoShelfRemovalIds(items, new Set(ids));
     const hasRemainingLinkedHole = items.some(item => requested.has(item.id)
       && item.kind === 'screw' && item.linkedProfileId && item.linkedHoleId
       && !requested.has(item.linkedProfileId)
       && items.some(profile => profile.id === item.linkedProfileId && profile.kind === 'profile'
         && profile.holes?.some(hole => hole.id === item.linkedHoleId)));
-    if (hasRemainingLinkedHole) { setDeleteHolePrompt(ids); return; }
+    if (hasRemainingLinkedHole) { setDeleteHolePrompt([...requested]); return; }
     commit(removeItemsWithOwnedEndTapping(items, requested), null);
   };
 
@@ -13353,6 +13420,16 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                     <p className="text-[9px] font-bold leading-relaxed text-blue-700">{t.availableForSeries}</p>
                   </div>
                 )}
+                {paletteGroup.id === 'materials' && <DesignerShelfTool
+                  items={items}
+                  selectedIds={selectedIds}
+                  language={language}
+                  onLocate={(ids) => { setSelectedId(ids[0] || null); setSelectedIds(ids); }}
+                  onAdd={(added) => {
+                    if (!added.length) return;
+                    commit([...items, ...added] as DIYSceneItem[], added[0].id);
+                  }}
+                />}
                 {paletteGroup.id === 'materials' && cabinetDoorOpenings.length > 0 && (
                   <div className="mb-2 rounded-2xl border border-blue-100 bg-blue-50/70 p-2.5" data-testid="diy-new-door-options">
                     <div className="grid grid-cols-2 gap-2">
@@ -14208,12 +14285,14 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4" data-testid="diy-imported-component-panel">
                   <div className="mb-3 flex items-center gap-2">
                     <Box className="h-4 w-4 text-blue-600" />
-                    <h3 className="text-xs font-black uppercase tracking-widest text-slate-700">{t.importedSourcePart}</h3>
+                    <h3 className="text-xs font-black uppercase tracking-widest text-slate-700">{isNo3ShelfBracket(selected) ? (language === 'cn' ? '层板安装配件' : language === 'jp' ? '棚板取付金具' : 'Shelf fitting') : t.importedSourcePart}</h3>
                   </div>
                   <div className="rounded-xl bg-white px-3 py-2 text-[10px] font-black leading-relaxed text-slate-600">
                     {getItemLabel(selected, language)}
                     <br />
-                    {selected.sourceMesh?.source.semanticType || t.importedSourceUnknown}
+                    {isNo3ShelfBracket(selected)
+                      ? (language === 'cn' ? '3号角码按目录规格供货；三维外形仅为安装示意，不是加工尺寸。' : language === 'jp' ? '3番ブラケットはカタログ仕様です。3D形状は取付概略図です。' : 'Catalog No.3 bracket. The 3D shape is an installation schematic, not manufacturing dimensions.')
+                      : selected.sourceMesh?.source.semanticType || t.importedSourceUnknown}
                   </div>
                   {selectedImportedPrice?.linkedAccessory && <AccessoryKitOption defId={selectedImportedPrice.linkedAccessory.defId} series={selectedImportedPrice.linkedAccessory.series} language={language} enabled={selected.installationKit !== false} onChange={installationKit => updateSelected({ installationKit })} />}
                   {selectedImportedPrice?.linkedAccessory && (
@@ -14265,11 +14344,11 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                   ) : (
                     <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-[10px] font-black text-amber-700">{t.priceNotYetAvailable}</p>
                   )}
-                  <p className="mt-2 rounded-xl bg-white px-3 py-2 text-[10px] font-bold leading-relaxed text-slate-500">
+                  {!isNo3ShelfBracket(selected) && <p className="mt-2 rounded-xl bg-white px-3 py-2 text-[10px] font-bold leading-relaxed text-slate-500">
                     {t.importedSourcePriceNote}
                     <br />
                     {`光轴 ¥${IMPORTED_COMPONENT_PRICING_SCHEME.shaftUnitPriceCny}/m · 支座 ¥${IMPORTED_COMPONENT_PRICING_SCHEME.supportUnitPriceCny}/件 · 普通轮 ¥${IMPORTED_COMPONENT_PRICING_SCHEME.standardWheelBasePriceCny} 起 · 升级诺贝轮 ¥${IMPORTED_COMPONENT_PRICING_SCHEME.upgradedWheelUnitPriceCny}/个`}
-                  </p>
+                  </p>}
                 </div>
               )}
 

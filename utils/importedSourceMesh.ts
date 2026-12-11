@@ -54,7 +54,14 @@ const numericArray = (value: unknown, size?: number): value is number[] => Array
   && (size === undefined || value.length === size) && Array.from(value).every(finite);
 const nonemptyText = (value: unknown, limit: number) => typeof value === 'string' && value.trim().length > 0 && value.length <= limit;
 
+/** Catalogue No.3 uses an installation symbol, not imported source geometry. */
+export const isCatalogNo3Schematic = (item: unknown): boolean => record(item)
+  && item.kind === 'imported_component' && item.variantId === 'catalog-no3'
+  && (item.accessoryProfileSize === '2020' || item.accessoryProfileSize === '3030')
+  && !Object.prototype.hasOwnProperty.call(item, 'sourceMesh');
+
 export const hasImportedSourceMesh = (item: unknown): boolean => record(item)
+  && !isCatalogNo3Schematic(item)
   && (item.kind === 'imported_component' || Object.prototype.hasOwnProperty.call(item, 'sourceMesh'));
 
 export function validateImportedSourceMeshFileSize(byteLength: number): void {

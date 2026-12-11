@@ -1,5 +1,6 @@
 import {
   hasImportedSourceMesh,
+  isCatalogNo3Schematic,
   inspectImportedSourceMesh,
   importedTextureByteLength,
   MAX_IMPORTED_SOURCE_TRIANGLES,
@@ -106,6 +107,10 @@ export const inspectDesignerImportItems = (value: unknown): DesignerImportPrefli
     }
     if (item.surfaceProcess !== undefined && !isSurfaceProcess(item.surfaceProcess)) addIssue('surface_process_invalid', 'surfaceProcess', '表面工艺不受支持，不能自动退回旧颜色配置。');
     if (item.surfaceCutEnd !== undefined && item.surfaceCutEnd !== 'natural' && item.surfaceCutEnd !== 'colored') addIssue('surface_cut_end_invalid', 'surfaceCutEnd', '截面选项必须是 natural 或 colored，不能自动替换。');
+    if (item.variantId === 'catalog-no3') {
+      if (!isCatalogNo3Schematic(item)) addIssue('catalog_no3_identity_invalid', 'variantId', '3号角码安装示意必须使用明确的2020或3030目录规格，不能带源网格。');
+      if (DIMENSIONS.some(field => item[field] !== undefined)) addIssue('catalog_no3_dimensions_invalid', 'variantId', '3号角码安装示意不能带未经确认的加工尺寸。');
+    }
     if (!isVec3(item.position)) addIssue('position_invalid', 'position', '位置必须是三个有限数值组成的毫米坐标。');
     if (!isVec3(item.rotation)) addIssue('rotation_invalid', 'rotation', '旋转必须是三个有限数值组成的角度，斜装角度可原样保留。');
     if (hasImportedConnectionDraft(item)) {

@@ -1,0 +1,349 @@
+import { Euler, Quaternion, Vector3 } from 'three';
+import type { DIYSceneItem } from './stoolDesignerEngine';
+import { BOARD_PRODUCT_RULES } from '../data/boardProductRules';
+import { WARDROBE_12MM_BOARD_SUPPORT_PRICE, WARDROBE_18MM_BOARD_SUPPORT_PRICE } from './parametricFurniture';
+import { createNo3ShelfBracket } from './designerShelfBracket';
+
+export type ShelfSceneItem = DIYSceneItem & { installationKit?: boolean };
+export type ShelfMode = 'full' | 'inset';
+type Bounds = { min: [number, number, number]; max: [number, number, number] };
+type ShelfRect = { left: number; right: number; front: number; back: number };
+type RailMember = { item: ShelfSceneItem; bounds: Bounds; canMount: boolean };
+type Rail = { item: ShelfSceneItem; bounds: Bounds; axis: 'x' | 'z'; topY: number; series: '2020' | '3030'; members: RailMember[] };
+type MountSegment = { profileId: string; start: number; end: number };
+export interface ShelfFrame {
+  key: string;
+  /** First four are left/right/front/back representatives; remaining IDs are real boundary segments/posts. */
+  profileIds: string[];
+  /** Actual horizontal mounting spans for left/right/front/back, never a fictitious merged host. */
+  mountSegments?: MountSegment[][];
+  /** Shared physical boundary identity, independent of which segment hosts a fitting. */
+  boundaryKeys?: string[];
+  outer: ShelfRect;
+  /** Full overlay shares the centre of an internal divider with its neighbour. */
+  cover?: ShelfRect;
+  inner: ShelfRect;
+  topY: number;
+  series: '2020' | '3030';
+  occupied: boolean;
+  /** Other profiles are checked against each proposed board, not just the frame. */
+  obstructions: Bounds[];
+}
+export interface ShelfOptions { mode: ShelfMode; thickness: 12 | 18; colorId?: string }
+export interface ShelfPlan { width: number; height: number; boardY: number; hardwareCount: number; error?: string }
+
+const PREFIX = 'PANEL:AUTO-SHELF:';
+const EPS = 0.05;
+const overlaps = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0) > EPS;
+const axesFor = (item: ShelfSceneItem) => {
+  const q = new Quaternion().setFromEuler(new Euler(...item.rotation.map(v => v * Math.PI / 180) as [number, number, number]));
+  return [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)].map(axis => axis.applyQuaternion(q));
+};
+const boundsFor = (item: ShelfSceneItem, sizes: [number, number, number]): Bounds => {
+  const axes = axesFor(item);
+  const extents = [0, 1, 2].map(axis => axes.reduce((sum, direction, i) => sum + Math.abs(direction.getComponent(axis)) * sizes[i] / 2, 0));
+  return {
+    min: item.position.map((v, i) => Number((v - extents[i]).toFixed(6))) as Bounds['min'],
+    max: item.position.map((v, i) => Number((v + extents[i]).toFixed(6))) as Bounds['max'],
+  };
+};
+const profileBounds = (item: ShelfSceneItem): Bounds | null => {
+  const match = item.variantId?.match(/^(\d{2})(\d{2})(?:$|[-R])/);
+  if (!match || !item.length || !Number.isFinite(item.length)) return null;
+  return boundsFor(item, [item.length, Number(match[2]), Number(match[1])]);
+};
+const railFor = (item: ShelfSceneItem): Rail | null => {
+  // Only the square, open-slot series with established shelf-support rules.
+  if (item.kind !== 'profile' || !['2020', '3030'].includes(item.variantId || '') || item.sourceMesh) return null;
+  const axis = axesFor(item)[0];
+  const orientation = Math.abs(axis.x) > 0.999999 ? 'x' : Math.abs(axis.z) > 0.999999 ? 'z' : null;
+  if (!orientation) return null;
+  // A square rotated about its length by 45 degrees has no horizontal seating face.
+  if (axesFor(item).some(a => Math.max(Math.abs(a.x), Math.abs(a.y), Math.abs(a.z)) < 0.999999)) return null;
+  const bounds = profileBounds(item);
+  return bounds ? { item, bounds, axis: orientation, topY: bounds.max[1], series: item.variantId as Rail['series'], members: [{ item, bounds, canMount: true }] } : null;
+};
+
+/** Join collinear rails only across physically filled intervals, including an intervening upright. */
+const continuousBoundaries = (items: ShelfSceneItem[], rails: Rail[]): Rail[] => {
+  const groups = new Map<string, Rail[]>();
+  rails.forEach(rail => {
+    const lateral = rail.axis === 'x' ? 2 : 0;
+    const key = [rail.axis, rail.series, rail.topY, rail.bounds.min[lateral], rail.bounds.max[lateral]].join(':');
+    groups.set(key, [...(groups.get(key) || []), rail]);
+  });
+  const result: Rail[] = [];
+  for (const group of groups.values()) {
+    const seed = group[0], along = seed.axis === 'x' ? 0 : 2, lateral = along === 0 ? 2 : 0;
+    const members: RailMember[] = group.flatMap(rail => rail.members);
+    for (const item of items) {
+      if (item.kind !== 'profile' || item.sourceMesh || Math.abs(axesFor(item)[0].y) < 0.999999) continue;
+      const bounds = profileBounds(item);
+      if (!bounds || Math.abs(bounds.min[lateral] - seed.bounds.min[lateral]) > EPS
+        || Math.abs(bounds.max[lateral] - seed.bounds.max[lateral]) > EPS
+        || bounds.min[1] > seed.bounds.min[1] + EPS || bounds.max[1] < seed.topY - EPS) continue;
+      members.push({ item, bounds, canMount: false });
+    }
+    members.sort((a, b) => a.bounds.min[along] - b.bounds.min[along] || a.item.id.localeCompare(b.item.id));
+    const components: RailMember[][] = [];
+    let end = -Infinity;
+    for (const member of members) {
+      if (!components.length || member.bounds.min[along] > end + EPS) {
+        components.push([]);
+        end = -Infinity;
+      }
+      components[components.length - 1].push(member);
+      end = Math.max(end, member.bounds.max[along]);
+    }
+    for (const component of components) {
+      const primary = component.find(member => member.canMount);
+      if (!primary) continue;
+      const bounds: Bounds = { min: [...seed.bounds.min], max: [...seed.bounds.max] };
+      bounds.min[along] = Math.min(...component.map(member => member.bounds.min[along]));
+      bounds.max[along] = Math.max(...component.map(member => member.bounds.max[along]));
+      result.push({ ...seed, item: primary.item, bounds, members: component });
+    }
+  }
+  return result;
+};
+const frameId = (ids: string[]) => ids.slice().sort().join(':');
+const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(id => b.includes(id));
+const edgeKey = (frame: ShelfFrame, role: number) => frame.boundaryKeys?.[role] || frame.profileIds[role];
+
+/** Complete horizontal rectangular bays. Intermediate rails split larger bays. */
+export const detectShelfFrames = (items: ShelfSceneItem[], preferredIds?: ReadonlySet<string>): ShelfFrame[] => {
+  const preferredProfiles = new Set(items.filter(item => item.kind === 'profile' && preferredIds?.has(item.id)).map(item => item.id));
+  const rails = continuousBoundaries(items, items.map(railFor).filter((r): r is Rail => !!r));
+  const cross = rails.filter(r => r.axis === 'x').sort((a, b) => a.bounds.min[2] - b.bounds.min[2]);
+  const sides = rails.filter(r => r.axis === 'z').sort((a, b) => a.bounds.min[0] - b.bounds.min[0]);
+  const frames: ShelfFrame[] = [];
+  for (let b = 0; b < cross.length; b++) for (let f = b + 1; f < cross.length; f++) {
+    const back = cross[b], front = cross[f];
+    if (Math.abs(back.topY - front.topY) > EPS || back.series !== front.series) continue;
+    const near = sides.filter(s => s.series === back.series && Math.abs(s.topY - back.topY) <= EPS
+      && s.bounds.min[2] <= back.bounds.max[2] + EPS && s.bounds.max[2] >= front.bounds.min[2] - EPS);
+    for (let l = 0; l < near.length; l++) for (let r = l + 1; r < near.length; r++) {
+      const left = near[l], right = near[r];
+      const inner = { left: left.bounds.max[0], right: right.bounds.min[0], back: back.bounds.max[2], front: front.bounds.min[2] };
+      if (inner.right - inner.left < 60 || inner.front - inner.back < 60) continue;
+      if (![back, front].every(rail => rail.bounds.min[0] <= inner.left + EPS && rail.bounds.max[0] >= inner.right - EPS)) continue;
+      if ([back, front].some(a => [left, right].some(b => a.members.some(am => am.canMount && b.members.some(bm => bm.canMount
+        && [0, 1, 2].every(axis => overlaps(am.bounds.min[axis], am.bounds.max[axis], bm.bounds.min[axis], bm.bounds.max[axis]))))))) continue;
+      // Do not offer a large sheet over a divider when smaller usable bays exist.
+      if (rails.some(rail => ![left, right, front, back].includes(rail)
+        && Math.abs(rail.topY - back.topY) <= EPS
+        && (rail.axis === 'x'
+          ? rail.bounds.min[2] > inner.back + EPS && rail.bounds.max[2] < inner.front - EPS
+            && rail.bounds.min[0] <= inner.left + EPS && rail.bounds.max[0] >= inner.right - EPS
+          : rail.bounds.min[0] > inner.left + EPS && rail.bounds.max[0] < inner.right - EPS
+            && rail.bounds.min[2] <= inner.back + EPS && rail.bounds.max[2] >= inner.front - EPS))) continue;
+      const edges = [left, right, front, back];
+      const relevantMembers = edges.map(edge => {
+        const along = edge.axis === 'x' ? 0 : 2;
+        const start = along === 0 ? inner.left : inner.back, end = along === 0 ? inner.right : inner.front;
+        return edge.members.filter(member => overlaps(member.bounds.min[along], member.bounds.max[along], start, end));
+      });
+      if (relevantMembers.some(members => !members.some(member => member.canMount))) continue;
+      const profileIds = relevantMembers.map(members => members.find(member => member.canMount)!.item.id);
+      relevantMembers.flat().forEach(member => {
+        if (!profileIds.includes(member.item.id)) profileIds.push(member.item.id);
+      });
+      const mountSegments = edges.map((edge, index) => relevantMembers[index].filter(member => member.canMount).map(member => ({
+        profileId: member.item.id, start: member.bounds.min[edge.axis === 'x' ? 0 : 2], end: member.bounds.max[edge.axis === 'x' ? 0 : 2],
+      })));
+      const railIds = new Set(mountSegments.flat().map(segment => segment.profileId));
+      const topY = back.topY;
+      const outer = { left: left.bounds.min[0], right: right.bounds.max[0], back: back.bounds.min[2], front: front.bounds.max[2] };
+      const occupied = items.some(item => {
+        if (!['marine_board', 'plate', 'pegboard'].includes(item.kind)) return false;
+        if (sameIds(item.attachedProfileIds || [], profileIds)) return true;
+        if (Math.abs(axesFor(item)[2].y) < 0.999999 || !item.width || !item.height || !item.thickness) return false;
+        const box = boundsFor(item, [item.width, item.height, item.thickness]);
+        return overlaps(box.min[0], box.max[0], inner.left, inner.right)
+          && overlaps(box.min[2], box.max[2], inner.back, inner.front)
+          && overlaps(box.min[1], box.max[1], topY - 18, topY + 18);
+      });
+      frames.push({ key: frameId(profileIds), profileIds, mountSegments, boundaryKeys: edges.map(edge => frameId(edge.members.filter(member => member.canMount).map(member => member.item.id))), outer, inner, topY, series: back.series, occupied,
+        // Boundary uprights may bridge a rail gap but still obstruct an overlay board.
+        obstructions: items.filter(item => item.kind === 'profile' && !railIds.has(item.id))
+          .map(profileBounds).filter((b): b is Bounds => !!b),
+      });
+    }
+  }
+  const unique = [...new Map(frames.map(frame => [frame.key, frame])).values()];
+  for (const frame of unique) {
+    const cover = { ...frame.outer };
+    for (const neighbour of unique) {
+      if (neighbour === frame || Math.abs(neighbour.topY - frame.topY) > EPS) continue;
+      if (overlaps(frame.inner.back, frame.inner.front, neighbour.inner.back, neighbour.inner.front)) {
+        if (edgeKey(frame, 0) === edgeKey(neighbour, 1)) cover.left = (frame.outer.left + frame.inner.left) / 2 + 0.5;
+        if (edgeKey(frame, 1) === edgeKey(neighbour, 0)) cover.right = (frame.outer.right + frame.inner.right) / 2 - 0.5;
+      }
+      if (overlaps(frame.inner.left, frame.inner.right, neighbour.inner.left, neighbour.inner.right)) {
+        if (edgeKey(frame, 2) === edgeKey(neighbour, 3)) cover.front = (frame.outer.front + frame.inner.front) / 2 - 0.5;
+        if (edgeKey(frame, 3) === edgeKey(neighbour, 2)) cover.back = (frame.outer.back + frame.inner.back) / 2 + 0.5;
+      }
+    }
+    frame.cover = cover;
+  }
+  // A return leg shares only part of the long arm's rail. Splitting that rail
+  // at its centre would either leave an uncovered strip or overlap the elbow.
+  // The larger span owns the complete rail; the return starts 1mm beyond its
+  // inner face. This makes two ordinary rectangular cuts, never an inferred L cut.
+  const railIds = new Set(unique.flatMap(frame => frame.boundaryKeys || frame.profileIds.slice(0, 4)));
+  for (const railId of railIds) {
+    for (const [negativeRole, positiveRole, lowKey, highKey, negativeEdge, positiveEdge] of [
+      [2, 3, 'left', 'right', 'front', 'back'],
+      [1, 0, 'back', 'front', 'right', 'left'],
+    ] as const) {
+      const negative = unique.filter(frame => edgeKey(frame, negativeRole) === railId);
+      const positive = unique.filter(frame => edgeKey(frame, positiveRole) === railId);
+      if (!negative.length || !positive.length) continue;
+      const lo = (group: ShelfFrame[]) => Math.min(...group.map(frame => frame.inner[lowKey]));
+      const hi = (group: ShelfFrame[]) => Math.max(...group.map(frame => frame.inner[highKey]));
+      const nlo = lo(negative), nhi = hi(negative), plo = lo(positive), phi = hi(positive);
+      if (!overlaps(nlo, nhi, plo, phi)) continue;
+      const negativeContains = nlo <= plo + EPS && nhi >= phi - EPS && nhi - nlo > phi - plo + EPS;
+      const positiveContains = plo <= nlo + EPS && phi >= nhi - EPS && phi - plo > nhi - nlo + EPS;
+      if (negativeContains) {
+        negative.forEach(frame => { frame.cover![negativeEdge] = frame.outer[negativeEdge]; });
+        positive.forEach(frame => { frame.cover![positiveEdge] = frame.inner[positiveEdge] + 1; });
+      } else if (positiveContains) {
+        positive.forEach(frame => { frame.cover![positiveEdge] = frame.outer[positiveEdge]; });
+        negative.forEach(frame => { frame.cover![negativeEdge] = frame.inner[negativeEdge] - 1; });
+      }
+    }
+  }
+  return unique.filter(frame => !preferredProfiles.size || (preferredProfiles.size >= 4
+    ? frame.profileIds.every(id => preferredProfiles.has(id))
+    : frame.profileIds.some(id => preferredProfiles.has(id))))
+    .sort((a, b) => a.topY - b.topY || a.inner.left - b.inner.left || a.inner.back - b.inner.back);
+};
+
+/** Same board/support dimensions as the verified 2020/12mm and 3030/18mm templates. */
+export const getShelfPlan = (frame: ShelfFrame, options: ShelfOptions): ShelfPlan => {
+  const { mode, thickness } = options;
+  const bounds = mode === 'inset' ? frame.inner : (frame.cover || frame.outer);
+  const cut = mode === 'inset' ? Math.round : (value: number) => Math.floor(value + 1e-7);
+  const width = cut(bounds.right - bounds.left - (mode === 'inset' ? 2 : 0));
+  const height = cut(bounds.front - bounds.back - (mode === 'inset' ? 2 : 0));
+  const boardY = frame.topY + (mode === 'inset' ? -thickness : thickness) / 2;
+  const plan: ShelfPlan = { width, height, boardY, hardwareCount: mode === 'inset' ? 8 : 4 };
+  if (!['full', 'inset'].includes(mode) || ![12, 18].includes(thickness)) return { ...plan, error: 'unsupported_options' };
+  if (frame.occupied) return { ...plan, error: 'occupied' };
+  if (mode === 'inset' && thickness !== (frame.series === '2020' ? 12 : 18)) return { ...plan, error: 'support_thickness' };
+  if (width <= 0 || height <= 0 || Math.max(width, height) > BOARD_PRODUCT_RULES.marineBoard.maxWidthMm
+    || Math.min(width, height) > BOARD_PRODUCT_RULES.marineBoard.maxHeightMm) return { ...plan, error: 'board_size' };
+  const cx = (bounds.left + bounds.right) / 2, cz = (bounds.front + bounds.back) / 2;
+  if (frame.obstructions.some(box => overlaps(box.min[0], box.max[0], cx - width / 2, cx + width / 2)
+    && overlaps(box.min[2], box.max[2], cz - height / 2, cz + height / 2)
+    && overlaps(box.min[1], box.max[1], boardY - thickness / 2, boardY + thickness / 2))) return { ...plan, error: 'obstructed' };
+  return plan;
+};
+
+export const buildShelfAssembly = (frame: ShelfFrame, options: ShelfOptions & { id: () => string }): { items: ShelfSceneItem[]; error?: string } => {
+  const plan = getShelfPlan(frame, options);
+  if (plan.error) return { items: [], error: plan.error };
+  const { mode, thickness, id } = options;
+  const bounds = mode === 'inset' ? frame.inner : (frame.cover || frame.outer);
+  const cx = (bounds.left + bounds.right) / 2, cz = (bounds.back + bounds.front) / 2;
+  const key = `${PREFIX}${mode}:${frame.key}`;
+  const board: ShelfSceneItem = {
+    id: id(), kind: 'marine_board', name: mode === 'inset' ? '内嵌层板' : '全盖层板',
+    position: [cx, plan.boardY, cz], rotation: [90, 0, 0], colorId: options.colorId || 'wood_natural', quantity: 1,
+    width: plan.width, height: plan.height, thickness, autoGenerated: true, lockedPosition: true,
+    attachedProfileIds: frame.profileIds.slice(), attachmentKey: `${key}:BOARD`,
+    remark: mode === 'inset' ? `${thickness}mm内嵌层板；四周约1mm间隙；8只专用层板托` : `${thickness}mm全盖层板；覆盖型材框架；4只3号角码`,
+  };
+  const items: ShelfSceneItem[] = [board];
+  let unsupportedMount = false;
+  const placed = new Map<string, number[]>();
+  const add = (side: 'left' | 'right' | 'front' | 'back', index: number, position: [number, number, number], rotation: [number, number, number]) => {
+    const role = ['left', 'right', 'front', 'back'].indexOf(side);
+    const axis = role < 2 ? 2 : 0;
+    const margin = mode === 'inset' ? 9 : Number(frame.series.slice(0, 2)) / 2;
+    const boardStart = (axis === 0 ? cx - plan.width / 2 : cz - plan.height / 2) + margin;
+    const boardEnd = (axis === 0 ? cx + plan.width / 2 : cz + plan.height / 2) - margin;
+    const candidates = (frame.mountSegments?.[role] || [{ profileId: frame.profileIds[role], start: -Infinity, end: Infinity }]).flatMap(segment => {
+      const start = Math.max(boardStart, segment.start + margin), end = Math.min(boardEnd, segment.end - margin);
+      if (end < start - EPS) return [];
+      const value = Math.max(start, Math.min(end, position[axis]));
+      if (placed.get(side)?.some(previous => Math.abs(previous - value) < 2 * margin - EPS)) return [];
+      return [{ profileId: segment.profileId, value, distance: Math.abs(value - position[axis]) }];
+    }).sort((a, b) => a.distance - b.distance);
+    if (!candidates.length) { unsupportedMount = true; return; }
+    const railId = candidates[0].profileId;
+    position[axis] = candidates[0].value;
+    placed.set(side, [...(placed.get(side) || []), position[axis]]);
+    const base: ShelfSceneItem = mode === 'full' ? createNo3ShelfBracket(frame.series, id()) : {
+      id: id(), kind: 'shelf_support', name: `${thickness}mm板专用层板托`, position, rotation, colorId: 'natural', quantity: 1,
+      width: 18, height: 6, thickness: 12, finish: 'oxidized', shelfSupportType: thickness === 12 ? 'board_12mm' : 'board_18mm',
+      accessoryPrice: thickness === 12 ? WARDROBE_12MM_BOARD_SUPPORT_PRICE : WARDROBE_18MM_BOARD_SUPPORT_PRICE,
+      accessoryProfileSize: frame.series,
+    };
+    items.push({ ...base, position, rotation, lockedPosition: true, autoGenerated: true,
+      attachedProfileIds: [board.id, railId], attachmentKey: `${key}:${side}:${index}`,
+      remark: `${board.remark}；${side} ${index + 1}/2${base.remark ? `；${base.remark}` : ''}`,
+    });
+  };
+  [-1, 1].forEach((sign, index) => {
+    const x = (frame.inner.left + frame.inner.right) / 2 + sign * Math.min(plan.width * 0.3, (frame.inner.right - frame.inner.left) / 2 - Number(frame.series.slice(0, 2)) / 2);
+    const z = cz + sign * plan.height * 0.3;
+    if (mode === 'full') {
+      add('front', index, [x, frame.topY, frame.inner.front], [0, 180, 0]);
+      add('back', index, [x, frame.topY, frame.inner.back], [0, 0, 0]);
+    } else {
+      const y = frame.topY - thickness - 3;
+      add('front', index, [x, y, frame.inner.front - 1], [0, 0, 0]);
+      add('back', index, [x, y, frame.inner.back + 1], [0, 0, 0]);
+      add('left', index, [frame.inner.left + 1, y, z], [0, 90, 0]);
+      add('right', index, [frame.inner.right - 1, y, z], [0, 90, 0]);
+    }
+  });
+  return unsupportedMount ? { items: [], error: 'support_span' } : { items };
+};
+
+export const isAutoShelfItem = (item: Pick<ShelfSceneItem, 'attachmentKey'>) => item.attachmentKey?.startsWith(PREFIX) === true;
+
+/** Delete a board and its owned hardware together; deleting only hardware stays local. */
+export const expandAutoShelfRemovalIds = (items: ShelfSceneItem[], requested: ReadonlySet<string>): Set<string> => {
+  const ids = new Set(requested);
+  for (const board of items.filter(item => isAutoShelfItem(item) && item.kind === 'marine_board')) {
+    if (!ids.has(board.id) && !board.attachedProfileIds?.some(id => ids.has(id))) continue;
+    ids.add(board.id);
+    items.filter(item => isAutoShelfItem(item) && item.attachedProfileIds?.includes(board.id)).forEach(item => ids.add(item.id));
+  }
+  return ids;
+};
+
+/** Frame edits reposition surviving pieces without recreating deliberately deleted hardware. */
+export const syncAutoShelves = <T extends ShelfSceneItem>(items: T[]): T[] => {
+  const boards = items.filter(item => isAutoShelfItem(item) && item.kind === 'marine_board' && item.lockedPosition);
+  if (!boards.length) return items;
+  const boardIds = new Set(boards.map(board => board.id));
+  // All attached shelves move as one scene transaction. Their old positions
+  // must not falsely occupy a neighbouring bay while that same batch moves.
+  const geometry = items.filter(item => !boardIds.has(item.id)
+    && !(isAutoShelfItem(item) && item.attachedProfileIds?.some(id => boardIds.has(id))));
+  const frames = detectShelfFrames(geometry);
+  const result = new Map(items.map(item => [item.id, item]));
+  for (const board of boards) {
+    const owned = items.filter(item => item.id === board.id || (isAutoShelfItem(item) && item.attachedProfileIds?.includes(board.id)));
+    const frame = frames.find(frame => sameIds(frame.profileIds, board.attachedProfileIds || []));
+    if (!frame) continue; // An incomplete edited frame never causes silent board deletion.
+    const mode: ShelfMode = board.attachmentKey!.startsWith(`${PREFIX}inset:`) ? 'inset' : 'full';
+    let nextId = 0;
+    const rebuilt = buildShelfAssembly(frame, { mode, thickness: board.thickness as 12 | 18, colorId: board.colorId, id: () => `temporary-shelf-${nextId++}` });
+    if (rebuilt.error) continue;
+    const newBoard = rebuilt.items[0];
+    result.set(board.id, { ...board, position: newBoard.position, rotation: newBoard.rotation, width: newBoard.width, height: newBoard.height, attachmentKey: newBoard.attachmentKey } as T);
+    for (const hardware of owned.filter(item => item.id !== board.id && item.lockedPosition)) {
+      const role = hardware.attachmentKey?.split(':').slice(-2).join(':');
+      const replacement = rebuilt.items.slice(1).find(item => item.attachmentKey?.endsWith(`:${role}`));
+      if (replacement) result.set(hardware.id, { ...hardware, position: replacement.position, rotation: replacement.rotation,
+        attachmentKey: replacement.attachmentKey, attachedProfileIds: [board.id, replacement.attachedProfileIds![1]],
+      } as T);
+    }
+  }
+  return [...result.values()];
+};

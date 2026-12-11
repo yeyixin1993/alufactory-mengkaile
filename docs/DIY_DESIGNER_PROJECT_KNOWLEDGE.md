@@ -951,4 +951,12 @@ End caps are 4mm thick. All profiles are sandblasted by default, including natur
 原p3铝框门改为金属门：门板类型plate/pegboard，材质aluminum/iron；铝板2/5mm，镀锌板1mm。复用相应板材单价、会员档和最低计费面积（镀锌洞洞板0.3㎡，其他0.2㎡），同类门板在购物车累计面积，门与散板分组。现有门框18mm、200mm拉手、铰链每个10元与门尺寸限制保留。保存doorPanelType、boardMaterial、panelThickness与工艺快照，旧门缺省为铝平板。
 
 ### Designer color selection (2026-12-09)
-Changing a profile color, including batch selection, chooses a permitted process separately for each member's actual length. Prefer water-based paint, then anodizing, then textured coating. Pink supports anodizing according to the published catalog. Preserve geometry and use the published catalog limits. Automatic shelves requested in full-overlay (No.3 fittings) and inset (shelf supports) modes remain pending implementation.
+Changing a profile color, including batch selection, chooses a permitted process separately for each member's actual length. Prefer water-based paint, then anodizing, then textured coating. Pink supports anodizing according to the published catalog. Preserve geometry and use the published catalog limits. Automatic shelves in full-overlay (No.3 fittings) and inset (shelf supports) modes are available on the local designer prototype branch; this does not imply a public-site release.
+
+### 2026-12-11 — 自动层板的连续边框与高度文案
+
+自动层板以真实支撑边界识别2020/3030水平矩形柜格。L型框架按可支撑的矩形板分块，不用跨过L形缺口的一整块包围矩形。共线边框可由多根型材构成；中间被竖直立柱分段时，仅在真实型材实体填满间隙、支撑连续的情况下视为完整边界。没有实体填补的断口仍不得生成层板。复合边界保存实际构件关系，层板托按落点绑定实际型材；重新打开及尺寸同步不得把附件移到另一段型材。
+
+穿过安装高度的立柱仍参与板材碰撞检查：内嵌板可在净空内生成，全盖板不得穿过立柱或暗中生成未经确认的避柱切口。已有层板不重复添加；删除层板同时移除其专属安装件，保留框架和其他层板。
+
+安装框架选项使用“高度 1860 mm 处”等可理解的表述，英文/日文对应使用height/高さ，不直接展示Y坐标。此处高度指框架顶面；内嵌板顶与框顶齐平，全盖板底放在框顶。

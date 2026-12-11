@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { buildShelfAssembly, detectShelfFrames, expandAutoShelfRemovalIds, getShelfPlan, syncAutoShelves, type ShelfSceneItem } from '../utils/designerShelves';
+
+let counter = 0;
+const id = () => `generated-${++counter}`;
+const profile = (id: string, series: '2020' | '3030', length: number, position: [number, number, number], rotation: [number, number, number] = [0, 0, 0]): ShelfSceneItem => ({
+  id, kind: 'profile', variantId: series, name: series, colorId: 'natural', quantity: 1, length, position, rotation,
+});
+const rectangle = (series: '2020' | '3030' = '2020', width = 600, depth = 400, y = 300): ShelfSceneItem[] => {
+  const s = Number(series.slice(0, 2));
+  return [
+    profile('left', series, depth, [-(width - s) / 2, y, 0], [0, 90, 0]),
+    profile('right', series, depth, [(width - s) / 2, y, 0], [0, -90, 0]),
+    profile('front', series, width - 2 * s, [0, y, (depth - s) / 2]),
+    profile('back', series, width - 2 * s, [0, y, -(depth - s) / 2], [0, 180, 0]),
+  ];
+};
+const source = rectangle();
+const [frame] = detectShelfFrames(source);
+assert.equal(detectShelfFrames(source).length, 1);
+assert.deepEqual(frame.outer, { left: -300, right: 300, front: 200, back: -200 });
+assert.deepEqual(getShelfPlan(frame, { mode: 'inset', thickness: 12 }), { width: 558, height: 358, boardY: 304, hardwareCount: 8 });
+const inset = buildShelfAssembly(frame, { mode: 'inset', thickness: 12, id }).items;
+assert.equal(inset.length, 9);
+assert.equal(inset.filter(item => item.shelfSupportType === 'board_12mm').length, 8);
+assert.ok(inset.slice(1).every(item => item.position[1] + item.height! / 2 === inset[0].position[1] - 6));
+assert.ok(inset.slice(1).every(item => item.attachedProfileIds?.includes(inset[0].id)));
+assert.equal(getShelfPlan(frame, { mode: 'inset', thickness: 18 }).error, 'support_thickness');
+const full = buildShelfAssembly(frame, { mode: 'full', thickness: 18, id }).items;
+assert.equal(full.length, 5);
+assert.equal(full[0].width, 600);
+assert.equal(full[0].height, 400);
+assert.equal(full[0].position[1], 319);
+assert.ok(full.slice(1).every(item => item.kind === 'imported_component' && item.variantId === 'catalog-no3' && item.accessoryProfileSize === '2020'));
+assert.ok(full.slice(1).every(item => item.remark?.includes('示意')));
+assert.equal(getShelfPlan(detectShelfFrames([...source, ...inset])[0], { mode: 'inset', thickness: 12 }).error, 'occupied');
+assert.equal(detectShelfFrames([...source, ...inset], new Set([inset[0].id])).length, 1, 'board selection does not hide frames');
+assert.equal(buildShelfAssembly(detectShelfFrames([...source, ...full])[0], { mode: 'full', thickness: 12, id }).items.length, 0, 'repeated add never duplicates');
+assert.equal(detectShelfFrames(source.slice(1)).length, 0, 'incomplete frame');
+assert.equal(detectShelfFrames(source.map(item => item.id === 'front' ? { ...item, length: 558 } : item)).length, 0, '1mm connection gap');
+assert.equal(detectShelfFrames(source.map(item => item.id === 'front' ? { ...item, length: 600 } : item)).length, 0, 'interfering rails');
+assert.equal(detectShelfFrames(source.map(item => item.id === 'front' ? { ...item, position: [0, 301, 190] } : item)).length, 0, 'non-coplanar rails');
+const [large] = detectShelfFrames(rectangle('2020', 2500));
+assert.equal(getShelfPlan(large, { mode: 'full', thickness: 12 }).error, 'board_size');
+const [rotated] = detectShelfFrames(rectangle('2020', 600, 1800));
+assert.equal(getShelfPlan(rotated, { mode: 'full', thickness: 12 }).error, undefined, 'sheet rotates within2440x1220');
+const [frame30] = detectShelfFrames(rectangle('3030'));
+const inset30 = buildShelfAssembly(frame30, { mode: 'inset', thickness: 18, id }).items;
+assert.equal(inset30[0].width, 538);
+assert.equal(inset30[0].height, 338);
+assert.equal(inset30[0].position[1], 306);
+assert.ok(inset30.slice(1).every(item => item.shelfSupportType === 'board_18mm' && item.accessoryPrice === 1.7));
+const obstruction = profile('pillar', '2020', 400, [0, 400, 0], [0, 0, 90]);
+assert.equal(getShelfPlan(detectShelfFrames([...source, obstruction])[0], { mode: 'inset', thickness: 12 }).error, 'obstructed');
+
+// Joined bays reuse door-style centre division instead of overlapping full boards.
+const adjacent: ShelfSceneItem[] = [
+  profile('L', '2020', 400, [-590, 300, 0], [0, 90, 0]),
+  profile('M', '2020', 400, [0, 300, 0], [0, 90, 0]),
+  profile('R', '2020', 400, [590, 300, 0], [0, 90, 0]),
+  profile('FL', '2020', 570, [-295, 300, 190]), profile('BL', '2020', 570, [-295, 300, -190]),
+  profile('FR', '2020', 570, [295, 300, 190]), profile('BR', '2020', 570, [295, 300, -190]),
+];
+const bays = detectShelfFrames(adjacent);
+assert.equal(bays.length, 2);
+const bayBoards = bays.map(bay => buildShelfAssembly(bay, { mode: 'full', thickness: 12, id }).items[0]);
+assert.ok(bayBoards[0].position[0] + bayBoards[0].width! / 2 <= bayBoards[1].position[0] - bayBoards[1].width! / 2 - 1);
+assert.deepEqual(detectShelfFrames(adjacent, new Set(['FL']))[0].cover, bays[0].cover, 'selection must not change shared divider limits');
+
+// An L uses two supported rectangular cuts, not a bounding rectangle over its void.
+const lFrame: ShelfSceneItem[] = [
+  profile('long-side', '2020', 900, [290, 300, 250], [0, 90, 0]),
+  profile('long-left', '2020', 400, [-290, 300, 0], [0, 90, 0]),
+  profile('long-back', '2020', 560, [0, 300, -190]),
+  profile('elbow', '2020', 560, [0, 300, 190]),
+  profile('return-left', '2020', 500, [110, 300, 450], [0, 90, 0]),
+  profile('return-front', '2020', 160, [200, 300, 690]),
+];
+const lFrames = detectShelfFrames(lFrame);
+assert.equal(lFrames.length, 2);
+const lFull = lFrames.map(frame => buildShelfAssembly(frame, { mode: 'full', thickness: 12, id }).items);
+assert.ok(lFull.every(parts => parts.length === 5));
+const longBoard = lFull[0][0], returnBoard = lFull[1][0];
+assert.equal(longBoard.width, 600);
+assert.equal(longBoard.height, 400);
+assert.equal(returnBoard.width, 200);
+assert.equal(returnBoard.position[2] - returnBoard.height! / 2, 201, 'return starts beyond entire shared rail');
+assert.equal(returnBoard.position[2] - returnBoard.height! / 2 - (longBoard.position[2] + longBoard.height! / 2), 1, '1mm supported L seam');
+assert.ok(returnBoard.position[0] - returnBoard.width! / 2 >= 100, 'return never covers the L void');
+const rearBrackets = lFull[1].filter(part => part.attachmentKey?.includes(':back:'));
+assert.equal(rearBrackets.length, 2);
+assert.ok(rearBrackets.every(part => part.position[2] === 200 && returnBoard.position[2] - returnBoard.height! / 2 < part.position[2] + 20), 'No3 projects under the return beyond its1mm gap');
+assert.equal(detectShelfFrames([...lFrame, ...lFull.flat()]).filter(frame => frame.occupied).length, 2);
+const lInset = lFrames.map(frame => buildShelfAssembly(frame, { mode: 'inset', thickness: 12, id }).items[0]);
+assert.equal(lInset[0].width, 558);
+assert.equal(lInset[1].width, 158);
+assert.ok(lInset[0].position[2] + lInset[0].height! / 2 < lInset[1].position[2] - lInset[1].height! / 2);
+const stackedL = [...lFrame, ...lFrame.map(item => ({ ...item, id: `${item.id}-upper`, position: [item.position[0], 600, item.position[2]] as [number, number, number] }))];
+const allLBoards = detectShelfFrames(stackedL).map(frame => buildShelfAssembly(frame, { mode: 'full', thickness: 12, id }).items[0]);
+assert.equal(allLBoards.length, 4);
+allLBoards.forEach((a, index) => allLBoards.slice(index + 1).forEach(b => {
+  const penetrates = Math.abs(a.position[0] - b.position[0]) < (a.width! + b.width!) / 2 - 1e-6
+    && Math.abs(a.position[1] - b.position[1]) < (a.thickness! + b.thickness!) / 2 - 1e-6
+    && Math.abs(a.position[2] - b.position[2]) < (a.height! + b.height!) / 2 - 1e-6;
+  assert.equal(penetrates, false, 'no full-board interior intersections across L bays or levels');
+}));
+
+// A complete elbow divider can split the long arm without breaking L ownership.
+const threeBays = detectShelfFrames([...lFrame, profile('elbow-divider', '2020', 360, [110, 300, 0], [0, 90, 0])]);
+assert.equal(threeBays.length, 3);
+const threeBoards = threeBays.map(frame => buildShelfAssembly(frame, { mode: 'full', thickness: 12, id }).items[0]);
+assert.equal(threeBoards[2].position[2] - threeBoards[2].height! / 2, 201);
+
+// Reduced real customer1860mm plane: the return's right edge is400+post20+1040,
+// while its left edge is one1460mm rail. There is no crossbar across the L void.
+const customer1860: ShelfSceneItem[] = [
+  profile('customer-front-return', '2020', 460, [-280, 1850, 1025], [-90, 0, 180]),
+  profile('customer-back', '2020', 1500, [-800, 1850, -455], [180, 0, 0]),
+  profile('customer-left', '2020', 400, [-1560, 1850, -245], [180, -90, 0]),
+  profile('customer-front-left', '2020', 1020, [-1040, 1850, -35], [180, 0, 0]),
+  profile('customer-elbow', '2020', 1460, [-520, 1850, 285], [0, -90, 0]),
+  profile('customer-right-front', '2020', 1040, [-40, 1850, 495], [-90, 0, -90]),
+  profile('customer-right-back', '2020', 400, [-40, 1850, -245], [180, -90, 0]),
+  profile('customer-bridge-post', '2020', 2240, [-40, 1140, -35], [0, 0, -90]),
+];
+const customerFrames = detectShelfFrames(customer1860);
+assert.equal(customerFrames.length, 2, 'both actual supported L bays are detected');
+assert.ok(customerFrames.every(frame => frame.topY === 1860));
+assert.deepEqual(customerFrames[1].inner, { left: -510, right: -50, back: -445, front: 1015 });
+assert.deepEqual(getShelfPlan(customerFrames[1], { mode: 'inset', thickness: 12 }), { width: 458, height: 1458, boardY: 1854, hardwareCount: 8 });
+assert.equal(customerFrames[1].profileIds.length, 6, 'four roles plus second rail and real bridge post, without unrelated hosts');
+const customerAssemblies = customerFrames.map(frame => buildShelfAssembly(frame, { mode: 'inset', thickness: 12, id }).items);
+assert.deepEqual(customerAssemblies.map(items => [items[0].width, items[0].height]), [[1018, 398], [458, 1458]]);
+assert.ok(customerAssemblies.every(items => items.length === 9));
+const customerRightBoard = customerAssemblies[1][0];
+const customerRightSupports = customerAssemblies[1].filter(item => item.attachmentKey?.includes(':right:'));
+assert.deepEqual(new Set(customerRightSupports.map(item => item.attachedProfileIds![1])), new Set(['customer-right-back', 'customer-right-front']), 'each support binds its true segment rather than the first rail');
+for (const items of customerAssemblies) for (const support of items.slice(1)) {
+  const host = customer1860.find(item => item.id === support.attachedProfileIds![1]);
+  assert.ok(host && host.id !== 'customer-bridge-post', 'hardware has a real horizontal host');
+  assert.equal(support.position[1] + 3, items[0].position[1] - 6, 'support top touches board underside');
+  const alongZ = /customer-(left|elbow|right)/.test(host.id);
+  const coordinate = support.position[alongZ ? 2 : 0];
+  assert.ok(coordinate - 9 >= host.position[alongZ ? 2 : 0] - host.length! / 2 - 1e-6);
+  assert.ok(coordinate + 9 <= host.position[alongZ ? 2 : 0] + host.length! / 2 + 1e-6, 'whole support footprint remains on its host rail');
+}
+assert.equal(getShelfPlan(customerFrames[1], { mode: 'full', thickness: 12 }).error, 'obstructed', 'upright is a boundary bridge, not permission to cut through it');
+assert.equal(detectShelfFrames(customer1860.filter(item => item.id !== 'customer-bridge-post')).length, 1, 'a real20mm gap is not silently bridged');
+assert.equal(detectShelfFrames(customer1860.map(item => item.id === 'customer-bridge-post'
+  ? { ...item, position: [-40, 1140, -34] } : item)).length, 1, 'a misplaced post leaves a real1mm gap');
+assert.equal(detectShelfFrames(customer1860.map(item => item.id === 'customer-bridge-post'
+  ? { ...item, length: 100, position: [-40, 1700, -35] } : item)).length, 1, 'a post below the shelf cannot bridge its boundary');
+const customerInstalled = [...customer1860, ...customerAssemblies.flat()];
+assert.equal(detectShelfFrames(customerInstalled).filter(frame => frame.occupied).length, 2);
+assert.deepEqual(syncAutoShelves(customerInstalled), customerInstalled, 'composite boundary synchronization is idempotent');
+const customerDelete = expandAutoShelfRemovalIds(customerInstalled, new Set([customerRightBoard.id]));
+assert.equal(customerDelete.size, 9, 'delete only right board and its eight owned supports');
+assert.ok(customerAssemblies[0].every(item => !customerDelete.has(item.id)));
+assert.deepEqual(customerInstalled.filter(item => customerDelete.has(item.id)).map(item => item.id).sort(), customerAssemblies[1].map(item => item.id).sort());
+const customerMoved = customerInstalled.map(item => ({ ...item, position: [item.position[0] + (item.kind === 'profile' ? 100 : 0), item.position[1], item.position[2]] as [number, number, number] }));
+const customerSynced = syncAutoShelves(customerMoved);
+customerAssemblies.flat().forEach(item => {
+  const moved = customerSynced.find(entry => entry.id === item.id)!;
+  assert.equal(moved.position[0], item.position[0] + 100);
+  assert.deepEqual(moved.attachedProfileIds, item.attachedProfileIds);
+});
+assert.deepEqual(syncAutoShelves(customerSynced), customerSynced);
+// Composite boundaries also support overlay when the real bridge ends flush at
+// frame top. Both rectangular panels avoid overlap and the L-shaped empty area.
+const flushBridge = customer1860.map(item => item.id === 'customer-bridge-post'
+  ? { ...item, length: 100, position: [-40, 1810, -35] as [number, number, number] } : item);
+const compositeFull = detectShelfFrames(flushBridge).map(frame => buildShelfAssembly(frame, { mode: 'full', thickness: 12, id }).items[0]);
+assert.ok(compositeFull.every(Boolean));
+assert.ok(compositeFull[0].position[0] + compositeFull[0].width! / 2 <= compositeFull[1].position[0] - compositeFull[1].width! / 2 - 1);
+assert.ok(compositeFull[0].position[2] + compositeFull[0].height! / 2 <= -25);
+assert.ok(compositeFull[1].position[0] - compositeFull[1].width! / 2 >= -530, 'no board spans the L void');
+
+// Valid frame translation updates the entire owned assembly, preserving IDs.
+const translated = source.map(item => ({ ...item, position: item.position.map((n, i) => n + (i === 0 ? 100 : 0)) as [number, number, number] }));
+const synchronized = syncAutoShelves([...translated, ...inset]);
+for (const old of inset) {
+  const current = synchronized.find(item => item.id === old.id)!;
+  assert.equal(current.position[0], old.position[0] + 100);
+  assert.equal(current.position[1], old.position[1]);
+}
+assert.deepEqual(syncAutoShelves(synchronized), synchronized, 'sync is idempotent');
+const withoutSupport = syncAutoShelves(synchronized.filter(item => item.id !== inset[1].id));
+assert.equal(withoutSupport.length, synchronized.length - 1, 'do not regenerate deliberately removed hardware');
+assert.equal(expandAutoShelfRemovalIds([...source, ...inset], new Set([inset[0].id])).size, 9);
+assert.equal(expandAutoShelfRemovalIds([...source, ...inset], new Set(['left'])).size, 10);
+assert.equal(expandAutoShelfRemovalIds([...source, ...inset], new Set([inset[1].id])).size, 1);
+console.log('Automatic shelf geometry, fittings, occupancy, synchronization and deletion checks passed.');
