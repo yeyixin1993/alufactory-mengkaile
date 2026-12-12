@@ -17,3 +17,15 @@ const separate={...added,id:'different-art',config:{...added.config,frameSimulat
 const html=a.renderToStaticMarkup(a.createElement(a.Details,{config:item.config,language:'cn',production:true}));assert(html.includes('GD350'));assert(html.includes('300'));assert(html.includes('40/40/60/20'));assert(html.includes('待生产核对'));
 const fullSheet=a.renderToStaticMarkup(a.createElement(a.FactorySheet,{cart:[item],user:null,language:'cn',orderRef:'TEST-FRAME',dateStr:'2026-12-06'}));assert(fullSheet.includes('GD350'));assert(fullSheet.includes('40/40/60/20'));
 console.log('PASS: photo ratios, suggested sizes, crop fractions, mat/price dimensions, limits, cart round-trip and production details.');
+
+for (const [selection, expected] of [
+  [{material:'alu_wood',wrapId:'veneer-26'},'26号木皮'],
+  [{material:'alu_wood',wrapId:'film-grey'},'肤感膜 · 雾灰'],
+  [{material:'wood',woodSection:'30×35 mm'},'30×35 mm'],
+  [{material:'aluminum',chamferBeforeAnodizing:true},'先磨角，再阳极氧化上色'],
+]) {
+  const config={...item.config,frameType:selection.material,frameProfileModel:'508',frameSimulation:{...m,...selection}};
+  const [row]=a.prepareCartAdditions([{...item,config}],'2026-12-12T00:00:00Z');
+  const sheet=a.renderToStaticMarkup(a.createElement(a.FactorySheet,{cart:[JSON.parse(JSON.stringify(row))],user:null,language:'cn',orderRef:'FRAME',dateStr:'2026-12-12'}));
+  assert(sheet.includes(expected),expected);
+}

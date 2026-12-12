@@ -6,6 +6,7 @@ export interface FrameArtwork {
 export interface FrameMat { enabled: boolean; colorId: string; top: number; right: number; bottom: number; left: number; }
 export interface FrameSimulation {
   dimensionBasis?: 'inner' | 'outer'; outerWidth?: number; outerHeight?: number;
+  wrapId?: string; woodSection?: '30×35 mm'; chamferBeforeAnodizing?: boolean;
   version: 1; artwork?: FrameArtwork; artworkWidth: number; artworkHeight: number;
   ratioLocked: boolean; fit: 'contain' | 'cover'; positionX: number; positionY: number;
   material: FrameMaterial; styleId: FrameStyle; profileId: string; profileModel?: string;
