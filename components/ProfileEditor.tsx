@@ -45,7 +45,7 @@ const PRICE_HOLE_COUNTERSUNK = PROFILE_MACHINING_RATES.countersunk_count;
 const PRICE_TAPPING_PER_END = PROFILE_MACHINING_RATES.end_tapping;
 const PRICE_MITER_CUT = PROFILE_MACHINING_RATES.miter45_count;
 const MIN_PROFILE_LENGTH_MM = 20;
-const MAX_PROFILE_LENGTH_MM = 3000;
+const MAX_PROFILE_LENGTH_MM = 3150;
 
 const roundHolePositionsToWholeMm = (holes: DrillHole[] = []) => holes.map((hole) => ({
   ...hole,

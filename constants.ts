@@ -265,7 +265,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qq_boardAreaByThickness: "Total area by thickness",
     qq_frameLengthByType: "Frame total meters by material",
     qq_meter: "m",
-    qq_profileMaxLengthNote: "Max profile length: 3000mm",
+    qq_profileMaxLengthNote: "Max profile length: 3150mm",
     qq_boardMaxSizeNote: "Max board size: width 2400mm, height 1200mm",
     qq_coloredSectionOnly: "This color supports colored section only",
     qq_accessory: "Accessories",
@@ -530,7 +530,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qq_boardAreaByThickness: "按厚度累计平方",
     qq_frameLengthByType: "相框按材料累计米数",
     qq_meter: "米",
-    qq_profileMaxLengthNote: "型材最长3000mm",
+    qq_profileMaxLengthNote: "型材最长3150mm",
     qq_boardMaxSizeNote: "板材最大尺寸：宽2400mm，高1200mm",
     qq_coloredSectionOnly: "该颜色仅支持截面彩色",
     qq_accessory: "配件",
@@ -800,7 +800,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qq_boardAreaByThickness: "厚さごとの合計面積",
     qq_frameLengthByType: "素材ごとのフレーム合計長さ",
     qq_meter: "m",
-    qq_profileMaxLengthNote: "プロファイル最大長さ: 3000mm",
+    qq_profileMaxLengthNote: "プロファイル最大長さ: 3150mm",
     qq_boardMaxSizeNote: "ボード最大サイズ: 幅2400mm / 高さ1200mm",
     qq_coloredSectionOnly: "この色はカラー断面のみ対応",
   },
@@ -891,121 +891,121 @@ export const getColorSwatchPhotoSrc = (colorId: string, anodizedFinish?: "matte"
 };
 
 
-// OLD maxLength values (commented out 2026-03-15, all colors now max 3000mm):
+// OLD maxLength values (commented out 2026-03-15, all colors now max 3150mm):
 // red: 1000, sapphire_blue: 1000, sky_blue: 1000, green: 1000, pink: 450
 export const PROFILE_COLORS: ColorDef[] = [
   {
     id: "natural",
     name: { en: "Silver White", cn: "银白", jp: "シルバーホワイト" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "silver",
     name: { en: "Bright Silver", cn: "亮银色", jp: "ブライトシルバー" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
-  // { id: 'orange_gold', name: { en: 'Orange K Gold', cn: '橙K金', jp: 'オレンジKゴールド' }, maxLength: 3000 },
+  // { id: 'orange_gold', name: { en: 'Orange K Gold', cn: '橙K金', jp: 'オレンジKゴールド' }, maxLength: 3150 },
   {
     id: "red",
     name: { en: "China Red", cn: "中国红", jp: "チャイナレッド" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "cola_red",
     name: { en: "Cola Red", cn: "可乐红", jp: "コーラレッド" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "sapphire_blue",
     name: { en: "Gem Blue", cn: "宝石蓝", jp: "ジェムブルー" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "purple",
     name: { en: "Purple", cn: "紫色", jp: "パープル" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "sky_blue",
     name: { en: "Light Cyan Blue", cn: "浅青蓝/天蓝色", jp: "ライトシアンブルー" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "green",
     name: { en: "Pine Green", cn: "松绿", jp: "松緑" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "willow_green",
     name: { en: "Willow Green", cn: "柳绿", jp: "柳緑" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "qingli_coffee",
     name: { en: "Qingli Coffee", cn: "青骊咖", jp: "青驪コーヒー" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "beige",
     name: { en: "Beige", cn: "米白", jp: "ベージュ" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "indigo_blue",
     name: { en: "Indigo Blue", cn: "黛蓝", jp: "インディゴブルー" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "cool_green",
     name: { en: "Cool Cyan Green", cn: "冷青绿", jp: "クールシアングリーン" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "ink_green",
     name: { en: "Ink Green", cn: "墨青绿", jp: "インクグリーン" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "apple_gold",
     name: { en: "Apple Gold", cn: "苹果金", jp: "アップルゴールド" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "olive_brown",
     name: { en: "Olive Brown", cn: "橄榄棕", jp: "オリーブブラウン" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "lime_gold",
     name: { en: "Qingjin", cn: "青金", jp: "青金" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "pink",
     name: { en: "Lilac Pink", cn: "丁香粉", jp: "ライラックピンク" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "coffee",
     name: { en: "Mocha", cn: "摩卡咖", jp: "モカ" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "black",
     name: { en: "Midnight Black", cn: "暗夜黑", jp: "ミッドナイトブラック" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
   {
     id: "british_grey",
     name: { en: "Deep Space Gray", cn: "深空灰", jp: "ディープスペースグレー" },
-    maxLength: 3000,
+    maxLength: 3150,
   },
 ];
 
 export const MARINE_WOOD_NATURAL_COLOR: ColorDef = {
   id: "wood_natural",
   name: { en: "Natural Wood", cn: "木材原色", jp: "木材原色" },
-  maxLength: 3000,
+  maxLength: 3150,
 };
 
 // Marine board uses its own natural wood finish. Keep aluminum "Silver White"

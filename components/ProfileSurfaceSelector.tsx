@@ -9,27 +9,28 @@ export function useColorProcessCatalog(_enabled = true) {
   return { catalog, error: '' };
 }
 
-export default function ProfileSurfaceSelector({ language, value, onChange, milled = false, initializeLegacy = true }: {
-  language: Language; value: SurfaceSelection; onChange: (selection: SurfaceSelection) => void; milled?: boolean; initializeLegacy?: boolean;
+export default function ProfileSurfaceSelector({ language, value, onChange, milled = false, initializeLegacy = true, preferWaterBased = false }: {
+  language: Language; value: SurfaceSelection; onChange: (selection: SurfaceSelection) => void; milled?: boolean; initializeLegacy?: boolean; preferWaterBased?: boolean;
 }) {
   const { catalog, error } = useColorProcessCatalog();
   const process = value.surfaceProcess;
   const colors = availableSurfaceColors(catalog);
   const color = colors.find(candidate => candidate.id === value.colorId);
   const definitions = SURFACE_PROCESSES.filter(p => color?.allowedProcesses.includes(p.id) && allowedProcessCutEnds(p.id, value.colorId, milled, catalog).length)
-    .map(p => catalog.processes.find(c => c.id === p.id) || p);
+    .map(p => catalog.processes.find(c => c.id === p.id) || p)
+    .sort((a, b) => preferWaterBased ? ['water_based', 'anodized', 'textured'].indexOf(a.id) - ['water_based', 'anodized', 'textured'].indexOf(b.id) : 0);
   const cutEnds = process ? allowedProcessCutEnds(process, value.colorId, milled, catalog) : [];
   const currentEnd = value.surfaceCutEnd || cutEndForFinish(value.finish);
   const finishes = process === 'anodized' ? anodizedFinishesFor(value.colorId, catalog) : [];
   const currentFinish: AnodizedFinish = value.anodizedFinish || (finishes.includes('matte') ? 'matte' : finishes[0]);
   const finishPhoto = (finish: AnodizedFinish) => getAnodizedFinishPhotoSrc(value.colorId, finish) || getProfileColorPhotoSrc(value.colorId);
-  const pick = (colorId: string, nextProcess = process) => {
+  const pick = (colorId: string, nextProcess = preferWaterBased ? 'water_based' : process) => {
     const selection = selectProfileSurface(colorId, nextProcess, value, milled, catalog);
     if (selection) onChange(selection);
   };
   useEffect(() => {
     if (!initializeLegacy || !catalog.enabled || process) return;
-    const selection = selectProfileSurface(value.colorId, undefined, value, milled, catalog);
+    const selection = selectProfileSurface(value.colorId, preferWaterBased ? 'water_based' : undefined, value, milled, catalog);
     if (selection) onChange(selection);
   }, [catalog, initializeLegacy, process, value.colorId, milled]);
   return <div data-testid="profile-surface-selector" className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3 text-sm">

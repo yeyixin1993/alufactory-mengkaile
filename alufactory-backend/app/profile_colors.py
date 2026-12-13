@@ -6,13 +6,13 @@ from flask import Blueprint, jsonify
 PROCESSES = [
     {'id': 'anodized', 'name': {'cn': '喷砂阳极氧化', 'en': 'Sandblasted anodizing', 'jp': 'サンドブラストアルマイト'},
      'description': {'cn': '先喷砂处理，再进行阳极氧化；支持截面本色或截面彩色。', 'en': 'Sandblasting before anodizing; natural or colored cut ends.', 'jp': 'サンドブラスト処理後にアルマイト。切断面は無着色または着色。'},
-     'allowedCutEnds': ['natural', 'colored'], 'defaultCutEnd': 'natural', 'maxLengthMm': 3000},
+     'allowedCutEnds': ['natural', 'colored'], 'defaultCutEnd': 'natural', 'maxLengthMm': 3150},
     {'id': 'water_based', 'name': {'cn': '喷砂高定水性漆', 'en': 'Sandblasted custom water-based paint', 'jp': 'サンドブラスト特注水性塗装'},
      'description': {'cn': '先喷砂处理，再进行高定水性漆涂装；仅支持截面彩色。', 'en': 'Sandblasting before custom water-based painting; colored cut ends only.', 'jp': 'サンドブラスト処理後に特注水性塗装。切断面は着色のみ。'},
-     'allowedCutEnds': ['colored'], 'defaultCutEnd': 'colored', 'maxLengthMm': 3000},
+     'allowedCutEnds': ['colored'], 'defaultCutEnd': 'colored', 'maxLengthMm': 3150},
     {'id': 'textured', 'name': {'cn': '喷涂砂纹', 'en': 'Sprayed textured coating', 'jp': '砂目スプレー塗装'},
      'description': {'cn': '以喷涂形成砂纹表面；仅支持截面本色。', 'en': 'Spraying creates the textured surface; natural cut ends only.', 'jp': 'スプレーで砂目を形成。切断面は無着色のみ。'},
-     'allowedCutEnds': ['natural'], 'defaultCutEnd': 'natural', 'maxLengthMm': 3000},
+     'allowedCutEnds': ['natural'], 'defaultCutEnd': 'natural', 'maxLengthMm': 3150},
 ]
 PROCESS_IDS = {process['id'] for process in PROCESSES}
 PROCESS_BY_ID = {process['id']: process for process in PROCESSES}
@@ -29,7 +29,7 @@ def _default_ends(color_id, processes):
 
 def _default_lengths(color_id, processes):
     seed = SEED_BY_ID.get(color_id, {}).get('maxLengthMmByProcess', {})
-    return {p: seed.get(p, 1500 if p == 'anodized' else 3000) for p in processes if p in PROCESS_BY_ID}
+    return {p: seed.get(p, 1500 if p == 'anodized' else 3150) for p in processes if p in PROCESS_BY_ID}
 
 
 def _default_finishes(color_id, processes):

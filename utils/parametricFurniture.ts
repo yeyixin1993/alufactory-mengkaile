@@ -101,7 +101,7 @@ export interface FinishedFurnitureQuote {
 }
 
 export const DIY_TEMPLATE_STORAGE_PREFIX = 'mengkaile_diy_template_v1:';
-export const MAX_FURNITURE_PROFILE_MM = 3000;
+export const MAX_FURNITURE_PROFILE_MM = 3150;
 
 export const CALLIGRAPHY_BASKET_WIDTH_MM = 300;
 export const CALLIGRAPHY_BASKET_DEPTH_MM = 420;
@@ -147,7 +147,7 @@ export const isCalligraphyLongOpening = (openingSide: unknown, openingWidthMm?: 
   return Number.isFinite(width) && width > 0 && width !== CALLIGRAPHY_BASKET_WIDTH_MM;
 };
 export const CALLIGRAPHY_PROFILE_MM = 20;
-export const CALLIGRAPHY_MAX_LENGTH_MM = 3000;
+export const CALLIGRAPHY_MAX_LENGTH_MM = 3150;
 export const CALLIGRAPHY_MAX_HEIGHT_MM = 1600;
 export const CALLIGRAPHY_TOP_BOARD_MAX_PIECE_MM = 2440;
 export const WARDROBE_MIN_STORAGE_CLEARANCE_MM = 80;

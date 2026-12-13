@@ -129,7 +129,7 @@
         "cn": "木材原色",
         "jp": "木材原色"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "silver",
@@ -138,7 +138,7 @@
         "cn": "亮银色",
         "jp": "ブライトシルバー"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "red",
@@ -147,7 +147,7 @@
         "cn": "中国红",
         "jp": "チャイナレッド"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "cola_red",
@@ -156,7 +156,7 @@
         "cn": "可乐红",
         "jp": "コーラレッド"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "sapphire_blue",
@@ -165,7 +165,7 @@
         "cn": "宝石蓝",
         "jp": "ジェムブルー"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "purple",
@@ -174,7 +174,7 @@
         "cn": "紫色",
         "jp": "パープル"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "sky_blue",
@@ -183,7 +183,7 @@
         "cn": "浅青蓝/天蓝色",
         "jp": "ライトシアンブルー"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "green",
@@ -192,7 +192,7 @@
         "cn": "松绿",
         "jp": "松緑"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "willow_green",
@@ -201,7 +201,7 @@
         "cn": "柳绿",
         "jp": "柳緑"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "qingli_coffee",
@@ -210,7 +210,7 @@
         "cn": "青骊咖",
         "jp": "青驪コーヒー"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "beige",
@@ -219,7 +219,7 @@
         "cn": "米白",
         "jp": "ベージュ"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "indigo_blue",
@@ -228,7 +228,7 @@
         "cn": "黛蓝",
         "jp": "インディゴブルー"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "cool_green",
@@ -237,7 +237,7 @@
         "cn": "冷青绿",
         "jp": "クールシアングリーン"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "ink_green",
@@ -246,7 +246,7 @@
         "cn": "墨青绿",
         "jp": "インクグリーン"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "apple_gold",
@@ -255,7 +255,7 @@
         "cn": "苹果金",
         "jp": "アップルゴールド"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "olive_brown",
@@ -264,7 +264,7 @@
         "cn": "橄榄棕",
         "jp": "オリーブブラウン"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "lime_gold",
@@ -273,7 +273,7 @@
         "cn": "青金",
         "jp": "青金"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "pink",
@@ -282,7 +282,7 @@
         "cn": "丁香粉",
         "jp": "ライラックピンク"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "coffee",
@@ -291,7 +291,7 @@
         "cn": "摩卡咖",
         "jp": "モカ"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "black",
@@ -300,7 +300,7 @@
         "cn": "暗夜黑",
         "jp": "ミッドナイトブラック"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "british_grey",
@@ -309,7 +309,7 @@
         "cn": "深空灰",
         "jp": "ディープスペースグレー"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     }
   ],
   "quickQuote": {
@@ -356,7 +356,7 @@
     "MAX_BOARD_WIDTH_MM": 2400,
     "MAX_DOOR_HEIGHT_MM": 3000,
     "MAX_DOOR_WIDTH_MM": 1500,
-    "MAX_PROFILE_LENGTH_MM": 3000,
+    "MAX_PROFILE_LENGTH_MM": 3150,
     "MIN_BOARD_CHARGE_AREA_SQM": 0.2,
     "PEGBOARD_PRICE_PER_SQM": {
       "1": 780,
@@ -1644,7 +1644,7 @@
         "cn": "银白",
         "jp": "シルバーホワイト"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "silver",
@@ -1653,7 +1653,7 @@
         "cn": "亮银色",
         "jp": "ブライトシルバー"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "red",
@@ -1662,7 +1662,7 @@
         "cn": "中国红",
         "jp": "チャイナレッド"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "cola_red",
@@ -1671,7 +1671,7 @@
         "cn": "可乐红",
         "jp": "コーラレッド"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "sapphire_blue",
@@ -1680,7 +1680,7 @@
         "cn": "宝石蓝",
         "jp": "ジェムブルー"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "purple",
@@ -1689,7 +1689,7 @@
         "cn": "紫色",
         "jp": "パープル"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "sky_blue",
@@ -1698,7 +1698,7 @@
         "cn": "浅青蓝/天蓝色",
         "jp": "ライトシアンブルー"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "green",
@@ -1707,7 +1707,7 @@
         "cn": "松绿",
         "jp": "松緑"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "willow_green",
@@ -1716,7 +1716,7 @@
         "cn": "柳绿",
         "jp": "柳緑"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "qingli_coffee",
@@ -1725,7 +1725,7 @@
         "cn": "青骊咖",
         "jp": "青驪コーヒー"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "beige",
@@ -1734,7 +1734,7 @@
         "cn": "米白",
         "jp": "ベージュ"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "indigo_blue",
@@ -1743,7 +1743,7 @@
         "cn": "黛蓝",
         "jp": "インディゴブルー"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "cool_green",
@@ -1752,7 +1752,7 @@
         "cn": "冷青绿",
         "jp": "クールシアングリーン"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "ink_green",
@@ -1761,7 +1761,7 @@
         "cn": "墨青绿",
         "jp": "インクグリーン"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "apple_gold",
@@ -1770,7 +1770,7 @@
         "cn": "苹果金",
         "jp": "アップルゴールド"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "olive_brown",
@@ -1779,7 +1779,7 @@
         "cn": "橄榄棕",
         "jp": "オリーブブラウン"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "lime_gold",
@@ -1788,7 +1788,7 @@
         "cn": "青金",
         "jp": "青金"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "pink",
@@ -1797,7 +1797,7 @@
         "cn": "丁香粉",
         "jp": "ライラックピンク"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "coffee",
@@ -1806,7 +1806,7 @@
         "cn": "摩卡咖",
         "jp": "モカ"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "black",
@@ -1815,7 +1815,7 @@
         "cn": "暗夜黑",
         "jp": "ミッドナイトブラック"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     },
     {
       "id": "british_grey",
@@ -1824,7 +1824,7 @@
         "cn": "深空灰",
         "jp": "ディープスペースグレー"
       },
-      "maxLength": 3000
+      "maxLength": 3150
     }
   ],
   "weights": {

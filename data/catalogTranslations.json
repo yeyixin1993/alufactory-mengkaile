@@ -231,9 +231,9 @@
     "en": "Extended 20-series sizes plus 30 and 40 series. Retail material prices; machining extra.",
     "jp": "20シリーズの拡張規格と30・40シリーズ。標準材料価格、加工費別途。"
   },
-  "材料金额 = 长度（mm）÷ 1000 × 米价；加工费另计，最终按网站规则保留一位小数。长度须大于 20mm、最长 3000mm；不超过 100mm 的短料每根加收 ¥5 危险加工费。孔位、攻丝、斜切等按确认图纸下单。": {
-    "en": "Material cost = length (mm) ÷ 1000 × price/m. Add machining and round to one decimal per website rules. Length must be over 20mm and at most 3000mm. Pieces up to 100mm incur a ¥5 short-piece machining surcharge each. Confirm holes, tapping and angled cuts on drawings.",
-    "jp": "材料費＝長さ(mm)÷1000×メートル単価。加工費を加え、サイト規則に従い小数1桁に丸めます。長さは20mm超〜3000mm。100mm以下は1本につき短尺危険加工費¥5。穴・タップ・斜め切断は図面で確認します。"
+  "材料金额 = 长度（mm）÷ 1000 × 米价；加工费另计，最终按网站规则保留一位小数。长度须大于 20mm、最长 3150mm；不超过 100mm 的短料每根加收 ¥5 危险加工费。孔位、攻丝、斜切等按确认图纸下单。": {
+    "en": "Material cost = length (mm) ÷ 1000 × price/m. Add machining and round to one decimal per website rules. Length must be over 20mm and at most 3150mm. Pieces up to 100mm incur a ¥5 short-piece machining surcharge each. Confirm holes, tapping and angled cuts on drawings.",
+    "jp": "材料費＝長さ(mm)÷1000×メートル単価。加工費を加え、サイト規則に従い小数1桁に丸めます。長さは20mm超〜3150mm。100mm以下は1本につき短尺危険加工費¥5。穴・タップ・斜め切断は図面で確認します。"
   },
   "铝板、洞洞板与铝框门": {
     "en": "Aluminum panels, pegboards & doors",

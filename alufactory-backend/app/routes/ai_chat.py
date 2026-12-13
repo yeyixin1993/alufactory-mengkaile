@@ -75,11 +75,6 @@ def ensure_account(key):
         except IntegrityError:
             db.session.rollback()
         account = db.session.get(AIAccount, key)
-    # Upgrade the former guest default without resetting usage or custom allowances.
-    if key.startswith('g:') and account.trial_limit == 3:
-        AIAccount.query.filter_by(id=key, trial_limit=3).update({'trial_limit': 10})
-        db.session.commit()
-        db.session.refresh(account)
     return account
 
 
@@ -135,14 +130,14 @@ def identity(data):
         token = signer().dumps(guest_id)
     account = ensure_account('u:' + user.id if user else guest_id)
     # Two identities, two allowances, nothing copied between them: not signed in means the
-    # browser token *is* the guest and owns its own ten messages, signed in means the
+    # browser token *is* the guest and owns its own ¥1 credit, signed in means the
     # account owns its allowance and the device token is ignored entirely. An earlier design
     # merged the device's spent messages into the account and stamped the row `claimed_by`,
     # so a browser that had spent its three and signed in once was answered with
     # 「试用次数已转入注册账号，请登录使用。」 forever — a visitor being counted against the
     # signed-in allowance and then asked to sign in, which is what customers found confusing.
     membership = normalize_membership_level(user.membership_level) if user else 'standard'
-    grant = ({'standard': 5, 'vip': 10, 'vip_plus': 50}.get(membership, 0) if user else 0) * SCALE
+    grant = ({'standard': 5, 'vip': 10, 'vip_plus': 50}.get(membership, 0) if user else 1) * SCALE
     # Compare-and-swap makes lazy one-time grants and upgrade top-ups idempotent.
     db.session.refresh(account)
     old_grant = account.granted
@@ -169,14 +164,13 @@ def configured():
 
 def account_view(account, user, membership):
     conf = settings()
-    trial = user is None and account.balance == 0
     conversation = current_conversation(account)
     history = transcript(account)
     db.session.commit()
     return {'balance_cny': account.balance / SCALE, 'trial_remaining': max(0, account.trial_limit-account.trial_used),
             'trial_limit': account.trial_limit, 'local_unlimited': bool(current_app.config.get('AI_LOCAL_UNLIMITED')), 
             'local_answers_available': AIFaqRule.query.filter_by(enabled=True).first() is not None,
-            'trial_mode': trial, 'enabled': conf.enabled and account.enabled, 'configured': configured(),
+            'trial_mode': False, 'enabled': conf.enabled and account.enabled, 'configured': configured(),
             'signed_in': bool(user), 'history': history, 'conversation_id': conversation.id, 'conversations': conversation_list(account), 'vision_enabled': provider_name() == 'deepseek' and configured(),
             'needs_confirmation': bool(visual_draft(account.history) and quote_profile(visual_draft(account.history), membership)[1] is not None)}
 
@@ -529,21 +523,18 @@ def chat():
         return jsonify(error='请求过于频繁，请稍后再试。'), 429
     markup = conf.markup_bps
     reserve = int(2 * maximum_cost() * SCALE * (10000+markup) / 10000) + 1
-    trial = user is None and account.balance == 0
     query = AIAccount.query.filter_by(id=account.id, enabled=True, busy=None)
     if current_app.config.get('AI_LOCAL_UNLIMITED'):
         pass
-    elif trial:
-        query = query.filter(AIAccount.trial_used < AIAccount.trial_limit)
     elif not faq and not confirmation and edited_quote is None:
         query = query.filter(AIAccount.balance >= reserve)
     changed = query.update({'busy': request_id})
     if not changed:
         db.session.rollback()
-        # Tell "the three free messages are gone" apart from "the last one is still running",
+        # Distinguish exhausted guest credit from a request still running,
         # so the composer can offer signing in instead of a retry.
         fresh = db.session.get(AIAccount, account.id)
-        spent = bool(trial and fresh and fresh.trial_used >= fresh.trial_limit)
+        spent = bool(user is None and fresh and fresh.enabled and fresh.busy is None and fresh.balance < reserve)
         return jsonify(error='余额不足、试用已用完或上一条消息仍在处理中。',
                        reason='trial_exhausted' if spent else ''), 409
     db.session.expire(conversation)
@@ -566,15 +557,13 @@ def chat():
                     'rule_id': faq['id'], 'rule_version': faq['version']}
         changes = {'busy': None, 'history': retain_quote_context(history + [{'role': 'user', 'content': message},
                     {'role': 'assistant', 'content': faq['answer']}])}
-        if trial:
-            changes['trial_used'] = AIAccount.trial_used + 1
         if not AIAccount.query.filter_by(id=account.id, busy=request_id).update(changes):
             db.session.rollback()
             return jsonify(error='消息状态已变化，请刷新后重试。'), 409
         row = db.session.get(AIRequest, key)
         row.status, row.response = 'completed', response
         db.session.add(AILedger(id=key, account_id=account.id, kind='faq', delta=0, api_cost=0,
-            detail={'rule_id': faq['id'], 'rule_version': faq['version'], 'trial_message': trial,
+            detail={'rule_id': faq['id'], 'rule_version': faq['version'], 'trial_message': False,
                     'match': 'recalled' if recalled else 'exact'}))
         db.session.commit()
         return jsonify(**response)
@@ -661,7 +650,7 @@ def chat():
             valid = False
         else:
             valid = True
-        charged = (cost * (10000+markup) + 9999)//10000 if valid and not trial and not current_app.config.get('AI_LOCAL_UNLIMITED') else 0
+        charged = (cost * (10000+markup) + 9999)//10000 if valid and not current_app.config.get('AI_LOCAL_UNLIMITED') else 0
         try:
             review = build_review(spec, quote) if valid and not is_answer else None
         except (ValueError, TypeError, KeyError):
@@ -680,13 +669,11 @@ def chat():
         changes = {'busy': None, 'balance': AIAccount.balance-charged}
         if valid:
             changes['history'] = retain_quote_context(history + [{'role': 'user', 'content': message}, {'role': 'assistant', 'content': reply if is_answer else json.dumps(spec, ensure_ascii=False)}])
-            if trial:
-                changes['trial_used'] = AIAccount.trial_used + 1
         updated = AIAccount.query.filter_by(id=account.id, busy=request_id).filter(AIAccount.balance >= charged).update(changes)
         if not updated:
             db.session.rollback()
             return jsonify(error='扣费待核对，请联系管理员。'), 409
-        db.session.add(AILedger(id=key, account_id=account.id, kind='trial' if trial else 'usage', delta=-charged,
+        db.session.add(AILedger(id=key, account_id=account.id, kind='usage', delta=-charged,
             api_cost=cost, detail={'usage': usage, 'model': model_name(), 'provider': provider_name(), 'markup_bps': markup, 'valid': valid}))
         row = db.session.get(AIRequest, key)
         row.status, row.response = 'completed' if valid else 'invalid', response

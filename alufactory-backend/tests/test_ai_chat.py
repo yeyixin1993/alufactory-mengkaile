@@ -85,39 +85,36 @@ class AIChatTest(unittest.TestCase):
 
     @patch('app.routes.ai_chat.provider_extract', return_value=(json.dumps(SPEC), 100000, {}))
     def test_guest_and_account_allowances_are_separate(self, _):
-        # Not signed in means guest (the browser token, ten messages); signed in means the
-        # account's own status. Nothing is copied between the two, so signing in neither
-        # spends nor restores the device's messages — that mixing is what used to answer a
-        # visitor with 「试用次数已转入注册账号，请登录使用。」.
         token = self.status(None).json['visitor_token']
-        self.assertEqual(self.chat(None, 1, token).status_code, 200)
-        self.assertEqual(self.status(None, token).json['trial_remaining'], 9)
-        # The account starts from its own untouched allowance.
-        self.assertEqual(self.status('standard', token).json['trial_remaining'], 3)
-        # The device keeps serving on its own token, without and with a session present.
-        self.assertEqual(self.chat(None, 2, token).status_code, 200)
-        self.assertEqual(self.chat(None, 3, token).status_code, 200)
-        for index in range(4, 11):
-            self.assertEqual(self.chat(None, index, token).status_code, 200)
-        spent = self.chat(None, 11, token)
+        self.assertEqual(self.status(None, token).json['balance_cny'], 1)
+        self.assertFalse(self.status(None, token).json['trial_mode'])
+        response = self.chat(None, 1, token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json['charged_cny'], .0011)
+        self.assertAlmostEqual(self.status(None, token).json['balance_cny'], .9989)
+        self.assertEqual(self.chat(None, 1, token).json, response.json)
+        self.assertEqual(self.status('standard', token).json['balance_cny'], 5)
+        account = AIAccount.query.filter(AIAccount.id.like('g:%')).one()
+        account.balance = 0
+        db.session.commit()
+        spent = self.chat(None, 2, token)
         self.assertEqual(spent.status_code, 409)
         self.assertEqual(spent.json['reason'], 'trial_exhausted')
-        # Exhausting the device leaves the account's allowance untouched and usable.
-        self.assertEqual(self.status('standard', token).json['trial_remaining'], 3)
-        self.assertEqual(self.chat('standard', 5).status_code, 200)
+        self.assertEqual(self.status(None, token).json['balance_cny'], 0)
+        self.assertEqual(self.status('standard', token).json['balance_cny'], 5)
 
     def test_existing_guest_allowance_upgrade_preserves_usage(self):
         token = self.status(None).json['visitor_token']
         account = AIAccount.query.filter(AIAccount.id.like('g:%')).one()
-        account.trial_limit = 3
-        account.trial_used = 3
+        account.granted = 0
+        account.balance = 0
+        account.trial_used = 10
         db.session.commit()
-        result = self.status(None, token).json
-        self.assertEqual(result['trial_limit'], 10)
-        self.assertEqual(result['trial_remaining'], 7)
-        account.trial_limit = 12
-        db.session.commit()
-        self.assertEqual(self.status(None, token).json['trial_limit'], 12)
+        self.assertEqual(self.status(None, token).json['balance_cny'], 1)
+        self.assertEqual(self.status(None, token).json['balance_cny'], 1)
+        db.session.refresh(account)
+        self.assertEqual(account.trial_used, 10)
+        self.assertEqual(account.granted, 100_000_000)
 
     def test_registration_defaults_to_standard_without_vip_grant(self):
         from app.routes.auth import auth_bp

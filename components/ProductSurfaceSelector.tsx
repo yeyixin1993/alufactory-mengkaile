@@ -5,28 +5,28 @@ import { allowedProcessCutEnds, finishForCutEnd, SURFACE_PROCESSES, anodizedFini
 import { getAnodizedFinishPhotoSrc, getProfileColorPhotoSrc } from '../constants';
 import { availableProductSurfaceColors, getProductSurfaceMaxDimension, isUnpaintedProductColor, productSurfaceProcesses, productSurfaceProcessName, selectProductSurface, type ProductSurfaceKind, type ProductSurfaceSelection } from '../data/productSurfaceProcesses';
 
-export default function ProductSurfaceSelector({ kind, language, value, onChange, disabled = false, allowUnpainted = true, initializeLegacy = true }: {
+export default function ProductSurfaceSelector({ kind, language, value, onChange, disabled = false, allowUnpainted = true, initializeLegacy = true, preferWaterBased = false }: {
   kind: ProductSurfaceKind; language: Language; value: ProductSurfaceSelection; onChange: (value: ProductSurfaceSelection) => void;
-  disabled?: boolean; allowUnpainted?: boolean; initializeLegacy?: boolean;
+  disabled?: boolean; allowUnpainted?: boolean; initializeLegacy?: boolean; preferWaterBased?: boolean;
 }) {
   const { catalog, error } = useColorProcessCatalog();
   const label = (cn: string, en: string, jp: string) => language === 'cn' ? cn : language === 'en' ? en : jp;
   const colors = availableProductSurfaceColors(kind, catalog).filter(color => allowUnpainted || !isUnpaintedProductColor(kind, color.id));
   const natural = isUnpaintedProductColor(kind, value.colorId);
   const color = colors.find(c => c.id === value.colorId) || (natural && allowUnpainted ? colors.find(c => isUnpaintedProductColor(kind, c.id)) : undefined);
-  const processes = productSurfaceProcesses(kind).filter(process => color?.allowedProcesses.includes(process));
+  const processes = productSurfaceProcesses(kind).filter(process => color?.allowedProcesses.includes(process)).sort((a, b) => preferWaterBased ? ['water_based', 'anodized', 'textured'].indexOf(a) - ['water_based', 'anodized', 'textured'].indexOf(b) : 0);
   const limit = getProductSurfaceMaxDimension(kind, value, catalog);
   const ends = kind === 'aluminum_frame' && value.surfaceProcess ? allowedProcessCutEnds(value.surfaceProcess, value.colorId, false, catalog) : [];
   const finishes = value.surfaceProcess === 'anodized' ? anodizedFinishesFor(value.colorId, catalog) : [];
   const currentFinish: AnodizedFinish = value.anodizedFinish || (finishes.includes('matte') ? 'matte' : finishes[0]);
   const finishPhoto = (finish: AnodizedFinish) => getAnodizedFinishPhotoSrc(value.colorId, finish) || getProfileColorPhotoSrc(value.colorId);
-  const pick = (id: string, process = value.surfaceProcess) => {
+  const pick = (id: string, process = preferWaterBased ? 'water_based' : value.surfaceProcess) => {
     const selected = selectProductSurface(kind, id, process, value, catalog);
     if (selected) onChange(selected);
   };
   useEffect(() => {
     if (disabled || !initializeLegacy || !catalog.enabled || value.surfaceProcess || kind === 'veneered_frame') return;
-    const selected = selectProductSurface(kind, value.colorId, undefined, value, catalog);
+    const selected = selectProductSurface(kind, value.colorId, preferWaterBased ? 'water_based' : undefined, value, catalog);
     if (selected && (selected.surfaceProcess || selected.colorNames?.cn !== value.colorNames?.cn)) onChange(selected);
   }, [kind, disabled, initializeLegacy, catalog, value.colorId, value.surfaceProcess]);
   if (kind === 'veneered_frame') return <p className="text-sm text-slate-500">{label('包木皮不提供上色工艺，木皮颜色将单独提供。', 'Veneered frames have no coating option; veneer choices will be provided separately.', '木皮仕上げには着色処理を設けません。木皮の色は別途ご案内します。')}</p>;
