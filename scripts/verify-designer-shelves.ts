@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { Euler, MathUtils, Quaternion } from 'three';
+import { buildWardrobeTemplate } from '../utils/parametricFurniture';
 import { buildShelfAssembly, detectShelfFrames, expandAutoShelfRemovalIds, getShelfPlan, syncAutoShelves, type ShelfSceneItem } from '../utils/designerShelves';
 
 let counter = 0;
@@ -52,6 +54,53 @@ assert.equal(inset30[0].position[1], 306);
 assert.ok(inset30.slice(1).every(item => item.shelfSupportType === 'board_18mm' && item.accessoryPrice === 1.7));
 const obstruction = profile('pillar', '2020', 400, [0, 400, 0], [0, 0, 90]);
 assert.equal(getShelfPlan(detectShelfFrames([...source, obstruction])[0], { mode: 'inset', thickness: 12 }).error, 'obstructed');
+
+// A rotated return and a straight cabinet may meet or have a narrow installation
+// seam. In both cases each opening uses the nearest rail, never one from the other
+// cabinet. Wide 2040/2047 posts complete the short depth rails at storage levels.
+for (const [frame, edge] of [
+  ['2020', 'open'], ['2040_2020', 'open'], ['2040_2020', 'sealed'],
+  ['2047_2020', 'sealed'], ['3030', 'open'], ['3030', 'sealed'],
+] as const) {
+  const thickness = frame === '3030' ? 18 : 12;
+  const empty = buildWardrobeTemplate(1540, 440, 2280, 0, 2, frame, 'none', edge).items.filter(i => i.kind === 'profile');
+  const ends = detectShelfFrames(empty as ShelfSceneItem[]);
+  assert.equal(ends.length, 4, `${frame}/${edge}: both columns accept top and bottom shelves without intermediate rails`);
+  for (const bay of ends) assert.equal(getShelfPlan(bay, { mode: 'inset', thickness }).error, undefined);
+  const main = buildWardrobeTemplate(1540, 440, 2280, 1, 2, frame, 'none', edge).items.filter(i => i.kind === 'profile');
+  const turning = buildWardrobeTemplate(1058, 500, 2280, 1, 2, frame, 'none', edge).items.filter(i => i.kind === 'profile');
+  for (const side of [-1, 1]) for (const gap of [0, 2]) {
+    const spin = new Quaternion().setFromEuler(new Euler(0, -side * Math.PI / 2, 0));
+    const rotated = turning.map(item => {
+      const [x, y, z] = item.position;
+      const angles = new Euler().setFromQuaternion(new Quaternion()
+        .setFromEuler(new Euler(...item.rotation.map(MathUtils.degToRad) as [number, number, number])).premultiply(spin));
+      return { ...item, id: 'return-' + item.id,
+        position: [side * (520 - z), y, 220 + gap + 529 + side * x] as [number, number, number],
+        rotation: [angles.x, angles.y, angles.z].map(v => Math.round(MathUtils.radToDeg(v))) as [number, number, number] };
+    });
+    const joined = [...main, ...rotated] as ShelfSceneItem[];
+    const bays = detectShelfFrames(joined);
+    assert.equal(bays.length, 12, `${frame}/${edge}: two columns in each arm at top, middle and bottom`);
+    for (const bay of bays) {
+      assert.equal(new Set(bay.profileIds.map(host => host.startsWith('return-'))).size, 1, 'no cross-module opening');
+      const assembly = buildShelfAssembly(bay, { mode: 'inset', thickness, id });
+      assert.equal(assembly.items.length, 9);
+      assert.equal(assembly.items[0].position[1] + thickness / 2, bay.topY);
+      assert.ok(assembly.items.slice(1).every(part => {
+        const rail = joined.find(i => i.id === part.attachedProfileIds![1]);
+        return rail && !['2040', '2040-N1-20', '2047'].includes(rail.variantId!);
+      }), 'a wide upright may bridge a boundary but is never a shelf-support rail');
+    }
+  }
+}
+
+const n1 = source.map(item => item.id === 'front'
+  ? { ...item, variantId: '2020-N1', rotation: [90, 0, 0] as [number, number, number] }
+  : item);
+assert.equal(detectShelfFrames(n1).length, 1, 'sealed A face points out of the bay');
+assert.equal(detectShelfFrames(n1.map(i => i.id === 'front' ? { ...i, rotation: [-90, 0, 0] } : i)).length, 0,
+  'a sealed inward face cannot receive shelf fittings');
 
 // Joined bays reuse door-style centre division instead of overlapping full boards.
 const adjacent: ShelfSceneItem[] = [

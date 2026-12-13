@@ -25,7 +25,10 @@ import {
 } from '../utils/parametricFurniture';
 import DisplayRackConfigurator from './DisplayRackConfigurator';
 
+const CornerWardrobeConfigurator = React.lazy(() => import('./CornerWardrobeConfigurator'));
+
 interface FurnitureConfiguratorProps {
+  initialCorner?: boolean;
   initialAdvice?: {length?:number;width?:number;height?:number;wheels?:boolean};
   language: Language;
   type: ProductType.CALLIGRAPHY_CABINET | ProductType.WARDROBE | ProductType.DISPLAY_RACK_3_0;
@@ -128,10 +131,13 @@ const openTemplateInDesigner = (payload: ParametricTemplatePayload) => {
 const StandardFurnitureConfigurator: React.FC<{
   language: Language;
   type: ProductType.CALLIGRAPHY_CABINET | ProductType.WARDROBE;
+  initialCorner?: boolean;
   initialAdvice?: FurnitureConfiguratorProps["initialAdvice"];
-}> = ({ language, type, initialAdvice }) => {
+}> = ({ language, type, initialAdvice, initialCorner }) => {
   const copy = COPY[language];
   const isCalligraphy = type === ProductType.CALLIGRAPHY_CABINET;
+  const [layout, setLayout] = useState<'straight' | 'corner'>(initialCorner ? 'corner' : 'straight');
+  const corner = !isCalligraphy && layout === 'corner';
   const [mode, setMode] = useState<'grid' | 'size'>('grid');
   const [columns, setColumns] = useState(3);
   const [layers, setLayers] = useState(5);
@@ -219,10 +225,27 @@ const StandardFurnitureConfigurator: React.FC<{
         </span>
         <div>
           <h3 className="text-2xl font-black text-slate-900">{isCalligraphy ? copy.calligraphyTitle : copy.wardrobeTitle}</h3>
+          {corner ? <p className="mt-2 text-sm font-medium leading-relaxed text-slate-500">
+            {{ cn: '主柜和转角柜共用层高，每格都装内嵌层板，含底板和顶板。', en: 'Matching shelf heights in both units. Every bay includes inset shelves, a base and a top.', jp: '両棚の段の高さを揃え、底板・天板を含む全ての区画に棚板を内蔵します。' }[language]}
+          </p> :
           <p className="mt-2 text-sm font-medium leading-relaxed text-slate-500">{isCalligraphy ? copy.calligraphyHint : (wardrobeFrame === '3030' ? ({ cn: '选择柜体尺寸、等分列数和中间层板层数，生成可编辑的3030八百库。层板为18mm海洋板。', en: 'Choose cabinet dimensions, equal bays and intermediate storage levels to generate an editable 3030 wardrobe with 18mm marine boards.', jp: '寸法・均等列・中間収納段数を選んで、18mmマリンボード付きの編集可能な3030八百库を生成します。' }[language]) : copy.wardrobeHint)}</p>
+          }
         </div>
       </div>
 
+      {!isCalligraphy && <div className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1">
+        {(['straight', 'corner'] as const).map(key => (
+          <button key={key} data-testid={'wardrobe-' + key} type="button" aria-pressed={layout === key}
+            className={`rounded-xl px-2 py-3 text-sm font-black transition ${layout === key ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:text-blue-700'}`}
+            onClick={() => setLayout(key)}>
+            {key === 'corner' ? { cn: 'L 型转角柜', en: 'L-shaped', jp: 'L型収納' }[language] : { cn: '直排柜', en: 'Straight', jp: '直線収納' }[language]}
+          </button>
+        ))}
+      </div>}
+
+      {corner ? <React.Suspense fallback={<div aria-busy="true" className="h-60 animate-pulse rounded-2xl bg-slate-50" />}>
+        <CornerWardrobeConfigurator language={language} onGenerate={openTemplateInDesigner} />
+      </React.Suspense> : <>
       {isCalligraphy ? (
         <>
           <div>
@@ -328,14 +351,15 @@ const StandardFurnitureConfigurator: React.FC<{
         <Sparkles className="h-5 w-5" />{copy.generate}
       </NumericActionButton>
       <p className="text-center text-xs font-bold text-slate-400">{copy.editable}</p>
+      </>}
     </div>
   );
 };
 
-const FurnitureConfigurator: React.FC<FurnitureConfiguratorProps> = ({ language, type, initialAdvice }) => (
+const FurnitureConfigurator: React.FC<FurnitureConfiguratorProps> = ({ language, type, initialAdvice, initialCorner }) => (
   type === ProductType.DISPLAY_RACK_3_0
     ? <DisplayRackConfigurator language={language} />
-    : <StandardFurnitureConfigurator language={language} type={type} initialAdvice={initialAdvice} />
+    : <StandardFurnitureConfigurator language={language} type={type} initialAdvice={initialAdvice} initialCorner={initialCorner} />
 );
 
 export default FurnitureConfigurator;

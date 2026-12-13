@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const names = ['normalizeDesignItems', 'detectCabinetDoorOpenings', 'cabinetDoorBounds',
   'buildSheetSizedCabinetDoors', 'cabinetDoorFitsSheet', 'cabinetDoorLeafBounds', 'fitCabinetDoorToOpening', 'syncAttachedAccessories',
   'availableAccessoryPlacementCandidates', 'groupAccessoryPlacementOverlays', 'accessoryPlacementFaceLabel', 'createItem'];
-const privateNames = names.filter(name => name !== 'normalizeDesignItems');
+const privateNames = names.filter(name => !['normalizeDesignItems', 'detectCabinetDoorOpenings', 'fitCabinetDoorToOpening'].includes(name));
 const result = await build({
   absWorkingDir: root,
   stdin: { contents: `export { ${names.join(', ')} } from './components/DIYDesigner.tsx';

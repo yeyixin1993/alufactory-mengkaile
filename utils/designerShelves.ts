@@ -3,6 +3,7 @@ import type { DIYSceneItem } from './stoolDesignerEngine';
 import { BOARD_PRODUCT_RULES } from '../data/boardProductRules';
 import { WARDROBE_12MM_BOARD_SUPPORT_PRICE, WARDROBE_18MM_BOARD_SUPPORT_PRICE } from './parametricFurniture';
 import { createNo3ShelfBracket } from './designerShelfBracket';
+import { getProfileVisualGrooveCount } from './profileMachining';
 
 export type ShelfSceneItem = DIYSceneItem & { installationKit?: boolean };
 export type ShelfMode = 'full' | 'inset';
@@ -53,15 +54,27 @@ const profileBounds = (item: ShelfSceneItem): Bounds | null => {
   return boundsFor(item, [item.length, Number(match[2]), Number(match[1])]);
 };
 const railFor = (item: ShelfSceneItem): Rail | null => {
-  // Only the square, open-slot series with established shelf-support rules.
-  if (item.kind !== 'profile' || !['2020', '3030'].includes(item.variantId || '') || item.sourceMesh) return null;
+  // N1 is checked against the actual bay's inward-facing slot below. The same
+  // rail may expose an open slot to one bay and its sealed face to the next.
+  if (item.kind !== 'profile' || !['2020', '3030', '2020-N1', '3030-N1'].includes(item.variantId || '') || item.sourceMesh) return null;
   const axis = axesFor(item)[0];
   const orientation = Math.abs(axis.x) > 0.999999 ? 'x' : Math.abs(axis.z) > 0.999999 ? 'z' : null;
   if (!orientation) return null;
   // A square rotated about its length by 45 degrees has no horizontal seating face.
   if (axesFor(item).some(a => Math.max(Math.abs(a.x), Math.abs(a.y), Math.abs(a.z)) < 0.999999)) return null;
   const bounds = profileBounds(item);
-  return bounds ? { item, bounds, axis: orientation, topY: bounds.max[1], series: item.variantId as Rail['series'], members: [{ item, bounds, canMount: true }] } : null;
+  return bounds ? { item, bounds, axis: orientation, topY: bounds.max[1], series: item.variantId!.startsWith('3030') ? '3030' : '2020', members: [{ item, bounds, canMount: true }] } : null;
+};
+
+const inwardSlotOpen = (item: ShelfSceneItem, role: number) => {
+  if (!item.variantId?.endsWith('-N1')) return true;
+  // Role order: left (+X), right (-X), front (-Z), back (+Z).
+  const axis = role < 2 ? 0 : 2;
+  const sign = role === 0 || role === 3 ? 1 : -1;
+  const [, localY, localZ] = axesFor(item);
+  const y = sign * localY.getComponent(axis), z = sign * localZ.getComponent(axis);
+  const side = Math.abs(y) > 0.999999 ? (y > 0 ? 'A' : 'C') : (z > 0 ? 'B' : 'D');
+  return getProfileVisualGrooveCount(item.variantId, side) > 0;
 };
 
 /** Join collinear rails only across physically filled intervals, including an intervening upright. */
@@ -129,13 +142,14 @@ export const detectShelfFrames = (items: ShelfSceneItem[], preferredIds?: Readon
       if (![back, front].every(rail => rail.bounds.min[0] <= inner.left + EPS && rail.bounds.max[0] >= inner.right - EPS)) continue;
       if ([back, front].some(a => [left, right].some(b => a.members.some(am => am.canMount && b.members.some(bm => bm.canMount
         && [0, 1, 2].every(axis => overlaps(am.bounds.min[axis], am.bounds.max[axis], bm.bounds.min[axis], bm.bounds.max[axis]))))))) continue;
-      // Do not offer a large sheet over a divider when smaller usable bays exist.
+      // Include a divider touching the inner face. Two cabinets meeting at a
+      // corner can have two adjacent rails; only the nearer one bounds the bay.
       if (rails.some(rail => ![left, right, front, back].includes(rail)
         && Math.abs(rail.topY - back.topY) <= EPS
         && (rail.axis === 'x'
-          ? rail.bounds.min[2] > inner.back + EPS && rail.bounds.max[2] < inner.front - EPS
+          ? rail.bounds.min[2] >= inner.back - EPS && rail.bounds.max[2] <= inner.front + EPS
             && rail.bounds.min[0] <= inner.left + EPS && rail.bounds.max[0] >= inner.right - EPS
-          : rail.bounds.min[0] > inner.left + EPS && rail.bounds.max[0] < inner.right - EPS
+          : rail.bounds.min[0] >= inner.left - EPS && rail.bounds.max[0] <= inner.right + EPS
             && rail.bounds.min[2] <= inner.back + EPS && rail.bounds.max[2] >= inner.front - EPS))) continue;
       const edges = [left, right, front, back];
       const relevantMembers = edges.map(edge => {
@@ -144,6 +158,7 @@ export const detectShelfFrames = (items: ShelfSceneItem[], preferredIds?: Readon
         return edge.members.filter(member => overlaps(member.bounds.min[along], member.bounds.max[along], start, end));
       });
       if (relevantMembers.some(members => !members.some(member => member.canMount))) continue;
+      if (relevantMembers.some((members, role) => members.some(member => member.canMount && !inwardSlotOpen(member.item, role)))) continue;
       const profileIds = relevantMembers.map(members => members.find(member => member.canMount)!.item.id);
       relevantMembers.flat().forEach(member => {
         if (!profileIds.includes(member.item.id)) profileIds.push(member.item.id);

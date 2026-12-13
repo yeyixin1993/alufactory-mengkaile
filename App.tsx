@@ -877,6 +877,16 @@ const getFinishedFurnitureParameterRows = (item: CartItem, language: Language) =
     });
   }
   if (source === 'wardrobe' && summary.frameOption) {
+    if (summary.layout === 'corner') {
+      const right = summary.returnSide === 'right';
+      const bays = { cn: '列', en: 'bays', jp: '列' }[language];
+      rows.push(
+        { label: { cn: 'L 型主柜', en: 'L-shaped main unit', jp: 'L型主棚' }[language], value: `${summary.lengthMm} × ${summary.mainDepthMm} mm · ${summary.mainColumns} ${bays}` },
+        { label: { cn: right ? '右转角柜' : '左转角柜', en: right ? 'Right return' : 'Left return', jp: right ? '右側棚' : '左側棚' }[language], value: `${summary.returnLengthMm} × ${summary.returnDepthMm} mm · ${summary.returnColumns} ${bays}` },
+        { label: { cn: '装配缝', en: 'Assembly gap', jp: '隙間' }[language], value: `${summary.jointGapMm} mm` },
+      );
+      if (summary.shelfTopsMm) rows.push({ label: { cn: '中间层板高度', en: 'Shelf heights', jp: '中間棚板の高さ' }[language], value: summary.shelfTopsMm + ' mm' });
+    }
     rows.push({ label: language === 'cn' ? '框架方案' : language === 'jp' ? 'フレーム構成' : 'Frame', value: String(summary.frameOption).replace('_', ' + ') });
     if (summary.edgeOption) rows.push({ label: language === 'cn' ? '前后封边' : language === 'jp' ? '前後の溝なし面' : 'Front/rear faces', value: summary.edgeOption === 'sealed' ? (language === 'cn' ? '封边' : language === 'jp' ? '溝なし' : 'Sealed') : (language === 'cn' ? '不封边' : language === 'jp' ? '溝あり' : 'Open grooves') });
     if (Number(summary.footCount) > 0) rows.push({ label: language === 'cn' ? '调整脚' : language === 'jp' ? '調整脚' : 'Feet', value: `M8 × ${summary.footCount}` });
@@ -2381,6 +2391,7 @@ const ProductDetail: React.FC<{
             <FurnitureConfigurator
               language={language}
               type={product.type}
+              initialCorner={new URLSearchParams(location.search).get('layout') === 'corner'}
             />
           ) : (
             <div className="p-20 text-center bg-white rounded-[3rem] border-4 border-dashed border-slate-100 flex flex-col items-center">

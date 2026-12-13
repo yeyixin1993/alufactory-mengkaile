@@ -4298,7 +4298,18 @@ const findAccessoryPlacement = (
   .filter((entry) => entry.distance <= maxDistance)
   .sort((first, second) => first.priority - second.priority || first.distance - second.distance)[0]?.candidate || null;
 
-const syncAttachedAccessories = (source: DIYSceneItem[]) => source.map((item) => {
+const syncAttachedAccessories = (source: DIYSceneItem[]) => {
+  // A wardrobe has many identical brackets. Their possible seats depend on
+  // the same profile geometry, so share the search only for this snapshot.
+  const placements = new Map<string, AccessoryPlacement[]>();
+  return source.map(item => syncAttachedAccessory(item, source, placements));
+};
+
+const syncAttachedAccessory = (
+  item: DIYSceneItem,
+  source: DIYSceneItem[],
+  placements: Map<string, AccessoryPlacement[]>,
+): DIYSceneItem => {
   if (item.lockedPosition && item.attachmentKey?.startsWith('PANEL:')) {
     const survivingAttachmentIds = (item.attachedProfileIds || []).filter((id) => source.some((candidate) => candidate.id === id));
     if (survivingAttachmentIds.length === 0) {
@@ -4355,7 +4366,12 @@ const syncAttachedAccessories = (source: DIYSceneItem[]) => source.map((item) =>
     };
   }
   if (!isConnectionAccessoryKind(item.kind) || !item.lockedPosition || !item.attachmentKey) return item;
-  const candidates = accessoryPlacementCandidates(item, source);
+  const geometry = [item.kind, item.accessoryProfileSize, item.width, item.height, item.thickness].join(':');
+  let candidates = placements.get(geometry);
+  if (!candidates) {
+    candidates = accessoryPlacementCandidates(item, source);
+    placements.set(geometry, candidates);
+  }
   const exactPlacement = candidates.find((candidate) => candidate.key === item.attachmentKey)
     // Keep generated/legacy No.1 and No.7 locks whose joint key predates the
     // explicit face/orientation suffix. They resolve to the first compatible
@@ -4395,7 +4411,7 @@ const syncAttachedAccessories = (source: DIYSceneItem[]) => source.map((item) =>
     attachedProfileIds: placement.targetProfileIds,
     attachmentKey: placement.key,
   };
-});
+};
 
 const orientedBoxesOverlap = (first: ProfileBox, second: ProfileBox, tolerance = 0.004) => {
   const axes = [
@@ -7119,6 +7135,7 @@ const accessoryPlacementFaceLabel = (placement: AccessoryPlacement) => {
 
 const ThreeAssembly: React.FC<{
   items: DIYSceneItem[];
+  cornerSide?: 'left' | 'right';
   selectedId: string | null;
   selectedIds: string[];
   rotationLabels: [string, string, string];
@@ -7215,6 +7232,7 @@ const ThreeAssembly: React.FC<{
   onExitAccessoryPlacement: () => void;
 }> = ({
   items,
+  cornerSide,
   selectedId,
   selectedIds,
   rotationLabels,
@@ -7440,7 +7458,8 @@ const ThreeAssembly: React.FC<{
   };
 
   const resetView = () => {
-    fitContentToView(new THREE.Vector3(14, 11, 16));
+    // Look into the open side of an L instead of through its return.
+    fitContentToView(new THREE.Vector3(cornerSide === 'right' ? -14 : 14, 11, 16));
   };
 
   useEffect(() => { itemsRef.current = items; }, [items]);
@@ -10342,11 +10361,12 @@ const ThreeAssembly: React.FC<{
       && !profileDrawTemplateRef.current
       && !accessoryPlacementTemplateRef.current
     ) {
-      frameAll();
+      if (cornerSide && !items.some(item => previousItemIds.has(item.id))) resetView();
+      else frameAll();
     }
     lastFrameSignatureRef.current = frameSignature;
     lastFrameItemIdsRef.current = items.map((item) => item.id);
-  }, [items, selectedId, selectedIds, showMachiningMarks, transparentProfiles, accessoryEditMode, drillMode]);
+  }, [items, selectedId, selectedIds, showMachiningMarks, transparentProfiles, accessoryEditMode, drillMode, cornerSide]);
 
   const installAccessoryFace = (candidate: AccessoryPlacementOverlay) => {
     if (!accessoryPlacementTemplate) return;
@@ -12503,9 +12523,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       setItems(normalizeManufacturingMeasurements(completedItems));
       const templateQuote = normalizeFinishedFurnitureQuote(payload.finishedFurniture);
       setFinishedFurnitureQuote(templateQuote ? { ...templateQuote, parameters: { ...payload.summary } } : null);
+      const cornerWardrobe = payload.source === 'wardrobe' && payload.summary?.layout === 'corner';
       setDesignSource(createDesignSourceInfo('parametric_template', {
-        modelName: payload.source === 'display_rack_3_0' ? '叶总展示柜 3.0' : String(payload.source || '参数化产品'),
-        sourceSummary: `参数化模板：${String(payload.source || 'unknown')}`,
+        modelName: cornerWardrobe ? 'L 型八百库' : payload.source === 'display_rack_3_0' ? '叶总展示柜 3.0' : String(payload.source || '参数化产品'),
+        sourceSummary: `参数化模板：${cornerWardrobe ? 'L 型八百库' : String(payload.source || 'unknown')}`,
       }));
       setHistory([]);
       setFuture([]);
@@ -13638,6 +13659,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           </button>
           <ThreeAssembly
             items={items}
+            cornerSide={finishedFurnitureQuote?.parameters?.layout === 'corner'
+              ? (finishedFurnitureQuote.parameters.returnSide === 'right' ? 'right' : 'left') : undefined}
             selectedId={selectedId}
             selectedIds={selectedIds}
             rotationLabels={[t.rotateX, t.rotateY, t.rotateZ]}

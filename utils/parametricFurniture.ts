@@ -538,6 +538,20 @@ export const buildCalligraphyCabinetTemplate = (
   };
 };
 
+// Shared levels are measured at the top of each shelf. Split on whole-mm
+// stations so a rounded hole, the post below it and the rail end stay aligned.
+interface OpenWardrobeLayout {
+  shelfTops: readonly number[];
+}
+
+export function buildOpenWardrobeFrame(
+  length: number, depth: number, height: number, columns: number,
+  frame: WardrobeFrameOption, shelfTops: readonly number[],
+) {
+  const template = buildWardrobeFrameTemplate(length, depth, height, shelfTops.length, columns, frame, 0, { shelfTops });
+  return template.items.filter(item => item.kind === 'profile' || item.kind === 'connector');
+}
+
 const buildWardrobeFrameTemplate = (
   lengthInput: number,
   widthInput: number,
@@ -546,6 +560,7 @@ const buildWardrobeFrameTemplate = (
   columnsInput = 1,
   frame: WardrobeFrameOption = '2040_2020',
   frontSetbackMm = 0,
+  openLayout?: OpenWardrobeLayout,
 ): ParametricTemplatePayload => {
   const lengthMm = clampInteger(lengthInput, 100, MAX_FURNITURE_PROFILE_MM);
   const widthMm = clampInteger(widthInput, 100, MAX_FURNITURE_PROFILE_MM);
@@ -554,7 +569,7 @@ const buildWardrobeFrameTemplate = (
   const columns = clampInteger(columnsInput, 1, getWardrobeColumnLimit(lengthMm, frame));
   const is2020 = frame === '2020';
   const is2047 = frame === '2047_2020';
-  if (frame === '3030') return build3030Wardrobe(lengthMm, widthMm, heightMm, storageLayers, columns, frontSetbackMm);
+  if (frame === '3030') return build3030Wardrobe(lengthMm, widthMm, heightMm, storageLayers, columns, frontSetbackMm, openLayout);
   const id = createIdFactory(`wardrobe-${columns}col`);
   const items: ParametricSceneItem[] = [];
   const postsByBoundary = new Map<string, ParametricSceneItem>();
@@ -572,13 +587,16 @@ const buildWardrobeFrameTemplate = (
   const rightX = halfLength - 10;
   const boundaryXs = Array.from(
     { length: columns + 1 },
-    (_, boundaryIndex) => leftX + (boundaryIndex * (rightX - leftX)) / columns,
+    (_, boundaryIndex) => {
+      const offset = (boundaryIndex * (rightX - leftX)) / columns;
+      return leftX + (openLayout ? Math.round(offset) : offset);
+    },
   );
   const boundaryHolePositions = boundaryXs.map((x) => Number((x + halfLength).toFixed(3)));
   const verticalLength = heightMm - (is2047 ? 20 : 40);
   const depthRailLength = widthMm - 40;
   const storageDepthRailLength = widthMm - (is2020 ? 40 : is2047 ? 94 : 80);
-  const storageLayerYs = Array.from(
+  const storageLayerYs = openLayout ? openLayout.shelfTops.map(top => top - 10) : Array.from(
     { length: storageLayers },
     (_, layerIndex) => 20 + ((layerIndex + 1) * (heightMm - 40)) / (storageLayers + 1),
   );
@@ -960,11 +978,16 @@ const buildWardrobeFrameTemplate = (
 
 
 /** Wardrobe uses the rack's structural skeleton, without rack pricing or drawers. */
-const build3030Wardrobe = (lengthMm: number, widthMm: number, heightMm: number, storageLayers: number, columns: number, frontSetbackMm = 0): ParametricTemplatePayload => {
+const build3030Wardrobe = (lengthMm: number, widthMm: number, heightMm: number, storageLayers: number, columns: number, frontSetbackMm = 0, openLayout?: OpenWardrobeLayout): ParametricTemplatePayload => {
   const id = createIdFactory(`wardrobe-3030-${columns}col`);
   const postHeight = heightMm;
-  const boundaryXs = Array.from({ length: columns + 1 }, (_, index) => -lengthMm / 2 + 15 + index * (lengthMm - 30) / columns);
-  const levels = Array.from({ length: storageLayers + 2 }, (_, index) => Math.round(15 + index * (postHeight - 30) / (storageLayers + 1)));
+  const boundaryXs = Array.from({ length: columns + 1 }, (_, index) => {
+    const offset = index * (lengthMm - 30) / columns;
+    return -lengthMm / 2 + 15 + (openLayout ? Math.round(offset) : offset);
+  });
+  const levels = openLayout
+    ? [15, ...openLayout.shelfTops.map(top => top - 15), postHeight - 15]
+    : Array.from({ length: storageLayers + 2 }, (_, index) => Math.round(15 + index * (postHeight - 30) / (storageLayers + 1)));
   const frontZ = widthMm / 2 - 15;
   const items = build3030CabinetFrame({
     boundaryXs, frontZ, backZ: -frontZ,
@@ -983,7 +1006,7 @@ const build3030Wardrobe = (lengthMm: number, widthMm: number, heightMm: number, 
     },
   });
   items.forEach(item => {
-    if (item.kind === 'profile' && item.cabinetFrameLevel === 'storage' && item.position[2] > 0) {
+    if (!openLayout && item.kind === 'profile' && item.cabinetFrameLevel === 'storage' && item.position[2] > 0) {
       item.wardrobeFrontSetbackMm = frontSetbackMm || undefined;
       item.remark = (item.remark || '') + (frontSetbackMm ? '；大弯柜门前横梁内退30mm；使用5号隐藏角码连接相邻深度梁' : '；中间层默认齐平，仅安装大弯柜门时自动内退');
     }
