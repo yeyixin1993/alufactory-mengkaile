@@ -4,13 +4,18 @@ from sqlalchemy.exc import IntegrityError
 from app.models.user import db
 from app.ai_models import AIAccount, AIConversation, AIConversationMessage, AIRequest
 
+# Designer calls share the billing and reconciliation tables, never a sales
+# conversation. In particular, a designer request is not a legacy orphan.
+DESIGNER_REQUEST_PREFIX = 'designer:'
+
 def _initialize_conversation(account):
     current = AIConversation.query.filter_by(account_id=account.id, active=True).first()
     if current: return current
     current = AIConversation(id=str(uuid.uuid5(uuid.NAMESPACE_URL, 'ai-history:'+account.id)), account_id=account.id, context=list(account.history or []))
     db.session.add(current)
     # Preserve legacy requests; never delete them when creating a new chat.
-    rows = AIRequest.query.filter_by(account_id=account.id).order_by(AIRequest.created_at).all()
+    rows = AIRequest.query.filter_by(account_id=account.id).filter(
+        ~AIRequest.id.startswith(DESIGNER_REQUEST_PREFIX)).order_by(AIRequest.created_at).all()
     for row in rows:
         if not db.session.get(AIConversationMessage, row.id):
             db.session.add(AIConversationMessage(request_id=row.id, conversation_id=current.id))
@@ -69,7 +74,8 @@ def adopt_orphan_requests(limit=500):
     the shop forever. Idempotent, and bounded so one read never walks the whole table.
     """
     orphans = AIRequest.query.outerjoin(AIConversationMessage, AIRequest.id == AIConversationMessage.request_id) \
-        .filter(AIConversationMessage.request_id.is_(None)).order_by(AIRequest.created_at).limit(limit).all()
+        .filter(AIConversationMessage.request_id.is_(None), ~AIRequest.id.startswith(DESIGNER_REQUEST_PREFIX)) \
+        .order_by(AIRequest.created_at).limit(limit).all()
     adopted = 0
     for account_id in dict.fromkeys(row.account_id for row in orphans):
         account = db.session.get(AIAccount, account_id)

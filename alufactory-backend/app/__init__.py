@@ -13,6 +13,7 @@ from app.routes.accessories import accessory_bp
 from app.routes.payments import payment_bp
 from app.routes.ai_import import ai_import_bp
 from app.routes.ai_chat import ai_bp
+from app.routes.designer_assistant import designer_assistant_bp
 from app.ai_faq import seed_faq_rules
 from app.product_order_db import init_product_order_db
 from app.security import init_payload_encryption
@@ -73,6 +74,7 @@ def create_app(config_name='development', instance_path=None):
     app.register_blueprint(accessory_bp)
     app.register_blueprint(payment_bp)
     app.register_blueprint(ai_bp)
+    app.register_blueprint(designer_assistant_bp)
     from app.profile_colors import profile_colors_bp
     app.register_blueprint(profile_colors_bp)
     # AI reconstruction stays off unless a future deployment explicitly opts

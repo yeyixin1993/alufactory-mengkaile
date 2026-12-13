@@ -37,12 +37,13 @@ export { completeStoolConnectionSystem, inspectGuidedConnectionSystem };
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import DesignerShelfTool from './DesignerShelfTool';
 import { syncAutoShelves, expandAutoShelfRemovalIds } from '../utils/designerShelves';
+import DesignerAssistant from './DesignerAssistant';
 import { createNo3ShelfBracket, createNo3ShelfBracketObject, isNo3ShelfBracket, no3ShelfBracketPrice } from '../utils/designerShelfBracket';
 import ProfileSurfaceSelector, { useColorProcessCatalog } from './ProfileSurfaceSelector';
 import ProductSurfaceSelector from './ProductSurfaceSelector';
 import { getProductSurfaceError, selectProductSurface, type ProductSurfaceKind } from '../data/productSurfaceProcesses';
 import { surfaceSnapshotFields } from '../utils/profileSurfaceSnapshot';
-import { isSurfaceProcess, assertSurfaceIdentity, validateSurfaceSelection, getSurfaceMaxLength, getColorProcessCatalog, selectProfileSurface, type ColorProcessCatalog, type SurfaceProcess } from '../data/profileColorProcesses';
+import { isSurfaceProcess, assertSurfaceIdentity, validateSurfaceSelection, getSurfaceMaxLength, getColorProcessCatalog, selectProfileSurface, finishForCutEnd, type ColorProcessCatalog, type SurfaceProcess } from '../data/profileColorProcesses';
 import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
 import { useProfileMaterialPricing } from './useProfileMaterialPricing';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -195,7 +196,7 @@ type DIYDoorOverlay = 'full' | 'half' | 'inset';
 type DIYDoorLeafMode = 'single' | 'double';
 type DIYDoorPairSide = 'left' | 'right';
 
-interface DIYSceneItem extends StoolSceneItem {
+export interface DIYSceneItem extends StoolSceneItem {
   surfaceProcess?: SurfaceProcess;
   surfaceProcessName?: string;
   surfaceCutEnd?: 'natural' | 'colored';
@@ -10953,7 +10954,7 @@ const ThreeAssembly: React.FC<{
         </div>
       )}
       {showMachiningMarks && (
-        <div className="pointer-events-none absolute bottom-3 left-3 z-20 rounded-2xl border border-white/80 bg-white/88 px-3 py-2 shadow-lg backdrop-blur">
+        <div className="designer-legend pointer-events-none absolute bottom-3 left-3 z-20 rounded-2xl border border-white/80 bg-white/88 px-3 py-2 shadow-lg backdrop-blur">
           <div className="mb-1.5 text-[8px] font-black uppercase tracking-[0.16em] text-slate-400">
             {displayLabels.machiningLegend}
           </div>
@@ -11432,6 +11433,9 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   const [deleteHolePrompt, setDeleteHolePrompt] = useState<string[] | null>(null);
   const [fileMenu, setFileMenu] = useState<'json' | 'excel' | null>(null);
   const [projectPanelCollapsed, setProjectPanelCollapsed] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'ai' | 'project' | 'library' | 'closed'>('ai');
+  const [moreTools, setMoreTools] = useState(false);
+  const [importCheck, setImportCheck] = useState<string[] | null>(null);
   const [maycadImporting, setMaycadImporting] = useState(false);
   const [maycadReview, setMaycadReview] = useState<{ source: string; confidence?: number; warnings: string[] } | null>(null);
   const [maycadProfileReviewPrompt, setMaycadProfileReviewPrompt] = useState<{
@@ -11533,11 +11537,11 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   const collidingProfileIds = useMemo(() => findCollidingProfileIds(items), [items]);
   const currency = language === 'cn' ? '￥' : '$';
 
+  const prepareCommit = (next: DIYSceneItem[]) => normalizeManufacturingMeasurements(
+    synchronizeDesignerSceneItems(normalizeManufacturingMeasurements(next)),
+  );
   const commit = (next: DIYSceneItem[], selection = selectedId) => {
-    const manufacturingReady = normalizeManufacturingMeasurements(next);
-    const synchronized = normalizeManufacturingMeasurements(
-      synchronizeDesignerSceneItems(manufacturingReady),
-    );
+    const synchronized = prepareCommit(next);
     setHistory((current) => [...current.slice(-39), cloneItems(items)]);
     setFuture([]);
     setItems(synchronized);
@@ -12256,7 +12260,11 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         };
       }
     }
-    commit([...items, item], item.id);
+    // Initialize a new part in its creation edit. Selecting a legacy part for inspection must be read-only.
+    const surfaceKind = designerProductSurfaceKind(item);
+    const surface = item.kind === 'profile' ? selectProfileSurface(item.colorId,undefined,undefined,false,processCatalog)
+      : surfaceKind ? selectProductSurface(surfaceKind,item.colorId,undefined,undefined,processCatalog) : null;
+    commit([...items, { ...item, ...surface }], item.id);
     if (item.lockedPosition) showNotice(t.accessorySnapped);
   };
 
@@ -12706,6 +12714,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         if (!appliedItems) return;
         const profileIds = appliedItems.filter((item) => item.kind === 'profile').map((item) => item.id);
         setImportTappingPrompt(profileIds.length ? { source: 'json', profileIds } : null);
+        setImportCheck(appliedItems.map(item => item.id));
+        setMoreTools(false);
         showNotice(`${t.loaded} · ${appliedItems.length}`);
       } catch (error) {
         console.warn('Unable to import DIY design', error);
@@ -13283,7 +13293,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   ];
 
   return (
-    <div data-numeric-scope className="min-h-[calc(100vh-88px)] bg-slate-100 xl:flex xl:h-screen xl:min-h-0 xl:flex-col xl:overflow-hidden">
+    <div data-numeric-scope data-tools={moreTools} data-tab={mobileTab} data-collapsed={projectPanelCollapsed} className="designer-shell min-h-[calc(100vh-88px)] bg-slate-100 xl:flex xl:h-screen xl:min-h-0 xl:flex-col xl:overflow-hidden">
       <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-4 sm:px-6">
         <div className="mx-auto flex max-w-[1800px] flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div>
@@ -13292,7 +13302,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             {items.some(item => item.catalogPreviewOnly) && <p className="mt-2 text-sm text-amber-700">{language === 'cn' ? '部分目录商品以平铺示意块显示，保留原商品详情与价格。请从购物车商品详情修改这些商品的规格。' : 'Some catalog products are shown as schematic blocks; their original specifications and prices are preserved.'}</p>}
             {draftError && <p role="alert" className="mt-2 max-w-xl text-sm font-bold text-red-700">{draftError}</p>}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="designer-toolbar flex flex-wrap items-center gap-2">
             <NumericActionButton type="button" onClick={persistDraft} className="diy-toolbar-button gap-2" data-testid="diy-save"><Save className="h-4 w-4" />{language === 'cn' ? '保存设计' : language === 'jp' ? '設計を保存' : 'Save design'}</NumericActionButton>
             <span className="text-xs text-slate-500" role="status">{draftSavedAt && !draftError ? `${language === 'cn' ? '已自动保存到此浏览器' : language === 'jp' ? 'ブラウザに保存済み' : 'Saved in this browser'} ${draftSavedAt}` : ''}</span>
             <button type="button" data-testid="diy-return-home" onClick={returnHome} className="diy-toolbar-button gap-2"><Home className="h-4 w-4" />{t.backHome}</button>
@@ -13310,16 +13320,21 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 <option value="jp">日本語</option>
               </select>
             </label>
-            <button onClick={undo} disabled={!history.length} className="diy-toolbar-button" aria-label={t.undo} title={t.undo}><Undo2 className="h-4 w-4" /></button>
-            <button onClick={redo} disabled={!future.length} className="diy-toolbar-button" aria-label={t.redo} title={t.redo}><Redo2 className="h-4 w-4" /></button>
+            <button onClick={undo} disabled={!history.length} className="diy-toolbar-button designer-history" aria-label={t.undo} title={t.undo}><Undo2 className="h-4 w-4" /></button>
+            <button onClick={redo} disabled={!future.length} className="diy-toolbar-button designer-history" aria-label={t.redo} title={t.redo}><Redo2 className="h-4 w-4" /></button>
+            <button type="button" className="diy-toolbar-button designer-more" aria-expanded={moreTools} onClick={()=>setMoreTools(!moreTools)}>
+              {language==='cn' ? moreTools?'收起':'更多' : moreTools?'Close':'More'}<ChevronDown size={14}/>
+            </button>
             <button onClick={() => setDrillMode(false)} className={`diy-toolbar-button gap-2 ${!drillMode ? 'diy-toolbar-active' : ''}`}><Move3D className="h-4 w-4" />{t.move}</button>
             <button data-testid="diy-toolbar-drill" onClick={() => {
               if (selected?.kind === 'profile') {
+                setMobileTab('project');
+                setMoreTools(false);
                 setDrillMode(false);
                 document.querySelector('[data-testid="diy-machining-editor"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
               } else openDrillSetup();
             }} className={`diy-toolbar-button gap-2 ${drillMode ? 'diy-toolbar-active' : ''}`}><CircleDot className="h-4 w-4" />{t.drilling}</button>
-            <div className="relative">
+            <div className="relative designer-json">
               <button
                 type="button"
                 data-testid="diy-json-menu"
@@ -13378,7 +13393,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         </div>
       </div>
 
-      <div className={`mx-auto grid w-full max-w-[1800px] grid-cols-1 gap-3 p-3 transition-[grid-template-columns] duration-200 xl:min-h-0 xl:flex-1 xl:items-stretch xl:overflow-hidden ${projectPanelCollapsed ? 'xl:grid-cols-[260px_minmax(0,1fr)]' : 'xl:grid-cols-[260px_minmax(0,1fr)_330px]'}`}>
+      <div className={`designer-workspace mx-auto grid w-full max-w-[1800px] grid-cols-1 gap-3 p-3 transition-[grid-template-columns] duration-200 xl:min-h-0 xl:flex-1 xl:items-stretch xl:overflow-hidden ${projectPanelCollapsed ? 'xl:grid-cols-[260px_minmax(0,1fr)]' : 'xl:grid-cols-[260px_minmax(0,1fr)_330px]'}`}>
         <aside className="order-1 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm xl:min-h-0 xl:overflow-y-auto">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-black uppercase tracking-widest text-slate-500">{t.library}</h2>
@@ -13848,7 +13863,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
               {t.restoreCursor}
             </button>
           )}
-          <div className={`pointer-events-none absolute left-4 rounded-2xl border border-white/80 bg-white/85 px-4 py-3 shadow-lg backdrop-blur transition-[top] ${profileDrawTemplate || accessoryPlacementTemplate || drillMode ? 'top-20' : 'top-4'}`}>
+          <div className={`designer-total pointer-events-none absolute left-4 rounded-2xl border border-white/80 bg-white/85 px-4 py-3 shadow-lg backdrop-blur transition-[top] ${profileDrawTemplate || accessoryPlacementTemplate || drillMode ? 'top-20' : 'top-4'}`}>
             <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">{t.total}</div>
             <div className="text-2xl font-black text-slate-900">{currency}{total.toFixed(2)}</div>
             <div className="text-[11px] font-bold text-slate-400">{items.length} {t.partsCount}</div>
@@ -14611,8 +14626,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 </div>
               )}
 
-              {selected.kind === 'profile' && (processCatalog.enabled || processPreview || selected.surfaceProcess) && <ProfileSurfaceSelector language={language} value={{ surfaceProcess: selected.surfaceProcess, surfaceProcessName: selected.surfaceProcessName, surfaceCutEnd: selected.surfaceCutEnd, anodizedFinish: selected.anodizedFinish, colorNames: selected.colorNames, colorHex: selected.colorHex, colorImageUrl: selected.colorImageUrl, colorId: selected.colorId, finish: selected.finish || profileFinishForColor(selected.colorId) }} milled={!!selected.aPillarMilling} onChange={value => updateSelected(value)} />}
-              {(processCatalog.enabled || selected.surfaceProcess) && designerProductSurfaceKind(selected) && <><ProductSurfaceSelector kind={designerProductSurfaceKind(selected)!} language={language} value={selected} onChange={value => updateSelected(value)} />{getProductSurfaceError(designerProductSurfaceKind(selected)!, selected, {width: selected.width, height: selected.height, length: selected.length}, processCatalog) && <p role="alert" className="text-xs text-red-700">{getProductSurfaceError(designerProductSurfaceKind(selected)!, selected, {width: selected.width, height: selected.height, length: selected.length}, processCatalog)}</p>}</>}
+              {selected.kind === 'profile' && (processCatalog.enabled || processPreview || selected.surfaceProcess) && <ProfileSurfaceSelector initializeLegacy={false} language={language} value={{ surfaceProcess: selected.surfaceProcess, surfaceProcessName: selected.surfaceProcessName, surfaceCutEnd: selected.surfaceCutEnd, anodizedFinish: selected.anodizedFinish, colorNames: selected.colorNames, colorHex: selected.colorHex, colorImageUrl: selected.colorImageUrl, colorId: selected.colorId, finish: selected.finish || profileFinishForColor(selected.colorId) }} milled={!!selected.aPillarMilling} onChange={value => updateSelected(value)} />}
+              {(processCatalog.enabled || selected.surfaceProcess) && designerProductSurfaceKind(selected) && <><ProductSurfaceSelector initializeLegacy={false} kind={designerProductSurfaceKind(selected)!} language={language} value={selected} onChange={value => updateSelected(value)} />{getProductSurfaceError(designerProductSurfaceKind(selected)!, selected, {width: selected.width, height: selected.height, length: selected.length}, processCatalog) && <p role="alert" className="text-xs text-red-700">{getProductSurfaceError(designerProductSurfaceKind(selected)!, selected, {width: selected.width, height: selected.height, length: selected.length}, processCatalog)}</p>}</>}
               {!(processCatalog.enabled && (selected.kind === 'profile' || designerProductSurfaceKind(selected))) && !selected.surfaceProcess && selected.kind !== 'caster' && selected.kind !== 'foot' && !isFixedRackHardware(selected) && <div>
                 <div className="mb-2 flex items-center gap-2"><Paintbrush className="h-4 w-4 text-blue-600" /><span className="diy-field-label !mb-0">{t.color}</span></div>
                 {usesAccessoryColorMode(selected.kind) ? (
@@ -14792,6 +14807,44 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             </div>
           )}
         </aside>
+        <DesignerAssistant
+          language={language} tab={mobileTab}
+          show={tab=>{ setMobileTab(tab); setMoreTools(false); if (tab === 'ai') setProjectPanelCollapsed(false); }}
+          imported={importTappingPrompt ? null : importCheck} checked={()=>setImportCheck(null)}
+          undo={undo} redo={redo} canUndo={!!history.length} canRedo={!!future.length}
+          select={ids=>{ restorePointerMode(); setSelection(ids); }}
+          apply={(next,ids)=>{
+            restorePointerMode();
+            const selected = ids.filter(id=>next.some(i=>i.id===id));
+            commit(next,selected[selected.length-1] || null);
+            setSelectedIds(selected);
+          }}
+          ctx={{
+            items, selectedIds, id:makeId, synchronize:prepareCommit,
+            board:item=>({...item,...selectProductSurface('marine_board',item.colorId,undefined,undefined,processCatalog)}),
+            validSurface:item=>!inspectDesignerSurfaceSelections([item],processCatalog).length,
+            profile:(variant,length)=>{
+              const item = {...createItem('profile',0,variant),length};
+              const surface = fitProfileColor(item,{colorId:item.colorId});
+              if (processCatalog.enabled && !surface.surfaceProcess) throw new Error('当前尺寸没有可用的默认型材颜色。');
+              return {...item,...surface};
+            },
+            estimate:finishedFurnitureQuote ? undefined : scene=>scene.reduce((sum,i)=>sum+calculatePrice(i,user),0),
+            remove:(ids,holes)=>removeItemsWithOwnedEndTapping(items,expandAutoShelfRemovalIds(items,new Set(ids)),holes),
+            color:(item,colorId,process,cutEnd)=>{
+              if (item.catalogPreviewOnly || hasImportedSourceMesh(item) || item.importedBomOnly) return null;
+              if (process || cutEnd) {
+                const choice = selectProfileSurface(colorId,process || item.surfaceProcess,{...item,finish:item.finish || profileFinishForColor(item.colorId)},!!item.aPillarMilling,processCatalog);
+                if (!choice || (process && choice.surfaceProcess!==process)) return null;
+                const candidate = {...item,...choice,...(cutEnd ? {surfaceCutEnd:cutEnd,finish:finishForCutEnd(colorId,cutEnd)} : {})};
+                return validateSurfaceSelection(candidate,!!item.aPillarMilling,processCatalog) ? candidate : null;
+              }
+              const patch = fitProfileColor(item,{colorId,finish:profileFinishForColor(colorId)});
+              if (!patch.surfaceProcess && (processCatalog.enabled || item.surfaceProcess)) return null;
+              return {...item,...patch};
+            },
+          }}
+        />
       </div>
       {manufacturingReleaseTarget && (
         <div

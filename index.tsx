@@ -4,6 +4,7 @@ import App from './App';
 import '@fontsource-variable/noto-sans-sc';
 import '@fontsource-variable/noto-sans-jp';
 import './index.css';
+import './components/DesignerAssistant.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
