@@ -127,8 +127,8 @@ const itemsById = new Map();
   profileIds.add(item.id);
   if (!PROFILE_VARIANTS.has(item.variantId)) errors.push(`${label}.variantId "${item.variantId}" is unsupported.`);
   if (item.name !== item.variantId) warnings.push(`${label}.name differs from variantId; the SKU remains variantId.`);
-  if (!Number.isFinite(item.length) || item.length < 21 || item.length > 3000) {
-    errors.push(`${label}.length must be within 21–3000mm.`);
+  if (!Number.isFinite(item.length) || item.length < 21 || item.length > 3150) {
+    errors.push(`${label}.length must be within 21–3150mm.`);
   }
   if (item.quantity !== 1) errors.push(`${label} is a placed profile and must use quantity=1.`);
   if (!COLORS.has(item.colorId)) errors.push(`${label}.colorId "${item.colorId}" is unsupported.`);
@@ -174,7 +174,7 @@ if (registeredGeometries.size && !usedGeometryRefs.size) {
     // Auto shelves encode [boardId, railId] in this legacy field. Limit the
     // exception to hardware belonging to that exact generated board assembly.
     const board = itemsById.get(attachments[0]);
-    const assemblyKey = item.attachmentKey.replace(/:(left|right|front|back):[01]$/, '');
+    const assemblyKey = item.attachmentKey.replace(/:(left|right|front|back):[0-3]$/, '');
     const matchingBoard = board?.kind === 'marine_board'
       && board.attachmentKey === `${assemblyKey}:BOARD`;
     if (attachments.length !== 2) {

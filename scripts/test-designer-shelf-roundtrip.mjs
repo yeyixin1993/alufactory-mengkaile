@@ -18,7 +18,7 @@ const result = await build({
       buildProductionData, itemsFromProductionWorkbook, buildDesignDocument,
       buildImportedComponentCartItem, calculatePrice, getDesignerKitLines,
       restoreCartDesign } from './components/DIYDesigner.tsx';
-    export { detectShelfFrames, buildShelfAssembly, expandAutoShelfRemovalIds } from './utils/designerShelves.ts';
+    export { detectShelfFrames, detectSideFrames, buildShelfAssembly, expandAutoShelfRemovalIds } from './utils/designerShelves.ts';
     export { rekeyImportedDesignItems } from './utils/designerImportRemap.ts';
     export { inspectDesignerImportItems } from './utils/designerImportPreflight.ts';
     export { encodeDesignerSnapshot } from './utils/designerCartSnapshot.ts';
@@ -52,20 +52,28 @@ const signature = items => items.map(item => ({
   quantity: item.quantity, attachmentKey: item.attachmentKey,
   attachedProfileIds: item.attachedProfileIds, lockedPosition: Boolean(item.lockedPosition),
 }));
-const frameItems = (series, prefix) => {
+const frameItems = (series, prefix, depth) => {
   const size = Number(series.slice(0, 2));
   return [
-    { position: [-300 + size / 2, 300, 0], rotation: [0, 90, 0], length: 400 },
-    { position: [300 - size / 2, 300, 0], rotation: [0, 90, 0], length: 400 },
-    { position: [0, 300, 200 - size / 2], rotation: [0, 0, 0], length: 600 - size * 2 },
-    { position: [0, 300, -200 + size / 2], rotation: [0, 0, 0], length: 600 - size * 2 },
+    { position: [-300 + size / 2, 300, 0], rotation: [0, 90, 0], length: depth },
+    { position: [300 - size / 2, 300, 0], rotation: [0, 90, 0], length: depth },
+    { position: [0, 300, (depth - size) / 2], rotation: [0, 0, 0], length: 600 - size * 2 },
+    { position: [0, 300, -(depth - size) / 2], rotation: [0, 0, 0], length: 600 - size * 2 },
   ].map((geometry, index) => ({ ...api.createItem('profile', 0, series), ...geometry, id: `${prefix}-rail-${index}` }));
 };
 const cases = [];
-for (const series of ['2020', '3030']) for (const mode of ['full', 'inset']) {
-  const name = `${series}-${mode}`;
-  const profiles = frameItems(series, name);
-  const [frame] = api.detectShelfFrames(profiles);
+for (const vertical of [false, true]) for (const series of ['2020', '3030']) for (const mode of ['full', 'inset']) {
+  const name = `${series}-${mode}-${vertical ? 'side' : 'shelf'}`;
+  const profiles = frameItems(series, name, vertical ? (series === '2020' ? 1601 : 1000) : 400);
+  if (vertical) {
+    for (const item of profiles) {
+      const [x, y, z] = item.position;
+      item.position = [x, -z || 0, y];
+      item.rotation = [90, item.rotation[1], 0];
+    }
+  }
+  const frames = vertical ? api.detectSideFrames : api.detectShelfFrames;
+  const [frame] = frames(profiles);
   assert.ok(frame, `${name}: closed frame detected`);
   let sequence = 0;
   const generated = api.buildShelfAssembly(frame, { mode,
@@ -73,8 +81,8 @@ for (const series of ['2020', '3030']) for (const mode of ['full', 'inset']) {
   assert.equal(generated.error, undefined);
   const items = sync([...profiles, ...generated.items]);
   const [board, ...hardware] = generated.items;
-  assert.equal(hardware.length, mode === 'full' ? 4 : 8);
-  assert.equal(api.detectShelfFrames(items)[0].occupied, true, 'Existing shelf prevents duplicate installation');
+  assert.equal(hardware.length, mode === 'inset' ? 8 : vertical ? (series === '2020' ? 8 : 6) : 4);
+  assert.equal(frames(items)[0].occupied, true, 'Existing panel prevents duplicate installation');
   assert.deepEqual(signature(sync(JSON.parse(JSON.stringify(items)))), signature(items), `${name}: JSON reopen preserves geometry and links`);
   const inspected = api.inspectDesignerImportItems(items);
   assert.equal(inspected.valid, true, JSON.stringify(inspected.issues));
@@ -181,4 +189,4 @@ try {
     near(after, before);
   }
 } finally { await rm(temporary, { recursive: true, force: true }); }
-console.log('PASS: all four 2020/3030 full/inset shelf assemblies survive real browser XLSX write/read and designer restoration with unchanged price.');
+console.log('PASS: 2020/3030 full/inset shelves and side panels survive real browser XLSX write/read and designer restoration with unchanged price.');

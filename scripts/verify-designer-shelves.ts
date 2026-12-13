@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Euler, MathUtils, Quaternion } from 'three';
-import { buildWardrobeTemplate } from '../utils/parametricFurniture';
+import { buildWardrobeTemplate, WARDROBE_12MM_BOARD_SUPPORT_PRICE, WARDROBE_18MM_BOARD_SUPPORT_PRICE } from '../utils/parametricFurniture';
 import { buildShelfAssembly, detectShelfFrames, expandAutoShelfRemovalIds, getShelfPlan, syncAutoShelves, type ShelfSceneItem } from '../utils/designerShelves';
 
 let counter = 0;
@@ -24,7 +24,7 @@ assert.deepEqual(frame.outer, { left: -300, right: 300, front: 200, back: -200 }
 assert.deepEqual(getShelfPlan(frame, { mode: 'inset', thickness: 12 }), { width: 558, height: 358, boardY: 304, hardwareCount: 8 });
 const inset = buildShelfAssembly(frame, { mode: 'inset', thickness: 12, id }).items;
 assert.equal(inset.length, 9);
-assert.equal(inset.filter(item => item.shelfSupportType === 'board_12mm').length, 8);
+assert.equal(inset.filter(item => item.shelfSupportType === 'board_12mm' && item.accessoryPrice === WARDROBE_12MM_BOARD_SUPPORT_PRICE).length, 8);
 assert.ok(inset.slice(1).every(item => item.position[1] + item.height! / 2 === inset[0].position[1] - 6));
 assert.ok(inset.slice(1).every(item => item.attachedProfileIds?.includes(inset[0].id)));
 assert.equal(getShelfPlan(frame, { mode: 'inset', thickness: 18 }).error, 'support_thickness');
@@ -51,7 +51,20 @@ const inset30 = buildShelfAssembly(frame30, { mode: 'inset', thickness: 18, id }
 assert.equal(inset30[0].width, 538);
 assert.equal(inset30[0].height, 338);
 assert.equal(inset30[0].position[1], 306);
-assert.ok(inset30.slice(1).every(item => item.shelfSupportType === 'board_18mm' && item.accessoryPrice === 1.7));
+assert.ok(inset30.slice(1).every(item => item.shelfSupportType === 'board_18mm' && item.accessoryPrice === WARDROBE_18MM_BOARD_SUPPORT_PRICE));
+
+let resized = full;
+for (const [w, h, count] of [[801, 400, 6], [800, 1601, 8], [800, 800, 4]]) {
+  const rails = rectangle('2020', w, h);
+  const rebuilt = syncAutoShelves([...rails, ...resized]);
+  assert.deepEqual(syncAutoShelves(rebuilt), rebuilt);
+  resized = rebuilt.slice(rails.length);
+  assert.equal(resized[0].id, full[0].id);
+  assert.equal(resized.length, 1 + count);
+  assert.equal(new Set(rebuilt.map(item => item.id)).size, rebuilt.length);
+  assert.ok(resized.slice(1).every(item => item.attachedProfileIds![0] === full[0].id));
+}
+assert.equal(syncAutoShelves([...rectangle('2020', 801, 400), ...full.slice(0, -1)]).length, 8, 'preserve manual removals');
 const obstruction = profile('pillar', '2020', 400, [0, 400, 0], [0, 0, 90]);
 assert.equal(getShelfPlan(detectShelfFrames([...source, obstruction])[0], { mode: 'inset', thickness: 12 }).error, 'obstructed');
 

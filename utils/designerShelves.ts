@@ -1,4 +1,4 @@
-import { Euler, Quaternion, Vector3 } from 'three';
+import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import type { DIYSceneItem } from './stoolDesignerEngine';
 import { BOARD_PRODUCT_RULES } from '../data/boardProductRules';
 import { WARDROBE_12MM_BOARD_SUPPORT_PRICE, WARDROBE_18MM_BOARD_SUPPORT_PRICE } from './parametricFurniture';
@@ -7,6 +7,8 @@ import { getProfileVisualGrooveCount } from './profileMachining';
 
 export type ShelfSceneItem = DIYSceneItem & { installationKit?: boolean };
 export type ShelfMode = 'full' | 'inset';
+type Side = 'left' | 'right' | 'front' | 'back';
+type Point = [number, number, number];
 type Bounds = { min: [number, number, number]; max: [number, number, number] };
 type ShelfRect = { left: number; right: number; front: number; back: number };
 type RailMember = { item: ShelfSceneItem; bounds: Bounds; canMount: boolean };
@@ -14,6 +16,8 @@ type Rail = { item: ShelfSceneItem; bounds: Bounds; axis: 'x' | 'z'; topY: numbe
 type MountSegment = { profileId: string; start: number; end: number };
 export interface ShelfFrame {
   key: string;
+  /** Vertical panels use the same frame coordinates, with +Y outward and +Z up. */
+  side?: Side;
   /** First four are left/right/front/back representatives; remaining IDs are real boundary segments/posts. */
   profileIds: string[];
   /** Actual horizontal mounting spans for left/right/front/back, never a fictitious merged host. */
@@ -44,8 +48,8 @@ const boundsFor = (item: ShelfSceneItem, sizes: [number, number, number]): Bound
   const axes = axesFor(item);
   const extents = [0, 1, 2].map(axis => axes.reduce((sum, direction, i) => sum + Math.abs(direction.getComponent(axis)) * sizes[i] / 2, 0));
   return {
-    min: item.position.map((v, i) => Number((v - extents[i]).toFixed(6))) as Bounds['min'],
-    max: item.position.map((v, i) => Number((v + extents[i]).toFixed(6))) as Bounds['max'],
+    min: item.position.map((v, i) => Number((v - extents[i]).toFixed(6)) || 0) as Bounds['min'],
+    max: item.position.map((v, i) => Number((v + extents[i]).toFixed(6)) || 0) as Bounds['max'],
   };
 };
 const profileBounds = (item: ShelfSceneItem): Bounds | null => {
@@ -53,13 +57,15 @@ const profileBounds = (item: ShelfSceneItem): Bounds | null => {
   if (!match || !item.length || !Number.isFinite(item.length)) return null;
   return boundsFor(item, [item.length, Number(match[2]), Number(match[1])]);
 };
-const railFor = (item: ShelfSceneItem): Rail | null => {
+const railFor = (item: ShelfSceneItem, side?: Side): Rail | null => {
   // N1 is checked against the actual bay's inward-facing slot below. The same
   // rail may expose an open slot to one bay and its sealed face to the next.
-  if (item.kind !== 'profile' || !['2020', '3030', '2020-N1', '3030-N1'].includes(item.variantId || '') || item.sourceMesh) return null;
+  if (item.kind !== 'profile' || item.sourceMesh) return null;
   const axis = axesFor(item)[0];
   const orientation = Math.abs(axis.x) > 0.999999 ? 'x' : Math.abs(axis.z) > 0.999999 ? 'z' : null;
   if (!orientation) return null;
+  const widePost = side && orientation === 'z' && ['2040', '2040-N1-20', '2047'].includes(item.variantId || '');
+  if (!widePost && !['2020', '3030', '2020-N1', '3030-N1'].includes(item.variantId || '')) return null;
   // A square rotated about its length by 45 degrees has no horizontal seating face.
   if (axesFor(item).some(a => Math.max(Math.abs(a.x), Math.abs(a.y), Math.abs(a.z)) < 0.999999)) return null;
   const bounds = profileBounds(item);
@@ -67,7 +73,7 @@ const railFor = (item: ShelfSceneItem): Rail | null => {
 };
 
 const inwardSlotOpen = (item: ShelfSceneItem, role: number) => {
-  if (!item.variantId?.endsWith('-N1')) return true;
+  if (!item.variantId?.includes('-N1') && item.variantId !== '2047') return true;
   // Role order: left (+X), right (-X), front (-Z), back (+Z).
   const axis = role < 2 ? 0 : 2;
   const sign = role === 0 || role === 3 ? 1 : -1;
@@ -123,10 +129,55 @@ const frameId = (ids: string[]) => ids.slice().sort().join(':');
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(id => b.includes(id));
 const edgeKey = (frame: ShelfFrame, role: number) => frame.boundaryKeys?.[role] || frame.profileIds[role];
 
-/** Complete horizontal rectangular bays. Intermediate rails split larger bays. */
-export const detectShelfFrames = (items: ShelfSceneItem[], preferredIds?: ReadonlySet<string>): ShelfFrame[] => {
+const directions: Record<Side, Point> = {
+  left: [-1, 0, 0], right: [1, 0, 0], back: [0, 0, -1], front: [0, 0, 1],
+};
+
+// Rigid rotations keep the original section, sealed faces and hardware handedness.
+// Only geometry used by the detector is projected. Scene items are never mutated.
+function panelRotation(side: Side) {
+  const normal = new Vector3(...directions[side]);
+  const up = new Vector3(0, 1, 0);
+  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(normal.clone().cross(up), normal, up));
+}
+function rotatePart(item: ShelfSceneItem, q: Quaternion): ShelfSceneItem {
+  const round = (v: number) => Number(v.toFixed(8)) || 0;
+  const orientation = new Quaternion().setFromEuler(new Euler(...item.rotation.map(MathUtils.degToRad) as Point));
+  const angles = new Euler().setFromQuaternion(orientation.premultiply(q));
+  return {
+    ...item,
+    position: new Vector3(...item.position).applyQuaternion(q).toArray().map(round) as Point,
+    rotation: [angles.x, angles.y, angles.z].map(a => {
+      const degrees = MathUtils.radToDeg(a);
+      const orthogonal = Math.round(degrees / 90) * 90;
+      return round(Math.abs(degrees - orthogonal) < 0.00001 ? orthogonal : degrees);
+    }) as Point,
+  };
+}
+
+const boardKinds = new Set(['marine_board', 'plate', 'pegboard', 'cabinet_door']);
+export const detectShelfFrames = (items: ShelfSceneItem[], preferredIds?: ReadonlySet<string>): ShelfFrame[] =>
+  detectPanelFrames(items, preferredIds);
+
+export function detectSideFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<string>): ShelfFrame[] {
+  const solids = items.filter(item => item.kind === 'profile' || boardKinds.has(item.kind));
+  return (Object.keys(directions) as Side[]).flatMap(side => {
+    const project = panelRotation(side).invert();
+    const local = solids.map(item => rotatePart(item, project));
+    return detectPanelFrames(local, preferredIds, side);
+  });
+}
+
+/** Complete rectangular bays. Intermediate rails split larger bays. */
+function detectPanelFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<string>, side?: Side): ShelfFrame[] {
   const preferredProfiles = new Set(items.filter(item => item.kind === 'profile' && preferredIds?.has(item.id)).map(item => item.id));
-  const rails = continuousBoundaries(items, items.map(railFor).filter((r): r is Rail => !!r));
+  const rails = continuousBoundaries(items, items.map(item => railFor(item, side)).filter((r): r is Rail => !!r));
+  const profiles = items.filter(item => item.kind === 'profile').flatMap(item => {
+    const box = profileBounds(item);
+    return box ? [{ id: item.id, box, transverse: Math.abs(axesFor(item)[0].y) > 0.999999 }] : [];
+  });
+  const boards = items.filter(item => boardKinds.has(item.kind) && item.width && item.height && item.thickness)
+    .map(item => ({ item, box: boundsFor(item, [item.width!, item.height!, item.thickness!]) }));
   const cross = rails.filter(r => r.axis === 'x').sort((a, b) => a.bounds.min[2] - b.bounds.min[2]);
   const sides = rails.filter(r => r.axis === 'z').sort((a, b) => a.bounds.min[0] - b.bounds.min[0]);
   const frames: ShelfFrame[] = [];
@@ -169,19 +220,23 @@ export const detectShelfFrames = (items: ShelfSceneItem[], preferredIds?: Readon
       const railIds = new Set(mountSegments.flat().map(segment => segment.profileId));
       const topY = back.topY;
       const outer = { left: left.bounds.min[0], right: right.bounds.max[0], back: back.bounds.min[2], front: front.bounds.max[2] };
-      const occupied = items.some(item => {
-        if (!['marine_board', 'plate', 'pegboard'].includes(item.kind)) return false;
+      // A rail extending from this frame into the cabinet marks its inner face.
+      // Reject that projection and shared partitions, but keep a detached neighbour
+      // across an assembly gap as an obstruction to check at actual panel thickness.
+      if (side && profiles.some(({ transverse, box }) => transverse
+        && box.min[1] <= topY + EPS && box.max[1] > topY + EPS
+        && overlaps(box.min[0], box.max[0], outer.left, outer.right)
+        && overlaps(box.min[2], box.max[2], outer.back, outer.front))) continue;
+      const occupied = boards.some(({item, box}) => {
         if (sameIds(item.attachedProfileIds || [], profileIds)) return true;
-        if (Math.abs(axesFor(item)[2].y) < 0.999999 || !item.width || !item.height || !item.thickness) return false;
-        const box = boundsFor(item, [item.width, item.height, item.thickness]);
+        if (Math.abs(axesFor(item)[2].y) < 0.999999) return false;
         return overlaps(box.min[0], box.max[0], inner.left, inner.right)
           && overlaps(box.min[2], box.max[2], inner.back, inner.front)
           && overlaps(box.min[1], box.max[1], topY - 18, topY + 18);
       });
-      frames.push({ key: frameId(profileIds), profileIds, mountSegments, boundaryKeys: edges.map(edge => frameId(edge.members.filter(member => member.canMount).map(member => member.item.id))), outer, inner, topY, series: back.series, occupied,
+      frames.push({ key: (side ? 'side-' + side + ':' : '') + frameId(profileIds), side, profileIds, mountSegments, boundaryKeys: edges.map(edge => frameId(edge.members.filter(member => member.canMount).map(member => member.item.id))), outer, inner, topY, series: back.series, occupied,
         // Boundary uprights may bridge a rail gap but still obstruct an overlay board.
-        obstructions: items.filter(item => item.kind === 'profile' && !railIds.has(item.id))
-          .map(profileBounds).filter((b): b is Bounds => !!b),
+        obstructions: [...profiles.filter(p => !railIds.has(p.id)).map(p => p.box), ...boards.map(b => b.box)],
       });
     }
   }
@@ -233,6 +288,11 @@ export const detectShelfFrames = (items: ShelfSceneItem[], preferredIds?: Readon
     ? frame.profileIds.every(id => preferredProfiles.has(id))
     : frame.profileIds.some(id => preferredProfiles.has(id))))
     .sort((a, b) => a.topY - b.topY || a.inner.left - b.inner.left || a.inner.back - b.inner.back);
+}
+
+export const fullPanelBracketCount = (width: number, height: number) => {
+  const edge = Math.max(width, height);
+  return edge <= 800 ? 4 : edge <= 1600 ? 6 : 8;
 };
 
 /** Same board/support dimensions as the verified 2020/12mm and 3030/18mm templates. */
@@ -243,7 +303,7 @@ export const getShelfPlan = (frame: ShelfFrame, options: ShelfOptions): ShelfPla
   const width = cut(bounds.right - bounds.left - (mode === 'inset' ? 2 : 0));
   const height = cut(bounds.front - bounds.back - (mode === 'inset' ? 2 : 0));
   const boardY = frame.topY + (mode === 'inset' ? -thickness : thickness) / 2;
-  const plan: ShelfPlan = { width, height, boardY, hardwareCount: mode === 'inset' ? 8 : 4 };
+  const plan: ShelfPlan = { width, height, boardY, hardwareCount: mode === 'inset' ? 8 : fullPanelBracketCount(width, height) };
   if (!['full', 'inset'].includes(mode) || ![12, 18].includes(thickness)) return { ...plan, error: 'unsupported_options' };
   if (frame.occupied) return { ...plan, error: 'occupied' };
   if (mode === 'inset' && thickness !== (frame.series === '2020' ? 12 : 18)) return { ...plan, error: 'support_thickness' };
@@ -263,12 +323,13 @@ export const buildShelfAssembly = (frame: ShelfFrame, options: ShelfOptions & { 
   const bounds = mode === 'inset' ? frame.inner : (frame.cover || frame.outer);
   const cx = (bounds.left + bounds.right) / 2, cz = (bounds.back + bounds.front) / 2;
   const key = `${PREFIX}${mode}:${frame.key}`;
+  const panelName = (mode === 'inset' ? '内嵌' : '全盖') + (frame.side ? '侧板' : '层板');
   const board: ShelfSceneItem = {
-    id: id(), kind: 'marine_board', name: mode === 'inset' ? '内嵌层板' : '全盖层板',
+    id: id(), kind: 'marine_board', name: panelName,
     position: [cx, plan.boardY, cz], rotation: [90, 0, 0], colorId: options.colorId || 'wood_natural', quantity: 1,
     width: plan.width, height: plan.height, thickness, autoGenerated: true, lockedPosition: true,
     attachedProfileIds: frame.profileIds.slice(), attachmentKey: `${key}:BOARD`,
-    remark: mode === 'inset' ? `${thickness}mm内嵌层板；四周约1mm间隙；8只专用层板托` : `${thickness}mm全盖层板；覆盖型材框架；4只3号角码`,
+    remark: mode === 'inset' ? `${thickness}mm${panelName}，四周约1mm间隙，8套层板托（含螺丝）` : `${thickness}mm${panelName}，覆盖型材框架，${plan.hardwareCount}个3号角码`,
   };
   const items: ShelfSceneItem[] = [board];
   let unsupportedMount = false;
@@ -291,20 +352,26 @@ export const buildShelfAssembly = (frame: ShelfFrame, options: ShelfOptions & { 
     position[axis] = candidates[0].value;
     placed.set(side, [...(placed.get(side) || []), position[axis]]);
     const base: ShelfSceneItem = mode === 'full' ? createNo3ShelfBracket(frame.series, id()) : {
-      id: id(), kind: 'shelf_support', name: `${thickness}mm板专用层板托`, position, rotation, colorId: 'natural', quantity: 1,
+      id: id(), kind: 'shelf_support', name: thickness === 12 ? '层板托套装' : '18mm层板托套装', position, rotation, colorId: 'natural', quantity: 1,
       width: 18, height: 6, thickness: 12, finish: 'oxidized', shelfSupportType: thickness === 12 ? 'board_12mm' : 'board_18mm',
       accessoryPrice: thickness === 12 ? WARDROBE_12MM_BOARD_SUPPORT_PRICE : WARDROBE_18MM_BOARD_SUPPORT_PRICE,
       accessoryProfileSize: frame.series,
     };
     items.push({ ...base, position, rotation, lockedPosition: true, autoGenerated: true,
       attachedProfileIds: [board.id, railId], attachmentKey: `${key}:${side}:${index}`,
-      remark: `${board.remark}；${side} ${index + 1}/2${base.remark ? `；${base.remark}` : ''}`,
+      remark: `${board.remark}，${side} ${index + 1}/${count}${base.remark ? '，' + base.remark : ''}`,
     });
   };
-  [-1, 1].forEach((sign, index) => {
+  const count = mode === 'full' ? plan.hardwareCount / 2 : 2;
+  const useLongSides = mode === 'full' && count > 2 && plan.height > plan.width;
+  for (let index = 0; index < count; index++) {
+    const sign = 2 * index / (count - 1) - 1;
     const x = (frame.inner.left + frame.inner.right) / 2 + sign * Math.min(plan.width * 0.3, (frame.inner.right - frame.inner.left) / 2 - Number(frame.series.slice(0, 2)) / 2);
     const z = cz + sign * plan.height * 0.3;
-    if (mode === 'full') {
+    if (useLongSides) {
+      add('left', index, [frame.inner.left, frame.topY, z], [0, 90, 0]);
+      add('right', index, [frame.inner.right, frame.topY, z], [0, -90, 0]);
+    } else if (mode === 'full') {
       add('front', index, [x, frame.topY, frame.inner.front], [0, 180, 0]);
       add('back', index, [x, frame.topY, frame.inner.back], [0, 0, 0]);
     } else {
@@ -314,8 +381,11 @@ export const buildShelfAssembly = (frame: ShelfFrame, options: ShelfOptions & { 
       add('left', index, [frame.inner.left + 1, y, z], [0, 90, 0]);
       add('right', index, [frame.inner.right - 1, y, z], [0, 90, 0]);
     }
-  });
-  return unsupportedMount ? { items: [], error: 'support_span' } : { items };
+  }
+  if (unsupportedMount) return { items: [], error: 'support_span' };
+  if (!frame.side) return { items };
+  const world = panelRotation(frame.side);
+  return { items: items.map(item => rotatePart(item, world)) };
 };
 
 export const isAutoShelfItem = (item: Pick<ShelfSceneItem, 'attachmentKey'>) => item.attachmentKey?.startsWith(PREFIX) === true;
@@ -340,21 +410,46 @@ export const syncAutoShelves = <T extends ShelfSceneItem>(items: T[]): T[] => {
   // must not falsely occupy a neighbouring bay while that same batch moves.
   const geometry = items.filter(item => !boardIds.has(item.id)
     && !(isAutoShelfItem(item) && item.attachedProfileIds?.some(id => boardIds.has(id))));
-  const frames = detectShelfFrames(geometry);
+  const panelSide = (board: ShelfSceneItem) => board.attachmentKey?.match(/^PANEL:AUTO-SHELF:(?:inset|full):side-(left|right|front|back):/)?.[1];
+  const frames = [
+    ...(boards.some(board => !panelSide(board)) ? detectShelfFrames(geometry) : []),
+    ...(boards.some(board => panelSide(board)) ? detectSideFrames(geometry) : []),
+  ];
   const result = new Map(items.map(item => [item.id, item]));
   for (const board of boards) {
     const owned = items.filter(item => item.id === board.id || (isAutoShelfItem(item) && item.attachedProfileIds?.includes(board.id)));
-    const frame = frames.find(frame => sameIds(frame.profileIds, board.attachedProfileIds || []));
+    const frame = frames.find(frame => frame.side === panelSide(board) && sameIds(frame.profileIds, board.attachedProfileIds || []));
     if (!frame) continue; // An incomplete edited frame never causes silent board deletion.
     const mode: ShelfMode = board.attachmentKey!.startsWith(`${PREFIX}inset:`) ? 'inset' : 'full';
     let nextId = 0;
     const rebuilt = buildShelfAssembly(frame, { mode, thickness: board.thickness as 12 | 18, colorId: board.colorId, id: () => `temporary-shelf-${nextId++}` });
     if (rebuilt.error) continue;
-    const newBoard = rebuilt.items[0];
-    result.set(board.id, { ...board, position: newBoard.position, rotation: newBoard.rotation, width: newBoard.width, height: newBoard.height, attachmentKey: newBoard.attachmentKey } as T);
-    for (const hardware of owned.filter(item => item.id !== board.id && item.lockedPosition)) {
+    const [newBoard, ...newFittings] = rebuilt.items;
+    const fittings = owned.filter(item => item.id !== board.id && item.lockedPosition);
+    // Only resize a complete, automatic set when the cut changes. Opening an
+    // older file or intentionally removing a fitting must not add new parts.
+    const resizeSet = mode === 'full' && (newBoard.width !== board.width || newBoard.height !== board.height)
+      && fittings.length === fullPanelBracketCount(board.width!, board.height!)
+      && fittings.every(item => item.variantId === 'catalog-no3' && item.autoGenerated && item.quantity === 1);
+    result.set(board.id, { ...board, position: newBoard.position, rotation: newBoard.rotation, width: newBoard.width,
+      height: newBoard.height, attachmentKey: newBoard.attachmentKey,
+      ...(resizeSet && board.remark ? { remark: board.remark.replace(/[468][只个]3号角码/, newFittings.length + '个3号角码') } : {}),
+    } as T);
+    if (resizeSet) {
+      fittings.slice(newFittings.length).forEach(item => result.delete(item.id));
+      newFittings.forEach((part, index) => {
+        const existing = fittings[index];
+        let id = existing?.id || `${board.id}-bracket-${index}`;
+        if (!existing) while (result.has(id)) id += '-new';
+        result.set(id, { ...part, ...existing, id, position: part.position, rotation: part.rotation,
+          remark: part.remark, attachmentKey: part.attachmentKey, attachedProfileIds: [board.id, part.attachedProfileIds![1]],
+        } as T);
+      });
+      continue;
+    }
+    for (const hardware of fittings) {
       const role = hardware.attachmentKey?.split(':').slice(-2).join(':');
-      const replacement = rebuilt.items.slice(1).find(item => item.attachmentKey?.endsWith(`:${role}`));
+      const replacement = newFittings.find(item => item.attachmentKey?.endsWith(`:${role}`));
       if (replacement) result.set(hardware.id, { ...hardware, position: replacement.position, rotation: replacement.rotation,
         attachmentKey: replacement.attachmentKey, attachedProfileIds: [board.id, replacement.attachedProfileIds![1]],
       } as T);

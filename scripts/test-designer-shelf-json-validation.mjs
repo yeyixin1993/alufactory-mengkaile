@@ -25,6 +25,11 @@ try {
   check('full-overlay No.3 bracket', [profile,
     { ...board, attachmentKey: `${key.replace(':inset:', ':full:')}:BOARD` },
     { ...hardware, kind: 'imported_component', variantId: 'catalog-no3', attachmentKey: `${key.replace(':inset:', ':full:')}:back:1` }], true);
+  const sideKey = 'PANEL:AUTO-SHELF:full:side-left:test-frame';
+  check('large side panel fourth bracket on one rail', [{ ...profile, length: 3150 },
+    { ...board, attachmentKey: `${sideKey}:BOARD` },
+    { ...hardware, kind: 'imported_component', variantId: 'catalog-no3', attachmentKey: `${sideKey}:right:3` }], true);
+  check('profile exceeds current catalog limit', [{ ...profile, length: 3151 }], false, /3150mm/);
   check('missing board', [profile, hardware], false, /matching automatic-shelf marine_board/);
   check('board reference points to profile', [profile, { ...hardware, attachedProfileIds: ['rail', 'rail'] }], false, /matching automatic-shelf marine_board/);
   check('wrong board kind', [profile, { ...board, kind: 'plate' }, hardware], false, /matching automatic-shelf marine_board/);

@@ -136,6 +136,7 @@ function checkTemplate(o: CornerWardrobeOptions) {
 
 assert.deepEqual([CORNER_DEFAULTS.length, CORNER_DEFAULTS.depth, CORNER_DEFAULTS.height], [1540, 1500, 2280]);
 assert.deepEqual(CORNER_DEFAULTS.shelfTops, [585, 1150, 1715]);
+assert.ok(planCornerWardrobe({ ...CORNER_DEFAULTS, length: 3150, mainColumns: 2 }).payload);
 assert.deepEqual(evenlySpacedShelfTops(2280, 3, '3030'), [593, 1155, 1718]);
 for (const frame of ['2020', '2040_2020', '2047_2020', '3030'] as const) {
   checkTemplate({ ...CORNER_DEFAULTS, frame, side: 'right', shelfTops: evenlySpacedShelfTops(2280, 3, frame) });
