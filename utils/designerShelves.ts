@@ -5,9 +5,9 @@ import { WARDROBE_12MM_BOARD_SUPPORT_PRICE, WARDROBE_18MM_BOARD_SUPPORT_PRICE } 
 import { createNo3ShelfBracket } from './designerShelfBracket';
 import { getProfileVisualGrooveCount } from './profileMachining';
 
-export type ShelfSceneItem = DIYSceneItem & { installationKit?: boolean };
+export type ShelfSceneItem = DIYSceneItem & { installationKit?: boolean; wardrobeFrontSetbackMm?: number };
 export type ShelfMode = 'full' | 'inset';
-type Side = 'left' | 'right' | 'front' | 'back';
+type Side = 'left' | 'right' | 'back';
 type Point = [number, number, number];
 type Bounds = { min: [number, number, number]; max: [number, number, number] };
 type ShelfRect = { left: number; right: number; front: number; back: number };
@@ -130,7 +130,7 @@ const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.l
 const edgeKey = (frame: ShelfFrame, role: number) => frame.boundaryKeys?.[role] || frame.profileIds[role];
 
 const directions: Record<Side, Point> = {
-  left: [-1, 0, 0], right: [1, 0, 0], back: [0, 0, -1], front: [0, 0, 1],
+  left: [-1, 0, 0], right: [1, 0, 0], back: [0, 0, -1],
 };
 
 // Rigid rotations keep the original section, sealed faces and hardware handedness.
@@ -209,6 +209,10 @@ function detectPanelFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<s
         return edge.members.filter(member => overlaps(member.bounds.min[along], member.bounds.max[along], start, end));
       });
       if (relevantMembers.some(members => !members.some(member => member.canMount))) continue;
+      // +Z is reserved for doors. A rotated wardrobe can also have a local
+      // front along X, identified by its front rail (including a flush 0 mm).
+      if (side && relevantMembers.slice(2).some(edge => edge.some(member =>
+        member.canMount && member.item.wardrobeFrontSetbackMm != null))) continue;
       if (relevantMembers.some((members, role) => members.some(member => member.canMount && !inwardSlotOpen(member.item, role)))) continue;
       const profileIds = relevantMembers.map(members => members.find(member => member.canMount)!.item.id);
       relevantMembers.flat().forEach(member => {
@@ -410,7 +414,7 @@ export const syncAutoShelves = <T extends ShelfSceneItem>(items: T[]): T[] => {
   // must not falsely occupy a neighbouring bay while that same batch moves.
   const geometry = items.filter(item => !boardIds.has(item.id)
     && !(isAutoShelfItem(item) && item.attachedProfileIds?.some(id => boardIds.has(id))));
-  const panelSide = (board: ShelfSceneItem) => board.attachmentKey?.match(/^PANEL:AUTO-SHELF:(?:inset|full):side-(left|right|front|back):/)?.[1];
+  const panelSide = (board: ShelfSceneItem) => board.attachmentKey?.match(/^PANEL:AUTO-SHELF:(?:inset|full):side-(left|right|back):/)?.[1];
   const frames = [
     ...(boards.some(board => !panelSide(board)) ? detectShelfFrames(geometry) : []),
     ...(boards.some(board => panelSide(board)) ? detectSideFrames(geometry) : []),

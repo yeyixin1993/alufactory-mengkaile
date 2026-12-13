@@ -8,7 +8,7 @@ import { CORNER_DEFAULTS, planCornerWardrobe } from '../utils/parametricCornerWa
 
 type Point = [number, number, number];
 type Side = NonNullable<ShelfFrame['side']>;
-const sides: Side[] = ['left', 'right', 'back', 'front'];
+const sides: Side[] = ['left', 'right', 'back'];
 let serial = 0;
 const id = () => `panel-part-${++serial}`;
 const width = 640, depth = 440, height = 800;
@@ -128,8 +128,9 @@ for (const series of ['2020', '3030'] as const) {
 
 const stacked = cabinet('2020', true);
 const faces = detectSideFrames(stacked);
-assert.equal(faces.length, 8, 'each horizontal divider splits the vertical opening');
-assert.equal(detectSideFrames(stacked, new Set(['front-400'])).length, 2);
+assert.equal(faces.length, 6, 'each horizontal divider splits the vertical opening');
+assert.equal(detectSideFrames(stacked, new Set(['back-400'])).length, 2);
+assert.equal(detectSideFrames(stacked, new Set(['front-400'])).length, 0, 'front openings stay reserved for doors');
 for (const side of sides) {
   const bays = faces.filter(f => f.side === side).sort((a, b) => a.outer.back - b.outer.back);
   assert.equal(bays.length, 2);
@@ -183,13 +184,15 @@ for (const frame of ['2020', '2040_2020', '2047_2020', '3030'] as const) for (co
   const parts: ShelfSceneItem[] = corner.payload.items;
   const solids = parts.filter(i => i.kind === 'marine_board' || i.kind === 'profile');
   const panels = detectSideFrames(parts);
-  assert.equal(panels.length, 16, `${frame}/${side}: two modules × four faces × two levels`);
+  assert.equal(panels.length, 10, `${frame}/${side}: reserve the front and rotated door openings`);
+  const fronts = new Set(parts.filter(item => item.wardrobeFrontSetbackMm === 0).map(item => item.id));
+  assert.ok(fronts.size > 0 && panels.every(panel => panel.profileIds.every(id => !fronts.has(id))));
   const outer = panels.filter(f => f.side === side);
   assert.equal(outer.length, 4, 'two outer bays on each of the main and return runs');
   const installed: Record<ShelfMode, ShelfSceneItem[]> = { full: [], inset: [] };
   for (const panel of panels) {
     assert.equal(new Set(panel.profileIds.map(host => host.endsWith('-return'))).size, 1, 'no cross-corner panel');
-    const onSeam = panel.side === (panel.profileIds[0].endsWith('-return') ? 'back' : 'front');
+    const onSeam = panel.profileIds[0].endsWith('-return') && panel.side === 'back';
     for (const mode of ['inset', 'full'] as const) {
       if (mode === 'full' && onSeam) {
         assert.equal(getShelfPlan(panel, { mode, thickness }).error, 'obstructed');

@@ -40,7 +40,7 @@ import { syncAutoShelves, expandAutoShelfRemovalIds } from '../utils/designerShe
 import { createNo3ShelfBracket, createNo3ShelfBracketObject, isNo3ShelfBracket, no3ShelfBracketPrice } from '../utils/designerShelfBracket';
 import ProfileSurfaceSelector, { useColorProcessCatalog } from './ProfileSurfaceSelector';
 import ProductSurfaceSelector from './ProductSurfaceSelector';
-import { getProductSurfaceError, type ProductSurfaceKind } from '../data/productSurfaceProcesses';
+import { getProductSurfaceError, selectProductSurface, type ProductSurfaceKind } from '../data/productSurfaceProcesses';
 import { surfaceSnapshotFields } from '../utils/profileSurfaceSnapshot';
 import { isSurfaceProcess, assertSurfaceIdentity, validateSurfaceSelection, getSurfaceMaxLength, getColorProcessCatalog, selectProfileSurface, type ColorProcessCatalog, type SurfaceProcess } from '../data/profileColorProcesses';
 import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
@@ -13448,7 +13448,11 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                   onLocate={(ids) => { setSelectedId(ids[0] || null); setSelectedIds(ids); }}
                   onAdd={(added) => {
                     if (!added.length) return;
-                    commit([...items, ...added] as DIYSceneItem[], added[0].id);
+                    // Capture the natural finish in this same edit. Otherwise the
+                    // selection's color picker adds an extra undo step on mount.
+                    const [board, ...fittings] = added;
+                    const surface = selectProductSurface('marine_board', board.colorId, undefined, undefined, processCatalog);
+                    commit([...items, { ...board, ...surface }, ...fittings] as DIYSceneItem[], board.id);
                   }}
                 />}
                 {paletteGroup.id === 'materials' && cabinetDoorOpenings.length > 0 && (

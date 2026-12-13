@@ -60,8 +60,12 @@ function moduleFrame(options: CornerWardrobeOptions, isReturn: boolean): Paramet
     const worldAngles = new Euler().setFromQuaternion(new Quaternion()
       .setFromEuler(new Euler(...item.rotation.map(MathUtils.degToRad) as Triplet)).premultiply(rotation));
     const attachedProfileIds = item.attachedProfileIds?.map(namespace);
+    const frontRail = item.kind === 'profile' && item.rotation[1] === 0 && item.rotation[2] === 0 && z > 0;
     return {
       ...item, id: namespace(item.id), position,
+      // Record the actual flush front before rotating the return. The existing
+      // setback field survives JSON, the cart and production workbook imports.
+      ...(frontRail ? { wardrobeFrontSetbackMm: 0 } : {}),
       rotation: isReturn ? [worldAngles.x, worldAngles.y, worldAngles.z].map(r => Math.round(MathUtils.radToDeg(r))) as Triplet : item.rotation,
       holes: item.holes?.map(hole => ({ ...hole, id: namespace(hole.id) })),
       attachedProfileIds, attachmentKey: attachedProfileIds?.slice().sort().join(':JOINT:'),
