@@ -43,6 +43,12 @@ expectFailure([{ ...rail, lockedPosition: true }, { ...post, lockedPosition: tru
 expectFailure([rail, post, { ...profile('cap'), kind: 'end_cap', linkedProfileId: rail.id }], new Set(['rail']));
 expectFailure([rail, post, { ...board('attached', 300), attachedProfileIds: [rail.id] }], new Set(['rail']));
 expectFailure([rail, profile('duplicate')]); // No arbitrary stacking of coincident profiles.
+const centered = [rail, board('partition',0)];
+assert.match(expectFailure(centered), /安装位置/);
+assert.deepEqual(planInterferenceRepair(centered).problemIds, ['rail','partition']);
+const overlapping = [board('upper',0),board('lower',0)];
+assert.deepEqual(inspectInterference(overlapping), [{a:'upper', b:'lower', depth:12}]);
+assert.match(expectFailure(overlapping), /upper.*lower/);
 
 // A nearby post that already touches the rail blocks moving that rail. Try the other end.
 const left = profile('left', -60, 0, 0, 90);
@@ -91,13 +97,33 @@ const notched = { ...board('panel', 0), boardCutouts: [{
 assert.deepEqual(inspectInterference([rail, notched]), []);
 assert.equal(inspectInterference([profile('tooFar', 35), notched]).length, 1);
 
-// Optional local reproduction. No customer files are written or checked into the repo.
+// Verify any revision of a local design without pinning the customer's IDs or dimensions.
 if (process.argv[2]) {
   const items: DIYSceneItem[] = JSON.parse(readFileSync(process.argv[2], 'utf8')).items;
+  assert.ok(Array.isArray(items) && items.length > 0);
+  const original = structuredClone(items);
   const hits = inspectInterference(items);
-  assert.equal(hits.length, 64);
-  assert.ok(hits.some(({ a, b, depth }) => a === 'board-036' && b === 'board-037' && depth === 15));
-  assert.match(expectFailure(items), /board-036.*board-037/);
-  console.log('AB 双面柜导入检查通过，64 对干涉，板件重叠时保留原始设计。');
+  const result = planInterferenceRepair(items);
+  assert.deepEqual(items,original);
+  if (result.error) {
+    assert.ok(hits.length);
+    assert.deepEqual(result.moves, []);
+    assert.deepEqual(result.items, original);
+    if (result.problemIds) {
+      const [a,b] = result.problemIds;
+      assert.ok(hits.some(hit => hit.a === a && hit.b === b));
+    }
+  } else {
+    assert.deepEqual(inspectInterference(result.items), []);
+    assert.equal(result.items.length,original.length);
+    result.items.forEach((item,i) => {
+      const before = original[i];
+      const move = result.moves.find(m=>m.id === before.id);
+      if (move) assert.equal(before.kind, 'profile');
+      const position = before.position.map((v,axis)=>v + (move?.delta[axis] ?? 0));
+      assert.deepEqual(item,{...before,position});
+    });
+  }
+  console.log(`检查到 ${hits.length} 对干涉。`, result.error || `平移 ${result.moves.length} 根型材后无干涉。`);
 }
 console.log('设计器干涉检测与修复检查通过。');

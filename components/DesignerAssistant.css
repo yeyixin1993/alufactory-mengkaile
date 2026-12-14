@@ -82,9 +82,12 @@
     grid-template-columns:minmax(0,1fr);
     grid-template-rows:minmax(0,1fr) 46px min(43%,440px);
   }
-  .designer-workspace > main { grid-area:1 / 1; min-height:0; border:0; border-radius:0; }
+  .designer-workspace > main { grid-area:1 / 1; min-height:0; border:0; border-radius:0; container:designer-canvas / size; }
   .designer-workspace [data-testid=diy-assembly-viewport] { height:100%; min-height:0; max-height:none; }
   .designer-workspace [data-testid=diy-scene-control-hint] { display:none; }
+  .designer-workspace [data-testid=diy-scene-rotation-toolbar] { top:72px; left:10px; padding:4px; width:148px; }
+  .designer-workspace [data-testid=diy-scene-rotation-toolbar] > div:first-child { display:none; }
+  .designer-workspace [data-testid=diy-scene-rotation-toolbar] button { min-height:42px; }
   .designer-workspace [data-testid=diy-interference-warning] { left:10px; right:10px; bottom:8px; padding:6px 8px; max-width:none; }
   .designer-total { left:10px; padding:5px 10px; border-radius:12px; }
   .designer-total .text-2xl { font-size:17px; line-height:22px; }
@@ -110,6 +113,14 @@
   .designer-shell:not([data-tab=project]) #diy-project-panel { display:none; }
   .designer-shell[data-tab=closed] .designer-workspace { grid-template-rows:minmax(0,1fr) 46px 0; }
   .designer-shell:focus-within .designer-workspace:has(.designer-ai-input input:focus) { grid-template-rows:minmax(0,1fr) 44px min(55%,340px); }
+}
+/* While the phone keyboard takes up most of the screen, keep the selected part visible.
+   The rotation controls return when the sheet is collapsed or the keyboard closes. */
+@container designer-canvas (max-height: 245px) {
+  .designer-shell[data-tab=ai] [data-testid=diy-scene-rotation-toolbar],
+  .designer-shell[data-tab=ai] [data-testid=diy-profile-dimensions],
+  .designer-shell[data-tab=ai] [data-testid=diy-profile-dimensions] ~ .pointer-events-none.whitespace-nowrap,
+  .designer-shell[data-tab=ai] .designer-legend { display:none; }
 }
 @media (max-width:1279px) and (max-height:560px) {
   .designer-workspace { grid-template-rows:minmax(0,1fr) 40px 56%; }

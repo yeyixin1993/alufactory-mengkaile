@@ -54,9 +54,12 @@ export function interferenceReport(ctx: AssistantContext, imported?: ReadonlySet
   const fixed = (id: string) => item(id).kind !== 'profile';
   pairs.sort((a,b) => Number(fixed(b.a)) + Number(fixed(b.b)) - Number(fixed(a.a)) - Number(fixed(a.b)));
   const boards = pairs.filter(p => fixed(p.a) && fixed(p.b)).length;
+  const mixed = pairs.filter(p => fixed(p.a) !== fixed(p.b)).length;
+  const profiles = pairs.length - mixed - boards;
+  const breakdown = [profiles && '型材之间 ' + profiles + ' 对', mixed && '型材与板件 ' + mixed + ' 对', boards && '板件之间 ' + boards + ' 对'].filter(Boolean);
   const list = pairs.map(p => ({ label: label(p.a) + ' ↔ ' + label(p.b) + ' · ' + round(p.depth) + ' mm', ids: [p.a, p.b] }));
   return {
-    message: (imported ? '导入检查发现 ' : '发现 ') + pairs.length + ' 对干涉' + (boards ? '，其中 ' + boards + ' 对是板件互相穿透' : '') + '。点选可定位。修复只平移' + (imported ? '导入的' : '') + '型材，保留板件位置和全部尺寸。',
+    message: (imported ? '导入检查发现 ' : '发现 ') + pairs.length + ' 对干涉。' + (breakdown.length>1 ? breakdown.join('，') + '。' : '') + '点选可定位。修复只平移' + (imported ? '导入的' : '') + '型材，保留板件位置和全部尺寸。',
     choices: [{ label: '一键修复', plan: () => repair(ctx, imported) }, ...list],
   };
 }
@@ -64,7 +67,14 @@ function repair(ctx: AssistantContext, imported?: ReadonlySet<string>): Assistan
   const result = planInterferenceRepair(ctx.items, imported);
   if (result.error) {
     const reason = result.error.replace(/^一键(?:改动|修复)失败[，。:：\s]*/, '');
-    return { ...fail('一键修复失败，' + reason + ' 画布未改动。'), choices: interferenceReport(ctx, imported)?.choices?.slice(1) };
+    const choices = interferenceReport(ctx, imported)?.choices?.slice(1) || [];
+    const ids = result.problemIds;
+    if (ids) {
+      const index = choices.findIndex(choice => ids.every(id => choice.ids?.includes(id)));
+      if (index >= 0) choices.splice(index,1);
+      choices.unshift({ label: '定位这两个零件', ids });
+    }
+    return { ...fail('一键修复失败，' + reason + ' 画布未改动。'), choices };
   }
   if (!result.moves.length) return { message: '没有需要修复的干涉。' };
   const changes = result.moves.map(({id,delta}) => {

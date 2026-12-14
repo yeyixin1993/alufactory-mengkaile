@@ -126,15 +126,16 @@ function canStay(old: Contact | null, next: Contact | null): boolean {
 export function planInterferenceRepair<T extends DIYSceneItem>(
   items: T[],
   movableIds?: ReadonlySet<string>,
-): { items: T[]; moves: Move[]; error?: string } {
-  const fail = (error: string) => ({ items, moves: [], error });
+): { items: T[]; moves: Move[]; error?: string; problemIds?: [string, string] } {
+  const fail = (error: string, problemIds?: [string, string]) => ({ items, moves: [], error, problemIds });
   if (new Set(items.map((item) => item.id)).size !== items.length) return fail('零件编号重复，请先核对导入文件。');
   const boxes = items.flatMap(boxesFor);
+  const pairIds = ({i, j}: Collision): [string, string] => [boxes[i].item.id, boxes[j].item.id];
   const initial = collisions(boxes);
   if (!initial.length) return { items, moves: [] };
   const boards = initial.find(({ i, j }) => boxes[i].item.kind !== 'profile' && boxes[j].item.kind !== 'profile');
   if (boards) {
-    return fail(`板件 ${boxes[boards.i].item.id} 与 ${boxes[boards.j].item.id} 重叠，仅移动型材无法消除，请先核对板件的位置和朝向。`);
+    return fail(`板件 ${boxes[boards.i].item.id} 与 ${boxes[boards.j].item.id} 重叠，仅移动型材无法消除，请先核对板件的位置和朝向。`, pairIds(boards));
   }
 
   // A profile can host a linked screw, foot, door or cutout. Moving it alone
@@ -153,7 +154,7 @@ export function planInterferenceRepair<T extends DIYSceneItem>(
     && (!movableIds || movableIds.has(item.id)));
   const blocked = initial.find(({ i, j }) => !movable[i] && !movable[j]);
   if (blocked) {
-    return fail(`${boxes[blocked.i].item.id} 与 ${boxes[blocked.j].item.id} 干涉，涉及锁定、已关联或不可移动的零件，请手动调整。`);
+    return fail(`${boxes[blocked.i].item.id} 与 ${boxes[blocked.j].item.id} 干涉，涉及锁定、已关联或不可移动的零件，请手动调整。`, pairIds(blocked));
   }
 
   // Try either participant. Reject moves that separate an existing support,
@@ -216,7 +217,20 @@ export function planInterferenceRepair<T extends DIYSceneItem>(
   };
   const result = solve(boxes, initial);
   const unresolved = '无法在保持尺寸和原有支撑连接的同时消除全部干涉，请手动调整。';
-  if (!result) return fail(unresolved);
+  if (!result) {
+    // Refer to the original scene, never an intermediate candidate from the search.
+    const ambiguous = initial.find(({ i, j, normal, face }) => face && movable[i] !== movable[j]
+      && Math.abs(boxes[j].center.clone().sub(boxes[i].center).dot(normal)) < EPS);
+    if (ambiguous) {
+      const {i, j, normal} = ambiguous;
+      const axis = basis.findIndex(v => Math.abs(v.dot(normal)) > 1 - EPS);
+      const direction = ['左右','上下','前后'][axis] || '';
+      const first = items.findIndex(item => item === boxes[i].item) + 1;
+      const second = items.findIndex(item => item === boxes[j].item) + 1;
+      return fail(`零件 #${first} 和 #${second} 的${direction}中心线重合，无法判断型材应该贴在哪一侧。请先核对安装位置。`, pairIds(ambiguous));
+    }
+    return fail(unresolved);
+  }
   const moves: Move[] = [];
   const positions = new Map<string, Vec3>();
   result.forEach((box, index) => {

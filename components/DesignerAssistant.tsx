@@ -27,8 +27,14 @@ async function askDesigner(message: string, context: string) {
   try { visitor = localStorage.getItem(visitorKey) || ''; } catch { /* private browsing */ }
   const request_id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
   const remember = (token?: string) => { if (token) try { localStorage.setItem(visitorKey,token); } catch { /* storage unavailable */ } };
+  const send = (visitor_token: string) => ApiService.aiRequest('/designer', { message, context, visitor_token, request_id });
   try {
-    const result = await ApiService.aiRequest('/designer', { message, context, visitor_token: visitor, request_id });
+    const result = await send(visitor).catch((error: any) => {
+      // Local developer databases use different signing secrets, just as in the sales chat.
+      if (visitor && import.meta.env.DEV && ['127.0.0.1','localhost'].includes(window.location.hostname)
+        && ['visitor_token_expired','visitor_token_invalid'].includes(error.payload?.reason)) return send('');
+      throw error;
+    });
     remember(result.visitor_token);
     return result;
   } catch (error: any) {
@@ -98,6 +104,9 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
     } catch { report('复核失败，未改动画布。',undefined,true); }
   };
   useEffect(() => {
+    if (stale) report('画布或选择已变化，原方案已失效。',undefined,true);
+  }, [stale]);
+  useEffect(() => {
     if (!imported) return;
     seq.current++;
     setBusy(false);
@@ -127,7 +136,7 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
       viewport.removeEventListener('scroll',resize);
     };
   },[]);
-  const run = async (text: string) => {
+  const run = async (text: string, fromChoice = false) => {
     const query = text.trim();
     if (!query || busy) return;
     const ticket = ++seq.current;
@@ -139,9 +148,11 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
       if (pendingPlan && (pendingPlan.items || pendingPlan.history || pendingPlan.selection)) return confirm();
       return report('没有待确认的修改，请先选择方案。',query);
     }
-    if (pendingPlan?.choices?.length) {
+    // Command chips use their label as the command. Resolve the choice only once.
+    if (!fromChoice && pendingPlan?.choices?.length) {
       const num = /^第?(\d+)(?:个|项|种|格)?$/.exec(query);
-      const match = num ? pendingPlan.choices[Number(num[1])-1] : pendingPlan.choices.find(c=>c.label===query);
+      const label = /^(?:修复|解决|消除)干涉$/.test(query) ? '一键修复' : query;
+      const match = num ? pendingPlan.choices[Number(num[1])-1] : pendingPlan.choices.find(c=>c.label===label);
       if (match) return choose(match);
       if (/^(?:就用|选|用)?(内嵌|全盖|左侧|右侧|背面)$/.test(query)) {
         const filtered = pendingPlan.choices.filter(c=>c.label.includes(query.slice(-2)));
@@ -173,8 +184,9 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
       if (ticket !== seq.current) return;
       if (!remote) return report('当前规格无法应用，请核对型号、尺寸和工艺。画布未改动。',query,true);
       const reason = error?.payload?.reason || '';
-      const message = /trial_exhausted|balance|rate_limit/.test(reason) ? 'AI 咨询额度不足或请求频繁。' : 'AI 咨询暂时无法处理这条消息。';
-      report(message + '画布未改动，可输入「操作清单」使用本地指令。',query,true);
+      const message = /trial_exhausted|balance|rate_limit/.test(reason) ? 'AI 咨询额度不足或请求频繁。'
+        : error?.status === 503 ? '当前无法使用在线 AI 咨询。' : 'AI 咨询暂时无法处理这条消息。';
+      offer({message:message + '画布未改动，可以继续使用本地指令。', choices:[{label:'操作清单',command:'操作清单'}]},query);
     } finally { if (ticket === seq.current) setBusy(false); }
   };
   const choose = (choice: AssistantChoice) => {
@@ -184,7 +196,7 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
         select(choice.ids);
         setPending(p=>p && {...p,scope:JSON.stringify(choice.ids)});
       } else if (choice.plan) offer(choice.plan(),choice.label);
-      else if (choice.command) void run(choice.command);
+      else if (choice.command) void run(choice.command,true);
     } catch { report('当前选择无法应用，请重新选择。',undefined,true); }
   };
   const shortcuts = !items.length ? [single,example,'操作清单'] :
@@ -219,7 +231,6 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
           <div className={entry.error ? 'designer-ai-error' : ''}>{entry.message}</div>
         </div>)}
         {busy && <div ref={latest}>正在理解需求… <button type="button" onClick={()=>{seq.current++;setBusy(false);}}>停止等待</button></div>}
-        {stale && <p className="designer-ai-error">画布或选择已变化，原方案已失效。</p>}
         {choices?.slice(0,shown).map((choice,i)=><button type="button" key={i} className="designer-ai-choice" data-primary={choice.label==='一键修复'} aria-pressed={choice.ids ? JSON.stringify(choice.ids)===scope : undefined} onClick={()=>choose(choice)}>{choice.label}</button>)}
         {choices && choices.length>shown && <button type="button" className="designer-ai-choice" onClick={()=>setShown(shown+10)}>查看更多（余 {choices.length-shown} 项）</button>}
       </div>
