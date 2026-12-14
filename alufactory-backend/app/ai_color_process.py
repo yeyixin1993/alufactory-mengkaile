@@ -2,9 +2,12 @@
 import re
 from flask import current_app, has_app_context
 
+ANODIZED_INSULATION = '阳极氧化形成的完整氧化膜具有电绝缘性，但铝材本身仍导电，切口、孔位或划伤处露出的铝也会导电。'
+PAINT_CONDUCTIVITY = '喷漆（水性漆）型材也可能导电，漆膜本身是否导电取决于配方和涂层状况。两种工艺都不能替代电气安全绝缘。'
+
 PROCESS_NOTES = {
-    'anodized': '喷砂阳极氧化保留金属质感，耐磨性较好；不同批次可能有色差，部分颜色在光照下可能褪色。',
-    'water_based': '喷砂高定水性漆可选色丰富，批次颜色较稳定；喷砂有助于涂层附着和表面质感，耐磨性通常低于阳极氧化。',
+    'anodized': '喷砂阳极氧化保留金属质感，耐磨性较好；不同批次可能有色差，部分颜色在光照下可能褪色。' + ANODIZED_INSULATION,
+    'water_based': '喷砂高定水性漆可选色丰富，批次颜色较稳定；喷砂有助于涂层附着和表面质感，耐磨性通常低于阳极氧化。喷漆后铝材仍导电，漆膜本身是否导电取决于配方和涂层状况。',
     'textured': '喷涂砂纹较经济、耐磨，但涂层较厚，可能影响部分配件配合；只销售截面本色。',
 }
 TEXTURED_CUT_END_RULE = '喷涂砂纹只支持截面本色，不能做截面彩色；黑色截面也属于截面彩色。喷砂是表面预处理，不能据此判断为喷涂砂纹。'
@@ -99,7 +102,7 @@ def _processes(text):
 def is_surface_selection(message):
     """A process selection in an active BOM is not a request for the process menu."""
     return bool(_processes(message) and not re.search(
-        r'[?？]|吗|么|是否|能否|可以|能不能|支持|哪些|什么|怎么|如何|区别|优缺点|耐磨|褪色|色差|多少钱|价格|单价|费用|每米|一米', message))
+        r'[?？]|吗|么|是否|能否|可以|能不能|支持|哪些|什么|怎么|如何|区别|导电|绝缘|优点|好处|优缺点|耐磨|褪色|色差|多少钱|价格|单价|费用|每米|一米', message))
 
 
 def normalize_process_id(value):
@@ -247,7 +250,7 @@ def color_process_advice(message, membership='standard'):
                 lines.append(line)
         if price_question and model:
             lines.append({'vip': 'VIP价。', 'vip_plus': 'VIP+价。'}.get(membership, '标准价。'))
-        if colors and re.search(r'优缺点|耐磨|褪色|色差|附着|配件.*配合|区别', text):
+        if colors and re.search(r'优点|好处|优缺点|耐磨|褪色|色差|附着|配件.*配合|区别', text):
             available = {p['id'] for color in colors for p, _, _ in _choices(color, processes)}
             lines.extend(PROCESS_NOTES[p['id']] for p in processes if p['id'] in available)
     elif process_question:

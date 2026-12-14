@@ -5,6 +5,12 @@ from app.ai_advice import advice, equipment_tree_advice
 
 
 class EquipmentTreeAdviceTest(unittest.TestCase):
+    def test_installation_tools(self):
+        for question in ['设备树安装要求', '安装设备树需要什么工具', '设备树怎么装？', '设备树用几号扳手']:
+            self.assertEqual(advice(question)['answer'], '安装设备树需要准备一套内六角扳手和一把10号套筒扳手。')
+        for question in ['设备树安装视频', '设备树底座安装教程', '相框安装需要什么工具']:
+            self.assertIsNone(equipment_tree_advice(question))
+
     def test_shaft_diameter_structure_and_finish(self):
         for question in ['设备树光轴直径多少', '设备树用的是硬轴还是软轴',
                          '设备树光轴是空心的吗', '设备树光轴表面有没有镀铬']:

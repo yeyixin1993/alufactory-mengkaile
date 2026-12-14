@@ -340,7 +340,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
   ) => {
     const validBoardSize = (w: number, h: number) => kind === 'marine_board'
       ? w > 0 && h > 0 && w <= maxWidthMm && h <= maxHeightMm
-      : w >= 101 && h >= 101 && Math.min(w, h) <= 1200 && Math.max(w, h) <= 2400;
+      : w >= 101 && h >= 101 && Math.min(w, h) <= MAX_BOARD_HEIGHT_MM && Math.max(w, h) <= MAX_BOARD_WIDTH_MM;
     return rows.map((row) => {
       const width = Math.max(0, row.width);
       const height = Math.max(0, row.height);
@@ -799,7 +799,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                   <DraftNumberInput
                     type="number"
                     min={1}
-                    max={maxHeightMm}
+                    max={showMarineSpecSelector ? maxHeightMm : MAX_BOARD_WIDTH_MM}
                     key={`height-${row.boardPurchaseMode}`}
                     disabled={row.boardPurchaseMode === 'full_sheet'}
                     publishInvalid

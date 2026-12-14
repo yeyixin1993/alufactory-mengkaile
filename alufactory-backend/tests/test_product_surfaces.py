@@ -1,9 +1,13 @@
+import base64
+import json
 import os
 import tempfile
 import unittest
 from unittest.mock import patch
 from app import create_app
-from app.models.user import db
+from app.models.user import db, User, Order
+from app.pegboard_drawings import PegboardDrawing
+from app.product_order_db import query_order_snapshots
 from app.profile_surface_validation import validate_surface_config, validate_surface_items, ACCESSORIES, accessory_processes
 from app.ai_quote import quote_single
 from app.ai_order import cart_configuration, apply_configuration
@@ -11,6 +15,17 @@ from app.ai_advice import surface_process_advice
 
 
 class ProductSurfacesTest(unittest.TestCase):
+    @staticmethod
+    def drawing(index, **spec):
+        # Transport-level test fixtures with AC1015 section sentinel and PDF trailer.
+        dwg = b'AC1015' + bytes(15) + (6).to_bytes(4, 'little') + bytes(56)
+        dwg += bytes.fromhex('95a04e2899821ae55e41e05f9d3a4d00') + bytes(1024)
+        pdf = b'%PDF-1.4\nstartxref\n0\n%%EOF'
+        return dict(item_index=index, production_index=None, confirmed=True, quantity=1,
+                    dwg_base64=base64.b64encode(dwg).decode(), pdf_base64=base64.b64encode(pdf).decode(),
+                    spec={**dict(material='aluminum', width=500, height=400, thickness=2, pattern='ikea',
+                                 pitch=40, diameter=6, mount={'type': 'none'}), **spec})
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         with patch.dict(os.environ, {'ENABLE_PROFILE_COLOR_PROCESSES':'1'}):
@@ -43,8 +58,8 @@ class ProductSurfacesTest(unittest.TestCase):
             for updates in ({'width':1501},{'height':1501},{'surfaceProcess':'textured'},{'surfaceCutEnd':'colored'}, {'width':float('inf')}, {'height':True}):
                 with self.subTest(pid=pid,updates=updates),self.assertRaises(ValueError):
                     validate_surface_config(self.board(**updates),product_id=pid)
-            validate_surface_config(self.board(surfaceProcess='water_based',width=2400),product_id=pid)
-            with self.assertRaises(ValueError): validate_surface_config(self.board(surfaceProcess='water_based',width=2401),product_id=pid)
+            validate_surface_config(self.board(surfaceProcess='water_based',width=3000,height=1500),product_id=pid)
+            with self.assertRaises(ValueError): validate_surface_config(self.board(surfaceProcess='water_based',width=3001),product_id=pid)
             validate_surface_config(self.board(colorId='black',width=2000),product_id=pid)
 
     def test_wood_natural_unpainted_and_frame_subtype_rules(self):
@@ -57,7 +72,103 @@ class ProductSurfacesTest(unittest.TestCase):
         validate_surface_config({'frameType':'wood',**self.board(surfaceProcess='water_based')},product_id='p4')
         for frame_type in ('wood','alu_wood'):
             with self.assertRaises(ValueError):validate_surface_config(self.frame(frameType=frame_type),product_id='p4')
-        with self.assertRaises(ValueError):validate_surface_config(self.board(surfaceProcess='water_based'),product_id='p3')
+        for panel in ('plate', 'pegboard'):
+            validate_surface_config(self.board(doorPanelType=panel, surfaceProcess='water_based', width=1500, height=3000), product_id='p3')
+            with self.assertRaises(ValueError):
+                validate_surface_config(self.board(doorPanelType=panel, surfaceProcess='water_based', width=1501, height=3000), product_id='p3')
+
+    def test_marine_pegboards_use_wood_surface_and_stock_limits(self):
+        natural = dict(boardMaterial='marine', width=2440, height=1220, colorId='wood_natural', thickness=12)
+        paint = dict(natural, width=1220, height=2440, colorId='red', surfaceProcess='water_based', thickness=18)
+        validate_surface_items([self.item('p1', natural), self.item('p1', paint)])
+        for config in (dict(natural, width=2441), dict(natural, thickness=5), dict(paint, width=1221),
+                       dict(paint, thickness=5), dict(paint, surfaceProcess='anodized', height=1200),
+                       dict(paint, colorId='wood_natural'), dict(paint, boardMaterial='aluminum')):
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                validate_surface_items([self.item('p1', config)])
+        with self.assertRaises(ValueError):
+            validate_surface_items([dict(self.item('p1', natural), product_type='MARINE_BOARD')])
+
+    def test_unpainted_pegboard_cart_and_order_keep_distinct_patterns(self):
+        board = dict(boardMaterial='marine', width=500, height=400, colorId='wood_natural', colorName='原色',
+                     thickness=12, marineSpecId='marine_bbb_plain', unitRate=236)
+        configs = [dict(board, pegHolePattern='round', pegHoleDiameter=15, pegHolePitch=100),
+                   dict(board, pegHolePattern='square', pegHolePitch=38),
+                   dict(board, pegHolePattern='ikea', pegHolePitch=40)]
+        items = [dict(self.item('p1', config), product_name='海洋板洞洞板', unit_price=47.2, total_price=47.2)
+                 for config in configs]
+        for item in items + [items[0]]:
+            response = self.client.post('/api/cart/items', headers=self.headers, json=item)
+            self.assertEqual(response.status_code, 200, response.get_json())
+        cart = self.client.get('/api/cart', headers=self.headers).get_json()
+        self.assertEqual(len(cart['items']), 3)
+        self.assertEqual({row['config']['pegHolePattern']: row['quantity'] for row in cart['items']},
+                         {'round': 2, 'square': 1, 'ikea': 1})
+        order = dict(items=items, recipient_name='客户', phone='13900000852', province='上海',
+                     address_detail='测试', subtotal=141.6, shipping_fee=0, total_amount=141.6)
+        order['pegboard_drawings'] = [
+            self.drawing(i, material='marine', thickness=12, pattern=cfg['pegHolePattern'],
+                         pitch=cfg['pegHolePitch'], diameter=15, mount={'type': 'panel'})
+            for i, cfg in enumerate(configs)
+        ]
+        response = self.client.post('/api/orders', headers=self.headers, json=order)
+        self.assertEqual(response.status_code, 201, response.get_json())
+        rows, total = query_order_snapshots(self.temp.name, category_code='pegboard')
+        self.assertEqual(total, 3)
+        self.assertCountEqual([json.loads(row['item_config']) for row in rows], configs)
+        self.assertEqual({row['item_color'] for row in rows}, {'原色'})
+        self.assertEqual(len({row['item_sketch_svg'] for row in rows}), 3)
+
+    def test_pegboard_drawings_are_atomic_private_and_replaceable(self):
+        cfg = dict(width=500, height=400, thickness=2)
+        item = self.item('p1', cfg)
+        order = dict(items=[item], recipient_name='客户', phone='13900000852', province='上海',
+                     address_detail='测试', total_amount=100)
+        upload = self.drawing(0)
+        url = '/api/orders'
+        for bad in [[], [dict(upload, confirmed=False)], [self.drawing(0, width=501)],
+                    [dict(upload, pdf_base64='invalid!')], [dict(upload, dwg_base64=upload['pdf_base64'])],
+                    [dict(upload, quantity=2)], [dict(upload, item_index=1)]]:
+            response = self.client.post(url, headers=self.headers, json=dict(order, pegboard_drawings=bad))
+            self.assertEqual(response.status_code, 400, response.get_json())
+        self.assertEqual(Order.query.count(), 0)
+        self.assertEqual(PegboardDrawing.query.count(), 0)
+        response = self.client.post(url, headers=self.headers, json=dict(order, pegboard_drawings=[upload]))
+        self.assertEqual(response.status_code, 201, response.get_json())
+        order_id = response.json['order']['id']
+        order_url = f'{url}/{order_id}'
+        self.assertNotIn('base64', str(db.session.get(Order, order_id).order_json))
+        original = PegboardDrawing.query.one().id
+        self.assertEqual(self.client.put(order_url, headers=self.headers, json={'memo': '更新'}).status_code, 200)
+        self.assertEqual(self.client.put(order_url, headers=self.headers, json=order).status_code, 400)
+        self.assertEqual(PegboardDrawing.query.one().id, original)
+        nested = dict(product={'id': 'p1', 'type': 'PEGBOARD'}, config=cfg, quantity=1)
+        parent = dict(item, product_id='p8', product_type='WARDROBE', quantity=2, config={'productionItems': [nested]})
+        repeated = dict(item_index=1, production_index=0, confirmed=True, quantity=2, spec=upload['spec'], drawing_index=0)
+        replacement = dict(order, items=[dict(item, quantity=2), parent],
+                           pegboard_drawings=[dict(upload, quantity=2), repeated])
+        response = self.client.put(order_url, headers=self.headers, json=replacement)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        pair = PegboardDrawing.query.one()
+        self.assertNotEqual(original, pair.id)
+        self.assertEqual(len(pair.bindings), 2)
+        download = f'/api/admin/orders/{order_id}/pegboard-drawings/{pair.id}'
+        self.assertEqual(self.client.get(download + '/dwg', headers=self.headers).status_code, 403)
+        User.query.one().is_admin = True
+        db.session.commit()
+        summary = self.client.get('/api/admin/orders', headers=self.headers).json['orders'][0]
+        self.assertEqual(len(summary['pegboard_drawings']), 2)
+        self.assertNotIn('base64', str(summary))
+        snapshots = self.client.get('/api/admin/product-orders?category=pegboard', headers=self.headers).json['orders']
+        self.assertEqual(len(snapshots[0]['pegboard_drawings']), 1)
+        self.assertEqual(snapshots[0]['pegboard_drawings'][0]['id'], pair.id)
+        for ext in ('dwg', 'pdf'):
+            file = self.client.get(download + '/' + ext, headers=self.headers)
+            self.assertEqual(file.data, base64.b64decode(upload[ext + '_base64']))
+            self.assertIn('attachment', file.headers['Content-Disposition'])
+        self.assertEqual(self.client.get(download.replace(order_id, 'another') + '/dwg', headers=self.headers).status_code, 404)
+        self.assertEqual(self.client.delete(order_url, headers=self.headers).status_code, 200)
+        self.assertEqual(PegboardDrawing.query.count(), 0)
 
     def test_accessory_exceptions_come_from_catalog_not_client_tags(self):
         checked=set()

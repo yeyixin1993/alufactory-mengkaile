@@ -144,7 +144,7 @@ const mergeAccessoryRows = (existing: CartItem, incoming: CartItem): CartItem =>
       ...line,
       quantity,
       subtotal: Number((Number(line.subtotal || 0) + Number(addition.subtotal || 0)).toFixed(2)),
-      isBulk: quantity >= 20,
+      isBulk: !['diy-12mm-board-shelf-support', 'diy-18mm-board-shelf-support'].includes(line.id) && quantity >= 20,
     };
   });
   const nextQuantities = { ...(existingConfig.quantities || {}) };
@@ -247,7 +247,7 @@ export const groupDiyScrewCartItems = (cart: CartItem[]): CartItem[] => {
         ...line,
         quantity: Number(line.quantity || 0) + Number(addition.quantity || 0),
         subtotal: Number((Number(line.subtotal || 0) + Number(addition.subtotal || 0)).toFixed(2)),
-        isBulk: Number(line.quantity || 0) + Number(addition.quantity || 0) >= 20,
+        isBulk: !['diy-12mm-board-shelf-support', 'diy-18mm-board-shelf-support'].includes(line.id) && Number(line.quantity || 0) + Number(addition.quantity || 0) >= 20,
       };
     });
     const nextQuantities = { ...(existingConfig.quantities || {}) };
@@ -450,6 +450,8 @@ export const getFactoryPanelManufacturingGroupKey = (item: CartItem) => {
     doorPanelType: String(config.doorPanelType || ''),
     boardMaterial: String(config.boardMaterial || 'aluminum'),
     pegHolePattern: String(config.pegHolePattern || ''),
+    pegHolePitch: Number(config.pegHolePitch || 0),
+    pegHoleDiameter: Number(config.pegHoleDiameter || 0),
     marineSpecId: String(config.marineSpecId || ''),
     doorOverlay: String(config.doorOverlay || ''),
     openingSide: String(config.openingSide || ''),

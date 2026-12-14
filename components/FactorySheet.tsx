@@ -1,6 +1,8 @@
 import { calculateInvoice, invoiceLabel } from '../utils/invoice';
 import type { InvoiceType, InvoiceInfo } from '../types';
 import { frameTypeName } from '../utils/framePricing';
+import { isMarineBoardItem, marineBoardShippingWeightKg, pegboardMaterialLabel } from '../utils/cartBoards';
+import CartBoardDiagram, { pegboardHoleLabel } from './CartBoardDiagram';
 import { withIncludedAccessoryPacking } from '../utils/accessoryKit';
 
 import React from 'react';
@@ -130,12 +132,14 @@ const pickFirstNonEmpty = (...values: any[]): string => {
   return '';
 };
 
-const resolveBoardColorLabel = (cfg: any, language: Language, productType?: ProductType): string => {
+const resolveBoardColorLabel = (cfg: any, language: Language, isMarineBoard: boolean): string => {
   if (!cfg || typeof cfg !== 'object') return '-';
 
   const colorObj = (cfg.color && typeof cfg.color === 'object') ? cfg.color : {};
   const selectedColorObj = (cfg.selectedColor && typeof cfg.selectedColor === 'object') ? cfg.selectedColor : {};
-  const isMarineBoard = productType === ProductType.MARINE_BOARD;
+  if (isMarineBoard && (cfg.colorId === 'wood_natural' || cfg.colorId === 'natural')) {
+    return getMarineBoardOrderColorName(cfg.colorId, language);
+  }
   const mappedById = cfg.colorId
     ? (isMarineBoard
       ? getMarineBoardOrderColorName(String(cfg.colorId), language)
@@ -412,6 +416,8 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
         totalWeightKg += weightPerM * (cfg.length / 1000) * item.quantity;
       } else if (item.product.type === ProductType.ACCESSORY) {
         hasAccessory = true;
+      } else if (isMarineBoardItem(item)) {
+        totalWeightKg += marineBoardShippingWeightKg(item);
       } else {
         // 网站自营板块（洞洞板配件 / 成品家具 / 样品）带单件估算重量，缺省仍按 1kg/件
         const declaredKg = Number((item.config as any)?.shippingWeightKg);
@@ -710,8 +716,8 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
            const isStorefrontSku = item.product.type === ProductType.STOREFRONT_SKU;
            const rawCfg = (item.config || {}) as any;
            const showComponentPrice = showPrice && !rawCfg.hideComponentPrice;
-           const isMarineMaterial = item.product.type === ProductType.MARINE_BOARD
-             || rawCfg.doorMaterial === 'marine';
+           const marineBoard = isMarineBoardItem(item);
+           const isMarineMaterial = marineBoard || rawCfg.doorMaterial === 'marine';
            const cfg = {
              ...rawCfg,
              ...(isMarineMaterial ? {
@@ -1002,7 +1008,10 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                                     </div>
                                     <div className="min-w-0 flex-1 text-xs">
                                       <div className="font-black text-slate-800 whitespace-normal break-words leading-snug" title={lineName}>{lineName}</div>
-                                      <div className="text-slate-500">{language === 'cn' ? '数量' : language === 'jp' ? '数量' : 'Qty'}: {qty}</div>
+                                      <div className="text-slate-500">{language === 'cn' ? '数量' : language === 'jp' ? '数量' : 'Qty'}: {qty}{['diy-12mm-board-shelf-support', 'diy-18mm-board-shelf-support'].includes(line.id) && <>
+                                        {language === 'cn' ? ' 套' : language === 'jp' ? ' セット' : ' kits'}
+                                        {showComponentPrice && <> · {currency}{Number(line.unitPrice ?? subtotal / qty).toFixed(2)}{language === 'cn' ? '/套' : language === 'jp' ? '/セット' : '/kit'}</>}
+                                      </>}</div>
                                       {showComponentPrice && <div className="text-slate-700 font-bold">{language === 'cn' ? '小计' : language === 'jp' ? '小計' : 'Subtotal'}: {currency}{subtotal.toFixed(2)}</div>}
                                     </div>
                                   </div>
@@ -1025,11 +1034,11 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                         <div>{cfg.dimensionBasis === 'outer' ? (language === 'cn' ? '外宽（外径）' : 'Outer width') : (language === 'cn' ? '内宽（内径）' : 'Inner width')}: <strong>{cfg.width ?? cfg.innerWidth ?? '-'}mm</strong></div>
                         <div>{cfg.dimensionBasis === 'outer' ? (language === 'cn' ? '外高（外径）' : 'Outer height') : (language === 'cn' ? '内高（内径）' : 'Inner height')}: <strong>{cfg.height ?? cfg.innerHeight ?? '-'}mm</strong></div>
                       </> : <>
-                      <div><span className="text-slate-400">{language === 'cn' ? '厚度' : language === 'jp' ? '厚さ' : 'Thickness'}:</span> <span className="font-black">{cfg.doorPanelType === 'pegboard' ? '金属洞洞板门 · ' : cfg.doorPanelType === 'plate' ? '金属板门 · ' : ''}{cfg.boardMaterial === 'iron' ? '镀锌板 / Galvanized steel · ' : ''}{cfg.thickness ?? '-'}mm</span></div>
+                      <div><span className="text-slate-400">{language === 'cn' ? '厚度' : language === 'jp' ? '厚さ' : 'Thickness'}:</span> <span className="font-black">{cfg.doorPanelType === 'pegboard' ? '金属洞洞板门 · ' : cfg.doorPanelType === 'plate' ? '金属板门 · ' : ''}{item.product.type !== ProductType.PEGBOARD && cfg.boardMaterial === 'iron' ? '镀锌板 / Galvanized steel · ' : ''}{cfg.thickness ?? '-'}mm</span></div>
                       <div><span className="text-slate-400">{language === 'cn' ? '宽' : language === 'jp' ? '幅' : 'Width'}:</span> <span className="font-black">{cfg.width ?? '-'}mm</span></div>
                       <div><span className="text-slate-400">{language === 'cn' ? '高' : language === 'jp' ? '高さ' : 'Height'}:</span> <span className="font-black">{cfg.height ?? '-'}mm</span></div>
                       </>}
-                      <div><span className="text-slate-400">{language === 'cn' ? '颜色' : language === 'jp' ? '色' : 'Color'}:</span> <span className="font-black">{resolveBoardColorLabel(cfg, language, item.product.type)}</span></div>
+                      <div><span className="text-slate-400">{language === 'cn' ? '颜色' : language === 'jp' ? '色' : 'Color'}:</span> <span className="font-black">{resolveBoardColorLabel(cfg, language, isMarineMaterial)}</span></div>
                       {cfg.cabinetDoor && (
                         <>
                           <div><span className="text-slate-400">{language === 'cn' ? '柜门材料' : language === 'jp' ? '扉材質' : 'Door Material'}:</span> <span className="font-black">{cfg.doorMaterial === 'marine' ? (language === 'cn' ? '海洋板门' : language === 'jp' ? 'マリンボード扉' : 'Marine-board door') : cfg.doorMaterial === 'pegboard' ? (language === 'cn' ? '铝洞洞板门' : language === 'jp' ? 'アルミペグボード扉' : 'Aluminum pegboard door') : (language === 'cn' ? '铝柜门' : language === 'jp' ? 'アルミ扉' : 'Aluminum door')}</span></div>
@@ -1037,15 +1046,21 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                           <div><span className="text-slate-400">{language === 'cn' ? '开门方向' : language === 'jp' ? '開き方向' : 'Opening'}:</span> <span className="font-black">{cfg.openingSide === 'right' ? (language === 'cn' ? '右开' : language === 'jp' ? '右開き' : 'Right') : (language === 'cn' ? '左开' : language === 'jp' ? '左開き' : 'Left')}</span></div>
                         </>
                       )}
-                      {item.product.type === ProductType.PEGBOARD && (
-                        <div><span className="text-slate-400">{language === 'cn' ? '孔型' : language === 'jp' ? '穴形状' : 'Hole Pattern'}:</span> <span className="font-black">{cfg.pegHolePatternName || (language === 'cn' ? '宜家孔（竖向长圆孔）' : language === 'jp' ? 'IKEA穴（縦長穴）' : 'IKEA holes (vertical slots)')}</span></div>
-                      )}
-                      {item.product.type === ProductType.MARINE_BOARD && (
+                      {item.product.type === ProductType.PEGBOARD && <>
+                        <div><span className="text-slate-400">{language === 'cn' ? '材质' : language === 'jp' ? '材質' : 'Material'}:</span> <span className="font-black">{pegboardMaterialLabel(item, language)}</span></div>
+                        <div><span className="text-slate-400">{language === 'cn' ? '孔型' : language === 'jp' ? '穴形状' : 'Hole Pattern'}:</span> <span className="font-black">{pegboardHoleLabel(item, language)}</span></div>
+                      </>}
+                      {marineBoard && (
                         <div><span className="text-slate-400">{language === 'cn' ? '海洋板规格' : language === 'jp' ? '海洋板仕様' : 'Marine Spec'}:</span> <span className="font-black">{cfg.marineSpecName || (cfg.marineSpecId === 'marine_bbb_plain' ? (language === 'cn' ? 'BBB素板' : language === 'jp' ? 'BBB素板' : 'BBB plain board') : (language === 'cn' ? 'BBB两面UV清漆+覆膜' : language === 'jp' ? 'BBB両面UVクリア+フィルム' : 'BBB double-side UV varnish + film'))}</span></div>
                       )}
                       {showComponentPrice && <div><span className="text-slate-400">{language === 'cn' ? '单价' : language === 'jp' ? '単価' : 'Unit Price'}:</span> <span className="font-black">{currency}{Number(cfg.unitPrice || (item.totalPrice / Math.max(1, item.quantity))).toFixed(1)}</span></div>}
                       <div><span className="text-slate-400">{language === 'cn' ? '面积' : language === 'jp' ? '面積' : 'Area'}:</span> <span className="font-black">{Number(cfg.areaSqm || 0).toFixed(3)}㎡</span></div>
                     </div>
+                    {Array.from(new Set<string>([cfg.remark, ...(Array.isArray(cfg.remarks) ? cfg.remarks : [])]
+                      .filter((note): note is string => typeof note === 'string' && !!note.trim()).map(note => note.trim())))
+                      .map(note => <div key={note} className="mt-2 whitespace-pre-wrap break-words text-xs font-bold text-slate-800">
+                        {language === 'cn' ? '备注' : language === 'jp' ? '備考' : 'Note'}：{note}
+                      </div>)}
                     {cfg.openingSide && (
                       <div className="mt-3 text-xs font-bold text-slate-700">
                         {language === 'cn' ? '备注' : language === 'jp' ? '備考' : 'Note'}：
@@ -1057,9 +1072,9 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                       </div>
                     )}
                     {(() => {
-                      const showSwatch = !!cfg?.colorId && (String(cfg.colorId) !== 'natural' || item.product.type === ProductType.MARINE_BOARD);
+                      const showSwatch = !!cfg?.colorId && (String(cfg.colorId) !== 'natural' || isMarineMaterial);
                       const swatchSrc = showSwatch
-                        ? (cfg.colorImageUrl || (String(cfg.colorId) === 'wood_natural' || (item.product.type === ProductType.MARINE_BOARD && String(cfg.colorId) === 'natural')
+                        ? (cfg.colorImageUrl || (String(cfg.colorId) === 'wood_natural' || (isMarineMaterial && String(cfg.colorId) === 'natural')
                           ? '/images/color_wood_natural.svg'
                           : getColorSwatchPhotoSrc(String(cfg.colorId), cfg.anodizedFinish)))
                         : '';
@@ -1086,69 +1101,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                   </div>
 
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
-                    <svg viewBox="0 0 320 180" className="w-full h-auto">
-                      {(() => {
-                        const w = Math.max(1, Number(cfg.width || 0));
-                        const h = Math.max(1, Number(cfg.height || 0));
-                        const ratio = w / h;
-                        const areaX = 30;
-                        const areaY = 15;
-                        const areaW = 230;
-                        const areaH = 145;
-                        let rw = areaW;
-                        let rh = rw / ratio;
-                        if (rh > areaH) {
-                          rh = areaH;
-                          rw = rh * ratio;
-                        }
-                        const rx = areaX + (areaW - rw) / 2;
-                        const ry = areaY + (areaH - rh) / 2;
-
-                        const isPegboard = item.product.id === 'p1' || cfg.doorMaterial === 'pegboard';
-                        const isDoor = item.product.id === 'p3' || cfg.cabinetDoor === true;
-
-                        return (
-                          <>
-                            <rect x={rx} y={ry} width={rw} height={rh} fill="#fff" stroke="#334155" strokeWidth="2" rx="4" />
-                            {isPegboard && (
-                              <>
-                                {Array.from({ length: Math.max(4, Math.min(18, Math.round(w / 120))) }).map((_, c) =>
-                                  Array.from({ length: Math.max(4, Math.min(14, Math.round(h / 120))) }).map((__, r) => (
-                                    <ellipse
-                                      key={`hole-${c}-${r}`}
-                                      cx={rx + ((c + 1) * rw) / (Math.max(4, Math.min(18, Math.round(w / 120))) + 1)}
-                                      cy={ry + ((r + 1) * rh) / (Math.max(4, Math.min(14, Math.round(h / 120))) + 1)}
-                                      rx={Math.max(2, rw / 110)}
-                                      ry={Math.max(3, rh / 75)}
-                                      fill="#94a3b8"
-                                    />
-                                  ))
-                                )}
-                              </>
-                            )}
-                            {isDoor && (
-                              <>
-                                {Array.isArray(cfg.hingePositions) && cfg.hingePositions.map((hp: number, i: number) => {
-                                  const hy = ry + (Math.max(0, Math.min(h, Number(hp || 0))) / h) * rh;
-                                  const hx = cfg.openingSide === 'left' ? rx : (rx + rw - 6);
-                                  return <rect key={`h-${i}`} x={hx} y={hy - 3} width="6" height="6" fill="#ef4444" rx="1" />;
-                                })}
-                                <rect
-                                  x={cfg.openingSide === 'left' ? (rx + rw - 8) : (rx - 4)}
-                                  y={ry + rh / 2 - 14}
-                                  width="8"
-                                  height="28"
-                                  fill="#2563eb"
-                                  rx="2"
-                                />
-                              </>
-                            )}
-                            <text x="145" y="174" fontSize="10" fill="#334155" textAnchor="middle">W {w}mm</text>
-                            <text x="12" y="92" fontSize="10" fill="#334155" transform="rotate(-90 12 92)" textAnchor="middle">H {h}mm</text>
-                          </>
-                        );
-                      })()}
-                    </svg>
+                    <CartBoardDiagram item={item} language={language} />
                   </div>
                 </div>
                )}

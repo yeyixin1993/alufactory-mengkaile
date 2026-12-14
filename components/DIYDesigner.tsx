@@ -1,4 +1,8 @@
-import { MARINE_BOARD_SPEC_PRICE_PER_SQM } from '../data/boardPricing';
+import { createPegboardGeometry } from '../utils/pegboardGeometry';
+import DesignerBoardType from './DesignerBoardType';
+import { designerPegError, designerPegSpec, isDesignerPegboard } from '../utils/designerPegboard';
+import { pegPatternLabel } from './PegboardProductOptions';
+import { MARINE_BOARD_SPEC_PRICE_PER_SQM, MARINE_PEGBOARD_SURCHARGE_PER_SQM } from '../data/boardPricing';
 import { scaleAccessoryKitConfig } from '../utils/accessoryKit';
 import { encodeDesignerSnapshot, decodeDesignerSnapshot } from '../utils/designerCartSnapshot';
 import { syncWardrobeDoorClearance, type WardrobeDoorClearance } from '../utils/wardrobeDoorClearance';
@@ -255,7 +259,6 @@ export interface DIYSceneItem extends StoolSceneItem {
   lockedPosition?: boolean;
   attachedProfileIds?: string[];
   attachmentKey?: string;
-  pegHolePattern?: 'ikea';
 }
 
 interface DIYDesignerProps {
@@ -286,6 +289,23 @@ const MARINE_BOARD_PRICE: Record<number, number> = { 12: 155, 18: 200 };
 const marineSpecForItem = (item: DIYSceneItem) => item.originalCartItem?.config?.marineSpecId === 'marine_bbb_plain' ? 'marine_bbb_plain' : 'marine_bbb_uv_film';
 const marineRateForItem = (item: DIYSceneItem, thickness: number) => MARINE_BOARD_SPEC_PRICE_PER_SQM[marineSpecForItem(item)][thickness] || 0;
 const MARINE_COLOR_SURCHARGE = 100;
+const designerBoardRate = (item: DIYSceneItem, thickness: number) => item.kind === 'plate'
+  ? (ALUMINUM_PLATE_PRICE[thickness] || 0)
+  : item.kind === 'pegboard'
+    ? (PEGBOARD_PRICE[thickness] || 0)
+    : marineRateForItem(item, thickness) + (isMarineNaturalColor(item.colorId) ? 0 : MARINE_COLOR_SURCHARGE)
+      + (item.pegHolePattern ? MARINE_PEGBOARD_SURCHARGE_PER_SQM : 0);
+
+function pegFields(item: DIYSceneItem, language: Language) {
+  const holes = isDesignerPegboard(item) || (item.kind === 'cabinet_door' && item.doorMaterial === 'pegboard')
+    ? designerPegSpec(item) : undefined;
+  return {
+    pegHolePattern: holes?.pattern,
+    pegHolePitch: holes?.pitch,
+    pegHoleDiameter: holes?.pattern === 'round' ? holes.diameter : undefined,
+    pegHolePatternName: holes ? pegPatternLabel(holes, language) : undefined,
+  };
+}
 const FOOT_UNIT_PRICE = 10;
 const END_CAP_FALLBACK_ESTIMATED_PRICE = { natural: 6, colored: 8 };
 const DOOR_HINGE_UNIT_PRICE = 10;
@@ -417,7 +437,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     doorNeedFrame: '检测到完整的正面型材框架后即可添加柜门',
     doorFrameReady: '已检测到可安装柜门的正面框架',
     doorAlreadyAdded: '这个框架已经安装了柜门',
-    doorSizeUnsupported: '单块门板须适配1200×2400mm板材（允许旋转）；当前开口无法自动拆分',
+    doorSizeUnsupported: '单块金属门板须适配1500×3000mm板材（允许旋转）；当前开口无法自动拆分',
     doorMaterial: '柜门材料',
     doorAluminum: '铝柜门',
     doorMarine: '海洋板门',
@@ -437,13 +457,13 @@ const TEXT: Record<Language, Record<string, string>> = {
     doorRightOpen: '右开',
     doorAutoSize: '自动门尺寸',
     doorLeafUnit: '扇',
-    doorMarginHint: '单块门板不超过1200×2400mm（可旋转），自动加门会按需拆分。仅修改当前门扇，可分别设置全盖、半盖或大弯。全盖与半盖等高；尺寸向下取整到毫米，周边至少留3mm，对开中缝3mm。',
+    doorMarginHint: '单块金属门板不超过1500×3000mm（可旋转），自动加门会按需拆分。仅修改当前门扇，可分别设置全盖、半盖或大弯。全盖与半盖等高；尺寸向下取整到毫米，周边至少留3mm，对开中缝3mm。',
     backHome: '回到主页',
     draftRestored: '已恢复此浏览器中保存的设计',
     draftReadFailed: '无法读取本地设计缓存，请导入已保存的 JSON 备份。',
     draftWriteFailed: '本地缓存保存失败，尚未离开设计器。请先下载设计 JSON 备份，并检查浏览器存储空间。',
     doorAdded: '柜门已按每列框架自动生成',
-    shelfSupport: '层板托', board12ShelfSupport: '12mm板专用层板托', board18ShelfSupport: '18mm板专用层板托',
+    shelfSupport: '层板托', board12ShelfSupport: '12mm板专用层板托套装', kitUnit: '套', board18ShelfSupport: '18mm层板托套装',
     shelfSupportFinish: '层板托截面/颜色',
     shelfSupportOxidized: '氧化本色 · 8元/米',
     shelfSupportElectrophoretic: '彩色截面本色 · 10元/米',
@@ -736,7 +756,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     doorNeedFrame: 'Add a complete front profile frame to enable a cabinet door',
     doorFrameReady: 'A compatible front frame is ready for a cabinet door',
     doorAlreadyAdded: 'This frame already has a cabinet door',
-    doorSizeUnsupported: 'Each door must fit a 1200×2400mm sheet (rotation allowed); this opening cannot be split automatically',
+    doorSizeUnsupported: 'Each metal door must fit a 1500×3000mm sheet (rotation allowed); this opening cannot be split automatically',
     doorMaterial: 'Door material',
     doorAluminum: 'Aluminum cabinet door',
     doorMarine: 'Marine-board door',
@@ -756,13 +776,13 @@ const TEXT: Record<Language, Record<string, string>> = {
     doorRightOpen: 'Right opening',
     doorAutoSize: 'Automatic door size',
     doorLeafUnit: ' leaves',
-    doorMarginHint: 'Each leaf fits a 1200×2400mm sheet (rotation allowed); automatic doors split as needed. Edits affect only this leaf. Full and half overlay have equal height. Cut dimensions round down to whole mm, with at least 3mm perimeter clearance and a 3mm pair seam.',
+    doorMarginHint: 'Each metal leaf fits a 1500×3000mm sheet (rotation allowed); automatic doors split as needed. Edits affect only this leaf. Full and half overlay have equal height. Cut dimensions round down to whole mm, with at least 3mm perimeter clearance and a 3mm pair seam.',
     backHome: 'Back to home',
     draftRestored: 'Restored the design saved in this browser',
     draftReadFailed: 'Could not read the local draft. Please import your saved design JSON backup.',
     draftWriteFailed: 'Could not save the local draft. You are still in the designer. Download a design JSON backup and check browser storage.',
     doorAdded: 'Cabinet doors auto-sized to each frame bay',
-    shelfSupport: 'Shelf support', board12ShelfSupport: '12mm-board shelf support', board18ShelfSupport: '18mm-board shelf support',
+    shelfSupport: 'Shelf support', board12ShelfSupport: 'Shelf support kit', kitUnit: 'kit', board18ShelfSupport: '18mm shelf support kit',
     shelfSupportFinish: 'Shelf-support finish',
     shelfSupportOxidized: 'Natural anodized · ¥8/m',
     shelfSupportElectrophoretic: 'Colored, natural section · ¥10/m',
@@ -1062,7 +1082,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     doorNeedFrame: '正面の形材枠を完成すると扉を追加できます',
     doorFrameReady: '扉を取り付け可能な正面枠を検出しました',
     doorAlreadyAdded: 'この枠にはすでに扉があります',
-    doorSizeUnsupported: '扉1枚は1200×2400mmの板材に収まる必要があります（回転可）。自動分割できません',
+    doorSizeUnsupported: '金属扉1枚は1500×3000mmの板材に収まる必要があります（回転可）。自動分割できません',
     doorMaterial: '扉材質',
     doorAluminum: 'アルミ扉',
     doorMarine: 'マリンボード扉',
@@ -1082,13 +1102,13 @@ const TEXT: Record<Language, Record<string, string>> = {
     doorRightOpen: '右開き',
     doorAutoSize: '自動扉寸法',
     doorLeafUnit: '枚',
-    doorMarginHint: '扉1枚は1200×2400mm以内（回転可）。自動追加時に必要に応じて分割します。選択した扉のみ変更します。全かぶせと半かぶせは同じ高さです。寸法は整数mmに切り捨て、周囲は3mm以上、両開きの中央は3mm空けます。',
+    doorMarginHint: '金属扉1枚は1500×3000mm以内（回転可）。自動追加時に必要に応じて分割します。選択した扉のみ変更します。全かぶせと半かぶせは同じ高さです。寸法は整数mmに切り捨て、周囲は3mm以上、両開きの中央は3mm空けます。',
     backHome: 'ホームに戻る',
     draftRestored: 'このブラウザに保存された設計を復元しました',
     draftReadFailed: 'ローカル設計を読み込めません。保存済みの設計JSONを読み込んでください。',
     draftWriteFailed: '設計を保存できないため移動を中止しました。設計JSONを保存し、ブラウザの空き容量を確認してください。',
     doorAdded: '各列の枠寸法に合わせて扉を自動生成しました',
-    shelfSupport: '棚受け', board12ShelfSupport: '12mm板専用棚受け', board18ShelfSupport: '18mm板専用棚受け',
+    shelfSupport: '棚受け', board12ShelfSupport: '棚受けセット', kitUnit: 'セット', board18ShelfSupport: '18mm棚受けセット',
     shelfSupportFinish: '棚受けの断面・色',
     shelfSupportOxidized: 'ナチュラルアルマイト · 8元/m',
     shelfSupportElectrophoretic: 'カラー・ナチュラル断面 · 10元/m',
@@ -1577,6 +1597,15 @@ const normalizeManufacturingMeasurements = (source: DIYSceneItem[]) => source.ma
 
 export const normalizeDesignItems = (source: DIYSceneItem[]): DIYSceneItem[] => normalizeManufacturingMeasurements(source).map((item) => {
   assertSurfaceIdentity(item);
+  if (item.kind === 'shelf_support' && item.shelfSupportType === 'board_12mm') {
+    item = { ...item, name: '12mm板专用层板托套装', remark: item.remark?.replace('12mm板专用层板托，单价0.7元', '12mm板专用层板托套装，2元/套') };
+  }
+  if (item.kind === 'shelf_support' && item.shelfSupportType === 'board_18mm') {
+    item = { ...item, name: '18mm层板托套装', remark: item.remark?.replace('18mm板专用层板托；每板8只；暂定单价1.7元', '18mm层板托套装；每板8套；2.5元/套') };
+  }
+  if (item.autoGenerated && item.thickness === 12 && item.remark?.includes('8只专用层板托')) {
+    item = { ...item, remark: item.remark.replace('8只专用层板托', '8套12mm板专用层板托套装（每套含1只托及配套螺丝）') };
+  }
   if (hasImportedSourceMesh(item)) {
     const { accessoryPrice: _legacySourcePrice, ...sourceItem } = item;
     return { ...sourceItem, catalogItemId: undefined, fastenerCatalogId: undefined,
@@ -1698,10 +1727,7 @@ export const buildProductionData = (items: DIYSceneItem[], language: Language) =
     openingSide: item.openingSide,
     colorId: item.colorId,
     color: getSceneItemColorName(item, language),
-    pegHolePattern: item.kind === 'pegboard' || (item.kind === 'cabinet_door' && item.doorMaterial === 'pegboard') ? 'ikea' : undefined,
-    pegHolePatternName: item.kind === 'pegboard' || (item.kind === 'cabinet_door' && item.doorMaterial === 'pegboard')
-      ? (language === 'cn' ? '宜家孔（竖向长圆孔）' : language === 'jp' ? 'IKEA穴（縦長穴）' : 'IKEA holes (vertical slots)')
-      : undefined,
+    ...pegFields(item, language),
     quantity: item.quantity,
     positionMm: item.position,
     rotationDeg: item.rotation,
@@ -2001,7 +2027,7 @@ export const buildDesignDocument = (
   const shared = options.shareSourceGeometries ? shareImportedSourceGeometries(normalized) : null;
   const sourceGeometries = shared?.sourceGeometries;
   const manufacturing = inspectDesignerManufacturingPrecheck(items);
-  const surfaceBlocking = inspectDesignerSurfaceSelections(items).map(item => `${item.id}：颜色、工艺、截面或长度不符合当前目录，请调整后再生产。`);
+  const surfaceBlocking = inspectDesignerSurfaceSelections(items).map(item => item.id + '：' + (designerPegError(item) || '颜色、工艺、截面或长度不符合当前目录，请调整后再生产。'));
   const release = { ...manufacturing, applies: manufacturing.applies || surfaceBlocking.length > 0, blocking: [...manufacturing.blocking, ...surfaceBlocking] };
   const acknowledgement = options.manufacturingAcknowledgement;
   // The production projection is written in the same file that records the
@@ -2140,6 +2166,7 @@ const scenePurchaseSpec = (item: DIYSceneItem) => JSON.stringify([
   item.colorId, item.finish, item.surfaceProcess, item.surfaceProcessName, item.surfaceCutEnd, item.anodizedFinish, item.colorNames, item.colorHex, item.colorImageUrl, item.holes, item.tappingLeft, item.tappingRight,
   item.aPillarMilling,
   item.doorMaterial, item.doorOverlay, item.openingSide, item.remark,
+  ...(isDesignerPegboard(item) ? [item.pegHolePattern, item.pegHolePitch, item.pegHoleDiameter] : []),
 ]);
 export const originalCartRowForSceneItem = (item: DIYSceneItem): CartItem | null => {
   const original = item.originalCartItem;
@@ -2164,7 +2191,12 @@ export const restoreCartDesign = (rows: CartItem[]) => {
       config.productionItems.forEach((part: CartItem) => flatten({ ...part, quantity: part.quantity * row.quantity }));
       return;
     }
-    const kind: DIYItemKind | undefined = config.cabinetDoor ? 'cabinet_door' : ({
+    // Native designer pegboards are aluminum IKEA slots. Other P1 configurations
+    // retain the original order snapshot, like other catalog-only products.
+    const catalogPegboard = row.product.type === ProductType.PEGBOARD && !config.cabinetDoor
+      && ((config.boardMaterial && config.boardMaterial !== 'aluminum')
+        || (config.pegHolePattern && config.pegHolePattern !== 'ikea'));
+    const kind: DIYItemKind | undefined = catalogPegboard ? undefined : config.cabinetDoor ? 'cabinet_door' : ({
       PROFILE: 'profile', ALUMINUM_PLATE: 'plate', PEGBOARD: 'pegboard',
       MARINE_BOARD: 'marine_board', CABINET_DOOR: 'cabinet_door',
     } as Record<string, DIYItemKind>)[row.product.type];
@@ -2642,6 +2674,9 @@ export const designerProductSurfaceKind = (item: DIYSceneItem): ProductSurfaceKi
   return null;
 };
 export const inspectDesignerSurfaceSelections = (items: DIYSceneItem[], source: ColorProcessCatalog = getColorProcessCatalog()) => items.filter(item => {
+  if (designerPegError(item)) return true;
+  if (!item.catalogPreviewOnly && (item.kind === 'plate' || item.kind === 'pegboard' || (item.kind === 'cabinet_door' && item.doorMaterial !== 'marine'))
+    && (Math.min(item.width || 0, item.height || 0) > 1500 || Math.max(item.width || 0, item.height || 0) > 3000)) return true;
   if (!item.surfaceProcess && !item.surfaceCutEnd) return false; // Historical untagged records remain readable.
   if (item.catalogPreviewOnly && item.originalCartItem?.product.type === ProductType.FRAME) {
     const config = item.originalCartItem.config as any;
@@ -2667,6 +2702,9 @@ export const itemsFromProductionWorkbook = (production: ProductionWorkbookData):
   }
   if (!IMPORTABLE_ITEM_KINDS.includes(part.type as DIYItemKind)) return [];
   const kind = part.type as DIYItemKind;
+  if (part.pegHolePattern && !['ikea', 'round', 'square'].includes(part.pegHolePattern)) {
+    throw new Error('洞洞板孔型无效，请检查工作簿。');
+  }
   const requestedSeries = ACCESSORY_PROFILE_SIZES.includes(part.accessoryProfileSize as DIYAccessoryProfileSize)
     ? part.accessoryProfileSize as DIYAccessoryProfileSize
     : undefined;
@@ -2773,7 +2811,9 @@ export const itemsFromProductionWorkbook = (production: ProductionWorkbookData):
     lockedPosition: part.lockedPosition,
     attachedProfileIds: part.attachedProfileIds,
     attachmentKey: part.attachmentKey,
-    pegHolePattern: kind === 'pegboard' || (kind === 'cabinet_door' && part.doorMaterial === 'pegboard') ? 'ikea' : base.pegHolePattern,
+    pegHolePattern: kind === 'cabinet_door' && part.doorMaterial === 'pegboard' ? 'ikea'
+      : (part.pegHolePattern as DIYSceneItem['pegHolePattern']) || base.pegHolePattern,
+    pegHolePitch: part.pegHolePitch, pegHoleDiameter: part.pegHoleDiameter,
     remark: part.remark || '',
   }];
 });
@@ -3549,10 +3589,10 @@ export const fitCabinetDoorToOpening = (item: DIYSceneItem, opening: CabinetDoor
   };
 };
 
-const cabinetDoorFitsSheet = (door: Pick<DIYSceneItem, 'width' | 'height'>) => {
+const cabinetDoorFitsSheet = (door: Pick<DIYSceneItem, 'width' | 'height' | 'doorMaterial'>) => {
   const width = door.width || 0;
   const height = door.height || 0;
-  return width > 0 && height > 0 && Math.min(width, height) <= 1200 && Math.max(width, height) <= 2400;
+  return width > 0 && height > 0 && Math.min(width, height) <= (door.doorMaterial === 'marine' ? 1200 : 1500) && Math.max(width, height) <= (door.doorMaterial === 'marine' ? 2400 : 3000);
 };
 
 const buildSheetSizedCabinetDoors = (opening: CabinetDoorOpening, template: DIYSceneItem): DIYSceneItem[] => {
@@ -6028,52 +6068,16 @@ const createBoardObject = (item: DIYSceneItem, selected: boolean) => {
   const width = Math.max(1, item.width || 900) / SCENE_SCALE;
   const height = Math.max(1, item.height || 500) / SCENE_SCALE;
   const thickness = Math.max(1, item.thickness || 2) / SCENE_SCALE;
-  const board = new THREE.Mesh(new THREE.BoxGeometry(width, height, thickness), makeMaterial(item.colorId, selected, item.kind, 1, false, item.colorHex, item.anodizedFinish));
+  const perforated = isDesignerPegboard(item) && !designerPegError(item);
+  const geometry = perforated
+    ? createPegboardGeometry(Math.max(1, item.width || 900), Math.max(1, item.height || 500), Math.max(1, item.thickness || 2), SCENE_SCALE, designerPegSpec(item))
+    : new THREE.BoxGeometry(width, height, thickness);
+  const board = new THREE.Mesh(geometry, makeMaterial(item.colorId, selected, item.kind, 1, false, item.colorHex, item.anodizedFinish));
   board.castShadow = true;
   board.receiveShadow = true;
-  addEdges(board, item.kind === 'marine_board' ? '#5b3b2d' : '#334155');
+  const outline = perforated ? new THREE.EdgesGeometry(new THREE.BoxGeometry(width, height, thickness)) : undefined;
+  addEdges(board, item.kind === 'marine_board' ? '#5b3b2d' : '#334155', 0.55, outline);
   group.add(board);
-
-  if (item.kind === 'pegboard') {
-    const spacingMm = 50;
-    const columns = Math.min(24, Math.max(2, Math.floor((item.width || 900) / spacingMm)));
-    const rows = Math.min(18, Math.max(2, Math.floor((item.height || 500) / spacingMm)));
-    const holeRadius = 0.032;
-    const holeStraightHalfHeight = 0.07;
-    const holeShape = new THREE.Shape();
-    holeShape.moveTo(-holeRadius, -holeStraightHalfHeight);
-    holeShape.lineTo(-holeRadius, holeStraightHalfHeight);
-    holeShape.absarc(0, holeStraightHalfHeight, holeRadius, Math.PI, 0, true);
-    holeShape.lineTo(holeRadius, -holeStraightHalfHeight);
-    holeShape.absarc(0, -holeStraightHalfHeight, holeRadius, 0, Math.PI, true);
-    const holeGeometry = new THREE.ShapeGeometry(holeShape, 10);
-    const holeMaterial = new THREE.MeshStandardMaterial({
-      color: '#111827',
-      roughness: 0.92,
-      side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    });
-    const frontHoles = new THREE.InstancedMesh(holeGeometry, holeMaterial, columns * rows);
-    const rearHoles = new THREE.InstancedMesh(holeGeometry, holeMaterial, columns * rows);
-    const dummy = new THREE.Object3D();
-    let index = 0;
-    for (let row = 0; row < rows; row += 1) {
-      for (let col = 0; col < columns; col += 1) {
-        const x = -width / 2 + ((col + 1) / (columns + 1)) * width;
-        const y = -height / 2 + ((row + 1) / (rows + 1)) * height;
-        dummy.position.set(x, y, thickness / 2 + 0.002);
-        dummy.rotation.set(0, 0, 0);
-        dummy.updateMatrix();
-        frontHoles.setMatrixAt(index, dummy.matrix);
-        dummy.position.set(x, y, -thickness / 2 - 0.002);
-        dummy.updateMatrix();
-        rearHoles.setMatrixAt(index, dummy.matrix);
-        index += 1;
-      }
-    }
-    group.add(frontHoles, rearHoles);
-  }
   if (selected) addSelectionOutline(group);
   addSelectionHitbox(group, new THREE.BoxGeometry(width, height, Math.max(thickness + 0.16, 0.18)));
   return group;
@@ -11017,6 +11021,7 @@ const getItemLabel = (item: DIYSceneItem, language: Language) => {
   if (item.kind === 'profile') return `${item.variantId || '2020'} · ${item.length || 0}mm`;
   if (item.kind === 'plate') return `${t.plate} · ${item.width}×${item.height}`;
   if (item.kind === 'pegboard') return `${t.pegboard} · ${item.width}×${item.height}`;
+  if (item.kind === 'marine_board' && item.pegHolePattern) return `${t.marine} · ${t.pegboard} · ${item.width}×${item.height}`;
   if (item.kind === 'marine_board') return `${t.marine} · ${item.width}×${item.height}`;
   if (item.kind === 'cabinet_door') {
     const materialLabel = item.doorMaterial === 'marine'
@@ -11031,7 +11036,7 @@ const getItemLabel = (item: DIYSceneItem, language: Language) => {
     return `${materialLabel} · ${item.width}×${item.height} · ${leafLabel} · ${overlayLabel} · ${item.openingSide === 'right' ? t.doorRightOpen : t.doorLeftOpen}`;
   }
   if (item.kind === 'shelf_support') return isBoardShelfSupport(item)
-    ? `${item.shelfSupportType === 'board_18mm' ? t.board18ShelfSupport : t.board12ShelfSupport} · ¥${boardShelfSupportPrice(item).toFixed(1)}`
+    ? `${item.shelfSupportType === 'board_18mm' ? t.board18ShelfSupport : t.board12ShelfSupport} · ¥${boardShelfSupportPrice(item).toFixed(1)}/${t.kitUnit}`
     : item.shelfSupportType === 'drawer_slide_pair'
       ? `三节滚珠抽屉滑轨 · 左右1套 · ${item.length || item.thickness || 0}mm`
       : item.shelfSupportType === 'linear_shaft'
@@ -11223,11 +11228,8 @@ export const calculatePrice = (item: DIYSceneItem, user?: User | null) => {
   if (item.kind === 'plate' || item.kind === 'pegboard' || item.kind === 'marine_board') {
     const area = Math.max(MIN_BOARD_AREA, ((item.width || 0) * (item.height || 0)) / 1_000_000);
     const thickness = item.thickness || (item.kind === 'marine_board' ? 18 : 2);
-    const rate = item.kind === 'plate'
-      ? (ALUMINUM_PLATE_PRICE[thickness] || 0)
-      : item.kind === 'pegboard'
-        ? (PEGBOARD_PRICE[thickness] || 0)
-        : marineRateForItem(item, thickness) + (isMarineNaturalColor(item.colorId) ? 0 : MARINE_COLOR_SURCHARGE);
+    const rate = designerBoardRate(item, thickness);
+    if (item.kind === 'marine_board' && item.pegHolePattern) return Number((Number((area * rate).toFixed(1)) * quantity).toFixed(1));
     return Number((area * rate * quantity).toFixed(1));
   }
   if (item.kind === 'cabinet_door') return getCabinetDoorPricing(item, user).unitPrice * quantity;
@@ -11572,6 +11574,11 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
    * the design until a new statement appears and the gate closes again.
    */
   const confirmManufacturingRelease = (): Promise<ManufacturingReleaseDecision> => {
+    const invalidBoard = items.find(item => designerPegError(item));
+    if (invalidBoard) {
+      showNotice(getItemLabel(invalidBoard, language) + ' · ' + designerPegError(invalidBoard));
+      return Promise.resolve({ proceed: false });
+    }
     if (inspectDesignerSurfaceSelections(items, processCatalog).length) {
       showNotice('部分型材的颜色、工艺、截面或长度不符合当前目录，请调整后再导出或加购。');
       return Promise.resolve({ proceed: false });
@@ -12932,15 +12939,11 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         return { id: makeId(), product, quantity: item.quantity, config, totalPrice };
       }
       if (item.kind === 'plate' || item.kind === 'pegboard' || item.kind === 'marine_board') {
-        const product = item.kind === 'plate' ? plateProduct : item.kind === 'pegboard' ? pegboardProduct : marineProduct;
+        const product = item.kind === 'plate' ? plateProduct : isDesignerPegboard(item) ? pegboardProduct : marineProduct;
         const areaSqm = ((item.width || 0) * (item.height || 0)) / 1_000_000;
         const chargedArea = areaSqm > 0 && areaSqm < MIN_BOARD_AREA ? MIN_BOARD_AREA : areaSqm;
         const thickness = item.thickness || (item.kind === 'marine_board' ? 18 : 2);
-        const unitRate = item.kind === 'plate'
-          ? (ALUMINUM_PLATE_PRICE[thickness] || 0)
-          : item.kind === 'pegboard'
-            ? (PEGBOARD_PRICE[thickness] || 0)
-            : marineRateForItem(item, thickness) + (isMarineNaturalColor(item.colorId) ? 0 : MARINE_COLOR_SURCHARGE);
+        const unitRate = designerBoardRate(item, thickness);
         const config = {
           ...(item.originalCartItem?.config || {}),
           width: item.width,
@@ -12949,10 +12952,9 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           colorId: item.colorId,
           ...surfaceSnapshotFields(item),
           colorName: getSceneItemColorName(item, language),
-          pegHolePattern: item.kind === 'pegboard' ? 'ikea' : undefined,
-          pegHolePatternName: item.kind === 'pegboard'
-            ? (language === 'cn' ? '宜家孔（竖向长圆孔）' : language === 'jp' ? 'IKEA穴（縦長穴）' : 'IKEA holes (vertical slots)')
-            : undefined,
+          ...pegFields(item, language),
+          boardMaterial: isDesignerPegboard(item) ? (item.kind === 'marine_board' ? 'marine' : 'aluminum') : undefined,
+          pegDrillingRate: item.kind === 'marine_board' && item.pegHolePattern ? MARINE_PEGBOARD_SURCHARGE_PER_SQM : undefined,
           marineSpecId: item.kind === 'marine_board' ? marineSpecForItem(item) : undefined,
           unitPrice: Number((totalPrice / Math.max(1, item.quantity)).toFixed(1)),
           areaSqm,
@@ -13078,7 +13080,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             quantity: item.quantity,
             unitPrice,
             subtotal: accessorySubtotal,
-            isBulk: item.quantity >= 20,
+            isBulk: !board12ShelfSupport && item.quantity >= 20,
           }, ...kitLines],
           diyPosition: item.position,
           diyRotation: item.rotation,
@@ -14114,8 +14116,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
 
               {(selected.kind === 'plate' || selected.kind === 'pegboard' || selected.kind === 'marine_board') && (
                 <div className="grid grid-cols-2 gap-3">
-                  <NumberField label={t.width} value={selected.width || 0} min={1} max={selected.kind === 'marine_board' ? 2440 : 2400} onChange={(width) => updateSelected({ width })} />
-                  <NumberField label={t.height} value={selected.height || 0} min={1} max={selected.kind === 'marine_board' ? 1220 : 2400} onChange={(height) => updateSelected({ height })} />
+                  <NumberField label={t.width} value={selected.width || 0} min={1} max={selected.kind === 'marine_board' ? 2440 : 3000} onChange={(width) => updateSelected({ width })} />
+                  <NumberField label={t.height} value={selected.height || 0} min={1} max={selected.kind === 'marine_board' ? 2440 : 3000} onChange={(height) => updateSelected({ height })} />
                   <label className="col-span-2 block">
                     <span className="diy-field-label">{t.thickness}</span>
                     <select value={selected.thickness} onChange={(event) => updateSelected({ thickness: Number(event.target.value) })} className="diy-select">
@@ -14123,6 +14125,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                     </select>
                   </label>
                 </div>
+              )}
+
+              {!selected.catalogPreviewOnly && (selected.kind === 'plate' || selected.kind === 'pegboard' || selected.kind === 'marine_board') && (
+                <DesignerBoardType item={selected} language={language} update={updateSelected} />
               )}
 
               {selected.kind === 'cabinet_door' && (
@@ -14202,8 +14208,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                   {isBoardShelfSupport(selected) ? (
                     <div>
                       <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">{selected.shelfSupportType === 'board_18mm' ? t.board18ShelfSupport : t.board12ShelfSupport}</div>
-                      <div className="mt-1 text-lg font-black text-slate-900">¥{boardShelfSupportPrice(selected).toFixed(1)} / pcs</div>
-                      <div className="mt-1 text-[10px] font-bold leading-relaxed text-blue-700">{selected.shelfSupportType === 'board_18mm' ? '18mm' : '12mm UV'} · 8 pcs / board</div>
+                      <div className="mt-1 text-lg font-black text-slate-900">¥{boardShelfSupportPrice(selected).toFixed(1)} / {t.kitUnit}</div>
+                      <div className="mt-1 text-[10px] font-bold leading-relaxed text-blue-700">{selected.shelfSupportType === 'board_18mm' ? '18mm' : '12mm UV'} · {language === 'cn' ? '每套含1只托及配套螺丝 · 每板8套' : language === 'jp' ? '棚受け1個と取付ねじ · 8セット/枚' : '1 support and screws · 8 kits/board'}</div>
                     </div>
                   ) : isFixedRackHardware(selected) ? (
                     <div>

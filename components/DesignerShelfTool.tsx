@@ -6,6 +6,7 @@ import { buildShelfAssembly, detectShelfFrames, detectSideFrames, getShelfPlan, 
 const TEXT = {
   cn: {
     title: '自动加板', shelf: '层板', side: '侧板', full: '全盖型材', inset: '内嵌型材', frame: '安装框架', locate: '查看框架',
+    fullHeight: '通高', tallSize: '整张侧板超出海洋板 1220 × 2440 mm 的下料范围。请调整框架尺寸，或改用内嵌板分格安装。',
     empty: '需要完整的水平矩形框架（2020 / 3030）。选中框架的全部边框型材，可仅处理该框架。',
     sideEmpty: '需要完整的竖向矩形框架（2020 / 3030）。可选择一组立柱和上下横梁，或取消选择查看全部框架。',
     occupied: '该框架已有层板', sideOccupied: '该框架已有侧板', left: '左侧', right: '右侧', back: '背面',
@@ -21,6 +22,7 @@ const TEXT = {
   },
   en: {
     title: 'Add panels automatically', shelf: 'Shelf', side: 'Side panel', full: 'Full overlay', inset: 'Inset', frame: 'Mounting frame', locate: 'Locate frame',
+    fullHeight: 'Full height', tallSize: 'The full-height panel exceeds the 1220 × 2440 mm sheet. Resize the frame or use inset panels per opening.',
     empty: 'A complete horizontal rectangular 2020 / 3030 frame is required. Select its perimeter rails to limit the operation to that frame.',
     sideEmpty: 'A complete vertical rectangular 2020 / 3030 frame is required. Select its uprights and rails or clear the selection to see all frames.',
     occupied: 'This frame already has a shelf', sideOccupied: 'This frame already has a side panel', left: 'Left', right: 'Right', back: 'Back',
@@ -36,6 +38,7 @@ const TEXT = {
   },
   jp: {
     title: 'パネルを自動追加', shelf: '棚板', side: '側板', full: 'フレーム全かぶせ', inset: '内嵌め', frame: '取付フレーム', locate: 'フレームを表示',
+    fullHeight: '全高', tallSize: '側板が 1220 × 2440 mm の原板を超えます。枠の寸法を変更するか、内嵌めで各段に取り付けてください。',
     empty: '水平な長方形の2020 / 3030フレームが必要です。外周を構成するすべての型材を選ぶと、そのフレームだけを対象にできます。',
     sideEmpty: '垂直な長方形の2020 / 3030フレームが必要です。支柱と上下の横桟を選択するか、選択を解除してすべてのフレームを表示してください。',
     occupied: 'このフレームには棚板があります', sideOccupied: 'このフレームには側板があります', left: '左側', right: '右側', back: '背面',
@@ -60,29 +63,41 @@ export default function DesignerShelfTool({ items, selectedIds, language, onAdd,
   const isSide = panel === 'side';
   const [mode, setMode] = useState<ShelfMode>('full');
   const [thickness, setThickness] = useState<12 | 18>(12);
-  const [frameKey, setFrameKey] = useState('');
+  const [target, setTarget] = useState<Pick<ShelfFrame, 'key' | 'side' | 'inner' | 'topY'>>();
   const [error, setError] = useState('');
-  const frames = useMemo(() => (isSide ? detectSideFrames : detectShelfFrames)(items, new Set(selectedIds)), [isSide, items, selectedIds]);
-  const frame = frames.find(entry => entry.key === frameKey) || frames.find(entry => !entry.occupied) || frames[0];
+  const frames = useMemo(() => isSide
+    ? detectSideFrames(items, new Set(selectedIds), mode)
+    : detectShelfFrames(items, new Set(selectedIds)), [isSide, mode, items, selectedIds]);
+  // Switching between a bay and a full-height sheet keeps the same cabinet
+  // face selected, even when the two modes have different frame keys.
+  const frame = frames.find(entry => entry.key === target?.key)
+    || (target?.side && frames.find(entry => entry.side === target.side && entry.topY === target.topY
+      && entry.inner.left < target.inner.right && entry.inner.right > target.inner.left
+      && entry.inner.back < target.inner.front && entry.inner.front > target.inner.back))
+    || frames.find(entry => !entry.occupied) || frames[0];
+  const choose = (entry?: ShelfFrame) => {
+    setTarget(entry && { key: entry.key, side: entry.side, inner: entry.inner, topY: entry.topY });
+    setError('');
+  };
   const boardThickness = mode === 'inset' && frame ? (frame.series === '3030' ? 18 : 12) : thickness;
   const plan = frame ? getShelfPlan(frame, { mode, thickness: boardThickness }) : null;
   const occupiedText = isSide ? t.sideOccupied : t.occupied;
   const frameLabel = (entry: ShelfFrame) => {
     if (!entry.side) return t.heightAt.replace('{height}', String(Math.round(entry.topY)));
     const { back, front, left, right } = entry.outer;
-    return `${t[entry.side]} · ${t.range} ${Math.round(back)}–${Math.round(front)} mm · ${t.width} ${Math.round(right - left)} mm`;
+    return `${t[entry.side]} · ${mode === 'full' ? t.fullHeight : t.range} ${Math.round(back)}–${Math.round(front)} mm · ${t.width} ${Math.round(right - left)} mm`;
   };
   const errorMessages: Record<string, string> = {
-    occupied: occupiedText, support_thickness: t.supportThickness, board_size: t.boardSize,
+    occupied: occupiedText, support_thickness: t.supportThickness, board_size: isSide && mode === 'full' ? t.tallSize : t.boardSize,
     obstructed: t.obstructed, support_span: t.supportSpan, blocked: t.blocked, no_slot: t.noSlot,
   };
   const unavailable = !frame || frame.occupied || !!plan?.error;
-  const hardware = mode === 'full' ? t.no3 : `${boardThickness}mm${t.support}`;
+  const hardware = mode === 'full' ? t.no3 : language === 'cn' && boardThickness === 12 ? '12mm板专用层板托套装' : `${boardThickness}mm${t.support}`;
   return <section className="my-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3" data-testid="diy-auto-shelf">
     <h3 className="flex items-center gap-2 text-xs font-black text-indigo-900"><Layers className="h-4 w-4" />{t.title}</h3>
     <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-indigo-100 p-1">
       {(['shelf', 'side'] as const).map(value => <button key={value} type="button" aria-pressed={panel === value} data-testid={`diy-panel-${value}`}
-        onClick={() => { if (panel !== value) { setPanel(value); setFrameKey(''); setError(''); } }}
+        onClick={() => { if (panel !== value) { setPanel(value); choose(); } }}
         className={`rounded-lg px-2 py-1.5 text-xs font-bold ${panel === value ? 'bg-white text-indigo-800 shadow-sm' : 'text-slate-600 hover:text-indigo-700'}`}>{t[value]}</button>)}
     </div>
     <div className="mt-2 grid grid-cols-2 gap-2">
@@ -90,7 +105,7 @@ export default function DesignerShelfTool({ items, selectedIds, language, onAdd,
     </div>
     {frame ? <>
       <label className="mt-3 block text-[10px] font-bold text-slate-600">{t.frame}
-        <select className="diy-select mt-1 !text-[10px]" data-testid="diy-shelf-frame" value={frame.key} onChange={event => { setFrameKey(event.target.value); setError(''); }}>
+        <select className="diy-select mt-1 !text-[10px]" data-testid="diy-shelf-frame" value={frame.key} onChange={event => choose(frames.find(entry => entry.key === event.target.value))}>
           {frames.map((entry, index) => <option key={entry.key} value={entry.key}>{index + 1} · {frameLabel(entry)}{entry.occupied ? ` · ${occupiedText}` : ''}</option>)}
         </select>
       </label>
@@ -100,7 +115,7 @@ export default function DesignerShelfTool({ items, selectedIds, language, onAdd,
             <option value={12}>12 mm</option><option value={18}>18 mm</option>
           </select>
         </label>
-        <button type="button" className="text-[10px] font-bold text-indigo-700 underline" onClick={() => onLocate(frame.profileIds)}>{t.locate}</button>
+        <button type="button" className="text-[10px] font-bold text-indigo-700 underline" onClick={() => onLocate([...new Set([...frame.profileIds, ...(frame.dividerIds || [])])])}>{t.locate}</button>
       </div>
       {plan && !plan.error && <div className="mt-3 rounded-xl bg-white p-2.5 text-[10px] leading-5 text-slate-600" data-testid="diy-shelf-plan">
         <div>{t.size} <strong className="text-slate-900">{plan.width} × {plan.height} × {boardThickness} mm</strong></div>

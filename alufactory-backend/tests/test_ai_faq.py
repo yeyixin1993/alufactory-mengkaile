@@ -74,6 +74,26 @@ class FAQTest(unittest.TestCase):
     def send(self, text, uid='vip', index=1):
         return self.client.post('/api/ai/chat', headers=self.headers(uid), json={'message':text, 'request_id':f'00000000-0000-4000-8000-{index:012d}'})
 
+    def test_profile_conductivity(self):
+        for i, question in enumerate(['阳极氧化型材导电吗', '喷漆会导电吗', '阳极氧化有什么好处']):
+            reply = self.send(question, index=875+i).json['reply']
+            self.assertIn('完整氧化膜', reply)
+            self.assertIn('铝材本身仍导电', reply)
+            if i < 2:
+                self.assertIn('漆膜本身是否导电取决于', reply)
+
+    def test_december_workbook_replies(self):
+        for i, (question, expected) in enumerate([
+            ('彩色铝型材样段六元是多长', '20mm'), ('喷漆是什么喷漆', '水性漆'),
+            ('枪把接口是什么规格', '1/4'), ('设备树会不会倒', '底座半径'),
+            ('能否开票', '普票'), ('攻丝的长度/深度', '20mm'),
+            ('5号L型连接片是什么', '内置角码'), ('帮我确定配件', '编号')]):
+            with self.subTest(question=question):
+                data = self.send(question, index=810+i).json
+                self.assertIn(expected, data['reply'])
+                if i >= 6:
+                    self.assertEqual(data['guidance'], [{'kind': 'accessory_numbers'}])
+
     def test_owner_workbook_and_admin_backup(self):
         import io
         import openpyxl
@@ -81,7 +101,7 @@ class FAQTest(unittest.TestCase):
         self.assertIsNone(match_faq('最右边的是什么'))
         self.assertIn('211cm', match_faq('设备树高度').answer)
         seed_faq_rules()
-        self.assertEqual(AIFaqRule.query.count(),123)
+        self.assertEqual(AIFaqRule.query.count(),131)
         spec={'items':[{'model':'2020','length':1000,'quantity':2}], '_visual_pending':True}
         self.client.post('/api/ai/status',json={},headers=self.headers('vip'))
         account=db.session.get(AIAccount,'u:vip');account.history=[{'role':'assistant','content':json.dumps(spec)}];db.session.commit()
@@ -109,8 +129,8 @@ class FAQTest(unittest.TestCase):
             response.close()
 
     def test_seed_and_exact_matching(self):
-        self.assertEqual(AIFaqRule.query.count(),123)
-        self.assertEqual(AIFaqRule.query.filter_by(enabled=True).count(),120)
+        self.assertEqual(AIFaqRule.query.count(),131)
+        self.assertEqual(AIFaqRule.query.filter_by(enabled=True).count(),128)
         self.assertEqual(match_faq('  两端攻丝是什么意思？ ').id,'machining-tapping')
         self.assertEqual(match_faq('什么叫两端攻丝').id,'machining-tapping')
         self.assertIsNone(match_faq('不要两端攻丝是什么意思'))
@@ -122,7 +142,7 @@ class FAQTest(unittest.TestCase):
         self.assertNotEqual(normalize_question('两端攻丝是什么意思，另外我要100根'), normalize_question('两端攻丝是什么意思'))
         response = self.client.get('/api/ai/admin/faq', headers={**self.headers(), 'Content-Type':'application/json'})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.json['rules']), 123)
+        self.assertEqual(len(response.json['rules']), 131)
 
     def test_home_suggestion_chips_have_verified_answers(self):
         # The three chips under the home-page composer must be exact FAQ hits.

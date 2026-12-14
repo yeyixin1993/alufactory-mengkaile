@@ -7,6 +7,7 @@
     "dev": "vite",
     "setup:local": "python3 -m venv alufactory-backend/.venv-local && alufactory-backend/.venv-local/bin/python -m pip install -r alufactory-backend/requirements.txt",
     "dev:local": "node scripts/dev-local.mjs",
+    "test:pegboard": "vite build --ssr scripts/verify-pegboard-cad.ts --outDir .verify-pegboard-cad --emptyOutDir && node .verify-pegboard-cad/verify-pegboard-cad.js && vite build --ssr scripts/verify-pegboard-geometry.ts --outDir .verify-pegboard-geometry --emptyOutDir && node .verify-pegboard-geometry/verify-pegboard-geometry.js && vite build --ssr scripts/verify-pegboard-collada.ts --outDir .verify-pegboard-collada --emptyOutDir && node .verify-pegboard-collada/verify-pegboard-collada.js",
     "test:local": "node scripts/test-local.mjs",
     "test:profile-material-pricing": "vite build --ssr scripts/verify-profile-material-pricing.ts --outDir .verify-profile-material-dist --emptyOutDir && node .verify-profile-material-dist/verify-profile-material-pricing.js",
     "test:a-pillar-milling": "vite build --ssr scripts/verify-a-pillar-milling.ts --outDir .verify-a-pillar-dist --emptyOutDir && node .verify-a-pillar-dist/verify-a-pillar-milling.js",
@@ -69,6 +70,7 @@
   "dependencies": {
     "@fontsource-variable/noto-sans-jp": "5.3.0",
     "@fontsource-variable/noto-sans-sc": "5.3.0",
+    "@node-projects/acad-ts": "3.10.0",
     "@types/three": "^0.185.1",
     "fflate": "^0.8.3",
     "html2canvas": "^1.4.1",

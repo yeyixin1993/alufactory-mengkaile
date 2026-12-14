@@ -4,6 +4,8 @@ export function repriceMetalBoards(items: CartItem[]): CartItem[] {
   const groups = new Map<string, { index: number; area: number; rate: number }[]>();
   items.forEach((item, index) => {
     const c = item.config || {};
+    // P1 marine plywood shares P6's per-piece minimum, never a metal purchase group.
+    if (item.product.type === ProductType.PEGBOARD && c.boardMaterial === 'marine') return;
     const isMetalDoor = item.product.type === ProductType.CABINET_DOOR && !!c.doorPanelType;
     if (!isMetalDoor && (![ProductType.ALUMINUM_PLATE, ProductType.PEGBOARD].includes(item.product.type) || c.cabinetDoor)) return;
     const area = Number(c.width) * Number(c.height) * item.quantity / 1e6;

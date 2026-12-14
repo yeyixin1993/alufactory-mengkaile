@@ -62,9 +62,18 @@ class MaterialQuoteTests(unittest.TestCase):
         self.assertTrue(q['partial']); self.assertIn('BBB',reply)
         self.assertEqual(q['length_m'],1)
 
+    def test_metal_sheet_limits(self):
+        for kind in ('aluminum_plate', 'pegboard'):
+            for w, h in [(1500, 3000), (3000, 1500)]:
+                reply, q = self.quote(kind, width=w, height=h, thickness=2, quantity=1)
+                self.assertIsNotNone(q, reply)
+            reply, q = self.quote(kind, width=1501, height=1501, thickness=2, quantity=1)
+            self.assertIsNone(q)
+            self.assertIn('1500', reply)
+
     def test_out_of_range_not_silently_clamped(self):
-        reply,q=self.quote('aluminum_plate',width=2500,height=1000,thickness=2,quantity=1)
-        self.assertIsNone(q); self.assertIn('2400',reply)
+        reply,q=self.quote('aluminum_plate',width=3001,height=1000,thickness=2,quantity=1)
+        self.assertIsNone(q); self.assertIn('3000',reply)
 
     def test_accessory_catalog_prices(self):
         a=next(a for a in CATALOG['accessories'] if not a.get('lengthPriced') and not a.get('naturalOnly'))

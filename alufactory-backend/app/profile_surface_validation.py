@@ -38,6 +38,9 @@ def product_surface_kind(product_id, config, product_type=None):
         raise ValueError('型材加工配置不能作为其他商品提交。')
     if kind != 'accessory' and config.get('type') == 'profile_accessory':
         raise ValueError('配件配置与商品编号不一致。')
+    # Keep the P1 product identity and use the substrate for finish and size limits.
+    if kind == 'pegboard' and config.get('boardMaterial') == 'marine':
+        return 'marine_board'
     if kind == 'frame':
         kind = {'wood': 'wood_frame', 'aluminum': 'aluminum_frame', 'alu_wood': 'veneered_frame'}.get(config.get('frameType'))
         if not kind:
@@ -51,12 +54,17 @@ def _number(value):
     return type(value) in (int, float) and not (isinstance(value, float) and not math.isfinite(value)) and value > 0
 
 
-def _dimensions(config, kind):
-    if kind.endswith('_frame'):
-        if config.get('dimensionBasis') == 'outer':
-            return config.get('width'), config.get('height')
-        return config.get('innerWidth', config.get('width')), config.get('innerHeight', config.get('height'))
-    return config.get('width'), config.get('height')
+def _validated_dimensions(config, kind):
+    width, height = config.get('width'), config.get('height')
+    if kind.endswith('_frame') and config.get('dimensionBasis') != 'outer':
+        width, height = config.get('innerWidth', width), config.get('innerHeight', height)
+    if not _number(width) or not _number(height):
+        raise ValueError('请提供大于 0 的有效宽度和高度。')
+    if kind in ('aluminum_plate', 'pegboard') and (max(width, height) > 3000 or min(width, height) > 1500):
+        raise ValueError('板材长边不能超过3000mm，短边不能超过1500mm。')
+    if kind == 'marine_board' and (max(width, height) > 2440 or min(width, height) > 1220):
+        raise ValueError('海洋板长边不能超过2440mm，短边不能超过1220mm。')
+    return width, height
 
 
 def _accessory_row(line):
@@ -118,6 +126,17 @@ def validate_surface_config(config, depth=0, *, product_id='p2', product_type=No
         raise ValueError('工艺配置嵌套过深，请重新选择制造配置。')
     direct = 'surfaceProcess' in config or 'surfaceCutEnd' in config
     line_selection = any(has_surface_selection(line) for line in config.get('lines', []) if isinstance(line, dict)) if isinstance(config.get('lines'), list) else False
+    if product_id in ('p1', 'p5') and config.get('boardMaterial') != 'marine':
+        if config.get('boardMaterial') == 'aluminum' and config.get('thickness') not in (None, 2, 5):
+            raise ValueError('铝板和铝制洞洞板仅提供 2 mm 和 5 mm。')
+        if not (direct or line_selection) and 'width' in config and 'height' in config:
+            _validated_dimensions(config, PRODUCT_KINDS[product_id])
+    if product_id == 'p1' and config.get('boardMaterial') == 'marine':
+        if config.get('thickness') not in (12, 18):
+            raise ValueError('海洋板洞洞板目前仅提供 12 mm 和 18 mm。')
+        # Natural wood has no coating marker but still uses the marine stock envelope.
+        if not (direct or line_selection):
+            _validated_dimensions(config, product_surface_kind(product_id, config, product_type))
     if direct or line_selection:
         if not current_app.config.get('PROFILE_COLOR_PROCESSES_ENABLED'):
             raise ValueError('颜色工艺实验尚未启用，暂不能提交带新工艺的制造配置。')
@@ -169,13 +188,7 @@ def validate_surface_config(config, depth=0, *, product_id='p2', product_type=No
         elif kind == 'accessory':
             _validate_accessory_lines(config, limit)
         else:
-            width, height = _dimensions(config, kind)
-            if not _number(width) or not _number(height):
-                raise ValueError('请提供大于 0 的有效宽度和高度。')
-            if kind in ('aluminum_plate', 'pegboard') and (max(width, height) > 2400 or min(width, height) > 1200):
-                raise ValueError('板材长边不能超过2400mm，短边不能超过1200mm。')
-            if kind == 'marine_board' and (max(width, height) > 2440 or min(width, height) > 1220):
-                raise ValueError('海洋板长边不能超过2440mm，短边不能超过1220mm。')
+            width, height = _validated_dimensions(config, kind)
             if (kind == 'aluminum_frame' or (kind in ('aluminum_plate', 'pegboard') and process_id == 'anodized')) and (not limit or width > limit or height > limit):
                 raise ValueError(f"{rules['name']['cn']} · {process['name']['cn']}宽度和高度均不能超过{limit or 0}mm。")
     for item in config.get('productionItems', []) if isinstance(config.get('productionItems'), list) else []:

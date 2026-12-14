@@ -365,7 +365,7 @@ JSON 字段：model, color(目录id), length(整数mm), quantity(整数根数), 
 铝板、洞洞板、相框、铝框门包邮，不需要追问省份才能报价。
 非型材的缺少尺寸、厚度、数量及海洋板表面信息由后端统一追问，不要在clarifications重复添加这些问题。clarifications仅放矛盾或歧义，例如尺寸到底是cm还是mm。铝板、洞洞板、铝框门的颜色不影响估价，缺颜色仅在order阶段追问，绝不能说未指定颜色无法报价；相框颜色也不影响快速报价。海洋板颜色影响价格，必须保留其需求。
 快速报价全品类：每个items行必须用product区分 profile/aluminum_plate/pegboard/marine_board/frame/accessory，缺省profile仅用于型材。铝板、洞洞板、海洋板、画框和目录配件都是支持品类，不得设unsupported，也不能返回空items。客户仅说品类也要保留一行，未知参数null，让程序追问；不能把板材变成型材或丢弃混合清单。
-板材行：product,width,height,thickness（均整数mm）,quantity（张数）,color。宽高是两个边长，不能用型材length代替。铝板/洞洞板仅开放2/5mm，1/3/4mm暂不可下单，客户指定时须询问改为2还是5mm，不可默默替换。铝板/洞洞板厚2/5，最大2400×1200；海洋板厚12/18，最大2440×1220，可横竖放置，另需marine_spec=marine_bbb_plain（BBB素板）或marine_bbb_uv_film（BBB两面UV清漆+覆膜），color=natural指原木本色，其他为目录颜色。未说厚度或表面不要猜，也不追问型材攻丝截面。单位cm/m先换算mm。
+板材行：product,width,height,thickness（均整数mm）,quantity（张数）,color。宽高是两个边长，不能用型材length代替。铝板/洞洞板仅开放2/5mm，1/3/4mm暂不可下单，客户指定时须询问改为2还是5mm，不可默默替换。铝板/洞洞板厚2/5，最大3000×1500mm，可横竖放置，短边≤1500mm、长边≤3000mm；海洋板厚12/18，最大2440×1220，可横竖放置，另需marine_spec=marine_bbb_plain（BBB素板）或marine_bbb_uv_film（BBB两面UV清漆+覆膜），color=natural指原木本色，其他为目录颜色。未说厚度或表面不要猜，也不追问型材攻丝截面。单位cm/m先换算mm。
 网站已有「宜家舒法特柜子」专区（/product/p7），舒法特、书法特、TROFAST均指适配宜家收纳筐的该柜子，不是未知型材或配件；不要回答没有对应产品，也不要改推荐普通衣柜。
 相框输入通常用厘米，必须换算为整数毫米存入inner_width/inner_height，计价程序会按厘米计算。
 海洋板购买方式：board_purchase_mode=custom（定制裁切，沿用平方米价）或full_sheet（BBB整张板）。客户明确说整张/整板时用full_sheet，自动填width=2440,height=1220,color=natural，不再追问尺寸和原色；厚度、素板还是两面UV清漆+覆膜、数量缺失才追问。整张板18mm覆膜388元/张、素板339元/张；12mm覆膜258元/张、素板226元/张，所有会员同价。不要乘面积或再套定制平方米价。未说明购买方式且未给尺寸时询问定制还是整张；已给尺寸按定制，不因尺寸刚好2440×1220自动套整张价。客户明确整张又提出其他尺寸或彩色时保留矛盾并询问，不擅自改需求。咨询整张价格时可直接说明以上四档价格和尺寸，运费另算，不要求先提供完整下单参数。
@@ -552,6 +552,8 @@ def chat():
         return jsonify(error='该消息已提交，请稍后刷新。'), 409
     history = list(account.history or [])
     if faq:
+        if faq['id'] in ('owner-20261212-55', 'owner-20261212-60'):
+            faq = {**faq, 'guidance': [{'kind': 'accessory_numbers'}]}
         response = {'reply': faq['answer'], 'quote': None, 'charged_cny': 0, 'visitor_token': token,
                     'guidance': faq.get('guidance', []), 'source': 'knowledge' if recalled else 'faq',
                     'rule_id': faq['id'], 'rule_version': faq['version']}
@@ -1485,5 +1487,5 @@ def knowledge_excel_export():
 def knowledge_excel_source():
     from flask import send_file
     from pathlib import Path
-    return send_file(Path(__file__).resolve().parents[1] / 'knowledge_files/owner-source-20261127.xlsx',
+    return send_file(Path(__file__).resolve().parents[1] / 'knowledge_files/owner-source-20261212.xlsx',
                      as_attachment=True, download_name='萌开产品信息+常用话术.xlsx')

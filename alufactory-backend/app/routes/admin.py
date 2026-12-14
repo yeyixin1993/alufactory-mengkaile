@@ -7,6 +7,8 @@ from app.models.user import Cart
 from app.models.user import normalize_membership_level
 from app.order_utils import build_order_pdf_filename, to_east8_datetime
 from app.order_snapshot import refresh_order_json
+from app.pegboard_drawings import PegboardDrawing, attach_drawing_links
+from io import BytesIO
 from app.product_order_db import (
     query_order_snapshots,
     sync_order_snapshot,
@@ -397,6 +399,7 @@ def get_all_orders():
 
             orders_data.append(order_dict)
 
+        attach_drawing_links(orders_data)
         return jsonify({
             'orders': orders_data,
             'total': orders_paginated.total,
@@ -417,6 +420,21 @@ def get_order_json(order_id):
         refresh_order_json(order)
         db.session.commit()
     return jsonify({'order_json': order.order_json, 'duplicate_fingerprint': order.duplicate_fingerprint})
+
+
+@admin_bp.route('/orders/<order_id>/pegboard-drawings/<drawing_id>/<file_type>', methods=['GET'])
+@admin_required
+def download_pegboard_drawing(order_id, drawing_id, file_type):
+    if file_type not in ('dwg', 'pdf'):
+        return jsonify({'error': 'Unknown drawing format'}), 404
+    drawing = PegboardDrawing.query.filter_by(order_id=order_id, id=drawing_id).first_or_404()
+    name = f'{drawing.order.order_number}-pegboard-{drawing.id[:8]}.{file_type}'
+    response = send_file(BytesIO(getattr(drawing, file_type)), as_attachment=True, download_name=name,
+                         mimetype='application/pdf' if file_type == 'pdf' else 'image/vnd.dwg',
+                         etag=getattr(drawing, file_type + '_sha256'))
+    response.headers['Cache-Control'] = 'private, no-store'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
 
 
 @admin_bp.route('/orders/<order_id>/pdf', methods=['GET'])
@@ -610,6 +628,7 @@ def get_product_orders():
                 per_page=per_page,
             )
 
+        attach_drawing_links(entries)
         pages = (total + per_page - 1) // per_page if per_page > 0 else 0
         return jsonify({
             'orders': entries,

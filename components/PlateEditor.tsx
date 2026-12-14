@@ -97,7 +97,7 @@ const PlateEditor: React.FC<PlateEditorProps> = ({ language, onSave }) => {
     <div data-numeric-scope className="bg-white p-6 rounded-lg shadow-sm border border-slate-200">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6">
         <div>
-           <h3 className="text-xl font-bold text-slate-800">{t.configure} - {t.plateSize} 2500x1250mm</h3>
+           <h3 className="text-xl font-bold text-slate-800">{t.configure} - {t.plateSize} 3000×1500mm</h3>
            <p className="text-sm text-slate-500 mt-1">{t.discount}: <span className={isDiscount ? 'text-green-600 font-bold' : 'text-slate-400'}>{isDiscount ? t.discountActive : t.discountInactive}</span></p>
         </div>
         <div className="flex items-center gap-4 mt-4 md:mt-0">
@@ -123,7 +123,7 @@ const PlateEditor: React.FC<PlateEditorProps> = ({ language, onSave }) => {
             value={width} 
             onChange={e => setWidth(Number(e.target.value))}
             className="w-32 px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500 outline-none"
-            min={100} max={2400}
+            min={100} max={PLATE_WIDTH}
           />
         </div>
         <div>
@@ -133,7 +133,7 @@ const PlateEditor: React.FC<PlateEditorProps> = ({ language, onSave }) => {
             value={height} 
             onChange={e => setHeight(Number(e.target.value))}
             className="w-32 px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500 outline-none"
-            min={100} max={1200}
+            min={100} max={PLATE_HEIGHT}
           />
         </div>
         <NumericActionButton

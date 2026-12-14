@@ -105,7 +105,9 @@ interface DIYSceneItem {
   attachedProfileIds?: string[];
   attachedPartIds?: string[];
   attachmentKey?: string;
-  pegHolePattern?: 'ikea';
+  pegHolePattern?: import('./pegboardPlan').PegPattern;
+  pegHolePitch?: number;
+  pegHoleDiameter?: number;
   autoConnectionTappingLeft?: boolean;
   autoConnectionTappingRight?: boolean;
   /** Additive extension-catalog identity. Existing kind/SKU fields remain authoritative. */

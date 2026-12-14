@@ -56,7 +56,7 @@ for (const frame of ['2040_2020', '2047_2020', '3030'] as const) {
       }
       const supports = payload.items.filter(item => item.shelfSupportType === 'board_18mm');
       assert.equal(supports.length, boards.length * 8);
-      assert(supports.every(item => item.accessoryPrice === 1.7 && item.attachedProfileIds?.length === 2));
+      assert(supports.every(item => item.accessoryPrice === 2.5 && item.attachedProfileIds?.length === 2));
       assert(boards.every((item) => item.thickness === 18 && item.height === depth - 62 + 2 * item.position[2]));
       assert(!payload.items.some((item) => item.shelfSupportType === 'drawer_slide_pair' || item.shelfSupportType === 'board_12mm'));
       const posts = profiles.filter((item) => item.rotation[2] === 90);
@@ -91,8 +91,8 @@ const project = (item: any) => Object.fromEntries(['kind', 'variantId', 'positio
 assert.deepEqual(generated.items.filter(item => ['profile', 'marine_board', 'caster'].includes(item.kind)).map(item => JSON.stringify(project(item))).sort(), approved.items.map((item: any) => JSON.stringify(project(item))).sort());
 const supported = completeParametricFurnitureTemplate(buildWardrobeTemplate(1200, 600, 2200, 2, 2, '3030')).items;
 const supports = supported.filter(item => item.shelfSupportType === 'board_18mm');
-assert(supports.every(item => calculatePrice(item) === 1.7));
-assert(buildProductionData(supported, 'cn').parts.filter(item => item.shelfSupportType === 'board_18mm').every(item => item.accessoryPrice === 1.7));
+assert(supports.every(item => calculatePrice(item) === 2.5));
+assert(buildProductionData(supported.map(item => item.shelfSupportType === 'board_18mm' ? { ...item, accessoryPrice: 1.7 } : item), 'cn').parts.filter(item => item.shelfSupportType === 'board_18mm').every(item => item.accessoryPrice === 2.5));
 assert(supported.filter(item => item.kind === 'profile' && ['top', 'bottom'].includes(item.cabinetFrameLevel || '')).every(item => !item.holes?.length && !item.tappingLeft && !item.tappingRight));
 console.log('Approved 2047 fixture and 18mm support production/pricing checks passed.');
 

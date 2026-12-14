@@ -36,3 +36,13 @@ for (const type of [ProductType.ALUMINUM_PLATE, ProductType.PEGBOARD, ProductTyp
   assert.equal(originalCartRowForSceneItem(scene.items[0])?.totalPrice, 480);
 }
 console.log('PASS: board, door and catalog row details survive flat restoration.');
+
+for (const [boardMaterial, pegHolePattern, thickness] of [['marine', 'round', 12], ['aluminum', 'square', 2], ['iron', 'ikea', 1]]) {
+  const config = { boardMaterial, pegHolePattern, thickness, width: 500, height: 400, pegHolePitch: 80.5 };
+  const product = INITIAL_PRODUCTS.find(p => p.id === 'p1')!;
+  const item = restoreCartDesign([{ id: 'p1', product, config, quantity: 1, totalPrice: 51 }]).items[0];
+  assert.equal(item.catalogPreviewOnly, true);
+  assert.notEqual(item.kind, 'pegboard');
+  assert.deepEqual(originalCartRowForSceneItem(item)?.config, config);
+  assert.equal(originalCartRowForSceneItem(item)?.totalPrice, 51);
+}

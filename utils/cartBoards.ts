@@ -1,0 +1,69 @@
+import { ProductType, type CartItem, type Language } from '../types';
+import { MARINE_BOARD_WEIGHT_PER_SQM } from './quickQuoteCatalog';
+import { productPegHoles, type PegMaterial, type PegMount, type PegSpec } from './pegboardPlan';
+
+export function isPegboardDoor(item: CartItem) {
+  const cfg = item.config || {};
+  return cfg.doorPanelType === 'pegboard' || cfg.doorMaterial === 'pegboard'
+    || (item.product.type === ProductType.PEGBOARD && !!cfg.cabinetDoor);
+}
+
+export function isPegboardPart(item: CartItem) {
+  return item.product.type === ProductType.PEGBOARD || item.product.id === 'p1' || isPegboardDoor(item);
+}
+
+export function pegMountLabel(mount: PegMount, language: Language): string {
+  switch (mount.type) {
+    case 'panel': return { cn: '无框，仅加工挂件孔', en: 'Unframed, pattern only', jp: '枠なし、掛け穴のみ' }[language];
+    case 'none': return { cn: '不另开安装孔', en: 'No extra mounting holes', jp: '取付穴なし' }[language];
+    case 'through': return { cn: '左右通孔，上下端距', en: 'Through holes, top/bottom offset', jp: '左右貫通穴、上下端距離' }[language] + ' ' + mount.offset + ' mm';
+    case 'side': return { cn: '左右侧框安装孔', en: 'Side rail holes', jp: '側面取付穴' }[language];
+    case 'keyhole': return { cn: '背框葫芦孔 M6', en: 'Rear M6 keyholes', jp: '背面 M6 ダルマ穴' }[language];
+  }
+}
+
+export function isMarineBoardItem(item: CartItem) {
+  return item.product.type === ProductType.MARINE_BOARD
+    || (item.product.type === ProductType.PEGBOARD && item.config?.boardMaterial === 'marine');
+}
+
+// Keep historical P6 thicknesses when calculating shipping on older orders.
+const marineWeightPerSqm: Record<number, number> = { 6: 4, 9: 6, 15: 10, ...MARINE_BOARD_WEIGHT_PER_SQM };
+
+/** Freight uses actual area. The per-board minimum is only for pricing. */
+export function marineBoardShippingWeightKg(item: CartItem): number {
+  if (!isMarineBoardItem(item)) return 0;
+  const cfg = item.config || {};
+  const area = Number(cfg.areaSqm) > 0
+    ? Number(cfg.areaSqm)
+    : Number(cfg.width || 0) * Number(cfg.height || 0) / 1_000_000;
+  return (marineWeightPerSqm[Number(cfg.thickness)] || 0) * Math.max(0, area) * item.quantity;
+}
+
+function pegboardMaterial(item: CartItem): PegMaterial {
+  const material = item.config?.boardMaterial;
+  return material === 'iron' || material === 'marine' ? material : 'aluminum';
+}
+
+export function pegboardMaterialLabel(item: CartItem, language: Language): string {
+  return {
+    aluminum: { cn: '铝板', en: 'Aluminum', jp: 'アルミ' },
+    iron: { cn: '镀锌板', en: 'Galvanized steel', jp: '亜鉛めっき鋼板' },
+    marine: { cn: '海洋板（无框）', en: 'Marine plywood (unframed)', jp: '耐水合板（枠なし）' },
+  }[pegboardMaterial(item)][language];
+}
+
+/** Resolve legacy orders without a hole snapshot to their original catalog pattern. */
+export function cartPegboardSpec(item: CartItem): PegSpec {
+  const material = pegboardMaterial(item);
+  const cfg = item.config || {};
+  const holes = productPegHoles(material, cfg.pegHolePattern, cfg.pegHolePitch, cfg.pegHoleDiameter);
+  const door = isPegboardDoor(item);
+  // A finished door depth of 18 mm is not the thickness of its metal face.
+  const thickness = door ? cfg.panelThickness ?? cfg.materialThicknessMm ?? (material === 'iron' ? 1 : 2) : cfg.thickness;
+  return {
+    material, ...holes,
+    width: Number(cfg.width), height: Number(cfg.height), thickness: Number(thickness),
+    mount: material === 'marine' ? { type: 'panel' } : door ? { type: 'none' } : cfg.pegMount ?? { type: 'none' },
+  };
+}

@@ -7,14 +7,14 @@
  */
 export const BOARD_PRODUCT_RULES = {
   aluminumPlate: {
-    maxWidthMm: 2400,
-    maxHeightMm: 1200,
+    maxWidthMm: 3000,
+    maxHeightMm: 1500,
     publicThicknessesMm: [2, 5] as const,
     extendedThicknessesMm: [2, 5] as const,
   },
   pegboard: {
-    maxShortSideMm: 1200,
-    maxLongSideMm: 2400,
+    maxShortSideMm: 1500,
+    maxLongSideMm: 3000,
     publicThicknessesMm: [2, 5] as const,
     extendedThicknessesMm: [2, 5] as const,
     holePatternId: 'ikea' as const,

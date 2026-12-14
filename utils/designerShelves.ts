@@ -20,6 +20,8 @@ export interface ShelfFrame {
   side?: Side;
   /** First four are left/right/front/back representatives; remaining IDs are real boundary segments/posts. */
   profileIds: string[];
+  /** Intermediate rails locate a full-height side, but do not own the board. */
+  dividerIds?: string[];
   /** Actual horizontal mounting spans for left/right/front/back, never a fictitious merged host. */
   mountSegments?: MountSegment[][];
   /** Shared physical boundary identity, independent of which segment hosts a fitting. */
@@ -84,7 +86,7 @@ const inwardSlotOpen = (item: ShelfSceneItem, role: number) => {
 };
 
 /** Join collinear rails only across physically filled intervals, including an intervening upright. */
-const continuousBoundaries = (items: ShelfSceneItem[], rails: Rail[]): Rail[] => {
+const continuousBoundaries = (items: ShelfSceneItem[], rails: Rail[], fullSide: boolean): Rail[] => {
   const groups = new Map<string, Rail[]>();
   rails.forEach(rail => {
     const lateral = rail.axis === 'x' ? 2 : 0;
@@ -95,6 +97,16 @@ const continuousBoundaries = (items: ShelfSceneItem[], rails: Rail[]): Rail[] =>
   for (const group of groups.values()) {
     const seed = group[0], along = seed.axis === 'x' ? 0 : 2, lateral = along === 0 ? 2 : 0;
     const members: RailMember[] = group.flatMap(rail => rail.members);
+    // In a stacked frame, two aligned posts can butt against opposite sides
+    // of a through rail. The rail closes the gap but cannot host a post bracket.
+    if (fullSide && seed.axis === 'z') {
+      for (const rail of rails) {
+        if (rail.axis === 'x' && Math.abs(rail.topY - seed.topY) <= EPS && rail.series === seed.series
+          && rail.bounds.min[0] <= seed.bounds.min[0] + EPS && rail.bounds.max[0] >= seed.bounds.max[0] - EPS) {
+          members.push({ item: rail.item, bounds: rail.bounds, canMount: false });
+        }
+      }
+    }
     for (const item of items) {
       if (item.kind !== 'profile' || item.sourceMesh || Math.abs(axesFor(item)[0].y) < 0.999999) continue;
       const bounds = profileBounds(item);
@@ -159,19 +171,19 @@ const boardKinds = new Set(['marine_board', 'plate', 'pegboard', 'cabinet_door']
 export const detectShelfFrames = (items: ShelfSceneItem[], preferredIds?: ReadonlySet<string>): ShelfFrame[] =>
   detectPanelFrames(items, preferredIds);
 
-export function detectSideFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<string>): ShelfFrame[] {
+export function detectSideFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<string>, mode: ShelfMode = 'full'): ShelfFrame[] {
   const solids = items.filter(item => item.kind === 'profile' || boardKinds.has(item.kind));
   return (Object.keys(directions) as Side[]).flatMap(side => {
     const project = panelRotation(side).invert();
     const local = solids.map(item => rotatePart(item, project));
-    return detectPanelFrames(local, preferredIds, side);
+    return detectPanelFrames(local, preferredIds, side, mode === 'full');
   });
 }
 
-/** Complete rectangular bays. Intermediate rails split larger bays. */
-function detectPanelFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<string>, side?: Side): ShelfFrame[] {
+/** Inset boards need each clear bay. Overlays can span all levels between the same posts. */
+function detectPanelFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<string>, side?: Side, fullSide = false): ShelfFrame[] {
   const preferredProfiles = new Set(items.filter(item => item.kind === 'profile' && preferredIds?.has(item.id)).map(item => item.id));
-  const rails = continuousBoundaries(items, items.map(item => railFor(item, side)).filter((r): r is Rail => !!r));
+  const rails = continuousBoundaries(items, items.map(item => railFor(item, side)).filter((r): r is Rail => !!r), fullSide);
   const profiles = items.filter(item => item.kind === 'profile').flatMap(item => {
     const box = profileBounds(item);
     return box ? [{ id: item.id, box, transverse: Math.abs(axesFor(item)[0].y) > 0.999999 }] : [];
@@ -181,13 +193,17 @@ function detectPanelFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<s
   const cross = rails.filter(r => r.axis === 'x').sort((a, b) => a.bounds.min[2] - b.bounds.min[2]);
   const sides = rails.filter(r => r.axis === 'z').sort((a, b) => a.bounds.min[0] - b.bounds.min[0]);
   const frames: ShelfFrame[] = [];
-  for (let b = 0; b < cross.length; b++) for (let f = b + 1; f < cross.length; f++) {
+  // Start at the lowest and highest crossbars. Only suppress nested spans
+  // once a complete external rectangle has passed every frame check.
+  const coveredUntil = new Map<Rail, Map<Rail, number>>();
+  for (let b = 0; b < cross.length; b++) for (let f = cross.length - 1; f > b; f--) {
     const back = cross[b], front = cross[f];
     if (Math.abs(back.topY - front.topY) > EPS || back.series !== front.series) continue;
     const near = sides.filter(s => s.series === back.series && Math.abs(s.topY - back.topY) <= EPS
       && s.bounds.min[2] <= back.bounds.max[2] + EPS && s.bounds.max[2] >= front.bounds.min[2] - EPS);
     for (let l = 0; l < near.length; l++) for (let r = l + 1; r < near.length; r++) {
       const left = near[l], right = near[r];
+      if (fullSide && (coveredUntil.get(left)?.get(right) ?? -Infinity) >= front.bounds.max[2] - EPS) continue;
       const inner = { left: left.bounds.max[0], right: right.bounds.min[0], back: back.bounds.max[2], front: front.bounds.min[2] };
       if (inner.right - inner.left < 60 || inner.front - inner.back < 60) continue;
       if (![back, front].every(rail => rail.bounds.min[0] <= inner.left + EPS && rail.bounds.max[0] >= inner.right - EPS)) continue;
@@ -198,7 +214,7 @@ function detectPanelFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<s
       if (rails.some(rail => ![left, right, front, back].includes(rail)
         && Math.abs(rail.topY - back.topY) <= EPS
         && (rail.axis === 'x'
-          ? rail.bounds.min[2] >= inner.back - EPS && rail.bounds.max[2] <= inner.front + EPS
+          ? !fullSide && rail.bounds.min[2] >= inner.back - EPS && rail.bounds.max[2] <= inner.front + EPS
             && rail.bounds.min[0] <= inner.left + EPS && rail.bounds.max[0] >= inner.right - EPS
           : rail.bounds.min[0] >= inner.left - EPS && rail.bounds.max[0] <= inner.right + EPS
             && rail.bounds.min[2] <= inner.back + EPS && rail.bounds.max[2] >= inner.front - EPS))) continue;
@@ -227,10 +243,14 @@ function detectPanelFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<s
       // A rail extending from this frame into the cabinet marks its inner face.
       // Reject that projection and shared partitions, but keep a detached neighbour
       // across an assembly gap as an obstruction to check at actual panel thickness.
+      // An interior divider may look open between two intermediate rails.
+      // Check its supporting posts all the way to their end contacts as well.
+      const low = fullSide ? Math.min(outer.back, Math.max(left.bounds.min[2], right.bounds.min[2]) - EPS * 2) : outer.back;
+      const high = fullSide ? Math.max(outer.front, Math.min(left.bounds.max[2], right.bounds.max[2]) + EPS * 2) : outer.front;
       if (side && profiles.some(({ transverse, box }) => transverse
         && box.min[1] <= topY + EPS && box.max[1] > topY + EPS
         && overlaps(box.min[0], box.max[0], outer.left, outer.right)
-        && overlaps(box.min[2], box.max[2], outer.back, outer.front))) continue;
+        && overlaps(box.min[2], box.max[2], low, high))) continue;
       const occupied = boards.some(({item, box}) => {
         if (sameIds(item.attachedProfileIds || [], profileIds)) return true;
         if (Math.abs(axesFor(item)[2].y) < 0.999999) return false;
@@ -238,13 +258,28 @@ function detectPanelFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<s
           && overlaps(box.min[2], box.max[2], inner.back, inner.front)
           && overlaps(box.min[1], box.max[1], topY - 18, topY + 18);
       });
-      frames.push({ key: (side ? 'side-' + side + ':' : '') + frameId(profileIds), side, profileIds, mountSegments, boundaryKeys: edges.map(edge => frameId(edge.members.filter(member => member.canMount).map(member => member.item.id))), outer, inner, topY, series: back.series, occupied,
+      let dividerIds: string[] | undefined;
+      if (fullSide) {
+        if (!coveredUntil.has(left)) coveredUntil.set(left, new Map());
+        coveredUntil.get(left)!.set(right, front.bounds.max[2]);
+        dividerIds = cross.filter(rail => Math.abs(rail.topY - topY) <= EPS
+          && rail.bounds.min[2] >= inner.back - EPS && rail.bounds.max[2] <= inner.front + EPS)
+          .flatMap(rail => rail.members.filter(m => m.canMount && overlaps(m.bounds.min[0], m.bounds.max[0], inner.left, inner.right)).map(m => m.item.id));
+      }
+      frames.push({ key: (side ? 'side-' + side + ':' : '') + frameId(profileIds), side, profileIds, dividerIds, mountSegments, boundaryKeys: edges.map(edge => frameId(edge.members.filter(member => member.canMount).map(member => member.item.id))), outer, inner, topY, series: back.series, occupied,
         // Boundary uprights may bridge a rail gap but still obstruct an overlay board.
         obstructions: [...profiles.filter(p => !railIds.has(p.id)).map(p => p.box), ...boards.map(b => b.box)],
       });
     }
   }
-  const unique = [...new Map(frames.map(frame => [frame.key, frame])).values()];
+  const distinct = [...new Map(frames.map(frame => [frame.key, frame])).values()];
+  // A short intermediate upright can form smaller openings inside a complete
+  // side. A post spanning the entire height already split the columns above.
+  const unique = fullSide ? distinct.filter(f => !distinct.some(other => other !== f
+    && Math.abs(other.topY - f.topY) <= EPS
+    && other.outer.left <= f.outer.left + EPS && other.outer.right >= f.outer.right - EPS
+    && other.outer.back <= f.outer.back + EPS && other.outer.front >= f.outer.front - EPS
+    && other.outer.front - other.outer.back > f.outer.front - f.outer.back + EPS)) : distinct;
   for (const frame of unique) {
     const cover = { ...frame.outer };
     for (const neighbour of unique) {
@@ -288,9 +323,15 @@ function detectPanelFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<s
       }
     }
   }
-  return unique.filter(frame => !preferredProfiles.size || (preferredProfiles.size >= 4
-    ? frame.profileIds.every(id => preferredProfiles.has(id))
-    : frame.profileIds.some(id => preferredProfiles.has(id))))
+  return unique.filter(frame => {
+    if (!preferredProfiles.size) return true;
+    const selected = (id: string) => preferredProfiles.has(id);
+    if (preferredProfiles.size < 4) return frame.profileIds.some(selected) || frame.dividerIds?.some(selected);
+    if (frame.profileIds.every(selected)) return true;
+    // Selecting one complete sub-bay also locates its full-height overlay.
+    return frame.dividerIds?.length && frame.profileIds.slice(0, 2).every(selected)
+      && [frame.profileIds[2], frame.profileIds[3], ...frame.dividerIds].filter(selected).length >= 2;
+  })
     .sort((a, b) => a.topY - b.topY || a.inner.left - b.inner.left || a.inner.back - b.inner.back);
 }
 
@@ -298,6 +339,26 @@ export const fullPanelBracketCount = (width: number, height: number) => {
   const edge = Math.max(width, height);
   return edge <= 800 ? 4 : edge <= 1600 ? 6 : 8;
 };
+
+/** A No.3 bracket seats on the inside of a post. Trim out the intermediate
+ * rails and boards behind the overlay before snapping the bracket to its host. */
+function clearPostSpans(frame: ShelfFrame, role: number, segments: MountSegment[]) {
+  const size = Number(frame.series.slice(0, 2));
+  const x = role === 0 ? frame.inner.left : frame.inner.right - size;
+  let spans = segments;
+  for (const box of frame.obstructions) {
+    if (!overlaps(box.min[0], box.max[0], x, x + size)
+      || !overlaps(box.min[1], box.max[1], frame.topY - size, frame.topY)) continue;
+    spans = spans.flatMap(span => {
+      if (!overlaps(span.start, span.end, box.min[2], box.max[2])) return [span];
+      return [
+        { ...span, end: box.min[2] },
+        { ...span, start: box.max[2] },
+      ].filter(part => part.end - part.start >= size - EPS);
+    });
+  }
+  return spans;
+}
 
 /** Same board/support dimensions as the verified 2020/12mm and 3030/18mm templates. */
 export const getShelfPlan = (frame: ShelfFrame, options: ShelfOptions): ShelfPlan => {
@@ -336,6 +397,8 @@ export const buildShelfAssembly = (frame: ShelfFrame, options: ShelfOptions & { 
     remark: mode === 'inset' ? `${thickness}mm${panelName}，四周约1mm间隙，8套层板托（含螺丝）` : `${thickness}mm${panelName}，覆盖型材框架，${plan.hardwareCount}个3号角码`,
   };
   const items: ShelfSceneItem[] = [board];
+  const mounts = frame.mountSegments?.map((segments, role) =>
+    frame.side && mode === 'full' && role < 2 ? clearPostSpans(frame, role, segments) : segments);
   let unsupportedMount = false;
   const placed = new Map<string, number[]>();
   const add = (side: 'left' | 'right' | 'front' | 'back', index: number, position: [number, number, number], rotation: [number, number, number]) => {
@@ -344,7 +407,7 @@ export const buildShelfAssembly = (frame: ShelfFrame, options: ShelfOptions & { 
     const margin = mode === 'inset' ? 9 : Number(frame.series.slice(0, 2)) / 2;
     const boardStart = (axis === 0 ? cx - plan.width / 2 : cz - plan.height / 2) + margin;
     const boardEnd = (axis === 0 ? cx + plan.width / 2 : cz + plan.height / 2) - margin;
-    const candidates = (frame.mountSegments?.[role] || [{ profileId: frame.profileIds[role], start: -Infinity, end: Infinity }]).flatMap(segment => {
+    const candidates = (mounts?.[role] || [{ profileId: frame.profileIds[role], start: -Infinity, end: Infinity }]).flatMap(segment => {
       const start = Math.max(boardStart, segment.start + margin), end = Math.min(boardEnd, segment.end - margin);
       if (end < start - EPS) return [];
       const value = Math.max(start, Math.min(end, position[axis]));
@@ -356,7 +419,7 @@ export const buildShelfAssembly = (frame: ShelfFrame, options: ShelfOptions & { 
     position[axis] = candidates[0].value;
     placed.set(side, [...(placed.get(side) || []), position[axis]]);
     const base: ShelfSceneItem = mode === 'full' ? createNo3ShelfBracket(frame.series, id()) : {
-      id: id(), kind: 'shelf_support', name: thickness === 12 ? '层板托套装' : '18mm层板托套装', position, rotation, colorId: 'natural', quantity: 1,
+      id: id(), kind: 'shelf_support', name: thickness === 12 ? '12mm板专用层板托套装' : '18mm层板托套装', position, rotation, colorId: 'natural', quantity: 1,
       width: 18, height: 6, thickness: 12, finish: 'oxidized', shelfSupportType: thickness === 12 ? 'board_12mm' : 'board_18mm',
       accessoryPrice: thickness === 12 ? WARDROBE_12MM_BOARD_SUPPORT_PRICE : WARDROBE_18MM_BOARD_SUPPORT_PRICE,
       accessoryProfileSize: frame.series,
@@ -415,16 +478,21 @@ export const syncAutoShelves = <T extends ShelfSceneItem>(items: T[]): T[] => {
   const geometry = items.filter(item => !boardIds.has(item.id)
     && !(isAutoShelfItem(item) && item.attachedProfileIds?.some(id => boardIds.has(id))));
   const panelSide = (board: ShelfSceneItem) => board.attachmentKey?.match(/^PANEL:AUTO-SHELF:(?:inset|full):side-(left|right|back):/)?.[1];
-  const frames = [
-    ...(boards.some(board => !panelSide(board)) ? detectShelfFrames(geometry) : []),
-    ...(boards.some(board => panelSide(board)) ? detectSideFrames(geometry) : []),
-  ];
+  const shelves = boards.some(board => !panelSide(board)) ? detectShelfFrames(geometry) : [];
+  let fullSides: ShelfFrame[] | undefined;
+  let insetSides: ShelfFrame[] | undefined;
   const result = new Map(items.map(item => [item.id, item]));
   for (const board of boards) {
     const owned = items.filter(item => item.id === board.id || (isAutoShelfItem(item) && item.attachedProfileIds?.includes(board.id)));
-    const frame = frames.find(frame => frame.side === panelSide(board) && sameIds(frame.profileIds, board.attachedProfileIds || []));
-    if (!frame) continue; // An incomplete edited frame never causes silent board deletion.
     const mode: ShelfMode = board.attachmentKey!.startsWith(`${PREFIX}inset:`) ? 'inset' : 'full';
+    const side = panelSide(board);
+    const matches = (frame: ShelfFrame) => frame.side === side && sameIds(frame.profileIds, board.attachedProfileIds || []);
+    // Old designs can own separate overlay panels per level. Keep those
+    // boundaries until the customer removes them and adds a new single panel.
+    const frame = !side ? shelves.find(matches)
+      : (mode === 'full' ? (fullSides ??= detectSideFrames(geometry)).find(matches) : undefined)
+        ?? (insetSides ??= detectSideFrames(geometry, undefined, 'inset')).find(matches);
+    if (!frame) continue; // An incomplete edited frame never causes silent board deletion.
     let nextId = 0;
     const rebuilt = buildShelfAssembly(frame, { mode, thickness: board.thickness as 12 | 18, colorId: board.colorId, id: () => `temporary-shelf-${nextId++}` });
     if (rebuilt.error) continue;

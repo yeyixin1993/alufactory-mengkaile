@@ -8,9 +8,11 @@ export const MARINE_BOARD_SPEC_PRICE_PER_SQM: Record<'marine_bbb_uv_film' | 'mar
   marine_bbb_plain: { 12: 136, 18: 176 },
 };
 export const MARINE_BOARD_COLORED_SURCHARGE_PER_SQM = 100;
+// P1 drilling is charged separately from the optional wood paint finish.
+export const MARINE_PEGBOARD_SURCHARGE_PER_SQM = 100;
 export const MIN_BOARD_CHARGE_AREA_SQM = 0.2;
-export const MAX_BOARD_WIDTH_MM = 2400;
-export const MAX_BOARD_HEIGHT_MM = 1200;
+export const MAX_BOARD_WIDTH_MM = 3000;
+export const MAX_BOARD_HEIGHT_MM = 1500;
 export const MARINE_BOARD_MAX_WIDTH_MM = 2440;
 export const MARINE_BOARD_MAX_HEIGHT_MM = 1220;
 export const MAX_DOOR_HEIGHT_MM = 3000;

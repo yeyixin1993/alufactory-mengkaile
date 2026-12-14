@@ -50,8 +50,10 @@ def add_to_cart():
             product_id=data['product_id']
         ).all()
         existing_item = candidates[0] if candidates else None
-        if current_app.config.get('PROFILE_COLOR_PROCESSES_ENABLED') and (
-            has_surface_selection(data.get('config')) or any(has_surface_selection(item.config) for item in candidates)
+        # Unpainted P1 boards still differ by substrate, thickness, dimensions and hole pattern.
+        if data['product_id'] == 'p1' or (
+            current_app.config.get('PROFILE_COLOR_PROCESSES_ENABLED')
+            and (has_surface_selection(data.get('config')) or any(has_surface_selection(item.config) for item in candidates))
         ):
             # Distinct manufacturing selections must remain distinct cart rows.
             existing_item = next((item for item in candidates if item.config == data.get('config')), None)

@@ -127,20 +127,62 @@ for (const series of ['2020', '3030'] as const) {
 }
 
 const stacked = cabinet('2020', true);
-const faces = detectSideFrames(stacked);
-assert.equal(faces.length, 6, 'each horizontal divider splits the vertical opening');
-assert.equal(detectSideFrames(stacked, new Set(['back-400'])).length, 2);
+const faces = detectSideFrames(stacked, undefined, 'inset');
+assert.equal(faces.length, 6, 'each horizontal divider splits an inset opening');
+assert.equal(detectSideFrames(stacked, new Set(['back-400']), 'inset').length, 2);
+assert.equal(detectSideFrames(stacked).length, 3, 'one overlay per side, irrespective of the middle rail');
+assert.equal(detectSideFrames(stacked, new Set(['back-400'])).length, 1);
 assert.equal(detectSideFrames(stacked, new Set(['front-400'])).length, 0, 'front openings stay reserved for doors');
 for (const side of sides) {
   const bays = faces.filter(f => f.side === side).sort((a, b) => a.outer.back - b.outer.back);
   assert.equal(bays.length, 2);
-  const [lower, upper] = bays.map(bay => box(assemble(bay, 'full')[0]));
-  const seam = upper.min.y - lower.max.y;
-  assert.ok(seam >= 1 - 1e-6 && seam <= 2 + 1e-6, 'allow for whole-mm cuts at the shared rail');
-  assert.ok(Math.abs((lower.max.y + upper.min.y) / 2 - height / 2) < 1e-6);
+  const inset = bays.map(bay => assemble(bay, 'inset')[0]);
+  assert.ok(inset.every(board => board.height === 368));
   const selected = detectSideFrames(stacked, new Set(bays[0].profileIds));
-  assert.deepEqual(selected.map(f => f.cover), [bays[0].cover], 'selecting just one bay preserves the seam');
+  assert.deepEqual(selected.map(f => f.side), [side]);
+  const full = assemble(selected[0], 'full');
+  assert.equal(full[0].height, height);
+  assert.equal(full[0].position[1], height / 2);
+  assert.ok(!full[0].attachedProfileIds?.includes(side + '-400'), 'a secondary rail does not own the overlay');
+  assert.ok(detectSideFrames([...stacked, ...full], undefined, 'inset').filter(f => f.side === side).every(f => f.occupied));
+  assert.ok(detectSideFrames([...stacked, inset[0]]).find(f => f.side === side)?.occupied);
+  // Legacy files may already contain two independent overlays. Preserve user
+  // data on reopen; only newly added overlays switch to a single cut.
+  const legacy = [...stacked, ...bays.flatMap(bay => assemble(bay, 'full'))];
+  assert.deepEqual(syncAutoShelves(legacy), legacy);
 }
+
+// The customer's 440 mm side has six openings bounded by seven crossbars.
+const tall = cabinet('2020', false, width, 2280);
+const mid = stacked.find(item => item.id === 'left-400')!;
+for (const y of [245, 625, 1050, 1470, 1850]) {
+  tall.push({ ...mid, id: 'level-' + y, position: [mid.position[0], y, 0] });
+}
+const [longFace] = detectSideFrames(tall, new Set(['level-1050']));
+const longBoard = assemble(longFace, 'full');
+assert.deepEqual([longBoard[0].width, longBoard[0].height, longBoard.length - 1], [440, 2280, 8]);
+assert.equal(detectSideFrames(tall, undefined, 'inset').filter(face => face.side === 'left').length, 6);
+assert.deepEqual(syncAutoShelves([...tall, ...longBoard]), [...tall, ...longBoard]);
+const shifted = syncAutoShelves([...tall.map(item => item.id === 'level-625'
+  ? { ...item, position: [mid.position[0], 456, 0] as Point } : item), ...longBoard]);
+assert.equal(shifted.find(i => i.id === longBoard[0].id)?.height, 2280);
+assert.ok(shifted.filter(i => i.variantId === 'catalog-no3').every(i => Math.abs(i.position[1] - 456) >= 20),
+  'a horizontal rail at a nominal fixing position moves the bracket clear of that rail');
+const oversize = detectSideFrames(cabinet('2020', true, width, 2441));
+assert.equal(oversize.length, 3);
+assert.ok(oversize.every(f => getShelfPlan(f, { mode: 'full', thickness: 12 }).error === 'board_size'));
+
+// Segmented posts butt against a through rail. A true gap must not be bridged.
+const segmented = stacked.flatMap<ShelfSceneItem>(item => {
+  if (item.id === 'left-400') return [{ ...item, length: depth }];
+  if (!item.id.startsWith('post-') || item.position[0] > 0) return [item];
+  return [195, 605].map(y => ({ ...item, id: item.id + '-' + y, position: [item.position[0], y, item.position[2]] as Point, length: 390 }));
+});
+const continuous = detectSideFrames(segmented).filter(f => f.side === 'left');
+assert.equal(continuous.length, 1);
+assert.equal(assemble(continuous[0], 'full')[0].height, 800);
+const broken = segmented.map(item => item.id.endsWith('-195') ? { ...item, length: 386 } : item);
+assert.ok(!detectSideFrames(broken).some(f => f.side === 'left' && f.outer.front - f.outer.back === 800));
 
 const frame = cabinet('2020');
 const open = frame.map(item => item.id === 'right-790' ? { ...item, length: item.length! - 2 } : item);
@@ -183,20 +225,25 @@ for (const frame of ['2020', '2040_2020', '2047_2020', '3030'] as const) for (co
   assert.ok(corner.payload);
   const parts: ShelfSceneItem[] = corner.payload.items;
   const solids = parts.filter(i => i.kind === 'marine_board' || i.kind === 'profile');
-  const panels = detectSideFrames(parts);
-  assert.equal(panels.length, 10, `${frame}/${side}: reserve the front and rotated door openings`);
   const fronts = new Set(parts.filter(item => item.wardrobeFrontSetbackMm === 0).map(item => item.id));
-  assert.ok(fronts.size > 0 && panels.every(panel => panel.profileIds.every(id => !fronts.has(id))));
-  const outer = panels.filter(f => f.side === side);
-  assert.equal(outer.length, 4, 'two outer bays on each of the main and return runs');
   const installed: Record<ShelfMode, ShelfSceneItem[]> = { full: [], inset: [] };
-  for (const panel of panels) {
-    assert.equal(new Set(panel.profileIds.map(host => host.endsWith('-return'))).size, 1, 'no cross-corner panel');
-    const onSeam = panel.profileIds[0].endsWith('-return') && panel.side === 'back';
-    for (const mode of ['inset', 'full'] as const) {
+  for (const mode of ['inset', 'full'] as const) {
+    const panels = detectSideFrames(parts, undefined, mode);
+    assert.equal(panels.length, mode === 'full' ? 5 : 10, `${frame}/${side}: reserve the front and rotated door openings`);
+    assert.ok(fronts.size > 0 && panels.every(panel => panel.profileIds.every(id => !fronts.has(id))));
+    const outer = panels.filter(f => f.side === side);
+    assert.equal(outer.length, mode === 'full' ? 2 : 4, 'main and return runs remain separate');
+    for (const panel of panels) {
+      assert.equal(new Set(panel.profileIds.map(host => host.endsWith('-return'))).size, 1, 'no cross-corner panel');
+      const onSeam = panel.profileIds[0].endsWith('-return') && panel.side === 'back';
       if (mode === 'full' && onSeam) {
         assert.equal(getShelfPlan(panel, { mode, thickness }).error, 'obstructed');
         assert.equal(buildShelfAssembly(panel, { mode, thickness, id }).items.length, 0);
+        continue;
+      }
+      if (mode === 'full' && panel.side === 'back') {
+        const plan = getShelfPlan(panel, { mode, thickness });
+        assert.deepEqual([plan.width, plan.height, plan.error], [1540, 2280, 'board_size']);
         continue;
       }
       const [board] = assemble(panel, mode);

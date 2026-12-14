@@ -263,8 +263,8 @@ export const calculateFittedPanelPlan = (
     errors.push('板件超出当前 2440×1220mm 海洋板单张包络（允许旋转排版），请拆板或缩小框口。');
   }
   if ((parameters.materialKind === 'plate' || parameters.materialKind === 'pegboard')
-    && (widthMm > 2400.001 || heightMm > 2400.001)) {
-    errors.push('板件超出当前 2400×2400mm 设计包络，请拆板或缩小框口。');
+    && (Math.max(widthMm, heightMm) > 3000.001 || Math.min(widthMm, heightMm) > 1500.001)) {
+    errors.push('板件超出当前 3000×1500mm 设计包络，请拆板或缩小框口。');
   }
   const frontFaceZ = parameters.mountMode === 'overlay'
     ? opening.frontZ

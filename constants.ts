@@ -266,7 +266,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qq_frameLengthByType: "Frame total meters by material",
     qq_meter: "m",
     qq_profileMaxLengthNote: "Max profile length: 3150mm",
-    qq_boardMaxSizeNote: "Max board size: width 2400mm, height 1200mm",
+    qq_boardMaxSizeNote: "Max board size: 3000 × 1500mm (either orientation)",
     qq_coloredSectionOnly: "This color supports colored section only",
     qq_accessory: "Accessories",
     qq_accessoryHint: "Every accessory is listed flat, one row per compatible profile series. The series is written into the row description, so nothing has to be pre-selected. Enter quantities to fold the accessories into the quote total.",
@@ -531,7 +531,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qq_frameLengthByType: "相框按材料累计米数",
     qq_meter: "米",
     qq_profileMaxLengthNote: "型材最长3150mm",
-    qq_boardMaxSizeNote: "板材最大尺寸：宽2400mm，高1200mm",
+    qq_boardMaxSizeNote: "板材最大尺寸：3000 × 1500mm（可横竖放置）",
     qq_coloredSectionOnly: "该颜色仅支持截面彩色",
     qq_accessory: "配件",
     qq_accessoryHint: "所有配件平铺列出，每种型号独立一行；型号直接写在配件说明里，无需先选型材规格。填写数量即可把配件计入报价总额。",
@@ -801,7 +801,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     qq_frameLengthByType: "素材ごとのフレーム合計長さ",
     qq_meter: "m",
     qq_profileMaxLengthNote: "プロファイル最大長さ: 3150mm",
-    qq_boardMaxSizeNote: "ボード最大サイズ: 幅2400mm / 高さ1200mm",
+    qq_boardMaxSizeNote: "ボード最大サイズ: 3000 × 1500mm（回転可）",
     qq_coloredSectionOnly: "この色はカラー断面のみ対応",
   },
 };
@@ -1466,14 +1466,14 @@ export const INITIAL_PRODUCTS: Product[] = [
     id: "p1",
     type: ProductType.PEGBOARD,
     name: {
-      en: "Aluminum Pegboard",
+      en: "Pegboard",
       cn: "洞洞板",
-      jp: "アルミペグボード",
+      jp: "ペグボード",
     },
     description: {
-      en: "Customizable pegboard for tool organization.",
-      cn: "用于工具收纳的定制洞洞板，拼单享优惠。",
-      jp: "ツール整理用のカスタマイズ可能なペグボード。",
+      en: "Choose aluminum, galvanized steel or marine plywood with IKEA slots, round or square holes.",
+      cn: "铝板、镀锌板、海洋板按尺寸定制，可选宜家孔、圆孔或方孔。",
+      jp: "アルミ、亜鉛めっき鋼板、耐水合板から選べます。IKEA穴、丸穴、角穴に対応。",
     },
     basePrice: 100,
     imageUrl: "/images/catalog/pegboard.jpg",
@@ -1579,7 +1579,7 @@ export const INITIAL_PRODUCTS: Product[] = [
   },
 ];
 
-export const PLATE_WIDTH = 2500;
-export const PLATE_HEIGHT = 1250;
-export const PLATE_MARGIN = 5;
+export const PLATE_WIDTH = 3000;
+export const PLATE_HEIGHT = 1500;
+export const PLATE_MARGIN = 0;
 export const ITEM_GAP = 5;

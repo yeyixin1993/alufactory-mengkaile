@@ -5,6 +5,7 @@ import { PayloadSecurity } from './payloadSecurity';
 import { INITIAL_PRODUCTS } from '../constants';
 import { isValidShippingPhone, normalizeShippingPhone } from '../utils/shippingPhone';
 import type { ProfileMaterialPricing } from '../data/profileMaterialPricing';
+import type { PegboardUpload } from '../utils/pegboardOrder';
 
 const normalizeBaseUrl = (url: string) => url.replace(/\/+$/, '');
 
@@ -157,10 +158,6 @@ class ApiServiceClass {
         ...options.headers,
         Authorization: `Bearer ${requestToken}`,
       };
-    }
-
-    if (requestData) {
-      options.body = JSON.stringify(requestData);
     }
 
     const doFetch = async (bodyData: any) => {
@@ -521,7 +518,7 @@ class ApiServiceClass {
   }
 
   // ===== ORDERS =====
-  async createOrder(order: Order) {
+  async createOrder(order: Order, drawings?: PegboardUpload[]) {
     // Validate address exists and has all required fields
     if (!order.address) {
       throw new Error('Shipping address is required');
@@ -554,6 +551,7 @@ class ApiServiceClass {
 
     const payload = {
       items: formattedItems,
+      pegboard_drawings: drawings,
       recipient_name: order.address.recipient_name,
       phone: shippingPhone,
       province: order.address.province,
@@ -569,9 +567,6 @@ class ApiServiceClass {
       include_label_service: !!order.includeLabelService,
       overlength_fee: order.overlengthFee || 0,
     };
-
-    // Debug logging
-    console.log('Creating order with payload:', JSON.stringify(payload, null, 2));
 
     const data = await this.request('POST', '/orders', payload);
     return {
@@ -598,7 +593,7 @@ class ApiServiceClass {
     };
   }
 
-  async updatePendingOrder(orderId: string, order: Order) {
+  async updatePendingOrder(orderId: string, order: Order, drawings?: PegboardUpload[]) {
     if (!orderId) throw new Error('Order ID is required');
     if (!order.address) throw new Error('Shipping address is required');
     if (!Array.isArray(order.items) || order.items.length === 0) {
@@ -618,6 +613,7 @@ class ApiServiceClass {
 
     const payload = {
       items: formattedItems,
+      pegboard_drawings: drawings,
       recipient_name: order.address.recipient_name,
       phone: shippingPhone,
       province: order.address.province,

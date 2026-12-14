@@ -10,7 +10,7 @@ from typing import Dict, List, Optional, Tuple
 CATEGORY_LABELS = {
     'all': '总订单管理',
     'profile': '总订单管理',
-    'pegboard': '铝合金洞洞板订单管理',
+    'pegboard': '洞洞板订单管理',
     'aluminum_plate': '铝板订单管理',
     'aluminum_frame_door': '铝框门订单管理',
     'marine_board': '海洋板订单管理',
@@ -171,7 +171,8 @@ def _normalize_opening_side(value) -> Optional[str]:
     return None
 
 
-def _build_sketch_svg(category_code: str, width: Optional[float], height: Optional[float], opening_side: Optional[str], hinge_positions: List[float]) -> Optional[str]:
+def _build_sketch_svg(category_code: str, width: Optional[float], height: Optional[float], opening_side: Optional[str],
+                      hinge_positions: List[float], peg_pattern: Optional[str] = None) -> Optional[str]:
     """Build a PNG data URL sketch (stored in legacy `item_sketch_svg` column for compatibility)."""
     try:
         from PIL import Image, ImageDraw
@@ -203,11 +204,14 @@ def _build_sketch_svg(category_code: str, width: Optional[float], height: Option
     draw.rounded_rectangle((x0, y0, x1, y1), radius=2, fill='#ffffff', outline='#334155', width=2)
 
     if category_code == 'pegboard':
+        # A symbolic thumbnail only. The selected dimensions and pitch live in the order config.
+        mark = draw.rectangle if peg_pattern == 'square' else draw.ellipse
+        radius_y = 1.5 if peg_pattern in ('square', 'round') else 2.5
         for c in range(6):
             for r in range(4):
                 cx = rx + ((c + 1) * rw) / 7.0
                 cy = ry + ((r + 1) * rh) / 5.0
-                draw.ellipse((cx - 1.4, cy - 2.0, cx + 1.4, cy + 2.0), fill='#94a3b8')
+                mark((cx - 1.5, cy - radius_y, cx + 1.5, cy + radius_y), fill='#64748b')
 
     if category_code == 'aluminum_frame_door':
         for hp in hinge_positions:
@@ -296,7 +300,8 @@ def _extract_item_detail_payload(category_code: str, item_config) -> Dict[str, O
         if detail_parts:
             remark = '；'.join(detail_parts)
 
-    sketch_svg = _build_sketch_svg(category_code, width, height, opening_side, hinge_positions)
+    peg_pattern = config.get('pegHolePattern') or ('round' if config.get('boardMaterial') == 'marine' else 'ikea')
+    sketch_svg = _build_sketch_svg(category_code, width, height, opening_side, hinge_positions, peg_pattern)
 
     if category_code == 'accessory':
         size_text = _pick_first_non_empty(config.get('size'), config.get('variantId'), config.get('model'))
@@ -346,6 +351,9 @@ def classify_order_item(product_type: str, product_name: str, product_id: str) -
     pname = _normalize_text(product_name)
     pid = _normalize_text(product_id)
 
+    # A P1 name may contain the material name (e.g. 海洋板洞洞板).
+    if pid == 'p1' or ptype == 'pegboard':
+        return 'pegboard'
     if ptype == 'profile' or '铝型材' in pname:
         return 'profile'
     if 'aluminum_plate' in ptype or '铝板' in pname or pid == 'p5':
@@ -362,7 +370,7 @@ def classify_order_item(product_type: str, product_name: str, product_id: str) -
         return 'display_rack'
     if ptype == 'accessory' or '配件' in pname or 'connector' in pname or pid == 'accessory':
         return 'accessory'
-    if ptype == 'pegboard' or '洞洞板' in pname or pid == 'p1':
+    if '洞洞板' in pname:
         return 'pegboard'
     return None
 

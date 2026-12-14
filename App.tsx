@@ -4,6 +4,10 @@ import { calculateInvoice, invoiceLabel, normalizeInvoiceType } from './utils/in
 import { profileSnapshotColorLabel, profileSnapshotFinishLabel, productSnapshotProcessLabel } from './utils/profileSurfaceSnapshot';
 import type { InvoiceInfo, InvoiceType } from './types';
 import { repriceMetalBoards } from './utils/metalBoardPricing';
+import { isMarineBoardItem, marineBoardShippingWeightKg, pegboardMaterialLabel, pegMountLabel } from './utils/cartBoards';
+import { orderPegboards, type ReviewedOrder } from './utils/pegboardOrder';
+import PegboardOrderReview from './components/PegboardOrderReview';
+import CartBoardDiagram, { pegboardHoleLabel } from './components/CartBoardDiagram';
 import { useDeleteConfirmation } from './components/useDeleteConfirmation';
 import { prepareCartAdditions, reconcileCartItems, restoreCartSnapshot, finishCartHydration, preserveCartEntryMetadata } from './utils/cartState';
 import { readCachedArray, writeCachedArray, removeCachedArray, acceptCachedArray } from './utils/cartCache';
@@ -47,6 +51,7 @@ import {
   isCalligraphyLongOpening,
 } from './utils/parametricFurniture';
 
+const PegboardCad = React.lazy(() => import('./components/PegboardCad'));
 const DIYDesigner = React.lazy(() => import('./components/DIYDesigner'));
 const ColorProcessPreview = React.lazy(() => import('./components/ColorProcessPreview'));
 const FactorySheetPreviewPage = React.lazy(() => import('./components/FactorySheetPreviewPage'));
@@ -72,13 +77,6 @@ const getCurrency = (lang: Language) => lang === 'cn' ? '￥' : '$';
 const CART_CACHE_PREFIX = 'mengkaile_cart_cache_v1';
 const DRAFT_CACHE_PREFIX = 'mengkaile_profile_draft_cache_v1';
 const GUEST_CACHE_SCOPE = 'guest';
-const MARINE_BOARD_WEIGHT_PER_SQM: Record<number, number> = {
-  6: 4,
-  9: 6,
-  12: 8,
-  15: 10,
-  18: 12,
-};
 
 const ACCESSORY_PRODUCT: Product = {
   id: 'accessory',
@@ -932,6 +930,9 @@ const Cart: React.FC<{
   // The archived order PDF must carry the real order number, not a placeholder:
   // this ref is rendered into the offscreen sheet right before capture.
   const [pdfOrderRef, setPdfOrderRef] = useState('PREVIEW');
+  const [pdfOrderItems, setPdfOrderItems] = useState<CartItem[]>();
+  const [drawingReview, setDrawingReview] = useState<{ action: 'checkout' | 'save'; cart: CartItem[] }>();
+  const boards = React.useMemo(() => orderPegboards(cart), [cart]);
   const [isSavingCart, setIsSavingCart] = useState(false);
   const [saveCartStatus, setSaveCartStatus] = useState<'idle' | 'saved' | 'error'>('idle');
   
@@ -1047,21 +1048,10 @@ const Cart: React.FC<{
     return w;
   }, [productionCart]);
 
-  const totalMarineBoardWeightKg = React.useMemo(() => {
-    let w = 0;
-    productionCart.forEach(item => {
-      if (item.product.type === ProductType.MARINE_BOARD) {
-        const cfg = (item.config || {}) as { thickness?: number; width?: number; height?: number; areaSqm?: number };
-        const thickness = Number(cfg.thickness || 0);
-        const weightPerSqm = MARINE_BOARD_WEIGHT_PER_SQM[thickness] || 0;
-        const areaSqm = Number(cfg.areaSqm || 0) > 0
-          ? Number(cfg.areaSqm)
-          : ((Number(cfg.width || 0) * Number(cfg.height || 0)) / 1_000_000);
-        w += weightPerSqm * Math.max(0, areaSqm) * item.quantity;
-      }
-    });
-    return w;
-  }, [productionCart]);
+  const totalMarineBoardWeightKg = React.useMemo(
+    () => productionCart.reduce((sum, item) => sum + marineBoardShippingWeightKg(item), 0),
+    [productionCart]
+  );
 
   const totalItemAmount = React.useMemo(
     () => cart.reduce((sum, item) => sum + (Number(item.totalPrice) || 0), 0),
@@ -1153,7 +1143,7 @@ const Cart: React.FC<{
 
   const { base: baseTotal, ship: shippingFee, overlength: overlengthFee, total: finalTotal, invoiceFee, invoiceRate } = calculateTotal();
 
-  const handleSaveCart = async () => {
+  const handleSaveCart = async (reviewed?: ReviewedOrder) => {
     if (!user?.id) {
       alert(language === 'cn'
         ? '请先登录后再保存购物车。'
@@ -1164,6 +1154,11 @@ const Cart: React.FC<{
       return;
     }
 
+    if (boards.length && !reviewed) {
+      if (!selectedAddress) return alert(notice(language, 'selectAddress'));
+      setDrawingReview({ action: 'save', cart });
+      return;
+    }
     setIsSavingCart(true);
     setSaveCartStatus('idle');
 
@@ -1181,7 +1176,7 @@ const Cart: React.FC<{
       const pendingOrder: Order = {
         id: editingOrderId || Math.random().toString(36).substr(2, 6).toUpperCase(),
         date: new Date().toISOString(),
-        items: cart.map((item) => {
+        items: (reviewed?.items ?? cart).map((item) => {
           if (item.product.type !== ProductType.PROFILE) return item;
           return {
             ...item,
@@ -1206,9 +1201,9 @@ const Cart: React.FC<{
       };
 
       if (editingOrderId) {
-        await ApiService.updatePendingOrder(editingOrderId, pendingOrder);
+        await ApiService.updatePendingOrder(editingOrderId, pendingOrder, reviewed?.drawings);
       } else {
-        await ApiService.createOrder(pendingOrder);
+        await ApiService.createOrder(pendingOrder, reviewed?.drawings);
       }
 
       // The saved pending order now owns these items. Persist the same empty
@@ -1262,19 +1257,23 @@ const Cart: React.FC<{
     }
   };
 
-  const handleCheckout = async () => {
+  const handleCheckout = async (reviewed?: ReviewedOrder) => {
     if (!user) {
       alert(notice(language, 'loginCheckout'));
       return navigate('/login?redirect=/cart');
     }
     if (!selectedAddress) return alert(notice(language, 'selectAddress'));
+    if (boards.length && !reviewed) {
+      setDrawingReview({ action: 'checkout', cart });
+      return;
+    }
     
     setIsExporting(true);
     try {
       const newOrder: Order = { 
         id: Math.random().toString(36).substr(2, 6).toUpperCase(), 
         date: new Date().toISOString(), 
-        items: cart.map((item) => {
+        items: (reviewed?.items ?? cart).map((item) => {
           if (item.product.type !== ProductType.PROFILE) return item;
           return {
             ...item,
@@ -1298,7 +1297,8 @@ const Cart: React.FC<{
         address: selectedAddress 
       };
       
-      const createdOrder = await ApiService.createOrder(newOrder);
+      const createdOrder = await ApiService.createOrder(newOrder, reviewed?.drawings);
+      setPdfOrderItems(newOrder.items);
       clearInvoiceDraft();
       const orderRefForPdf = createdOrder?.orderNumber || createdOrder?.id;
       const withPricePdf = await handleGeneratePDF(true, true, orderRefForPdf);
@@ -1326,6 +1326,7 @@ const Cart: React.FC<{
       console.error(e);
       alert(notice(language, 'checkoutFailed'));
     } finally {
+      setPdfOrderItems(undefined);
       setIsExporting(false);
     }
   };
@@ -1376,12 +1377,19 @@ const Cart: React.FC<{
   return (
     <div data-numeric-scope className="max-w-6xl mx-auto p-6 relative">
       <ExportOverlay visible={isExporting} message={t.exportOverlayMessage} warning={t.exportOverlayWarning} />
+      {drawingReview?.cart === cart && <PegboardOrderReview cart={cart} boards={boards} language={language}
+        action={drawingReview.action} onCancel={() => setDrawingReview(undefined)}
+        onConfirm={reviewed => {
+          setDrawingReview(undefined);
+          if (drawingReview.action === 'save') void handleSaveCart(reviewed);
+          else void handleCheckout(reviewed);
+        }} />}
       <h2 className="text-5xl font-black mb-10 text-slate-900 tracking-tight">{t.cart}</h2>
       
       <div style={{ position: 'absolute', top: -9999, left: -9999, pointerEvents: 'none' }}>
         <div ref={printRef} className="w-[210mm] bg-white">
           <FactorySheet 
-            cart={cart} 
+            cart={pdfOrderItems ?? cart}
             user={user} 
             language={language} 
             orderRef={pdfOrderRef} 
@@ -1470,6 +1478,7 @@ const Cart: React.FC<{
           <div className="space-y-6">
             {!!cart.length && <DesignerOrderLinks items={cart} language={language} />}
             {cart.map(item => {
+              const marineBoard = isMarineBoardItem(item);
               const profileConfig = item.config as ProfileConfig;
               const profileColorLabel = profileSnapshotColorLabel(profileConfig || {}, language);
               const designSource = normalizeDesignSourceInfo((item.config as any)?.designSource);
@@ -1727,9 +1736,9 @@ const Cart: React.FC<{
                     <div className="mt-8 pt-8 border-t border-slate-100">
                       {(() => {
                         const cfg: any = item.config || {};
-                        const showSwatch = !!cfg?.colorId && String(cfg.colorId) !== 'natural';
+                        const showSwatch = !!cfg?.colorId && (marineBoard || String(cfg.colorId) !== 'natural');
                         const swatchSrc = showSwatch
-                          ? cfg.colorImageUrl || (String(cfg.colorId) === 'wood_natural'
+                          ? cfg.colorImageUrl || (String(cfg.colorId) === 'wood_natural' || (marineBoard && String(cfg.colorId) === 'natural')
                             ? '/images/color_wood_natural.svg'
                             : `/images/color_${cfg.colorId}.png`)
                           : '';
@@ -1761,11 +1770,16 @@ const Cart: React.FC<{
                         <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">{language === 'cn' ? '高' : language === 'jp' ? '高さ' : 'Height'}: {(item.config as any)?.height ?? '-'}mm</span>
                         <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">
                           {language === 'cn' ? '颜色' : language === 'jp' ? '色' : 'Color'}:{' '}
-                          {item.product.type === ProductType.MARINE_BOARD
+                          {marineBoard
                             ? getMarineBoardOrderColorName(String((item.config as any)?.colorId || 'natural'), language)
                             : (((item.config as any)?.colorId && PROFILE_COLORS.find(c => c.id === (item.config as any).colorId)?.name?.[language]) || (item.config as any)?.colorName || '-')}
                         </span>
-                        {item.product.type === ProductType.MARINE_BOARD && (
+                        {item.product.type === ProductType.PEGBOARD && <>
+                          <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">{language === 'cn' ? '材质' : language === 'jp' ? '材質' : 'Material'}: {pegboardMaterialLabel(item, language)}</span>
+                          <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">{language === 'cn' ? '孔型' : language === 'jp' ? '穴形状' : 'Hole pattern'}: {pegboardHoleLabel(item, language)}</span>
+                          {item.config?.pegMount && <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">{pegMountLabel(item.config.pegMount, language)}</span>}
+                        </>}
+                        {marineBoard && (
                           <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">{language === 'cn' ? '海洋板规格' : language === 'jp' ? '海洋板仕様' : 'Marine Spec'}: {((item.config as any)?.marineSpecName || ((item.config as any)?.marineSpecId === 'marine_bbb_plain'
                             ? (language === 'cn' ? 'BBB素板' : language === 'jp' ? 'BBB素板' : 'BBB plain board')
                             : (language === 'cn' ? 'BBB两面UV清漆+覆膜' : language === 'jp' ? 'BBB両面UVクリア+フィルム' : 'BBB double-side UV varnish + film')))}</span>
@@ -1787,70 +1801,7 @@ const Cart: React.FC<{
                         </div>
                       )}
                       <div className="mt-4 bg-slate-50 border border-slate-200 rounded-2xl p-3">
-                        <svg viewBox="0 0 320 180" className="w-full h-auto">
-                          {(() => {
-                            const cfg: any = item.config || {};
-                            const w = Math.max(1, Number(cfg.width || 0));
-                            const h = Math.max(1, Number(cfg.height || 0));
-                            const ratio = w / h;
-                            const areaX = 30;
-                            const areaY = 15;
-                            const areaW = 230;
-                            const areaH = 145;
-                            let rw = areaW;
-                            let rh = rw / ratio;
-                            if (rh > areaH) {
-                              rh = areaH;
-                              rw = rh * ratio;
-                            }
-                            const rx = areaX + (areaW - rw) / 2;
-                            const ry = areaY + (areaH - rh) / 2;
-
-                            const isPegboard = item.product.id === 'p1';
-                            const isDoor = item.product.id === 'p3';
-
-                            return (
-                              <>
-                                <rect x={rx} y={ry} width={rw} height={rh} fill="#fff" stroke="#334155" strokeWidth="2" rx="4" />
-                                {isPegboard && (
-                                  <>
-                                    {Array.from({ length: Math.max(4, Math.min(18, Math.round(w / 120))) }).map((_, c) =>
-                                      Array.from({ length: Math.max(4, Math.min(14, Math.round(h / 120))) }).map((__, r) => (
-                                        <ellipse
-                                          key={`hole-${c}-${r}`}
-                                          cx={rx + ((c + 1) * rw) / (Math.max(4, Math.min(18, Math.round(w / 120))) + 1)}
-                                          cy={ry + ((r + 1) * rh) / (Math.max(4, Math.min(14, Math.round(h / 120))) + 1)}
-                                          rx={Math.max(2, rw / 110)}
-                                          ry={Math.max(3, rh / 75)}
-                                          fill="#94a3b8"
-                                        />
-                                      ))
-                                    )}
-                                  </>
-                                )}
-                                {isDoor && (
-                                  <>
-                                    {Array.isArray(cfg.hingePositions) && cfg.hingePositions.map((hp: number, i: number) => {
-                                      const hy = ry + (Math.max(0, Math.min(h, Number(hp || 0))) / h) * rh;
-                                      const hx = cfg.openingSide === 'left' ? rx : (rx + rw - 6);
-                                      return <rect key={`h-${i}`} x={hx} y={hy - 3} width="6" height="6" fill="#ef4444" rx="1" />;
-                                    })}
-                                    <rect
-                                      x={cfg.openingSide === 'left' ? (rx + rw - 8) : (rx - 4)}
-                                      y={ry + rh / 2 - 14}
-                                      width="8"
-                                      height="28"
-                                      fill="#2563eb"
-                                      rx="2"
-                                    />
-                                  </>
-                                )}
-                                <text x="145" y="174" fontSize="10" fill="#334155" textAnchor="middle">W {w}mm</text>
-                                <text x="12" y="92" fontSize="10" fill="#334155" transform="rotate(-90 12 92)" textAnchor="middle">H {h}mm</text>
-                              </>
-                            );
-                          })()}
-                        </svg>
+                        <CartBoardDiagram item={item} language={language} />
                       </div>
                     </div>
                   )}
@@ -1969,7 +1920,7 @@ const Cart: React.FC<{
             </div>
             <div className="space-y-3">
               <NumericActionButton
-                onClick={handleSaveCart}
+                onClick={() => handleSaveCart()}
                 disabled={isExporting || isSavingCart || invoiceLoading || !!invoiceLoadError}
                 className="w-full bg-slate-700 py-4 rounded-3xl font-black hover:bg-slate-600 transition-all shadow-xl disabled:bg-slate-800 disabled:text-slate-500 uppercase tracking-widest text-sm flex items-center justify-center gap-2"
               >
@@ -1990,7 +1941,7 @@ const Cart: React.FC<{
                 <p className="text-xs text-rose-300 font-bold">{t.cartSaveFailed}</p>
               )}
 
-              <NumericActionButton onClick={handleCheckout} disabled={isExporting || isSavingCart || invoiceLoading || !!invoiceLoadError} className="w-full bg-blue-600 py-6 rounded-3xl font-black hover:bg-blue-500 transition-all shadow-2xl shadow-blue-600/30 disabled:bg-slate-800 disabled:text-slate-600 uppercase tracking-widest text-lg flex items-center justify-center gap-3">
+              <NumericActionButton onClick={() => handleCheckout()} disabled={isExporting || isSavingCart || invoiceLoading || !!invoiceLoadError} className="w-full bg-blue-600 py-6 rounded-3xl font-black hover:bg-blue-500 transition-all shadow-2xl shadow-blue-600/30 disabled:bg-slate-800 disabled:text-slate-600 uppercase tracking-widest text-lg flex items-center justify-center gap-3">
                 {isExporting ? <div className="w-6 h-6 border-4 border-white/30 border-t-white rounded-full animate-spin" /> : <><Download className="w-6 h-6" /> {t.checkout}</>}
               </NumericActionButton>
             </div>
@@ -2692,7 +2643,7 @@ const App: React.FC = () => {
 
   const isPreviewRoute = currentHash.startsWith('#/preview');
   const isAIChatRoute = currentHash.startsWith('#/ai-chat');
-  const isDesignerRoute = currentHash.startsWith('#/diy-designer');
+  const isDesignerRoute = currentHash.startsWith('#/diy-designer') || currentHash.startsWith('#/pegboard-cad');
   const weChatNotice = {
     cn: {
       title: '请使用手机浏览器打开',
@@ -2806,6 +2757,7 @@ const App: React.FC = () => {
           <Route path="/" element={<div id="product-catalog" className="scroll-mt-28"><Catalog language={language} /></div>} />
           <Route path="/catalog" element={<React.Suspense fallback={<div className="p-12 text-center">正在加载画册…</div>}><PrintableCatalog user={user} language={language} /></React.Suspense>} />
           <Route path="/color-process-preview" element={<React.Suspense fallback={<div className="p-12">正在加载试验预览…</div>}><ColorProcessPreview language={language} /></React.Suspense>} />
+          <Route path="/pegboard-cad" element={<React.Suspense fallback={<div className="p-12">正在加载洞洞板图纸…</div>}><PegboardCad language={language} /></React.Suspense>} />
           <Route path="/diy-designer" element={(
             <React.Suspense fallback={<div className="min-h-[70vh] flex items-center justify-center text-slate-400 font-black">{language === 'cn' ? '正在加载 3D 设计器…' : language === 'jp' ? '3D デザイナーを読み込み中…' : 'Loading 3D designer…'}</div>}>
               <DIYDesigner

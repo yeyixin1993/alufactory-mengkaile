@@ -5,6 +5,7 @@ from app.models.user import db, User, Cart, CartItem, Order, OrderItem, Profile
 from app.order_utils import build_order_pdf_filename, to_east8_datetime
 from app.product_order_db import sync_order_snapshot, remove_order_snapshot
 from app.order_snapshot import refresh_order_json
+from app.pegboard_drawings import replace_drawings
 from app.security import get_request_json_secure
 from app.shipping_phone import SHIPPING_PHONE_ERROR, validate_shipping_phone
 from app.invoice import apply_order_invoice
@@ -122,6 +123,7 @@ def create_order():
         
         db.session.add(order)
         db.session.flush()
+        replace_drawings(order, order.items, data)
         refresh_order_json(order)
         db.session.commit()
         sync_order_snapshot(current_app.instance_path, order, user=user, pdf_available=False)
@@ -155,7 +157,10 @@ def update_order(order_id):
     if not is_admin and not is_owner:
         return jsonify({'error': 'Unauthorized'}), 403
 
-    data = request.get_json(silent=True) or {}
+    try:
+        data = get_request_json_secure()
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
 
     if not is_admin and 'phone' in data:
         try:
@@ -225,6 +230,7 @@ def update_order(order_id):
                 OrderItem.query.filter_by(order_id=order.id).delete()
                 db.session.flush()
 
+                replacement_items = []
                 for item_data in incoming_items:
                     if not isinstance(item_data, dict):
                         return jsonify({'error': 'Invalid order item'}), 400
@@ -247,6 +253,10 @@ def update_order(order_id):
                         config=item_data.get('config')
                     )
                     db.session.add(order_item)
+                    replacement_items.append(order_item)
+                db.session.flush()
+                replace_drawings(order, replacement_items, data)
+                db.session.expire(order, ['items'])
         
         if not is_admin:
             apply_order_invoice(order, data)

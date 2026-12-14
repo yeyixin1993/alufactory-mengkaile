@@ -167,13 +167,13 @@ function panels(ctx: AssistantContext, s: string): AssistantPlan {
   const direction = /左/.test(s) ? 'left' : /右/.test(s) ? 'right' : /背|后/.test(s) ? 'back' : null;
   const h = getHeight(s);
   const whole = /全[部架柜]|所有|整架|铺满|整层/.test(s);
-  const frames = (side ? detectSideFrames : detectShelfFrames)(ctx.items, whole || direction || Number.isFinite(h) ? undefined : new Set(ctx.selectedIds))
-    .filter(f => !side ? isNaN(h) || Math.abs(f.topY - h) < 0.01 : !direction || f.side === direction);
-  if (!frames.length) return fail('没有找到对应的完整边框。请确认四边已贴合，层板高度按横梁顶面计算。');
+  const preferred = whole || direction || Number.isFinite(h) ? undefined : new Set(ctx.selectedIds);
   const modes: ShelfMode[] = /内嵌|嵌入/.test(s) ? ['inset'] : /全盖|全覆盖/.test(s) ? ['full'] : ['inset','full'];
   const choices: AssistantChoice[] = [];
   const issues = new Set<string>();
   for (const mode of modes) {
+    const frames = (side ? detectSideFrames(ctx.items, preferred, mode) : detectShelfFrames(ctx.items, preferred))
+      .filter(f => !side ? isNaN(h) || Math.abs(f.topY - h) < 0.01 : !direction || f.side === direction);
     const available: {frame: ShelfFrame; thickness: 12|18; label: string}[] = [];
     const build = (targets: typeof available): AssistantPlan => {
       const additions: Item[] = [];
@@ -200,7 +200,7 @@ function panels(ctx: AssistantContext, s: string): AssistantPlan {
     }
   }
   const notes = issues.size ? '\n' + Array.from(issues).slice(0,6).join('\n') + (issues.size > 6 ? '\n另有 ' + (issues.size-6) + ' 项不可装' : '') : '';
-  if (!choices.length) return fail('没有可添加的位置。' + notes);
+  if (!choices.length) return fail(notes ? '没有可添加的位置。' + notes : '没有找到对应的完整边框。请确认四边已贴合，层板高度按横梁顶面计算。');
   if (choices.length === 1) { const plan = choices[0].plan!(); return {...plan, message: plan.message + notes}; }
   return { message: '选择' + (side ? '侧板' : '层板') + '位置和安装方式，再确认添加。' + notes, choices };
 }

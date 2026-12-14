@@ -20,6 +20,7 @@ def workbook_rows():
     policies = [('型材端面攻丝规格', END_TAPPING_STANDARD_ANSWER),
                 ('彩色是什么表面工艺', process_knowledge_text() or SURFACE_PROCESS_ANSWER),
                 ('来料上色怎么收费', supplied_material_coloring_advice('来料上色')['answer']),
+                ('设备树安装要求', equipment_tree_advice('设备树安装要求')['answer']),
                 ('设备树光轴和打印件材质', equipment_tree_advice('设备树材料规格')['answer'])]
     for question, answer in policies:
         rows.append([question, answer, '系统确认话术', '系统生效', '', '', '当前代码规则', '', ''])

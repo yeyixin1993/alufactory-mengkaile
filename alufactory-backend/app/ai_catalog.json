@@ -68,8 +68,8 @@
   },
   "boardRules": {
     "aluminumPlate": {
-      "maxWidthMm": 2400,
-      "maxHeightMm": 1200,
+      "maxWidthMm": 3000,
+      "maxHeightMm": 1500,
       "publicThicknessesMm": [
         2,
         5
@@ -80,8 +80,8 @@
       ]
     },
     "pegboard": {
-      "maxShortSideMm": 1200,
-      "maxLongSideMm": 2400,
+      "maxShortSideMm": 1500,
+      "maxLongSideMm": 3000,
       "publicThicknessesMm": [
         2,
         5
@@ -352,8 +352,9 @@
       "12": 8,
       "18": 12
     },
-    "MAX_BOARD_HEIGHT_MM": 1200,
-    "MAX_BOARD_WIDTH_MM": 2400,
+    "MARINE_PEGBOARD_SURCHARGE_PER_SQM": 100,
+    "MAX_BOARD_HEIGHT_MM": 1500,
+    "MAX_BOARD_WIDTH_MM": 3000,
     "MAX_DOOR_HEIGHT_MM": 3000,
     "MAX_DOOR_WIDTH_MM": 1500,
     "MAX_PROFILE_LENGTH_MM": 3150,

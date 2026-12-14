@@ -267,7 +267,7 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
         {[2, 5].map(t => <tr key={t}><th>铝 · {t}mm</th><td>{money(PEGBOARD_PRICE_PER_SQM[t])}<small>最低 0.2㎡</small></td><td>{money(ALUMINUM_PLATE_PRICE_PER_SQM[t])}<small>最低 0.2㎡</small></td></tr>)}
       </tbody></table>
       <div className="mkl-callout"><h3>材质、颜色与计费</h3><p>铁材质 Standard、VIP、VIP+ 同价；上表铝材为标准零售价。铝、铁共用喷漆颜色，铝另可选氧化，铁不支持氧化。</p><p>同品类、同材质、同厚度、同颜色累计面积计费：铁洞洞板最低0.3㎡，铁板与铝板材最低0.2㎡；购物车合并计算。</p><p>铁洞洞板最低 {money(90)}，铁板最低 {money(50)}。尺寸单位为 mm。</p></div>
-      <p className="mkl-note">铁：1mm；铝：2mm、5mm。洞洞板最长边 ≤2400mm、最短边 ≤1200mm；具体尺寸范围以对应产品页面为准。</p>
+      <p className="mkl-note">铁：1mm；铝：2mm、5mm。洞洞板最长边 ≤3000mm、最短边 ≤1500mm；具体尺寸范围以对应产品页面为准。</p>
 
 <div className="mkl-door-description">      <div className="mkl-callout"><h3>金属门 / 平板门 · 洞洞板门</h3><p>铝板2/5mm、镀锌板1mm，复用上表对应板材价格与最低面积；同类门板累计计费。另加铰链 {money(DOOR_HINGE_UNIT_PRICE)} / 个。</p><p>门高 ≤1500 / ≤2000 / ≤2500 / ≤3000mm，分别配置 2 / 3 / 4 / 5 个铰链。最大单扇 1500 × 3000mm，默认 200mm 居中拉手。</p></div>
       <p className="mkl-note">计价示例：标准价 500 × 2000mm 金属门，面积 1㎡ + 3 个铰链，共 {money(ALUMINUM_PLATE_PRICE_PER_SQM[2] + 3 * DOOR_HINGE_UNIT_PRICE)} / 扇。</p>

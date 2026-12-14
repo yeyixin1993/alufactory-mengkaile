@@ -54,12 +54,12 @@ def quote_material(row, membership, catalog, rounded):
         elif marine and not row.get('width') and not row.get('height'):
             questions.append('海洋板需要定制裁切，还是2440×1220mm的BBB整张板？')
         if door: row['thickness'] = 2
-        width = integer('width','宽度mm',1,rules['MAX_DOOR_WIDTH_MM'] if door else (2440 if marine else 2400))
-        height = integer('height','高度mm',1,rules['MAX_DOOR_HEIGHT_MM'] if door else (2440 if marine else 2400 if kind == 'pegboard' else 1200))
+        width = integer('width','宽度mm',1,rules['MAX_DOOR_WIDTH_MM'] if door else (2440 if marine else 3000))
+        height = integer('height','高度mm',1,rules['MAX_DOOR_HEIGHT_MM'] if door else (2440 if marine else 3000))
         if marine and width and height and min(width, height) > 1220:
             questions.append('海洋板短边不能超过1220mm，长边不能超过2440mm，可横竖放置。')
-        if kind == 'pegboard' and width and height and min(width, height) > 1200:
-            questions.append('洞洞板短边不能超过1200mm，长边不能超过2400mm。')
+        if not marine and not door and width and height and min(width, height) > 1500:
+            questions.append('铝板和洞洞板短边不能超过1500mm，长边不能超过3000mm。')
         thickness = row.get('thickness')
         allowed = (12,18) if marine else tuple(rules['ENABLED_METAL_BOARD_THICKNESSES'])
         if type(thickness) is not int or thickness not in allowed:

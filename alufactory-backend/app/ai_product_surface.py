@@ -110,7 +110,7 @@ def product_process_advice(message):
         if kind in ('marine_board', 'wood_frame'):
             intro = f'{names[kind]}保留原木本色、不增加涂装；彩色仅支持水性漆。'
         if kind in ('aluminum_plate', 'pegboard'):
-            intro += '阳极氧化的宽、高均不得超过所选颜色上限；板材长边不超过2400mm、短边不超过1200mm。'
+            intro += '阳极氧化的宽、高均不得超过所选颜色上限；板材长边不超过3000mm、短边不超过1500mm。'
         if kind == 'aluminum_frame':
             intro += '截面及宽、高上限按所选颜色与工艺对应规则。'
         colors = _matches(text, live['colors'])

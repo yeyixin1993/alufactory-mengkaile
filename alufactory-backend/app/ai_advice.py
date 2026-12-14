@@ -2,7 +2,7 @@
 import re
 from app.ai_quote import CATALOG, quote_single, PROFILE_MACHINING_RATES, DANGER_FEE_PER_PIECE, DANGER_FEE_THRESHOLD_MM
 from app.profile_pricing import profile_price_per_meter, pricing_snapshot
-from app.ai_color_process import color_process_advice, enabled as color_process_enabled
+from app.ai_color_process import ANODIZED_INSULATION, PAINT_CONDUCTIVITY, color_process_advice, enabled as color_process_enabled
 from app.ai_quote_edits import is_machining_removal
 
 CONTACT = '复杂设计或需要进一步确认，可以加微信 19821200413，发送图片一起沟通。'
@@ -61,13 +61,20 @@ def end_tapping_spec_advice(message):
     return {'id': 'end-tapping-specs', 'version': 1, 'guidance': [],
             'answer': '\n'.join(_end_tapping_line(s) for s in series) if series else END_TAPPING_STANDARD_ANSWER}
 
-SURFACE_PROCESS_ANSWER = '表面工艺有三种：喷砂阳极氧化、喷砂高定水性漆、喷涂砂纹。前两种支持截面彩色，喷涂砂纹只有截面本色。'
+SURFACE_PROCESS_ANSWER = '表面工艺有三种：喷砂阳极氧化、喷砂高定水性漆、喷涂砂纹。前两种支持截面彩色，喷涂砂纹只有截面本色。' + ANODIZED_INSULATION
 
 def surface_process_advice(message, membership="standard"):
+    if (re.search(r'导电|绝缘', message) and re.search(r'阳极|喷漆|水性漆|铝材|型材|表面工艺', message)
+            and not re.search(r'木板|海洋板|木框|改成|改为|下单|加入购物车', message)):
+        return {'id': 'profile-conductivity', 'version': 1, 'guidance': [],
+                'answer': ANODIZED_INSULATION + PAINT_CONDUCTIVITY}
     if color_process_enabled():
         from app.ai_product_surface import product_process_advice
         return product_process_advice(message) or color_process_advice(message, membership)
     text = message.strip()
+    if re.search(r'阳极氧化.*(?:好处|优点|优势|优缺点)', text):
+        from app.ai_color_process import PROCESS_NOTES
+        return {'id': 'anodized-benefits', 'version': 1, 'guidance': [], 'answer': PROCESS_NOTES['anodized']}
     if re.search(r'价格|多少钱|费用|起订|下单|改成|改为|加入购物车|取消|海洋板|木板', text):
         return None
     if not (re.search(r'表面.*(?:工艺|处理)|(?:彩色|颜色).*(?:工艺|怎么上色)', text)
@@ -82,6 +89,12 @@ def equipment_tree_advice(message):
         return None
     if re.search(r'多少钱|多少元|价格|价钱|报价|单价|费用|运费|下单|加入购物车|改成|换成|取消|删除|承重|负载|硬度|耐温|寿命', text):
         return None
+    if '材料包' in text and '扳手' in text:
+        return {'id': 'equipment-tree-kit-tools', 'version': 1, 'guidance': [],
+                'answer': '设备树材料包不含扳手。安装需要自备一套内六角扳手和一把10号套筒扳手。'}
+    if re.search(r'工具|扳手|内六角|安装要求|组装要求|(?:安装|组装)需要准备什么|设备树(?:怎么装|怎么安装|怎么组装|如何安装|如何组装|安装|组装)[？?。]*$', text) and not re.search(r'视频|教程|附送|配送|自带', text):
+        return {'id': 'equipment-tree-tools', 'version': 1, 'guidance': [],
+                'answer': '安装设备树需要准备一套内六角扳手和一把10号套筒扳手。'}
     shaft = bool(re.search(r'光轴|光軸|硬轴|软轴|轴杆|镀铬|实心|空心|直径|外径|多粗', text))
     printed = bool(re.search(r'3\s*d\s*打印|打印件|打印材料|塑料|petg|\bpla\b|\babs\b', text, re.I))
     if not shaft and not printed:

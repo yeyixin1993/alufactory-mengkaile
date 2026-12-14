@@ -49,6 +49,13 @@ def seed_faq_rules():
     for entry in [*SEED_RULES, *OWNER_RULES]:
         existing = db.session.get(AIFaqRule, entry['id'])
         if existing is not None:
+            if (entry['id'] == 'owner-20261127-24'
+                    and existing.updated_by in ('seed', 'seed-tools-20261212')
+                    and existing.answer in ('没有哦亲亲 需要一套内六角扳手套装和一个10号套筒扳手',
+                                            '设备树材料包不含扳手。安装需要自备一套内六角扳手和一把10号六角扳手。')):
+                AIFaqRule.query.filter_by(id=existing.id, version=existing.version).update(
+                    {'answer': entry['answer'], 'version': existing.version + 1, 'updated_by': 'seed-tools-20261212'})
+                db.session.commit()
             if entry['id'] == 'quota-trial' and existing.answer in ('游客及普通注册用户目前有 3 条免费用户消息，回复追问也算一条，不是 3 个完整会话。聊天栏会显示剩余次数；当前新注册账号默认是 VIP，按 VIP 额度规则使用。', '游客每台设备有 10 条免费用户消息，普通注册账户有独立的 3 条免费消息额度。回复追问也算一条，不是完整会话次数。聊天栏会显示剩余次数；新注册账号默认是 Standard 普通用户，不自动赠送 VIP 身份。'):
                 AIFaqRule.query.filter_by(id=existing.id, version=existing.version, answer=existing.answer).update(
                     {'answer': entry['answer'], 'version': existing.version + 1, 'updated_by': 'seed-trial-2026-12-02'}, synchronize_session=False)
