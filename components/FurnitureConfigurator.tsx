@@ -53,7 +53,7 @@ const COPY = {
     wardrobeProfiles: 'N列沿正面总长等分并生成N+1道前后2040立柱边界。上下框使用贯通前后横梁和每道边界的深度梁；每个中间收纳层的前后横杆按列分段，避免穿过中间立柱，相邻列共享边界深度横杆，因此每列都形成完整四边框。每个四边框内嵌一块12mm UV层板，板长和板宽分别比框内净空小2mm。',
     wardrobeMachining: '收纳层在上下框之间均匀分布；前后2020横杆均接在2040宽面外侧槽位，与柜体外缘齐平。每根分段横杆和共享深度横杆都在各自立柱接点使用1号角码，角码两条90°贴边分别紧贴横杆和立柱。层框不做打孔攻丝连接，2040立柱也不增加对应层孔。每块12mm UV层板四周各留1mm，并自动配8套12mm板专用层板托套装，每套含1只托及配套螺丝，2元/套。设计器会识别各列正面框架，可继续添加外框四周和相邻门间均留3mm的柜门。',
     generate: '生成并进入3D设计器', editable: '3D设计器将在新标签页打开；生成后可继续移动、改尺寸、改孔位并人工审核。',
-    supportPricing: '层板托按实际长度计价：氧化本色8元/米，彩色截面本色10元/米，彩色截面彩色12元/米。',
+    supportPricing: '层板托按实际长度计价：喷砂氧化本色8元/米，彩色截面本色10元/米，彩色截面彩色12元/米。',
   },
   en: {
     gridMode: 'Rows & columns', sizeMode: 'Space limits', columns: 'Columns', layers: 'Layers',
@@ -73,7 +73,7 @@ const COPY = {
     wardrobeProfiles: 'N columns are divided evenly along the front length and use N+1 front/rear 2040 post boundaries. Top and bottom frames keep continuous front/rear rails plus one depth rail at every boundary. At each internal level, front/rear rails are split by column so they cannot pass through divider posts, while neighboring columns share their boundary depth rail; every column is therefore a closed four-sided frame. Each frame receives one inset 12mm UV board, 2mm smaller than the clear opening in both dimensions.',
     wardrobeMachining: 'Storage levels are evenly spaced between the top and bottom frames. Front and rear 2020 rails use the outer groove of each 2040 wide face, flush with the cabinet edges. Every segmented rail and shared depth rail uses a No.1 bracket at each post contact, with both perpendicular seating edges flush to the rail and post. Shelf-frame drill-and-tap machining and matching post holes are omitted. Every 12mm UV board has a 1mm gap on all four sides and eight shelf support kits at ¥2 each (one support and matching screws). The designer can detect each front bay and add doors with 3mm around the outer frame and 3mm between neighboring leaves.',
     generate: 'Generate in 3D designer', editable: 'The 3D designer opens in a new tab; the generated assembly remains editable and must be reviewed before ordering.',
-    supportPricing: 'Shelf supports are priced by actual length: natural anodized ¥8/m, colored with a natural section ¥10/m, and colored with a colored section ¥12/m.',
+    supportPricing: 'Shelf supports are priced by actual length: sandblasted natural anodized ¥8/m, colored with a natural section ¥10/m, and colored with a colored section ¥12/m.',
   },
   jp: {
     gridMode: '段数・列数で指定', sizeMode: '設置上限で指定', columns: '列数', layers: '段数',
@@ -93,7 +93,7 @@ const COPY = {
     wardrobeProfiles: '正面全長をN列に均等分割し、前後にN+1本ずつの2040境界柱を配置します。上下枠は連続した前後横材と各境界の奥行材で構成。中間段の前後横材は列ごとに分割して中間柱との干渉を防ぎ、隣接列は境界奥行材を共有するため、各列が完全な四辺枠になります。各四辺枠には、内寸より長さ・幅を各2mm小さくした12mm UV棚板を1枚内蔵します。',
     wardrobeMachining: '収納段は上下枠の間に等間隔で配置し、前後の2020横材は2040幅広面の外側溝へ接続し、キャビネット外縁と揃えます。分割横材と共有奥行材の各柱接点に1号ブラケットを置き、直角2辺を横材と柱へ密着させます。棚枠の穴あけ・タップ接続と2040柱の対応穴は追加しません。12mm UV棚板は四周各1mmの隙間を取り、1枚ごとに棚受けセット（棚受け1個と取付ねじ）を8セット、単価2元で自動配置します。各列の正面枠には外枠四周と隣接扉間を3mm空けた扉を追加できます。',
     generate: '3Dデザイナーで生成', editable: '3Dデザイナーは新しいタブで開きます。生成後も移動・寸法・穴位置を編集し、注文前に確認できます。',
-    supportPricing: '棚受けは実長で計算します：ナチュラルアルマイト8元/m、カラー・ナチュラル断面10元/m、カラー・カラー断面12元/m。',
+    supportPricing: '棚受けは実長で計算します：サンドブラスト・ナチュラルアルマイト8元/m、カラー・ナチュラル断面10元/m、カラー・カラー断面12元/m。',
   },
 } as const;
 

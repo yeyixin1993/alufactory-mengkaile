@@ -484,7 +484,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
       if (qty <= 0 || lengthMm <= 0) return;
       const colorName = row.colorNames?.[language] || PROFILE_COLORS.find(c => c.id === row.colorId)?.name[language] || row.colorId;
       const milling = getAPillarMillingSpec(row.model, row.aPillarMilling);
-      const key = `${row.model} · ${colorName}${row.surfaceProcessName ? ` · ${row.section === 'natural' ? t.qq_sectionNatural : t.qq_sectionColored}` : ''}${milling ? ` · ${millingText.title} ${milling.name[language]}` : ''}`;
+      const key = `${row.model} · ${colorName}${row.colorId === 'natural' ? ` · ${t.finishOxidized}` : row.surfaceProcessName ? ` · ${row.section === 'natural' ? t.qq_sectionNatural : t.qq_sectionColored}` : ''}${milling ? ` · ${millingText.title} ${milling.name[language]}` : ''}`;
       const prev = profileMetersMap.get(key) || 0;
       profileMetersMap.set(key, prev + (lengthMm * qty) / 1000);
     });
@@ -532,7 +532,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
           .join(' · ');
         return {
           id: row.id,
-          text: `${row.model} · ${colorName} · ${row.section === 'natural' ? t.qq_sectionNatural : t.qq_sectionColored} · ${lengthMm}mm × ${qty}${millingDetail}${countParts ? ` · ${countParts}` : ''}`,
+          text: `${row.model} · ${colorName} · ${row.colorId === 'natural' ? t.finishOxidized : row.section === 'natural' ? t.qq_sectionNatural : t.qq_sectionColored} · ${lengthMm}mm × ${qty}${millingDetail}${countParts ? ` · ${countParts}` : ''}`,
         };
       })
       .filter((x): x is { id: string; text: string } => Boolean(x));

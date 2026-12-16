@@ -25,10 +25,10 @@ export default function AIQuoteCard({quote,requestId,visitorToken,onReview,canCo
   const grouped=new Map<string,number>();
   const process={tapping:0,through:0,countersunk:0,threaded:0,miter45:0};
   const details=calculated.map(({row}:any)=>{
-    const name=`${row.model} · ${profileSnapshotColorLabel(row, language)}${row.surfaceProcess ? ` · ${profileSnapshotFinishLabel({...row, finish: finishForCutEnd(row.colorId, row.section)}, language)}` : ''}`;grouped.set(name,(grouped.get(name)||0)+row.length*row.quantity/1000);
+    const name=`${row.model} · ${profileSnapshotColorLabel(row, language)}${row.surfaceProcess || row.colorId === 'natural' ? ` · ${profileSnapshotFinishLabel({...row, finish: finishForCutEnd(row.colorId, row.section)}, language)}` : ''}`;grouped.set(name,(grouped.get(name)||0)+row.length*row.quantity/1000);
     process.tapping+=row.tappingCount*row.quantity;process.through+=row.throughHoleCount*row.quantity;process.countersunk+=row.countersunkHoleCount*row.quantity;process.threaded+=row.threadedHoleCount*row.quantity;process.miter45+=row.miter45CutCount*row.quantity;
     const counts=[[tr("端面攻丝"),row.tappingCount],[tr("通孔"),row.throughHoleCount],[tr("沉头孔"),row.countersunkHoleCount],[tr("螺纹孔"),row.threadedHoleCount],[tr("45°斜切"),row.miter45CutCount]].filter(x=>Number(x[1])>0).map(x=>`${x[0]}:${x[1]}`).join(' · ');
-    return {id:row.id,text:`${name}${row.surfaceProcess ? '' : ` · ${row.section==='natural'?tr("本色截面"):tr("彩色截面")}`} · ${row.length}mm × ${row.quantity}${counts?' · '+(language==='cn'?'每根':language==='en'?'per piece ':'1本あたり ')+counts:''}`};
+    return {id:row.id,text:`${name}${row.surfaceProcess || row.colorId === 'natural' ? '' : ` · ${row.section==='natural'?tr("本色截面"):tr("彩色截面")}`} · ${row.length}mm × ${row.quantity}${counts?' · '+(language==='cn'?'每根':language==='en'?'per piece ':'1本あたり ')+counts:''}`};
   });
   return <div className="ai-quote-card"><div className="ai-quote-sheet">
     <div data-pdf-block><h3>{quote.partial?tr("部分清单估价"):tr("快速报价")}{quote.recognition_pending?tr(" · 图片待核对"):''}</h3><p>{quote.membership==='vip'?tr("VIP 价"):quote.membership==='vip_plus'?tr("VIP+ 价"):tr("普通售价")} · {materialRows.length?(language==='cn'?'材料及已注明加工':language==='en'?'Materials and specified processing':'材料・指定加工'):tr('铝型材材料及加工')} {currency(quote.subtotal)}</p></div>

@@ -22,6 +22,11 @@ export const profileSnapshotColorLabel = (value: SurfaceSnapshot, language: Lang
   || value.colorId || '-';
 
 export const profileSnapshotFinishLabel = (value: SurfaceSnapshot, language: Language): string => {
+  // Legacy and process-tagged silver profiles share one PDF summary label.
+  if (value.colorId === 'natural' && value.surfaceProcess === 'anodized'
+    && value.surfaceCutEnd !== 'colored' && value.finish !== 'powder') {
+    return TRANSLATIONS[language].finishOxidized;
+  }
   if (value.surfaceProcess) {
     const definition = SURFACE_PROCESSES.find(process => process.id === value.surfaceProcess);
     const process = (language === 'cn' ? value.surfaceProcessName : definition?.name[language])
