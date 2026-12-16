@@ -1244,6 +1244,10 @@ export const PROFILE_WEIGHTS: Record<string, number> = {
   "3090": 2.0,
 };
 
+// Remove floating-point noise from the combined parcel before billing whole kg.
+// For example, 3.6 m² of 5 mm plywood can sum to 12.000000000000002 kg.
+export const billableShippingKg = (totalKg: number) => Math.max(1, Math.ceil(Number(totalKg.toFixed(9))));
+
 export const SHIPPING_RATES: Record<string, { first: number; next: number }> = {
   西藏: { first: 24, next: 12 },
   新疆: { first: 20, next: 8 },
@@ -1471,9 +1475,9 @@ export const INITIAL_PRODUCTS: Product[] = [
       jp: "ペグボード",
     },
     description: {
-      en: "Choose aluminum, galvanized steel or marine plywood with IKEA slots, round or square holes.",
-      cn: "铝板、镀锌板、海洋板按尺寸定制，可选宜家孔、圆孔或方孔。",
-      jp: "アルミ、亜鉛めっき鋼板、耐水合板から選べます。IKEA穴、丸穴、角穴に対応。",
+      en: "Choose aluminum, galvanized steel or 5, 12 or 18 mm marine plywood with IKEA slots, round or square holes.",
+      cn: "铝板、镀锌板、海洋板按尺寸定制，可选宜家孔、圆孔或方孔。海洋板有 5、12、18 mm 三种厚度。",
+      jp: "アルミ、亜鉛めっき鋼板、耐水合板（5・12・18 mm）から選べます。IKEA穴、丸穴、角穴に対応。",
     },
     basePrice: 100,
     imageUrl: "/images/catalog/pegboard.jpg",
@@ -1523,9 +1527,9 @@ export const INITIAL_PRODUCTS: Product[] = [
       jp: "ロシア製マリンボードBBB",
     },
     description: {
-      en: "Moisture-resistant marine board for custom applications.",
-      cn: "适用于定制场景的防潮海洋板。",
-      jp: "カスタム用途向け耐湿マリンボード。",
+      en: "Moisture-resistant marine board in 5, 12 or 18 mm, cut to size or sold in full sheets.",
+      cn: "防潮海洋板可选 5、12、18 mm，支持定制裁切或整张购买。",
+      jp: "耐湿マリンボードは5・12・18 mmから選べます。寸法カットと原板に対応。",
     },
     basePrice: 200,
     imageUrl: "/images/catalog/marine-board.jpg",

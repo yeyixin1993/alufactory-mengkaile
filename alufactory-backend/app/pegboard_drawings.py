@@ -12,6 +12,7 @@ from sqlalchemy.orm import deferred
 
 from app.models.user import db
 from app.order_utils import to_east8_isoformat
+from app.profile_surface_validation import MARINE_BOARD_THICKNESSES, is_pegboard_door, pegboard_door_thickness
 
 # Order POST may wrap base64 a second time during payload encryption (50 MiB HTTP limit).
 MAX_DRAWING_BYTES = 25 * 1024 * 1024
@@ -43,16 +44,14 @@ def _tenth(value):
     return type(value) in (int, float) and 0 < value <= 3000 and (value * 10) % 1 == 0
 
 
-def _expected_spec(cfg, door):
+def expected_pegboard_spec(cfg, door=False):
     """Match the cart's pegboardPlan defaults, including legacy metal door depth."""
     material = cfg.get('boardMaterial') or 'aluminum'
     wood = material == 'marine'
-    thickness = cfg.get('thickness')
-    if door:
-        thickness = cfg.get('panelThickness') or cfg.get('materialThicknessMm') or (1 if material == 'iron' else 2)
+    thickness = pegboard_door_thickness(cfg) if door else cfg.get('thickness')
     width, height = cfg.get('width'), cfg.get('height')
     if (not isinstance(material, str) or not _positive_int(thickness)
-            or thickness not in {'marine': (12, 18), 'iron': (1,), 'aluminum': (2, 5)}.get(material, ())
+            or thickness not in {'marine': MARINE_BOARD_THICKNESSES, 'iron': (1,), 'aluminum': (2, 5)}.get(material, ())
             or not _positive_int(width) or not _positive_int(height)
             or max(width, height) > (2440 if wood else 3000)
             or min(width, height) > (1220 if wood else 1500) or (not wood and min(width, height) < 101)):
@@ -60,8 +59,12 @@ def _expected_spec(cfg, door):
     pattern = cfg.get('pegHolePattern') or ('round' if wood else 'ikea')
     if pattern not in ('round', 'square', 'ikea'):
         raise ValueError('洞洞板孔型无效。')
-    pitch = {'ikea': 40, 'square': 38}.get(pattern, cfg.get('pegHolePitch', 100 if wood else 25))
-    diameter = cfg.get('pegHoleDiameter', 15 if wood else 6)
+    pitch = {'ikea': 40, 'square': 38}.get(pattern, cfg.get('pegHolePitch'))
+    diameter = cfg.get('pegHoleDiameter')
+    if pitch is None:
+        pitch = 100 if wood else 25
+    if diameter is None:
+        diameter = 15 if wood else 6
     if not _tenth(pitch) or not _tenth(diameter) or (pattern == 'round' and diameter >= pitch):
         raise ValueError('洞洞板孔径或中心距无效。')
     hole_w, hole_h = {'ikea': (5, 15), 'square': (10, 10)}.get(pattern, (diameter, diameter))
@@ -94,14 +97,13 @@ def _expected_rows(items):
         pid = str(row.get('product_id') or product.get('id') or '').lower()
         ptype = str(row.get('product_type') or product.get('type') or '').lower()
         cfg = row.get('config') if isinstance(row.get('config'), dict) else {}
-        door = (cfg.get('doorMaterial') == 'pegboard' or cfg.get('doorPanelType') == 'pegboard'
-                or (ptype == 'pegboard' and cfg.get('cabinetDoor')))
+        door = is_pegboard_door(cfg, ptype)
         quantity = row.get('quantity', 1)
         children = cfg.get('productionItems')
         if door or pid == 'p1' or ptype == 'pegboard':
             if not _positive_int(quantity) or not _positive_int(multiplier * quantity):
                 raise ValueError('洞洞板数量无效。')
-            required[index, part_index] = (_expected_spec(cfg, door), multiplier * quantity, cfg)
+            required[index, part_index] = (expected_pegboard_spec(cfg, door), multiplier * quantity, cfg)
         if isinstance(children, list) and children:
             if part_index is not None or not _positive_int(quantity):
                 raise ValueError('成品生产明细层级或数量无效。')

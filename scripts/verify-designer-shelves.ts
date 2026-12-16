@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { Euler, MathUtils, Quaternion } from 'three';
+import { planMarineSplit, splitLoosePanel } from '../utils/marinePanelSplit';
 import { buildWardrobeTemplate, WARDROBE_12MM_BOARD_SUPPORT_PRICE, WARDROBE_18MM_BOARD_SUPPORT_PRICE } from '../utils/parametricFurniture';
 import { buildShelfAssembly, detectShelfFrames, expandAutoShelfRemovalIds, getShelfPlan, syncAutoShelves, type ShelfSceneItem } from '../utils/designerShelves';
 
@@ -44,6 +45,46 @@ assert.equal(detectShelfFrames(source.map(item => item.id === 'front' ? { ...ite
 assert.equal(detectShelfFrames(source.map(item => item.id === 'front' ? { ...item, position: [0, 301, 190] } : item)).length, 0, 'non-coplanar rails');
 const [large] = detectShelfFrames(rectangle('2020', 2500));
 assert.equal(getShelfPlan(large, { mode: 'full', thickness: 12 }).error, 'board_size');
+for (const series of ['2020', '3030'] as const) {
+  const rails = rectangle(series, 3103, 1650);
+  const [frame] = detectShelfFrames(rails);
+  const thickness = series === '2020' ? 12 : 18;
+  const options = { mode: 'inset', thickness, id, confirmSplit: true } as const;
+  const split = buildShelfAssembly(frame, options);
+  assert.equal(split.error, undefined);
+  const panels = split.items.filter(i => i.kind === 'marine_board');
+  assert.equal(panels.length, 3);
+  assert.equal(panels.reduce((w, i) => w + i.width!, 0), 3103 - (series === '2020' ? 42 : 62));
+  for (const piece of panels) {
+    const supports = split.items.filter(i => i.attachedProfileIds?.includes(piece.id));
+    assert.equal(supports.length, 8);
+    assert.ok(supports.every(i => i.shelfSupportType === `board_${thickness}mm` && ['front','back'].includes(i.attachedProfileIds![1])));
+  }
+  assert.deepEqual(syncAutoShelves([...rails, ...split.items]), [...rails, ...split.items]);
+  assert.equal(buildShelfAssembly(frame, { ...options, thickness: 5 }).error, 'support_thickness');
+}
+const original = { ...full[0], position: [10, 20, 30], rotation: [0, 90, 0], remark: '定制', quantity: 2 } as ShelfSceneItem;
+const loose = splitLoosePanel(original, planMarineSplit(2441, 600)!, id);
+assert.deepEqual(loose.map(i => [i.width, i.position, i.quantity, i.remark]), [
+  [1221, [10, 20, 640], 2, '定制'], [1220, [10, 20, -580.5], 2, '定制'],
+]);
+assert.equal(loose[0].id, original.id);
+assert.notEqual(loose[1].id, original.id);
+assert.equal(planMarineSplit(1220, 2440), undefined);
+assert.equal(planMarineSplit(Infinity, 1000), undefined);
+
+for (const w of [1220, 1540]) {
+  const rails = rectangle('2020', w, 2280);
+  const assembly = buildShelfAssembly(detectShelfFrames(rails)[0], { mode: 'full', thickness: 5, id, confirmSplit: true });
+  const oldBoards = assembly.items.filter(i => i.kind === 'marine_board');
+  const enlarged = rectangle('2020', w === 1220 ? 1221 : 2441, 2280);
+  const invalid = syncAutoShelves([...enlarged, ...assembly.items]);
+  const held = invalid.filter(i => i.kind === 'marine_board');
+  assert.equal(held.length, w === 1220 ? 1 : 2);
+  assert.ok(held.every(i => i.panelFitError === 'board_size'));
+  assert.deepEqual(held.map(i => [i.position, i.width]), oldBoards.map(i => [i.position, i.width]));
+  assert.deepEqual(syncAutoShelves([...rails, ...invalid.slice(rails.length)]), [...rails, ...assembly.items]);
+}
 const [rotated] = detectShelfFrames(rectangle('2020', 600, 1800));
 assert.equal(getShelfPlan(rotated, { mode: 'full', thickness: 12 }).error, undefined, 'sheet rotates within2440x1220');
 const [frame30] = detectShelfFrames(rectangle('3030'));

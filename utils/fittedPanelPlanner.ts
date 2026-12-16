@@ -1,3 +1,5 @@
+import { BOARD_PRODUCT_RULES } from '../data/boardProductRules';
+
 export type FittedPanelMountMode = 'recessed' | 'front_flush' | 'overlay';
 export type FittedPanelMaterialKind = 'marine_board' | 'plate' | 'pegboard';
 
@@ -123,7 +125,7 @@ export interface FittedPanelDraftMarker {
 export const FITTED_PANEL_MANUFACTURING_HOLD = '框架适配板件仍是工程草稿：安装支撑/槽深、板材牌号、避让加工与固定方式须结合实物复核，当前不能直接生成生产资料。';
 export const FITTED_PANEL_DRAFT_VARIANT_ID = 'frame-fitted-panel-draft-v1';
 export const FITTED_PANEL_MATERIAL_THICKNESSES: Readonly<Record<FittedPanelMaterialKind, readonly number[]>> = {
-  marine_board: [12, 18],
+  marine_board: BOARD_PRODUCT_RULES.marineBoard.selectableThicknessesMm,
   plate: [1, 2, 3, 4, 5],
   pegboard: [2, 5],
 };

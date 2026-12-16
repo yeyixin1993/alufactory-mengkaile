@@ -157,13 +157,21 @@ function panel(ctx: AssistantContext, input: string, expected: number[], count: 
 const shelf = panel(frame, '高度800处添加内嵌层板', [958,458,12], 8);
 for (const [width, count] of [[800, 4], [801, 6], [1600, 6], [1601, 8]]) {
   const ctx = scene(proposal(empty, `生成2020框架 宽${width} 深500 高800`).items);
-  panel(ctx, '添加全盖背板', [width,800,12], count);
+  panel(ctx, '添加全盖背板', [width,800,5], count);
   panel(ctx, '高度800处添加全盖层板', [width,500,12], count);
 }
-panel(frame, '添加左侧板全盖', [500,800,12], 4);
+panel(frame, '添加左侧板全盖', [500,800,5], 4);
+panel(frame, '添加12mm厚全盖左侧板', [500,800,12], 4);
+assert.match(run(frame, '添加5mm厚内嵌背板').error!, /层板托/);
+const splitFrame = scene(proposal(empty, '生成2020框架 1540×440×2280').items);
+const split = proposal(splitFrame, '添加全盖背板宜家孔洞洞板');
+assert.match(split.message, /等分为 2 块/);
+assert.match(split.confirmLabel!, /2 块/);
+assert.deepEqual(split.items.filter(item => item.kind === 'marine_board').map(item => [item.width, item.height, item.thickness, item.pegHolePattern]),
+  [[770, 2280, 5, 'ikea'], [770, 2280, 5, 'ikea']]);
 panel(frame, '添加背板内嵌', [958,758,12], 8);
 const large = scene(proposal(empty, '生成3030框架 1800×600×900').items);
-panel(large, '添加全盖背板', [1800,900,18], 8);
+panel(large, '添加全盖背板', [1800,900,5], 8);
 panel(large, '高度900处添加内嵌层板', [1738,538,18], 8);
 assert.match(run(shelf, '高度800处再加层板').error!, /已有板/);
 const all = run(frame, '所有层板内嵌都铺满').choices!.find(c => c.label.includes('全部'))!.plan!();

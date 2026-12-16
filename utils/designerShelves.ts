@@ -4,6 +4,8 @@ import { BOARD_PRODUCT_RULES } from '../data/boardProductRules';
 import { WARDROBE_12MM_BOARD_SUPPORT_PRICE, WARDROBE_18MM_BOARD_SUPPORT_PRICE } from './parametricFurniture';
 import { createNo3ShelfBracket } from './designerShelfBracket';
 import { getProfileVisualGrooveCount } from './profileMachining';
+import { panelCut, planMarineSplit, withinMarineSheet, type PanelCut, type PanelSplit } from './marinePanelSplit';
+import { boardPatternPatch } from './designerPegboard';
 
 export type ShelfSceneItem = DIYSceneItem & { installationKit?: boolean; wardrobeFrontSetbackMm?: number };
 export type ShelfMode = 'full' | 'inset';
@@ -36,8 +38,11 @@ export interface ShelfFrame {
   /** Other profiles are checked against each proposed board, not just the frame. */
   obstructions: Bounds[];
 }
-export interface ShelfOptions { mode: ShelfMode; thickness: 12 | 18; colorId?: string }
-export interface ShelfPlan { width: number; height: number; boardY: number; hardwareCount: number; error?: string }
+export type PanelThickness = typeof BOARD_PRODUCT_RULES.marineBoard.selectableThicknessesMm[number];
+export interface ShelfOptions { mode: ShelfMode; thickness: PanelThickness; colorId?: string }
+export interface ShelfPlan {
+  width: number; height: number; boardY: number; hardwareCount: number; error?: string; split?: PanelSplit;
+}
 
 const PREFIX = 'PANEL:AUTO-SHELF:';
 const EPS = 0.05;
@@ -340,6 +345,8 @@ export const fullPanelBracketCount = (width: number, height: number) => {
   return edge <= 800 ? 4 : edge <= 1600 ? 6 : 8;
 };
 
+const fittingCount = (mode: ShelfMode, w: number, h: number) => mode === 'inset' ? 8 : fullPanelBracketCount(w, h);
+
 /** A No.3 bracket seats on the inside of a post. Trim out the intermediate
  * rails and boards behind the overlay before snapping the bracket to its host. */
 function clearPostSpans(frame: ShelfFrame, role: number, segments: MountSegment[]) {
@@ -368,26 +375,47 @@ export const getShelfPlan = (frame: ShelfFrame, options: ShelfOptions): ShelfPla
   const width = cut(bounds.right - bounds.left - (mode === 'inset' ? 2 : 0));
   const height = cut(bounds.front - bounds.back - (mode === 'inset' ? 2 : 0));
   const boardY = frame.topY + (mode === 'inset' ? -thickness : thickness) / 2;
-  const plan: ShelfPlan = { width, height, boardY, hardwareCount: mode === 'inset' ? 8 : fullPanelBracketCount(width, height) };
-  if (!['full', 'inset'].includes(mode) || ![12, 18].includes(thickness)) return { ...plan, error: 'unsupported_options' };
+  const plan: ShelfPlan = { width, height, boardY, hardwareCount: fittingCount(mode, width, height) };
+  if (!['full', 'inset'].includes(mode) || !BOARD_PRODUCT_RULES.marineBoard.selectableThicknessesMm.includes(thickness)) return { ...plan, error: 'unsupported_options' };
   if (frame.occupied) return { ...plan, error: 'occupied' };
   if (mode === 'inset' && thickness !== (frame.series === '2020' ? 12 : 18)) return { ...plan, error: 'support_thickness' };
-  if (width <= 0 || height <= 0 || Math.max(width, height) > BOARD_PRODUCT_RULES.marineBoard.maxWidthMm
-    || Math.min(width, height) > BOARD_PRODUCT_RULES.marineBoard.maxHeightMm) return { ...plan, error: 'board_size' };
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) return { ...plan, error: 'board_size' };
   const cx = (bounds.left + bounds.right) / 2, cz = (bounds.front + bounds.back) / 2;
   if (frame.obstructions.some(box => overlaps(box.min[0], box.max[0], cx - width / 2, cx + width / 2)
     && overlaps(box.min[2], box.max[2], cz - height / 2, cz + height / 2)
     && overlaps(box.min[1], box.max[1], boardY - thickness / 2, boardY + thickness / 2))) return { ...plan, error: 'obstructed' };
-  return plan;
+  if (withinMarineSheet(width, height)) return plan;
+  const split = planMarineSplit(width, height);
+  // Interior pieces cannot attach to the perimeter. Request a supporting frame first.
+  if (!split || Math.min(split.columns, split.rows) > 2) return { ...plan, error: 'board_size' };
+  return { ...plan, error: 'board_size', split, hardwareCount: split.cuts.reduce((n, cut) => n + fittingCount(mode, cut.width, cut.height), 0) };
 };
 
-export const buildShelfAssembly = (frame: ShelfFrame, options: ShelfOptions & { id: () => string }): { items: ShelfSceneItem[]; error?: string } => {
+type BuildOptions = ShelfOptions & { id: () => string; sidePattern?: 'ikea' | 'round' };
+type Assembly = { items: ShelfSceneItem[]; error?: string };
+
+export const buildShelfAssembly = (frame: ShelfFrame, options: BuildOptions & { confirmSplit?: boolean }): Assembly => {
   const plan = getShelfPlan(frame, options);
-  if (plan.error) return { items: [], error: plan.error };
+  if (!plan.error) return buildShelfPiece(frame, options, plan);
+  if (!options.confirmSplit || !plan.split) return { items: [], error: plan.error };
+  const items: ShelfSceneItem[] = [];
+  for (const cut of plan.split.cuts) {
+    const part = buildShelfPiece(frame, options, plan, cut);
+    if (part.error) return { items: [], error: part.error };
+    items.push(...part.items);
+  }
+  return { items };
+};
+
+function buildShelfPiece(frame: ShelfFrame, options: BuildOptions, original: ShelfPlan, cut?: PanelCut): Assembly {
+  const plan = cut ? { ...original, ...cut, hardwareCount: fittingCount(options.mode, cut.width, cut.height) } : original;
+  if (!withinMarineSheet(plan.width, plan.height) || plan.width <= 0 || plan.height <= 0) return { items: [], error: 'board_size' };
   const { mode, thickness, id } = options;
   const bounds = mode === 'inset' ? frame.inner : (frame.cover || frame.outer);
-  const cx = (bounds.left + bounds.right) / 2, cz = (bounds.back + bounds.front) / 2;
-  const key = `${PREFIX}${mode}:${frame.key}`;
+  const cx = (bounds.left + bounds.right) / 2 + (cut?.dx || 0);
+  const cz = (bounds.back + bounds.front) / 2 + (cut?.dy || 0);
+  const splitKey = cut ? `:SPLIT-${cut.columns}x${cut.rows}-${cut.index}` : '';
+  const key = `${PREFIX}${mode}:${frame.key}${splitKey}`;
   const panelName = (mode === 'inset' ? '内嵌' : '全盖') + (frame.side ? '侧板' : '层板');
   const board: ShelfSceneItem = {
     id: id(), kind: 'marine_board', name: panelName,
@@ -396,6 +424,8 @@ export const buildShelfAssembly = (frame: ShelfFrame, options: ShelfOptions & { 
     attachedProfileIds: frame.profileIds.slice(), attachmentKey: `${key}:BOARD`,
     remark: mode === 'inset' ? `${thickness}mm${panelName}，四周约1mm间隙，8套层板托（含螺丝）` : `${thickness}mm${panelName}，覆盖型材框架，${plan.hardwareCount}个3号角码`,
   };
+  if (cut) board.remark += `，等分板 ${cut.index + 1}/${cut.columns * cut.rows}`;
+  if (frame.side && options.sidePattern) Object.assign(board, boardPatternPatch(board, options.sidePattern));
   const items: ShelfSceneItem[] = [board];
   const mounts = frame.mountSegments?.map((segments, role) =>
     frame.side && mode === 'full' && role < 2 ? clearPostSpans(frame, role, segments) : segments);
@@ -429,31 +459,39 @@ export const buildShelfAssembly = (frame: ShelfFrame, options: ShelfOptions & { 
       remark: `${board.remark}，${side} ${index + 1}/${count}${base.remark ? '，' + base.remark : ''}`,
     });
   };
-  const count = mode === 'full' ? plan.hardwareCount / 2 : 2;
-  const useLongSides = mode === 'full' && count > 2 && plan.height > plan.width;
+  // A cut line is never a mounting rail. A strip spans the two original,
+  // opposing rails. Only a two-axis grid needs adjacent perimeter edges.
+  const col = cut ? cut.index % cut.columns : 0, row = cut ? Math.floor(cut.index / cut.columns) : 0;
+  const useLongSides = mode === 'full' && plan.hardwareCount > 4 && plan.height > plan.width;
+  const alongPosts = cut ? cut.columns === 1 || cut.rows > 1 : mode === 'inset' || useLongSides;
+  const alongRails = cut ? cut.rows === 1 || cut.columns > 1 : mode === 'inset' || !useLongSides;
+  const left = alongPosts && col === 0, right = alongPosts && (!cut || col === cut.columns - 1);
+  const back = alongRails && row === 0, front = alongRails && (!cut || row === cut.rows - 1);
+  const edgeCount = [left, right, front, back].filter(Boolean).length;
+  if (!edgeCount) return { items: [], error: 'support_span' };
+  const count = plan.hardwareCount / edgeCount;
   for (let index = 0; index < count; index++) {
     const sign = 2 * index / (count - 1) - 1;
-    const x = (frame.inner.left + frame.inner.right) / 2 + sign * Math.min(plan.width * 0.3, (frame.inner.right - frame.inner.left) / 2 - Number(frame.series.slice(0, 2)) / 2);
+    const x = cut ? cx + sign * plan.width * 0.3 : (frame.inner.left + frame.inner.right) / 2 + sign * Math.min(plan.width * 0.3, (frame.inner.right - frame.inner.left) / 2 - Number(frame.series.slice(0, 2)) / 2);
     const z = cz + sign * plan.height * 0.3;
-    if (useLongSides) {
-      add('left', index, [frame.inner.left, frame.topY, z], [0, 90, 0]);
-      add('right', index, [frame.inner.right, frame.topY, z], [0, -90, 0]);
-    } else if (mode === 'full') {
-      add('front', index, [x, frame.topY, frame.inner.front], [0, 180, 0]);
-      add('back', index, [x, frame.topY, frame.inner.back], [0, 0, 0]);
+    if (mode === 'full') {
+      if (left) add('left', index, [frame.inner.left, frame.topY, z], [0, 90, 0]);
+      if (right) add('right', index, [frame.inner.right, frame.topY, z], [0, -90, 0]);
+      if (front) add('front', index, [x, frame.topY, frame.inner.front], [0, 180, 0]);
+      if (back) add('back', index, [x, frame.topY, frame.inner.back], [0, 0, 0]);
     } else {
       const y = frame.topY - thickness - 3;
-      add('front', index, [x, y, frame.inner.front - 1], [0, 0, 0]);
-      add('back', index, [x, y, frame.inner.back + 1], [0, 0, 0]);
-      add('left', index, [frame.inner.left + 1, y, z], [0, 90, 0]);
-      add('right', index, [frame.inner.right - 1, y, z], [0, 90, 0]);
+      if (front) add('front', index, [x, y, frame.inner.front - 1], [0, 0, 0]);
+      if (back) add('back', index, [x, y, frame.inner.back + 1], [0, 0, 0]);
+      if (left) add('left', index, [frame.inner.left + 1, y, z], [0, 90, 0]);
+      if (right) add('right', index, [frame.inner.right - 1, y, z], [0, 90, 0]);
     }
   }
   if (unsupportedMount) return { items: [], error: 'support_span' };
   if (!frame.side) return { items };
   const world = panelRotation(frame.side);
   return { items: items.map(item => rotatePart(item, world)) };
-};
+}
 
 export const isAutoShelfItem = (item: Pick<ShelfSceneItem, 'attachmentKey'>) => item.attachmentKey?.startsWith(PREFIX) === true;
 
@@ -482,8 +520,10 @@ export const syncAutoShelves = <T extends ShelfSceneItem>(items: T[]): T[] => {
   let fullSides: ShelfFrame[] | undefined;
   let insetSides: ShelfFrame[] | undefined;
   const result = new Map(items.map(item => [item.id, item]));
+  const prepared = new Map<string, ShelfSceneItem[]>();
+  const failures = new Map<string, NonNullable<ShelfSceneItem['panelFitError']>>();
+  const groupKey = (board: ShelfSceneItem) => board.attachmentKey!.replace(/:SPLIT-\d+x\d+-\d+:BOARD$/, ':BOARD');
   for (const board of boards) {
-    const owned = items.filter(item => item.id === board.id || (isAutoShelfItem(item) && item.attachedProfileIds?.includes(board.id)));
     const mode: ShelfMode = board.attachmentKey!.startsWith(`${PREFIX}inset:`) ? 'inset' : 'full';
     const side = panelSide(board);
     const matches = (frame: ShelfFrame) => frame.side === side && sameIds(frame.profileIds, board.attachedProfileIds || []);
@@ -494,16 +534,48 @@ export const syncAutoShelves = <T extends ShelfSceneItem>(items: T[]): T[] => {
         ?? (insetSides ??= detectSideFrames(geometry, undefined, 'inset')).find(matches);
     if (!frame) continue; // An incomplete edited frame never causes silent board deletion.
     let nextId = 0;
-    const rebuilt = buildShelfAssembly(frame, { mode, thickness: board.thickness as 12 | 18, colorId: board.colorId, id: () => `temporary-shelf-${nextId++}` });
-    if (rebuilt.error) continue;
-    const [newBoard, ...newFittings] = rebuilt.items;
-    const fittings = owned.filter(item => item.id !== board.id && item.lockedPosition);
+    const options = { mode, thickness: board.thickness as PanelThickness, colorId: board.colorId, id: () => `temporary-shelf-${nextId++}` };
+    const plan = getShelfPlan(frame, options);
+    const split = board.attachmentKey!.match(/:SPLIT-(\d+)x(\d+)-(\d+):BOARD$/);
+    if (plan.error && !(split && plan.split)) {
+      if (plan.error === 'board_size' || split) failures.set(groupKey(board), plan.error === 'board_size' ? 'board_size' : 'support_span');
+      continue;
+    }
+    // Keep the customer's confirmed seams even after a resize or deletion of a sibling.
+    let cut: PanelCut | undefined;
+    if (split) {
+      const [, columns, rows, index] = split.map(Number);
+      if (columns < 1 || rows < 1 || columns > plan.width || rows > plan.height || index >= columns * rows
+        || !withinMarineSheet(Math.ceil(plan.width / columns), Math.ceil(plan.height / rows))) {
+        failures.set(groupKey(board), 'board_size');
+        continue;
+      }
+      cut = panelCut(plan.width, plan.height, { columns, rows }, index);
+    }
+    const rebuilt = buildShelfPiece(frame, options, plan, cut);
+    if (rebuilt.error) failures.set(groupKey(board), 'support_span');
+    else prepared.set(board.id, rebuilt.items);
+  }
+  // A 2441 mm span divided in two can yield one legal 1220 mm cut and one
+  // oversize 1221 mm cut. Never apply a partial resize to that assembly.
+  for (const board of boards) {
+    const error = failures.get(groupKey(board));
+    if (error) {
+      result.set(board.id, { ...board, panelFitError: error });
+      continue;
+    }
+    const parts = prepared.get(board.id);
+    if (!parts) continue;
+    const [newBoard, ...newFittings] = parts;
+    const mode = board.attachmentKey!.startsWith(`${PREFIX}inset:`) ? 'inset' : 'full';
+    const fittings = items.filter(item => item.lockedPosition && isAutoShelfItem(item) && item.attachedProfileIds?.includes(board.id));
     // Only resize a complete, automatic set when the cut changes. Opening an
     // older file or intentionally removing a fitting must not add new parts.
     const resizeSet = mode === 'full' && (newBoard.width !== board.width || newBoard.height !== board.height)
       && fittings.length === fullPanelBracketCount(board.width!, board.height!)
       && fittings.every(item => item.variantId === 'catalog-no3' && item.autoGenerated && item.quantity === 1);
-    result.set(board.id, { ...board, position: newBoard.position, rotation: newBoard.rotation, width: newBoard.width,
+    const { panelFitError: _resolved, ...valid } = board;
+    result.set(board.id, { ...valid, position: newBoard.position, rotation: newBoard.rotation, width: newBoard.width,
       height: newBoard.height, attachmentKey: newBoard.attachmentKey,
       ...(resizeSet && board.remark ? { remark: board.remark.replace(/[468][只个]3号角码/, newFittings.length + '个3号角码') } : {}),
     } as T);

@@ -105,6 +105,8 @@ interface DIYSceneItem {
   attachedProfileIds?: string[];
   attachedPartIds?: string[];
   attachmentKey?: string;
+  /** The attached frame was edited beyond the customer's confirmed cutting layout. */
+  panelFitError?: 'board_size' | 'support_span';
   pegHolePattern?: import('./pegboardPlan').PegPattern;
   pegHolePitch?: number;
   pegHoleDiameter?: number;

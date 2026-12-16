@@ -9,7 +9,7 @@ import type { SurfaceColor } from '../data/profileColorProcesses';
 import { getProfileMaterialPricing, PROFILE_PRICING_WEIGHTS, type ProfileMaterialPricing } from '../data/profileMaterialPricing';
 import { INITIAL_PRODUCTS, PROFILE_VARIANTS } from '../constants';
 import { CUSTOMER_ACCESSORY_DEFINITIONS, ACCESSORY_IMAGE, type AccessoryProfileSize } from '../data/accessoryCatalog';
-import { PEGBOARD_PRICE_PER_SQM, ALUMINUM_PLATE_PRICE_PER_SQM, VIP_PLUS_PEGBOARD_PRICE_PER_SQM, VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM, MARINE_BOARD_SPEC_PRICE_PER_SQM, MARINE_BOARD_COLORED_SURCHARGE_PER_SQM, MIN_BOARD_CHARGE_AREA_SQM, DOOR_HINGE_UNIT_PRICE } from '../data/boardPricing';
+import { PEGBOARD_PRICE_PER_SQM, ALUMINUM_PLATE_PRICE_PER_SQM, VIP_PLUS_PEGBOARD_PRICE_PER_SQM, VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM, MARINE_BOARD_THICKNESSES, MARINE_BOARD_SPEC_PRICE_PER_SQM, MARINE_BOARD_COLORED_SURCHARGE_PER_SQM, MARINE_PEGBOARD_SURCHARGE_PER_SQM, MIN_BOARD_CHARGE_AREA_SQM, DOOR_HINGE_UNIT_PRICE } from '../data/boardPricing';
 import { ACCESSORY_BULK_THRESHOLD } from '../utils/accessoryPricing';
 import './PrintableCatalog.css';
 import catalogCss from './PrintableCatalog.css?inline';
@@ -285,8 +285,14 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
     <Page number={7} title="BBB 海洋板">
       <Heading index="03" title="木的温度，铝的轮廓。" text="俄罗斯全进口 BBB 海洋板，为框架补上温润的面。" />
       <div className="mkl-two-products"><figure><img src={productImage('p6')} alt="彩色高定水性漆海洋板" /><figcaption>彩色高定水性漆海洋板</figcaption></figure><figure><img src="/images/catalog-editorial/marine-board-real.jpg" alt="海洋板与铝型材框架搭配实拍" /><figcaption>海洋板应用实拍</figcaption></figure><figure><img src="/images/catalog-editorial/birch-marine-board.jpg" alt="俄罗斯进口桦木海洋板" /><figcaption>俄罗斯进口 B/BB 桦木海洋板</figcaption></figure></div>
-      <table className="mkl-table"><caption>海洋板原色 · 人民币元 / ㎡</caption><thead><tr><th>规格</th><th>12mm</th><th>18mm</th></tr></thead><tbody><tr><th>BBB 素板</th><td>{money(MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_plain[12])}</td><td>{money(MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_plain[18])}</td></tr><tr><th>BBB 两面 UV 清漆 + 覆膜</th><td>{money(MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[12])}</td><td>{money(MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[18])}</td></tr></tbody></table>
-      <p className="mkl-note">彩色海洋板在所选板材单价上加 {money(MARINE_BOARD_COLORED_SURCHARGE_PER_SQM)} / ㎡。每块最低计费 {MIN_BOARD_CHARGE_AREA_SQM}㎡；最大尺寸 2440 × 1220mm。网站当前提供 12mm、18mm。</p>
+      <table className="mkl-table"><caption>海洋板原色 · 人民币元 / ㎡</caption>
+        <thead><tr><th>规格</th>{MARINE_BOARD_THICKNESSES.map(mm => <th key={mm}>{mm}mm</th>)}</tr></thead>
+        <tbody>
+          <tr><th>BBB 素板</th>{MARINE_BOARD_THICKNESSES.map(mm => <td key={mm}>{money(MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_plain[mm])}</td>)}</tr>
+          <tr><th>BBB 两面 UV 清漆 + 覆膜</th>{MARINE_BOARD_THICKNESSES.map(mm => <td key={mm}>{money(MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[mm])}</td>)}</tr>
+        </tbody>
+      </table>
+      <p className="mkl-note">海洋板上色另加 {money(MARINE_BOARD_COLORED_SURCHARGE_PER_SQM)} / ㎡，洞洞板打孔另加 {money(MARINE_PEGBOARD_SURCHARGE_PER_SQM)} / ㎡。每块最低计费 {MIN_BOARD_CHARGE_AREA_SQM}㎡，最大尺寸 2440 × 1220mm。</p>
     </Page>
     <Page number={8} title="配件 / 全规格价格" id="catalog-accessories" className="mkl-all-accessories">
       <Heading index="05" title="连接，一页选齐。" text="1515 / 2020 / 3030 / 4040 适配规格 · 人民币元 / 件。本色批量价适用于同一配件明细达到 20 件，不同明细不合并计算。" />

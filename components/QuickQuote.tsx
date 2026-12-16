@@ -1,6 +1,6 @@
 import { DANGER_FEE_THRESHOLD_MM as PROFILE_DANGER_FEE_THRESHOLD_MM } from '../data/profilePricing';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
-import { ENABLED_METAL_BOARD_THICKNESSES, PEGBOARD_PRICE_PER_SQM, ALUMINUM_PLATE_PRICE_PER_SQM, VIP_PLUS_PEGBOARD_PRICE_PER_SQM, VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM, MARINE_BOARD_FULL_SHEET_PRICE, MARINE_BOARD_SPEC_PRICE_PER_SQM, MARINE_BOARD_COLORED_SURCHARGE_PER_SQM, MARINE_BOARD_WEIGHT_PER_SQM, MIN_BOARD_CHARGE_AREA_SQM, MAX_PROFILE_LENGTH_MM, MAX_BOARD_WIDTH_MM, MAX_BOARD_HEIGHT_MM, MARINE_BOARD_MAX_WIDTH_MM, MARINE_BOARD_MAX_HEIGHT_MM } from '../utils/quickQuoteCatalog';
+import { ENABLED_METAL_BOARD_THICKNESSES, PEGBOARD_PRICE_PER_SQM, ALUMINUM_PLATE_PRICE_PER_SQM, VIP_PLUS_PEGBOARD_PRICE_PER_SQM, VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM, MARINE_BOARD_FULL_SHEET_PRICE, roundMarineUnitPrice, MARINE_BOARD_SPEC_PRICE_PER_SQM, MARINE_BOARD_COLORED_SURCHARGE_PER_SQM, MARINE_BOARD_WEIGHT_PER_SQM, MARINE_BOARD_THICKNESSES, MARINE_PEGBOARD_SURCHARGE_PER_SQM, MIN_BOARD_CHARGE_AREA_SQM, MAX_PROFILE_LENGTH_MM, MAX_BOARD_WIDTH_MM, MAX_BOARD_HEIGHT_MM, MARINE_BOARD_MAX_WIDTH_MM, MARINE_BOARD_MAX_HEIGHT_MM } from '../utils/quickQuoteCatalog';
 import { calculateFrameUnitPrice } from '../utils/framePricing';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -12,6 +12,7 @@ import {
   PROFILE_VARIANTS,
   PROFILE_WEIGHTS,
   SHIPPING_METHOD_NAMES,
+  billableShippingKg,
   SHIPPING_RATES,
   SHIPPING_RATES_AN,
   SHIPPING_RATES_EXPRESS,
@@ -83,7 +84,7 @@ interface ProfileRow {
 }
 
 interface BoardRow extends ProductSurfaceSelection {
-  boardMaterial?: 'aluminum' | 'iron';
+  boardMaterial?: 'aluminum' | 'iron' | 'marine';
   id: string;
   thickness: number;
   colorId: string;
@@ -180,16 +181,16 @@ const calcShippingOptionsByProvince = (
   const sfRate = SHIPPING_RATES_SF[province] || { first: 18, next: 5 };
   const annengRate = SHIPPING_RATES_AN[province] || { first: 50, next: 3 };
 
-  const roundedWeight = Math.max(1, Math.ceil(totalWeightKg));
+  const roundedWeight = billableShippingKg(totalWeightKg);
 
   const express = round1(expressRate.first + (roundedWeight - 1) * expressRate.next + overlengthFee);
   const standard = round1(standardRate.first + (roundedWeight - 1) * standardRate.next + overlengthFee);
   const sf = round1(sfRate.first + (roundedWeight - 1) * sfRate.next + overlengthFee);
 
   const anneng =
-    totalWeightKg <= 15
+    roundedWeight <= 15
       ? round1(annengRate.first)
-      : round1(annengRate.first + Math.ceil(totalWeightKg - 15) * annengRate.next);
+      : round1(annengRate.first + (roundedWeight - 15) * annengRate.next);
 
   return [
     {
@@ -333,31 +334,46 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
   const calcBoardRows = (
     rows: BoardRow[],
     priceMap: Record<number, number>,
-    maxWidthMm = MAX_BOARD_WIDTH_MM,
-    maxHeightMm = MAX_BOARD_HEIGHT_MM,
-    unitRateResolver?: (row: BoardRow) => number,
-    kind: ProductSurfaceKind = 'aluminum_plate'
+    kind: 'marine_board' | 'pegboard' | 'aluminum_plate'
   ) => {
-    const validBoardSize = (w: number, h: number) => kind === 'marine_board'
-      ? w > 0 && h > 0 && w <= maxWidthMm && h <= maxHeightMm
-      : w >= 101 && h >= 101 && Math.min(w, h) <= MAX_BOARD_HEIGHT_MM && Math.max(w, h) <= MAX_BOARD_WIDTH_MM;
+    const validMetalSize = (w: number, h: number) =>
+      w >= 101 && h >= 101 && Math.min(w, h) <= MAX_BOARD_HEIGHT_MM && Math.max(w, h) <= MAX_BOARD_WIDTH_MM;
     return rows.map((row) => {
+      const marine = kind === 'marine_board' || row.boardMaterial === 'marine';
+      const surfaceKind = marine ? 'marine_board' : row.boardMaterial === 'iron' ? 'iron_board' : kind;
       const width = Math.max(0, row.width);
       const height = Math.max(0, row.height);
       const qty = Math.max(0, row.quantity || 0);
       const areaSqm = (width * height) / 1_000_000;
-      const groupArea = unitRateResolver ? areaSqm : rows.filter(other => (other.boardMaterial || 'aluminum') === (row.boardMaterial || 'aluminum') && other.thickness === row.thickness && other.colorId === row.colorId && validBoardSize(other.width, other.height) && other.quantity > 0 && Number.isInteger(other.quantity) && !getProductSurfaceError(other.boardMaterial === 'iron' ? 'iron_board' : kind, other, {width:other.width,height:other.height}, processCatalog)).reduce((sum, other) => sum + other.width * other.height * Math.max(0, other.quantity) / 1e6, 0);
-      const chargedArea = groupArea > 0 ? areaSqm * Math.max(row.boardMaterial === 'iron' && kind === 'pegboard' ? 0.3 : 0.2, groupArea) / groupArea : 0;
-      const unitRate = row.boardMaterial === 'iron' ? (kind === 'pegboard' ? 300 : 250) : unitRateResolver ? unitRateResolver(row) : (priceMap[row.thickness] || 0);
+      // Wooden pegboards use the same per-piece minimum as P6, never the metal group minimum.
+      const groupArea = marine ? areaSqm : rows.filter(other =>
+        (other.boardMaterial || 'aluminum') === (row.boardMaterial || 'aluminum')
+        && other.thickness === row.thickness && other.colorId === row.colorId
+        && validMetalSize(other.width, other.height) && other.quantity > 0 && Number.isInteger(other.quantity)
+        && !getProductSurfaceError(surfaceKind, other, { width: other.width, height: other.height }, processCatalog)
+      ).reduce((sum, other) => sum + other.width * other.height * other.quantity / 1e6, 0);
+      const minimum = row.boardMaterial === 'iron' && kind === 'pegboard' ? 0.3 : MIN_BOARD_CHARGE_AREA_SQM;
+      const chargedArea = marine ? (areaSqm > 0 ? Math.max(areaSqm, minimum) : 0)
+        : groupArea > 0 ? areaSqm * Math.max(minimum, groupArea) / groupArea : 0;
+      const specId = row.marineSpecId || 'marine_bbb_uv_film';
+      const unitRate = marine
+        ? MARINE_BOARD_SPEC_PRICE_PER_SQM[specId][row.thickness]
+          + (['natural', 'wood_natural'].includes(row.colorId) ? 0 : MARINE_BOARD_COLORED_SURCHARGE_PER_SQM)
+          + (kind === 'pegboard' ? MARINE_PEGBOARD_SURCHARGE_PER_SQM : 0)
+        : row.boardMaterial === 'iron' ? (kind === 'pegboard' ? 300 : 250) : (priceMap[row.thickness] || 0);
       const incomplete = !width || !height || !qty;
-      const surfaceError = incomplete ? null : getProductSurfaceError(row.boardMaterial === 'iron' ? 'iron_board' : kind, row, {width, height}, processCatalog);
-      const invalidSize = !validBoardSize(width, height) || (Boolean(row.marineSpecId) && Math.min(width, height) > MARINE_BOARD_MAX_HEIGHT_MM);
-      const pricingUnavailable = incomplete || invalidSize || !!surfaceError || !Number.isInteger(qty) || !Number.isFinite(width) || !Number.isFinite(height);
-      const unitPrice = pricingUnavailable ? 0 : row.boardPurchaseMode === 'full_sheet'
-        ? MARINE_BOARD_FULL_SHEET_PRICE[row.marineSpecId || 'marine_bbb_uv_film'][row.thickness]
+      const surfaceError = incomplete ? null : getProductSurfaceError(surfaceKind, row, {width, height}, processCatalog);
+      const invalidSize = marine
+        ? width <= 0 || height <= 0 || Math.max(width, height) > MARINE_BOARD_MAX_WIDTH_MM || Math.min(width, height) > MARINE_BOARD_MAX_HEIGHT_MM
+        : !validMetalSize(width, height);
+      const pricingUnavailable = incomplete || invalidSize || !!surfaceError || !Number.isInteger(qty)
+        || !Number.isFinite(width) || !Number.isFinite(height) || !Number.isFinite(unitRate);
+      const unitPrice = pricingUnavailable ? 0 : marine
+        ? roundMarineUnitPrice(kind === 'marine_board' && row.boardPurchaseMode === 'full_sheet'
+          ? MARINE_BOARD_FULL_SHEET_PRICE[specId][row.thickness] : chargedArea * unitRate)
         : round1(chargedArea * unitRate);
       const subtotal = round1(unitPrice * qty);
-      const minAreaApplied = areaSqm > 0 && areaSqm < MIN_BOARD_CHARGE_AREA_SQM;
+      const minAreaApplied = groupArea > 0 && groupArea < minimum;
       return { row, areaSqm, chargedArea, unitRate, unitPrice, subtotal, minAreaApplied, invalidSize, surfaceError, incomplete, pricingUnavailable };
     });
   };
@@ -365,32 +381,18 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
   const aluPlatePriceMap = isVipPlus ? VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM : ALUMINUM_PLATE_PRICE_PER_SQM;
   const pegboardPriceMap = isVipPlus ? VIP_PLUS_PEGBOARD_PRICE_PER_SQM : PEGBOARD_PRICE_PER_SQM;
 
-  const aluPlateCalculated = useMemo(() => calcBoardRows(aluPlateRows, aluPlatePriceMap), [aluPlateRows, aluPlatePriceMap, processCatalog]);
-  const pegboardCalculated = useMemo(() => calcBoardRows(pegboardRows, pegboardPriceMap, MAX_BOARD_WIDTH_MM, MAX_BOARD_HEIGHT_MM, undefined, 'pegboard'), [pegboardRows, pegboardPriceMap, processCatalog]);
-  const marineBoardCalculated = useMemo(
-    () => calcBoardRows(
-      marineBoardRows,
-      {},
-      MARINE_BOARD_MAX_WIDTH_MM,
-      MARINE_BOARD_MAX_WIDTH_MM,
-      (row) => {
-        const specId: MarineSpecId = row.marineSpecId === 'marine_bbb_plain' ? 'marine_bbb_plain' : 'marine_bbb_uv_film';
-        const baseRate = MARINE_BOARD_SPEC_PRICE_PER_SQM[specId]?.[row.thickness] || 0;
-        const colorSurcharge = !['natural', 'wood_natural'].includes(row.colorId) ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0;
-        return baseRate + colorSurcharge;
-      }, 'marine_board'
-    ),
-    [marineBoardRows, processCatalog]
-  );
+  const aluPlateCalculated = useMemo(() => calcBoardRows(aluPlateRows, aluPlatePriceMap, 'aluminum_plate'), [aluPlateRows, aluPlatePriceMap, processCatalog]);
+  const pegboardCalculated = useMemo(() => calcBoardRows(pegboardRows, pegboardPriceMap, 'pegboard'), [pegboardRows, pegboardPriceMap, processCatalog]);
+  const marineBoardCalculated = useMemo(() => calcBoardRows(marineBoardRows, {}, 'marine_board'), [marineBoardRows, processCatalog]);
 
   const marineBoardWeightKg = useMemo(() => {
-    return marineBoardCalculated.reduce((sum, x) => {
+    return [...marineBoardCalculated, ...pegboardCalculated.filter(x => x.row.boardMaterial === 'marine')].reduce((sum, x) => {
       const qty = Math.max(0, x.row.quantity || 0);
       if (qty <= 0 || x.pricingUnavailable) return sum;
       const weightPerSqm = MARINE_BOARD_WEIGHT_PER_SQM[x.row.thickness] || 0;
       return sum + (x.areaSqm * weightPerSqm * qty);
     }, 0);
-  }, [marineBoardCalculated]);
+  }, [marineBoardCalculated, pegboardCalculated]);
 
   const rawAccessorySummary = useMemo(
     () => summarizeAccessoryQuote(accessoryQtyMap, accessoryColorMode, language, 1000),
@@ -411,7 +413,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
 
   const shippingSummary = useMemo(() => {
     const exactTotalWeightKg = profileSummary.totalWeightKg + marineBoardWeightKg + accessoryWeightKg;
-    const totalWeightKg = round1(exactTotalWeightKg);
+    const totalWeightKg = exactTotalWeightKg > 0 ? Math.max(0.1, round1(exactTotalWeightKg)) : 0;
     const hasOverlength = pricedProfileRows.some((row) => row.length > 1500 && row.quantity > 0);
     const options = selectedProvince
       ? calcShippingOptionsByProvince(selectedProvince, exactTotalWeightKg, hasOverlength)
@@ -420,7 +422,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
       ? options.reduce((best, current) => (current.fee < best.fee ? current : best), options[0])
       : null;
 
-    if (!selectedProvince || totalWeightKg <= 0 || !cheapestOption) {
+    if (!selectedProvince || exactTotalWeightKg <= 0 || !cheapestOption) {
       return {
         method: null as ShippingMethod | null,
         fee: 0,
@@ -555,10 +557,12 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
           const width = Math.max(0, row.width || 0);
           const height = Math.max(0, row.height || 0);
           if (qty <= 0 || width <= 0 || height <= 0) return null;
-          const colorName = row.colorNames?.[language] || PROFILE_COLORS.find(c => c.id === row.colorId)?.name[language] || row.colorId;
+          const marine = row.boardMaterial === 'marine';
+          const colorName = row.colorNames?.[language] || (marine ? marineBoardColorOptions : PROFILE_COLORS).find(c => c.id === row.colorId)?.name[language] || row.colorId;
+          const material = marine ? `${t.qq_marineBoard} · ${MARINE_SPECS[row.marineSpecId || 'marine_bbb_uv_film'].name[language]} · ` : '';
           return {
             id: row.id,
-            text: `${row.thickness}mm · ${colorName} · ${width}×${height}mm × ${qty}`,
+            text: `${material}${row.thickness}mm · ${colorName} · ${width}×${height}mm × ${qty}`,
           };
         })
         .filter((x): x is { id: string; text: string } => Boolean(x));
@@ -721,25 +725,26 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
     rows: BoardRow[],
     rowsCalculated: ReturnType<typeof calcBoardRows>,
     setter: React.Dispatch<React.SetStateAction<BoardRow[]>>,
-    thicknessOptions: number[],
+    thicknessOptions: readonly number[],
     defaultThickness: number,
     showColorSelector = false,
-    maxWidthMm = MAX_BOARD_WIDTH_MM,
-    maxHeightMm = MAX_BOARD_HEIGHT_MM,
-    maxSizeNote?: string,
-    showMarineSpecSelector = false,
-    colorOptions = PROFILE_COLORS
+    plainMarine = false,
   ) => {
     return (
       <div className="space-y-4">
         {rows.map((row, index) => {
           const calc = rowsCalculated[index];
+          const marinePegboard = row.boardMaterial === 'marine';
+          const showMarineSpecSelector = plainMarine || marinePegboard;
+          const colorOptions = showMarineSpecSelector ? marineBoardColorOptions : PROFILE_COLORS;
+          const thicknesses = showMarineSpecSelector ? MARINE_BOARD_THICKNESSES : row.boardMaterial === 'iron' ? [1] : thicknessOptions;
+          const maxEdge = showMarineSpecSelector ? MARINE_BOARD_MAX_WIDTH_MM : MAX_BOARD_WIDTH_MM;
           const boardColor = colorOptions.find((c) => c.id === row.colorId) || colorOptions[0];
           const marineSpecLabel = language === 'cn' ? '海洋板规格' : language === 'jp' ? 'マリンボード仕様' : 'Marine Spec';
           const marineSpecId: MarineSpecId = row.marineSpecId === 'marine_bbb_plain' ? 'marine_bbb_plain' : 'marine_bbb_uv_film';
           return (
             <div key={row.id} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 md:p-5 space-y-4">
-              {showMarineSpecSelector && <div>
+              {plainMarine && <div>
                 <label className="block text-xs font-black text-slate-500 mb-1">{language === 'cn' ? '购买方式' : language === 'jp' ? '購入方法' : 'Purchase option'}</label>
                 <select value={row.boardPurchaseMode || 'custom'} onChange={e => updateBoardRows(setter, row.id, {
                   boardPurchaseMode: e.target.value as 'custom' | 'full_sheet',
@@ -753,21 +758,24 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 <div>
                   <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_thickness} (mm)</label>
                   <select
+                    aria-label={t.qq_thickness}
                     value={row.thickness}
                     onChange={(e) => updateBoardRows(setter, row.id, { thickness: Number(e.target.value) })}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white"
                   >
-                    {(row.boardMaterial === 'iron' ? [1] : thicknessOptions).map((v) => (
-                      <option key={v} value={v} disabled={!showMarineSpecSelector && !(row.boardMaterial === 'iron' ? [1] : ENABLED_METAL_BOARD_THICKNESSES).includes(v)}>
-                        {v}mm{!showMarineSpecSelector && !(row.boardMaterial === 'iron' ? [1] : ENABLED_METAL_BOARD_THICKNESSES).includes(v) ? (language==='cn'?'（暂未开放）':language==='en'?' (Unavailable)':'（選択不可）') : ''}
-                      </option>
-                    ))}
+                    {thicknesses.map(v => {
+                      const disabled = !showMarineSpecSelector && row.boardMaterial !== 'iron' && !ENABLED_METAL_BOARD_THICKNESSES.includes(v);
+                      return <option key={v} value={v} disabled={disabled}>
+                        {v}mm{disabled && (language === 'cn' ? '（暂未开放）' : language === 'en' ? ' (Unavailable)' : '（選択不可）')}
+                      </option>;
+                    })}
                   </select>
                 </div>
                 {showMarineSpecSelector && (
                   <div>
                     <label className="block text-xs font-black text-slate-500 mb-1">{marineSpecLabel}</label>
                     <select
+                      aria-label={marineSpecLabel}
                       value={marineSpecId}
                       onChange={(e) => updateBoardRows(setter, row.id, { marineSpecId: e.target.value as MarineSpecId })}
                       className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white"
@@ -785,7 +793,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                   <DraftNumberInput
                     type="number"
                     min={1}
-                    max={maxWidthMm}
+                    max={maxEdge}
                     key={`width-${row.boardPurchaseMode}`}
                     disabled={row.boardPurchaseMode === 'full_sheet'}
                     publishInvalid
@@ -799,7 +807,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                   <DraftNumberInput
                     type="number"
                     min={1}
-                    max={showMarineSpecSelector ? maxHeightMm : MAX_BOARD_WIDTH_MM}
+                    max={maxEdge}
                     key={`height-${row.boardPurchaseMode}`}
                     disabled={row.boardPurchaseMode === 'full_sheet'}
                     publishInvalid
@@ -810,7 +818,21 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 </div>
               </div>
 
-              {!showMarineSpecSelector && <label>材质 <select value={row.boardMaterial || 'aluminum'} onChange={e => updateBoardRows(setter, row.id, { boardMaterial: e.target.value as 'aluminum' | 'iron', thickness: e.target.value === 'iron' ? 1 : 2, colorId: '', surfaceProcess: undefined, anodizedFinish: undefined })}><option value="aluminum">铝板 / Aluminum plate</option><option value="iron">镀锌板 / Galvanized steel</option></select></label>}
+              {!plainMarine && <label>{language === 'cn' ? '材质' : language === 'jp' ? '材質' : 'Material'}{' '}
+                <select value={row.boardMaterial || 'aluminum'} onChange={e => {
+                  const material = e.target.value as BoardRow['boardMaterial'];
+                  updateBoardRows(setter, row.id, {
+                    ...clearProductSurface,
+                    boardMaterial: material, thickness: material === 'marine' ? 12 : material === 'iron' ? 1 : 2,
+                    colorId: material === 'marine' ? 'natural' : '',
+                    marineSpecId: material === 'marine' ? 'marine_bbb_uv_film' : undefined,
+                  });
+                }}>
+                  <option value="aluminum">{language === 'cn' ? '铝板' : language === 'jp' ? 'アルミ板' : 'Aluminum plate'}</option>
+                  <option value="iron">{language === 'cn' ? '镀锌板' : language === 'jp' ? '亜鉛めっき板' : 'Galvanized steel'}</option>
+                  {selectedProduct === 'pegboard' && <option value="marine">{t.qq_marineBoard}</option>}
+                </select>
+              </label>}
               <div className={`grid gap-2 sm:gap-3 ${showColorSelector ? 'grid-cols-3' : 'grid-cols-2'}`}>
                 {showColorSelector && !processCatalog.enabled && (
                   <div>
@@ -868,7 +890,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                   </span>
                 )}
               </div>
-              <div className="text-xs font-bold text-slate-500">{maxSizeNote || t.qq_boardMaxSizeNote}</div>
+              <div className="text-xs font-bold text-slate-500">{plainMarine ? marineBoardMaxSizeNote : marinePegboard ? marinePegMaxSizeNote : t.qq_boardMaxSizeNote}</div>
               {calc.minAreaApplied && <div className="text-xs font-bold text-amber-600">⚠ {row.marineSpecId ? t.qq_minAreaWarning : (language === 'cn' ? '同品类、同厚度、同颜色累计最低计费0.2㎡' : 'Matching material/thickness/color: minimum total area 0.2m²')}</div>}
             </div>
           );
@@ -876,7 +898,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
 
         <button
           onClick={() => setter((prev) => [...prev, {
-            ...createBoardRow(defaultThickness, showMarineSpecSelector ? { marineSpecId: 'marine_bbb_uv_film', colorId: 'natural' } : undefined),
+            ...createBoardRow(defaultThickness, plainMarine ? { marineSpecId: 'marine_bbb_uv_film', colorId: 'natural' } : undefined),
             quantity: 1,
           }])}
           className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm inline-flex items-center gap-2"
@@ -895,12 +917,16 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
     { value: 'frame', label: t.qq_frame },
     { value: 'accessory', label: t.qq_accessory },
   ];
+  const marinePegMaxSizeNote = language === 'cn'
+    ? `海洋板洞洞板最大尺寸 2440 × 1220 mm，可横竖放置。已含打孔费 ${MARINE_PEGBOARD_SURCHARGE_PER_SQM} 元/㎡。`
+    : language === 'jp' ? `耐水合板は最大 2440 × 1220 mm、縦横入替可能。穴加工費 ${MARINE_PEGBOARD_SURCHARGE_PER_SQM} 元/㎡ 込み。`
+      : `Marine pegboard up to 2440 × 1220 mm in either orientation. Includes drilling at ¥${MARINE_PEGBOARD_SURCHARGE_PER_SQM}/m².`;
   const marineBoardMaxSizeNote =
     language === 'cn'
-      ? '海洋板最大尺寸：2440 × 1220 mm，可横竖放置（支持12/18mm）；整张板为原色 BBB。'
+      ? '海洋板最大尺寸：2440 × 1220 mm，可横竖放置（支持5/12/18mm）；整张板为原色 BBB。'
       : language === 'jp'
-        ? 'マリンボード最大サイズ: 2440 × 1220 mm、縦横入替可能（12/18mm対応）。原板は原色BBB。'
-        : 'Marine board max size: 2440 × 1220 mm in either orientation (12/18mm). Full sheets are natural BBB.';
+        ? 'マリンボード最大サイズ: 2440 × 1220 mm、縦横入替可能（5/12/18mm対応）。原板は原色BBB。'
+        : 'Marine board max size: 2440 × 1220 mm in either orientation (5/12/18mm). Full sheets are natural BBB.';
 
   return (
     <div data-numeric-scope className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
@@ -1231,17 +1257,13 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
           marineBoardRows,
           marineBoardCalculated,
           setMarineBoardRows,
-          [12, 18],
+          MARINE_BOARD_THICKNESSES,
           18,
           true,
-          MARINE_BOARD_MAX_WIDTH_MM,
-          MARINE_BOARD_MAX_WIDTH_MM,
-          marineBoardMaxSizeNote,
-          true,
-          marineBoardColorOptions
+          true
         )}
 
-        {selectedProduct === 'marine_board' && (
+        {(selectedProduct === 'marine_board' || (selectedProduct === 'pegboard' && pegboardRows.some(row => row.boardMaterial === 'marine'))) && (
           <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4 text-sm space-y-1">
             <div className="font-bold text-blue-700">{t.qq_profileShippingNote}</div>
             <div className="text-slate-700">

@@ -29,7 +29,7 @@ interface BoardQuoteEditorProps {
   saving?: boolean;
 }
 
-import { ENABLED_METAL_BOARD_THICKNESSES, PEGBOARD_PRICE_PER_SQM, ALUMINUM_PLATE_PRICE_PER_SQM, VIP_PLUS_PEGBOARD_PRICE_PER_SQM, VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM, MARINE_BOARD_FULL_SHEET_PRICE, MARINE_BOARD_SPEC_PRICE_PER_SQM, MARINE_BOARD_COLORED_SURCHARGE_PER_SQM, MARINE_PEGBOARD_SURCHARGE_PER_SQM, MIN_BOARD_CHARGE_AREA_SQM, MAX_BOARD_WIDTH_MM, MAX_BOARD_HEIGHT_MM, MARINE_BOARD_MAX_WIDTH_MM, MARINE_BOARD_MAX_HEIGHT_MM, MAX_DOOR_HEIGHT_MM, MAX_DOOR_WIDTH_MM, DOOR_HINGE_UNIT_PRICE } from '../data/boardPricing';
+import { ENABLED_METAL_BOARD_THICKNESSES, PEGBOARD_PRICE_PER_SQM, ALUMINUM_PLATE_PRICE_PER_SQM, VIP_PLUS_PEGBOARD_PRICE_PER_SQM, VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM, MARINE_BOARD_FULL_SHEET_PRICE, roundMarineUnitPrice, MARINE_BOARD_SPEC_PRICE_PER_SQM, MARINE_BOARD_COLORED_SURCHARGE_PER_SQM, MARINE_PEGBOARD_SURCHARGE_PER_SQM, MIN_BOARD_CHARGE_AREA_SQM, MAX_BOARD_WIDTH_MM, MAX_BOARD_HEIGHT_MM, MARINE_BOARD_MAX_WIDTH_MM, MARINE_BOARD_MAX_HEIGHT_MM, MAX_DOOR_HEIGHT_MM, MAX_DOOR_WIDTH_MM, DOOR_HINGE_UNIT_PRICE } from '../data/boardPricing';
 
 const getCurrency = (lang: Language) => (lang === 'cn' ? '￥' : '$');
 
@@ -193,10 +193,10 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
   };
 
   const priceMap = getPriceMap();
-  const allThicknessOptions = isMarinePegboard ? MARINE_PEG_THICKNESS_OPTIONS : isPlainMarineBoard ? [6, 9, 12, 15, 18] : [1, 2, 3, 4, 5];
+  const allThicknessOptions = isMarinePegboard ? MARINE_PEG_THICKNESS_OPTIONS : isPlainMarineBoard ? [5, 6, 9, 12, 15, 18] : [1, 2, 3, 4, 5];
   const allowedThicknessSet = new Set<number>(isMarineBoard ? PEG_THICKNESSES.marine
     : isIron ? PEG_THICKNESSES.iron : ENABLED_METAL_BOARD_THICKNESSES);
-  const defaultThickness = (allThicknessOptions.find((x) => allowedThicknessSet.has(x)) || 2);
+  const defaultThickness = isMarineBoard ? 12 : (allThicknessOptions.find((x) => allowedThicknessSet.has(x)) || 2);
 
   const [thickness, setThickness] = useState<number>(allowedThicknessSet.has(initialCfg.thickness) ? initialCfg.thickness : defaultThickness);
   const [marineSpecId, setMarineSpecId] = useState<MarineSpecId>(
@@ -224,7 +224,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
       setRoundSpec(productPegHoles(material, 'round'));
     }
     setBoardMaterial(material);
-    setThickness(PEG_THICKNESSES[material][0]);
+    setThickness(material === 'marine' ? 12 : PEG_THICKNESSES[material][0]);
     setSurface({ colorId: material === 'marine' ? 'wood_natural' : material === 'iron' ? '' : 'natural' });
     setSwatchImgError(false);
   };
@@ -308,8 +308,8 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
     const unitRate = isMarineBoard
       ? (marineBaseRate + marineColorSurcharge + (isMarinePegboard ? MARINE_PEGBOARD_SURCHARGE_PER_SQM : 0))
       : (priceMap[effectiveThickness] || 0);
-    const boardUnitPrice = fullSheet
-      ? MARINE_BOARD_FULL_SHEET_PRICE[marineSpecId][effectiveThickness]
+    const boardUnitPrice = isMarineBoard
+      ? roundMarineUnitPrice(fullSheet ? MARINE_BOARD_FULL_SHEET_PRICE[marineSpecId][effectiveThickness] : chargedArea * unitRate)
       : Number((chargedArea * unitRate).toFixed(1));
     const hingeCount = isDoor ? getDoorHingePositions(h).length : 0;
     const hingeFeePerPiece = isDoor ? hingeCount * DOOR_HINGE_UNIT_PRICE : 0;
@@ -717,7 +717,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
       <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-2">
         {isMarinePegboard && <div className="flex flex-wrap justify-between gap-2 text-sm font-bold text-slate-600">
           <span>{language === 'cn' ? '板材及上色 + 打孔' : language === 'jp' ? '合板・塗装 + 穴加工' : 'Board and finish + drilling'}</span>
-          <span>￥{calc.unitRate - MARINE_PEGBOARD_SURCHARGE_PER_SQM} + ￥{MARINE_PEGBOARD_SURCHARGE_PER_SQM} = ￥{calc.unitRate}/㎡</span>
+          <span>￥{Number((calc.unitRate - MARINE_PEGBOARD_SURCHARGE_PER_SQM).toFixed(2))} + ￥{MARINE_PEGBOARD_SURCHARGE_PER_SQM} = ￥{Number(calc.unitRate.toFixed(2))}/㎡</span>
         </div>}
         <div className="flex justify-between font-bold text-slate-600">
           <span>{t.qq_area || '面积'}</span>

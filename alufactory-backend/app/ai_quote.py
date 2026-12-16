@@ -1,5 +1,5 @@
 """Deterministic phase-one single-profile estimate; no model-supplied prices."""
-from app.ai_material_quote import product_kind, quote_material, describe
+from app.ai_material_quote import product_kind, quote_material, describe, includes_shipping, is_marine_pegboard
 import json
 import math
 import re
@@ -125,7 +125,7 @@ def normalize_extracted_spec(spec):
             questions.append({'stage':'quote','question':f"{row.get('model')} 每端有 {ports} 个攻丝孔位，是否需要所说端面上的全部孔位都攻丝？如果只加工部分，请说明孔位。"})
     if explicit_neighbor:
         questions = [q for q in questions if not (isinstance(q,dict) and '邻边' in q.get('question','') and '对边' in q.get('question',''))]
-    if not spec.get('province') and any(product_kind(row) not in ('aluminum_plate','pegboard','frame','cabinet_door') for row in rows) and not all(row.get('province') in CATALOG['shipping']['standard'] for row in rows):
+    if not spec.get('province') and any(not includes_shipping(row) for row in rows) and not all(row.get('province') in CATALOG['shipping']['standard'] for row in rows):
         if not any(isinstance(q, dict) and any(w in q.get('question', '') for w in ('省', '发往', '发货到', '收货地')) for q in questions):
             questions.append({'stage':'shipping','field':'province','question':'这批商品发哪个省或直辖市？'})
     spec['clarifications'] = questions
@@ -267,7 +267,7 @@ def quote_profile(spec, membership):
     for row in rows:
         material = row['spec']
         kind = product_kind(material)
-        if kind in ('aluminum_plate', 'pegboard'):
+        if kind in ('aluminum_plate', 'pegboard') and not is_marine_pegboard(material):
             key = (kind, material['thickness'], material.get('color'))
             metal_groups.setdefault(key, []).append(row)
     for group in metal_groups.values():
@@ -280,9 +280,11 @@ def quote_profile(spec, membership):
             r['unit_price'] = r['subtotal'] / r['spec']['quantity']
     questions = list(dict.fromkeys(questions))
     if not rows:
-        if not spec.get('province') and any(product_kind(r) not in ('aluminum_plate','pegboard','frame','cabinet_door') for r in items): questions.append('发哪个省或直辖市？可稍后补充。')
+        if not spec.get('province') and any(not includes_shipping(r) for r in items): questions.append('发哪个省或直辖市？可稍后补充。')
         return '已记录需求：\n' + recognized_lines(spec) + '\n我们先补充这些信息：\n' + '\n'.join(questions), None
-    weight = sum(row['weight_kg'] for row in rows)
+    # Normalize only the combined parcel. A repeating 5/12 factor can otherwise
+    # turn an exact 27 kg into 27.000000000000004 before rounding up.
+    weight = round(sum(row['weight_kg'] for row in rows), 9)
     overlength = any(product_kind(row['spec']) == 'profile' and row['spec']['length'] > 1500 for row in rows)
     if all(product_kind(r['spec']) == 'accessory' for r in rows):
         weight = 1

@@ -40,7 +40,9 @@ export default function PegboardOrderReview({ cart, boards, language, action, on
   const locked = busy || (needsCheck && !roundConfirmed);
   const change = (index: number, mount: PegMount) => {
     setError('');
-    files.current.delete(drawingKey(rows[index]));
+    // Identical rows can share a preview. Keep the other row's exact files.
+    const previousKey = drawingKey(rows[index]);
+    if (!rows.some((row, i) => i !== index && drawingKey(row) === previousKey)) files.current.delete(previousKey);
     setRows(rows.map((row, i) => i === index ? { ...row, spec: { ...row.spec, mount } } : row));
   };
   const getFiles = async (row: PegboardPart) => {
@@ -94,6 +96,8 @@ export default function PegboardOrderReview({ cart, boards, language, action, on
           const { mount } = spec;
           const { plan, error: invalid } = plans[i];
           const door = isPegboardDoor(item);
+          const cfg = item.config || {};
+          const finish = [cfg.colorNames?.[language] || cfg.colorName || cfg.colorNames?.cn, cfg.surfaceProcessName, cfg.marineSpecName].filter(Boolean).join(' · ');
           const view = mount.type === 'keyhole' ? 'back' : mount.type === 'side' ? 'side' : 'front';
           return <section key={i} className="grid items-center gap-3 border-b py-5 last:border-0 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <div className="mx-auto w-full max-w-64 rounded-xl bg-slate-50 p-2">
@@ -102,6 +106,7 @@ export default function PegboardOrderReview({ cart, boards, language, action, on
             </div>
             <div className="space-y-2">
               <h3 className="font-black">{i + 1}. {pegboardMaterialLabel(item, language)} {door && t('柜门面板', 'Door panel', '扉パネル')} · {spec.width} × {spec.height} × {spec.thickness} mm × {quantity}</h3>
+              {finish && <p className="text-xs text-slate-600">{finish}</p>}
               <p>{pegPatternLabel(spec, language)}{plan && ' · ' + plan.holes.length + t(' 孔', ' holes', ' 穴')}</p>
               {item.config?.remark && <p className="break-words text-xs text-slate-500">{item.config.remark}</p>}
               {door || spec.material === 'marine' ? <p className="text-xs text-slate-600">{pegMountLabel(mount, language)}</p>
@@ -114,7 +119,7 @@ export default function PegboardOrderReview({ cart, boards, language, action, on
                     <option value="none">{pegMountLabel({ type: 'none' }, language)}</option>
                     <option value="through">{t('正面通孔', 'Through holes', '正面貫通穴')} · 4 × Ø6</option>
                     <option value="keyhole">{pegMountLabel({ type: 'keyhole' }, language)}</option>
-                    <option value="side">{pegMountLabel({ type: 'side' }, language)} · 4 × Ø6</option>
+                    <option value="side">{pegMountLabel({ type: 'side' }, language)}</option>
                   </select>
                 </label>}
               {mount.type === 'through' && <label className="flex items-center gap-2 text-xs">

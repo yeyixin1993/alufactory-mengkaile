@@ -19,6 +19,7 @@ const result = await build({
       buildImportedComponentCartItem, calculatePrice, getDesignerKitLines,
       restoreCartDesign } from './components/DIYDesigner.tsx';
     export { detectShelfFrames, detectSideFrames, buildShelfAssembly, expandAutoShelfRemovalIds } from './utils/designerShelves.ts';
+    export { boardPatternPatch, isDesignerPegboard } from './utils/designerPegboard.ts';
     export { rekeyImportedDesignItems } from './utils/designerImportRemap.ts';
     export { inspectDesignerImportItems } from './utils/designerImportPreflight.ts';
     export { encodeDesignerSnapshot } from './utils/designerCartSnapshot.ts';
@@ -48,20 +49,46 @@ const signature = items => items.map(item => ({
   id: item.id, kind: item.kind, variantId: item.variantId,
   position: item.position, rotation: item.rotation,
   width: item.width, height: item.height, thickness: item.thickness,
+  pegHolePattern: item.pegHolePattern, pegHoleDiameter: item.pegHoleDiameter, pegHolePitch: item.pegHolePitch,
   accessoryProfileSize: item.accessoryProfileSize, shelfSupportType: item.shelfSupportType,
   quantity: item.quantity, attachmentKey: item.attachmentKey,
   attachedProfileIds: item.attachedProfileIds, lockedPosition: Boolean(item.lockedPosition),
 }));
-const frameItems = (series, prefix, depth) => {
+const frameItems = (series, prefix, depth, width = 600) => {
   const size = Number(series.slice(0, 2));
   return [
-    { position: [-300 + size / 2, 300, 0], rotation: [0, 90, 0], length: depth },
-    { position: [300 - size / 2, 300, 0], rotation: [0, 90, 0], length: depth },
-    { position: [0, 300, (depth - size) / 2], rotation: [0, 0, 0], length: 600 - size * 2 },
-    { position: [0, 300, -(depth - size) / 2], rotation: [0, 0, 0], length: 600 - size * 2 },
+    { position: [(size - width) / 2, 300, 0], rotation: [0, 90, 0], length: depth },
+    { position: [(width - size) / 2, 300, 0], rotation: [0, 90, 0], length: depth },
+    { position: [0, 300, (depth - size) / 2], rotation: [0, 0, 0], length: width - size * 2 },
+    { position: [0, 300, -(depth - size) / 2], rotation: [0, 0, 0], length: width - size * 2 },
   ].map((geometry, index) => ({ ...api.createItem('profile', 0, series), ...geometry, id: `${prefix}-rail-${index}` }));
 };
 const cases = [];
+function verifyRoundtrip(name, items) {
+  const document = JSON.parse(JSON.stringify(api.buildDesignDocument(items, 'cn', { source: 'designer_json' })));
+  assert.ok(document.production, `${name}: generated shelf remains production-exportable`);
+  const inspected = api.inspectDesignerImportItems(document.items);
+  assert.equal(inspected.valid, true, JSON.stringify(inspected.issues));
+  const reopened = sync(document.items);
+  assert.deepEqual(signature(reopened), signature(items), `${name}: JSON reopen preserves geometry and links`);
+
+  const snapshot = api.encodeDesignerSnapshot(document);
+  const restoredCart = api.restoreCartDesign([{ id: `${name}-cart`, product, quantity: 1, totalPrice: 0,
+    config: { designerProjectId: name, designerSnapshot: snapshot } }]);
+  assert.deepEqual(signature(sync(restoredCart.items)), signature(items), `${name}: cart snapshot restores one complete assembly`);
+
+  const originalIds = new Set(items.map(item => item.id));
+  const appended = api.rekeyImportedDesignItems(reopened, () => `${name}-append`);
+  assert.ok(appended.every(item => !originalIds.has(item.id)));
+  const appendedIds = new Set(appended.map(item => item.id));
+  for (const item of appended.filter(item => item.attachmentKey)) {
+    assert.ok(item.attachedProfileIds.every(id => appendedIds.has(id)), 'Appended shelf points only at appended parts');
+    for (const oldId of originalIds) assert.ok(!item.attachmentKey.split(':').includes(oldId), 'Opaque key is remapped too');
+  }
+  cases.push({ name, items, production: api.buildProductionData(items, 'cn') });
+  return appended;
+}
+
 for (const vertical of [false, true]) for (const series of ['2020', '3030']) for (const mode of ['full', 'inset']) {
   const name = `${series}-${mode}-${vertical ? 'side' : 'shelf'}`;
   const profiles = frameItems(series, name, vertical ? (series === '2020' ? 1601 : 1000) : 400);
@@ -83,26 +110,7 @@ for (const vertical of [false, true]) for (const series of ['2020', '3030']) for
   const [board, ...hardware] = generated.items;
   assert.equal(hardware.length, mode === 'inset' ? 8 : vertical ? (series === '2020' ? 8 : 6) : 4);
   assert.equal(frames(items)[0].occupied, true, 'Existing panel prevents duplicate installation');
-  assert.deepEqual(signature(sync(JSON.parse(JSON.stringify(items)))), signature(items), `${name}: JSON reopen preserves geometry and links`);
-  const inspected = api.inspectDesignerImportItems(items);
-  assert.equal(inspected.valid, true, JSON.stringify(inspected.issues));
-
-  const document = api.buildDesignDocument(items, 'cn', { source: 'designer_json' });
-  assert.ok(document.production, 'Generated shelf remains production-exportable');
-  const snapshot = api.encodeDesignerSnapshot(document);
-  const restoredCart = api.restoreCartDesign([{ id: `${name}-cart`, product, quantity: 1, totalPrice: 0,
-    config: { designerProjectId: name, designerSnapshot: snapshot } }]);
-  assert.deepEqual(signature(sync(restoredCart.items)), signature(items), `${name}: cart snapshot restores one complete assembly`);
-
-  const originalIds = new Set(items.map(item => item.id));
-  const appended = api.rekeyImportedDesignItems(items, () => `${name}-append`);
-  assert.ok(appended.every(item => !originalIds.has(item.id)));
-  const appendedIds = new Set(appended.map(item => item.id));
-  for (const item of appended.filter(item => item.attachmentKey)) {
-    assert.ok(item.attachedProfileIds.every(id => appendedIds.has(id)), 'Appended shelf points only at appended parts');
-    assert.ok(item.attachedProfileIds.filter(id => originalIds.has(id)).length === 0);
-    for (const oldId of originalIds) assert.ok(!item.attachmentKey.split(':').includes(oldId), 'Opaque key is remapped too');
-  }
+  verifyRoundtrip(name, items);
   // A loose copied board must not keep an ownership link to the old frame.
   const looseBoard = api.duplicateSceneItem(board);
   assert.equal(looseBoard.attachmentKey, undefined);
@@ -149,7 +157,37 @@ for (const vertical of [false, true]) for (const series of ['2020', '3030']) for
     assert.equal(api.inspectDesignerImportItems([{ ...bracket, width: 25 }]).valid, false, 'Schematic dimensions cannot be written as a manufacturing specification');
     assert.equal(api.normalizeDesignItems([{ ...bracket, quantity: 20 }])[0].quantity, 20, 'A catalogue quantity is not reset by source-mesh normalization');
   }
-  cases.push({ name, items, production: api.buildProductionData(items, 'cn') });
+}
+// One physical rear frame, two confirmed 5 mm panels. Each can have its own machining.
+{
+  const profiles = frameItems('2020', 'wide', 2280, 1540).map(item => ({
+    ...item, position: [item.position[0], -item.position[2] || 0, item.position[1]], rotation: [90, item.rotation[1], 0],
+  }));
+  const [frame] = api.detectSideFrames(profiles);
+  let serial = 0;
+  const options = { mode: 'full', thickness: 5, sidePattern: 'ikea', id: () => 'cut-' + ++serial };
+  assert.equal(api.buildShelfAssembly(frame, options).items.length, 0);
+  const parts = api.buildShelfAssembly(frame, { ...options, confirmSplit: true }).items;
+  const boards = parts.filter(api.isDesignerPegboard);
+  assert.equal(boards.length, 2);
+  for (const b of boards) {
+    assert.deepEqual([b.width, b.height, b.thickness, b.pegHolePattern], [770, 2280, 5, 'ikea']);
+    assert.equal(parts.filter(i => i.attachedProfileIds?.includes(b.id)).length, 8);
+    near(api.calculatePrice(b), Number((0.77 * 2.28 * (155 / 12 * 5 + 100)).toFixed(1)));
+  }
+  Object.assign(boards[0], api.boardPatternPatch(boards[0], 'round'), { pegHolePitch: 80, pegHoleDiameter: 13.5 });
+  const scene = sync([...profiles, ...parts]);
+  const appended = sync(verifyRoundtrip('split-5mm-pegboard', scene));
+  for (const restored of [scene, appended]) {
+    const panels = restored.filter(api.isDesignerPegboard);
+    assert.deepEqual(panels.map(b => b.pegHolePattern), ['round', 'ikea']);
+    assert.equal(panels[0].pegHolePitch, 80);
+    assert.equal(panels[0].pegHoleDiameter, 13.5);
+    assert.equal(Math.abs(panels[1].position[0] - panels[0].position[0]), 770);
+    const after = remove(restored, [panels[0].id]);
+    assert.equal(after.length, restored.length - 9);
+    assert.equal(after.find(api.isDesignerPegboard).id, panels[1].id);
+  }
 }
 console.log('PASS: shelf JSON/cart snapshot, appended IDs/links, scoped deletion, immutable undo input, frame following and exact No.3 cart/kit identity.');
 

@@ -8,10 +8,19 @@ def product_kind(row):
     value = row.get('product') or row.get('product_type') or row.get('category') or 'profile'
     return ALIASES.get(value, value)
 
+def is_marine_pegboard(row):
+    return product_kind(row) == 'pegboard' and row.get('boardMaterial') == 'marine'
+
+def includes_shipping(row):
+    return product_kind(row) in ('aluminum_plate','pegboard','frame','cabinet_door') and not is_marine_pegboard(row)
+
 def describe(row):
     kind = product_kind(row)
     name = KINDS.get(kind, str(kind))
-    if kind == 'marine_board':
+    if kind == 'marine_board' or is_marine_pegboard(row):
+        if is_marine_pegboard(row):
+            pattern = {'ikea': '宜家孔', 'square': '方孔', 'round': '圆孔'}.get(str(row.get('pegHolePattern') or 'round'), '孔型待确认')
+            name = f'海洋板洞洞板（{pattern}）'
         mode = 'BBB整张板（按张计价）' if row.get('board_purchase_mode') == 'full_sheet' else 'BBB定制裁切（按平方米计价）'
         finish = '两面UV清漆+覆膜' if row.get('marine_spec') == 'marine_bbb_uv_film' else '素板' if row.get('marine_spec') == 'marine_bbb_plain' else '表面待确认'
         return f"{name} / {mode} / {finish} / {row.get('width') or '?'} × {row.get('height') or '?'} × {row.get('thickness') or '?'}mm × {row.get('quantity') or '?'}张"
@@ -37,13 +46,16 @@ def quote_material(row, membership, catalog, rounded):
         return value
     qty = integer('quantity', '数量')
     weight = 0
-    shipping_known = kind in ('aluminum_plate','pegboard','frame','cabinet_door','accessory')
+    shipping_known = includes_shipping(row) or kind == 'accessory'
     extra = {}
     if kind in ('aluminum_plate','pegboard','marine_board','cabinet_door'):
-        marine = kind == 'marine_board'
+        marine_peg = is_marine_pegboard(row)
+        marine = kind == 'marine_board' or marine_peg
         door = kind == 'cabinet_door'
-        full_sheet = marine and row.get('board_purchase_mode') == 'full_sheet'
-        if marine and row.get('board_purchase_mode') not in (None, 'custom', 'full_sheet'):
+        full_sheet = kind == 'marine_board' and row.get('board_purchase_mode') == 'full_sheet'
+        if marine_peg and row.get('board_purchase_mode') not in (None, 'custom'):
+            questions.append('海洋板洞洞板按定制裁切和打孔计费，请确认定制尺寸。')
+        elif marine and row.get('board_purchase_mode') not in (None, 'custom', 'full_sheet'):
             questions.append('海洋板请选择定制裁切或BBB整张板。')
         if full_sheet:
             if row.get('color') not in (None, 'natural', 'wood_natural'):
@@ -51,7 +63,7 @@ def quote_material(row, membership, catalog, rounded):
             if (row.get('width') is not None and row.get('width') not in (2440,1220)) or (row.get('height') is not None and row.get('height') not in (2440,1220)) or (row.get('width') is not None and row.get('height') is not None and row['width'] == row['height']):
                 questions.append('BBB整张板固定2440×1220mm；其他尺寸请改为定制裁切。')
             row.update(width=2440,height=1220,color='natural')
-        elif marine and not row.get('width') and not row.get('height'):
+        elif kind == 'marine_board' and not row.get('width') and not row.get('height'):
             questions.append('海洋板需要定制裁切，还是2440×1220mm的BBB整张板？')
         if door: row['thickness'] = 2
         width = integer('width','宽度mm',1,rules['MAX_DOOR_WIDTH_MM'] if door else (2440 if marine else 3000))
@@ -61,7 +73,7 @@ def quote_material(row, membership, catalog, rounded):
         if not marine and not door and width and height and min(width, height) > 1500:
             questions.append('铝板和洞洞板短边不能超过1500mm，长边不能超过3000mm。')
         thickness = row.get('thickness')
-        allowed = (12,18) if marine else tuple(rules['ENABLED_METAL_BOARD_THICKNESSES'])
+        allowed = rules['MARINE_BOARD_THICKNESSES'] if marine else rules['ENABLED_METAL_BOARD_THICKNESSES']
         if type(thickness) is not int or thickness not in allowed:
             questions.append('需要多厚？可选 ' + '/'.join(map(str,allowed)) + 'mm。')
         if marine:
@@ -77,6 +89,19 @@ def quote_material(row, membership, catalog, rounded):
             if color not in colors: questions.append('海洋板要原木本色，还是其他颜色？请告诉我颜色。')
             if not questions:
                 rate = rules['MARINE_BOARD_SPEC_PRICE_PER_SQM'][spec_id][str(thickness)] + (rules['MARINE_BOARD_COLORED_SURCHARGE_PER_SQM'] if color not in ('natural','wood_natural') else 0)
+                if marine_peg:
+                    # Apply the same hole defaults and geometry limits as drawing confirmation at checkout.
+                    from app.pegboard_drawings import expected_pegboard_spec
+                    try:
+                        holes = expected_pegboard_spec(row)
+                    except ValueError as exc:
+                        return str(exc), None
+                    row.update(pegHolePattern=holes['pattern'], pegHolePitch=holes['pitch'], board_purchase_mode='custom')
+                    if holes['pattern'] == 'round':
+                        row['pegHoleDiameter'] = holes['diameter']
+                    else:
+                        row.pop('pegHoleDiameter', None)
+                    rate += rules['MARINE_PEGBOARD_SURCHARGE_PER_SQM']
                 weight = width*height/1e6*qty*rules['MARINE_BOARD_WEIGHT_PER_SQM'][str(thickness)]
                 shipping_known = True
         else:
@@ -85,7 +110,9 @@ def quote_material(row, membership, catalog, rounded):
         if not questions:
             area = width*height/1e6
             charged = max(rules['MIN_BOARD_CHARGE_AREA_SQM'],area) if marine or door else max(rules['MIN_BOARD_CHARGE_AREA_SQM'], area*qty)/qty
-            unit = rules['MARINE_BOARD_FULL_SHEET_PRICE'][spec_id][str(thickness)] if full_sheet else rounded(charged*rate)
+            amount = rules['MARINE_BOARD_FULL_SHEET_PRICE'][spec_id][str(thickness)] if full_sheet else charged*rate
+            # Ignore binary floating-point residue before the shared half-up currency rounding.
+            unit = rounded(round(amount, 10) if marine else amount)
             if door:
                 hinges = 2 if height <= 1500 else 3 if height <= 2000 else 4 if height <= 2500 else 5
                 unit = rounded(unit + hinges * rules['DOOR_HINGE_UNIT_PRICE'])
@@ -117,4 +144,4 @@ def quote_material(row, membership, catalog, rounded):
         questions.append('需要哪一类商品：型材、铝板、洞洞板、海洋板、画框或配件？请告诉我品类及尺寸数量。')
     if questions: return '\n'.join(questions), None
     subtotal = rounded(unit*qty)
-    return '', {'spec':row,'unit_price':unit,'subtotal':subtotal,'weight_kg':weight,'shipping_weight_known':shipping_known,'free_shipping':kind in ('aluminum_plate','pegboard','frame','cabinet_door'),**extra}
+    return '', {'spec':row,'unit_price':unit,'subtotal':subtotal,'weight_kg':weight,'shipping_weight_known':shipping_known,'free_shipping':includes_shipping(row),**extra}

@@ -14,7 +14,7 @@ class MaterialQuoteTests(unittest.TestCase):
             self.assertNotIn('攻丝', reply)
             self.assertNotIn('未能可靠', reply)
         reply,_ = self.quote('marine_board',width=600,height=800,quantity=1)
-        self.assertIn('12/18',reply); self.assertIn('BBB',reply); self.assertIn('颜色',reply)
+        self.assertIn('5/12/18',reply); self.assertIn('BBB',reply); self.assertIn('颜色',reply)
 
     def test_board_prices_minimum_area_memberships_free_shipping(self):
         for product,standard,plus in [('aluminum_plate',140,84),('pegboard',216,104)]:
@@ -44,6 +44,50 @@ class MaterialQuoteTests(unittest.TestCase):
         self.assertIsNotNone(q['shipping_fee'])
         _, q=self.quote('marine_board',width=1000,height=1000,thickness=18,quantity=2,marine_spec='marine_bbb_uv_film',color='pink')
         self.assertEqual(q['subtotal'],600); self.assertTrue(q['shipping_pending'])
+
+    def test_5mm_marine_base_rate_and_shipping_weight_scale_independently_of_drilling_and_paint(self):
+        for membership in ('standard', 'vip', 'vip_plus'):
+            for spec, base in [('marine_bbb_plain', 136), ('marine_bbb_uv_film', 155)]:
+                for product, extra, options in [('marine_board', 0, {}), ('pegboard', 100, {'boardMaterial': 'marine'})]:
+                    for color, paint in [('natural', 0), ('pink', 100)]:
+                        row = dict(product=product, width=1000, height=1000, thickness=5, quantity=3,
+                                   marine_spec=spec, color=color, province='天津', **options)
+                        reply, q = quote_profile(row, membership)
+                        self.assertIsNotNone(q, reply)
+                        item = q['items'][0]
+                        self.assertAlmostEqual(item['unit_rate'], base / 12 * 5 + extra + paint)
+                        self.assertEqual(q['subtotal'], round(round(item['unit_rate'], 1) * 3, 1))
+                        self.assertAlmostEqual(q['weight_kg'], 3 * 8 / 12 * 5)
+                        self.assertFalse(q['free_shipping'])
+                        self.assertGreater(q['shipping_fee'], 0)
+
+    def test_5mm_marine_exact_kilograms_do_not_add_freight(self):
+        for method in ('express', 'standard', 'sf', 'anneng'):
+            tariff = CATALOG['shipping'][method]['天津']
+            for width, billed in [(2250, 27), (2251, 28)]:
+                _, q = self.quote('marine_board', width=width, height=1200, thickness=5, quantity=3,
+                                  marine_spec='marine_bbb_plain', color='natural', province='天津',
+                                  shipping_method=method)
+                extra = billed - (15 if method == 'anneng' else 1)
+                self.assertAlmostEqual(q['shipping_fee'], tariff['first'] + extra * tariff['next'])
+
+    def test_5mm_marine_pegboards_keep_per_piece_minimum_and_actual_weight(self):
+        _, half = self.quote('marine_board', width=300, height=950, thickness=5, quantity=2,
+                             marine_spec='marine_bbb_plain', color='natural')
+        self.assertEqual(half['subtotal'], 32.4)
+        wood = dict(product='pegboard', boardMaterial='marine', thickness=5, marine_spec='marine_bbb_plain',
+                    color='natural', width=100, height=100, quantity=2)
+        metal = dict(product='pegboard', thickness=5, color='natural', width=100, height=100, quantity=2)
+        reply, q = quote_profile({'items': [wood, metal]}, 'standard')
+        self.assertIn('海洋板洞洞板', reply)
+        self.assertEqual(q['items'][0]['subtotal'], 62.6)
+        self.assertEqual(q['items'][1]['subtotal'], 396)
+        self.assertAlmostEqual(q['weight_kg'], 0.02 * 8 / 12 * 5)
+        self.assertTrue(q['shipping_pending'])
+        self.assertFalse(q['free_shipping'])
+        for patch in (dict(board_purchase_mode='full_sheet'), dict(width=2441), dict(thickness=2),
+                      dict(pegHolePattern='round', pegHolePitch=10, pegHoleDiameter=15)):
+            self.assertIsNone(quote_profile(dict(wood, **patch), 'standard')[1])
 
     def test_frame_and_door_have_different_rules(self):
         _,q=self.quote('frame',inner_width=500,inner_height=700,frame_type='wood',quantity=2)
@@ -84,14 +128,16 @@ class MaterialQuoteTests(unittest.TestCase):
         from app.ai_order import cart_configuration, apply_configuration
         from app.ai_advice import advice
         for membership in ('standard','vip','vip_plus'):
-            for thickness,finish,price in [(12,'marine_bbb_plain',226),(12,'marine_bbb_uv_film',258),(18,'marine_bbb_plain',339),(18,'marine_bbb_uv_film',388)]:
+            for thickness,finish,price in [(5,'marine_bbb_plain',94.2),(5,'marine_bbb_uv_film',107.5),
+                                           (12,'marine_bbb_plain',226),(12,'marine_bbb_uv_film',258),
+                                           (18,'marine_bbb_plain',339),(18,'marine_bbb_uv_film',388)]:
                 row=dict(product='marine_board',board_purchase_mode='full_sheet',thickness=thickness,marine_spec=finish,quantity=3)
                 reply,q=quote_profile(row,membership)
                 self.assertEqual(q['subtotal'],price*3)
                 self.assertIn('整张板',reply)
                 self.assertEqual(q['spec']['width'],2440)
                 self.assertEqual(q['spec']['height'],1220)
-                self.assertAlmostEqual(q['weight_kg'],2440*1220/1e6*3*(8 if thickness==12 else 12))
+                self.assertAlmostEqual(q['weight_kg'],2440*1220/1e6*3*{5: 8/12*5, 12: 8, 18: 12}[thickness])
                 cart=cart_configuration(row,membership)
                 self.assertEqual(cart['config']['boardPurchaseMode'],'full_sheet')
                 restored=apply_configuration(row,cart['config'],3)

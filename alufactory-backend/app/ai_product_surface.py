@@ -2,11 +2,13 @@
 from app.ai_color_process import color_process_catalog, ALIASES, _matches, _processes, PROCESS_NOTES, normalize_process_id
 from app.profile_surface_validation import PROCESS_KINDS, accessory_processes
 
-PRODUCT_RULES_TEXT = '''铝板和洞洞板仅支持阳极氧化、水性漆；阳极氧化宽、高都不能超过所选颜色的阳极上限，同时保留原板材尺寸限制。海洋板和木框保留原木本色、不增加涂装；彩色仅支持水性漆。铝框使用型材的颜色、工艺、截面和长度规则，宽、高均按当前填写尺寸核验，不虚构边框余量。铝木框暂不提供工艺选择，未来另设颜色。彩色配件中2号、3号、7号L/T所有系列及9号1515系列可选阳极氧化或水性漆；其他彩色配件仅水性漆；所有配件不支持砂纹，也不使用型材截面选项。混选可上色配件取可用工艺交集，部分不支持阳极时改用水性漆或拆分。仅供应原色的目录配件和未标涂装的安装硬件保持原色。铝框门本轮未新增工艺选择。新增工艺选择不产生未经确认的新加价，沿用已有品类价格。'''
+PRODUCT_RULES_TEXT = '''铝板和铝制洞洞板仅支持阳极氧化、水性漆；阳极氧化宽、高都不能超过所选颜色的阳极上限，同时保留原板材尺寸限制。海洋板（含海洋板洞洞板）和木框保留原木本色、不增加涂装；彩色仅支持水性漆。铝框使用型材的颜色、工艺、截面和长度规则，宽、高均按当前填写尺寸核验，不虚构边框余量。铝木框暂不提供工艺选择，未来另设颜色。彩色配件中2号、3号、7号L/T所有系列及9号1515系列可选阳极氧化或水性漆；其他彩色配件仅水性漆；所有配件不支持砂纹，也不使用型材截面选项。混选可上色配件取可用工艺交集，部分不支持阳极时改用水性漆或拆分。仅供应原色的目录配件和未标涂装的安装硬件保持原色。铝框门本轮未新增工艺选择。新增工艺选择不产生未经确认的新加价，沿用已有品类价格。'''
 
 
 def material_surface_kind(row):
     kind = row.get('product', 'profile')
+    if kind == 'pegboard' and row.get('boardMaterial') == 'marine':
+        return 'marine_board'
     if kind == 'frame':
         return {'wood': 'wood_frame', 'aluminum': 'aluminum_frame', 'alu_wood': 'veneered_frame'}.get(row.get('frame_type'))
     return kind

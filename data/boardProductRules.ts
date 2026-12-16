@@ -27,7 +27,7 @@ export const BOARD_PRODUCT_RULES = {
   marineBoard: {
     maxWidthMm: 2440,
     maxHeightMm: 1220,
-    selectableThicknessesMm: [12, 18] as const,
+    selectableThicknessesMm: [5, 12, 18] as const,
   },
   ultraClearGlass: {
     /** User-requested catalog reference only; not yet a placeable/manufacturable panel. */

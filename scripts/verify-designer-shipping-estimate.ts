@@ -2,14 +2,18 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { calculatePrice } from '../components/DIYDesigner';
+import { calculatePrice, restoreCartDesign } from '../components/DIYDesigner';
+import { marineBoardShippingWeightKg } from '../utils/cartBoards';
+import { expandFinishedFurnitureCartItems } from '../utils/finishedFurnitureCart';
+import { MARINE_BOARD_WEIGHT_PER_SQM } from '../utils/quickQuoteCatalog';
+import { ProductType, type CartItem } from '../types';
 import { materializeStoolSupportFasteners } from '../utils/stoolAssemblyReview';
 import {
   DESIGNER_OVERLENGTH_FEE,
   DESIGNER_SHIPPING_PROVINCES,
   estimateDesignerShipping,
 } from '../utils/designerLandedEstimate';
-import { SHIPPING_RATES, SHIPPING_RATES_AN, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF } from '../constants';
+import { INITIAL_PRODUCTS, SHIPPING_RATES, SHIPPING_RATES_AN, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF } from '../constants';
 import {
   classifyImportedComponent,
 } from '../utils/designerComponentPricing';
@@ -155,6 +159,48 @@ assert.ok(
   stoolToXinjiang.landed > stoolToZhejiang.landed,
   'shipping to 新疆 must cost more than to 浙江',
 );
+
+// P6 custom stock, a full sheet and P1 marine pegboards share an unrounded
+// physical weight. Paint, drilling and the minimum charge area do not add kg.
+assert.equal(MARINE_BOARD_WEIGHT_PER_SQM[5], 8 / 12 * 5);
+const marineRow = (type: ProductType, width: number, height: number, quantity: number): CartItem => ({
+  id: 'wood-' + type,
+  product: INITIAL_PRODUCTS.find(p => p.type === type)!,
+  quantity, totalPrice: 100,
+  config: {
+    width, height, thickness: 5, chargedArea: Math.max(0.2, width * height / 1e6),
+    ...(type === ProductType.PEGBOARD && { boardMaterial: 'marine', pegHolePattern: 'round' }),
+  },
+});
+const side = marineRow(ProductType.MARINE_BOARD, 770, 2280, 2);
+const parcel = (width: number) => restoreCartDesign([
+  marineRow(ProductType.MARINE_BOARD, 1110, 1000, 3),
+  marineRow(ProductType.PEGBOARD, width, 300, 1),
+]).items;
+assert.equal(estimateDesignerShipping(parcel(900), 200, '上海')!.billedWeightKg, 12);
+assert.equal(estimateDesignerShipping(parcel(901), 200, '上海')!.billedWeightKg, 13);
+const smallPeg = marineRow(ProductType.PEGBOARD, 400, 250, 2);
+const full = marineRow(ProductType.MARINE_BOARD, 2440, 1220, 1);
+full.config.boardPurchaseMode = 'full_sheet';
+full.config.areaSqm = 2.9768;
+for (const row of [side, smallPeg, full]) {
+  const twelve = { ...row, config: { ...row.config, thickness: 12 } };
+  const expected = marineBoardShippingWeightKg(twelve) / 12 * 5;
+  const actual = marineBoardShippingWeightKg(row);
+  assert.ok(Math.abs(actual - expected) < 1e-10);
+  const restored = restoreCartDesign([row]).items;
+  assert.equal(estimateDesignerShipping(restored, 100, '上海')!.marineBoardWeightKg, actual);
+  assert.equal(estimateDesignerShipping(restored.map(p => ({ ...p, quantity: p.quantity * 2 })), 200, '上海')!.marineBoardWeightKg, actual * 2);
+}
+assert.ok(Math.abs(marineBoardShippingWeightKg(smallPeg) - 2 / 3) < 1e-10);
+assert.equal(marineBoardShippingWeightKg({ ...smallPeg, config: { ...smallPeg.config, boardMaterial: 'aluminum' } }), 0);
+assert.equal(estimateDesignerShipping(restoreCartDesign([full]).items, 100, '浙江')!.billedWeightKg, 10);
+const furniture = { ...side, quantity: 3, config: {
+  type: 'finished_furniture', finishedFurnitureCategory: 'finished_furniture', productionItems: [side, smallPeg],
+} };
+const cartKg = expandFinishedFurnitureCartItems([furniture]).reduce((kg, part) => kg + marineBoardShippingWeightKg(part), 0);
+assert.ok(Math.abs(cartKg - 3 * (2 * 0.77 * 2.28 + 2 * 0.4 * 0.25) * 8 / 12 * 5) < 1e-10);
+assert.equal(estimateDesignerShipping(restoreCartDesign([furniture]).items, 300, '广东')!.totalWeightKg, cartKg);
 
 console.log(`省份列表 ${DESIGNER_SHIPPING_PROVINCES.length} 个（源自运费表，非手写）`);
 console.log(`  凳子参考 发浙江: 计费 ${stoolToZhejiang.billedWeightKg}kg · `

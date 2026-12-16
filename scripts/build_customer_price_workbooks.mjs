@@ -35,10 +35,10 @@ function notes(s,start,texts){texts.forEach((text,i)=>{s.getRange(`A${start+i}`)
 const boardBook=Workbook.create();
 const standard=[];
 for(const [label,map] of [['铝板',b.ALUMINUM_PLATE_PRICE_PER_SQM],['铝合金洞洞板',b.PEGBOARD_PRICE_PER_SQM]])for(const t of [2,5])standard.push([label,t,'普通 / VIP',map[t],'元 / ㎡','定制尺寸']);
-for(const [id,label] of [['marine_bbb_plain','BBB 素板原色'],['marine_bbb_uv_film','BBB 两面UV清漆+覆膜原色']])for(const t of [12,18])standard.push([label,t,'所有账户',b.MARINE_BOARD_SPEC_PRICE_PER_SQM[id][t],'元 / ㎡','彩色另加100元 / ㎡']);
+for(const [id,label] of [['marine_bbb_plain','BBB 素板原色'],['marine_bbb_uv_film','BBB 两面UV清漆+覆膜原色']])for(const t of b.MARINE_BOARD_THICKNESSES)standard.push([label,t,'所有账户',b.MARINE_BOARD_SPEC_PRICE_PER_SQM[id][t],'元 / ㎡','上色、打孔各另加100元 / ㎡']);
 const st=table(boardBook,'板材零售价','板材零售价格',['产品','厚度 mm','适用账户','单价','计价单位','选购说明'],standard,[37,12,18,15,15,30],[3]);
-st.getRange('B6:C13').format.horizontalAlignment='center';
-notes(st,16,['每块最低计费 0.2㎡。单块金额 = ROUND(MAX(宽×高÷1000000, 0.2)×单价, 1)，再乘数量。','宽、高单位为 mm。海洋板当前仅提供12mm、18mm；彩色在原色单价上加100元 / ㎡。','铝板 / 洞洞板普通与VIP仅开放2mm、5mm。网站VIP+账户可选1–5mm，见VIP+页。','来源：https://mengkaile.top/#/product/p5、p1、p6；线上版本核对日期 2026-09-08。','原表有关切割损耗、税运、开孔及起订量的说明保留在历史参考页，下单前请确认。']);
+st.getRange(`B6:C${standard.length + 5}`).format.horizontalAlignment='center';
+notes(st,standard.length + 8,['每块最低计费 0.2㎡。单块金额 = ROUND(MAX(宽×高÷1000000, 0.2)×单价, 1)，再乘数量。','宽、高单位为 mm。5mm 海洋板基材暂按相应 12mm 单价的 5/12 计，上色及打孔另计。','铝板与铝洞洞板可选 2mm 和 5mm。','价格取自网站商品目录。','原表有关切割损耗、税运、开孔及起订量的说明保留在历史参考页，下单前请确认。']);
 const vipRows=[];for(const [label,map] of [['铝板',b.VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM],['铝合金洞洞板',b.VIP_PLUS_PEGBOARD_PRICE_PER_SQM]])for(const t of [1,2,3,4,5])vipRows.push([label,t,'VIP+',map[t],'元 / ㎡','需网站VIP+账户资格']);
 const vs=table(boardBook,'板材VIP+','板材 VIP+ 价格',['产品','厚度 mm','账户','单价','计价单位','选购说明'],vipRows,[28,12,14,16,15,38],[3]);
 vs.getRange('B6:C15').format.horizontalAlignment='center';

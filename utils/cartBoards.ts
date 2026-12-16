@@ -1,6 +1,6 @@
 import { ProductType, type CartItem, type Language } from '../types';
 import { MARINE_BOARD_WEIGHT_PER_SQM } from './quickQuoteCatalog';
-import { productPegHoles, type PegMaterial, type PegMount, type PegSpec } from './pegboardPlan';
+import { HANGER_END, THROUGH_DIAMETER, productPegHoles, type PegMaterial, type PegMount, type PegSpec } from './pegboardPlan';
 
 export function isPegboardDoor(item: CartItem) {
   const cfg = item.config || {};
@@ -16,9 +16,11 @@ export function pegMountLabel(mount: PegMount, language: Language): string {
   switch (mount.type) {
     case 'panel': return { cn: '无框，仅加工挂件孔', en: 'Unframed, pattern only', jp: '枠なし、掛け穴のみ' }[language];
     case 'none': return { cn: '不另开安装孔', en: 'No extra mounting holes', jp: '取付穴なし' }[language];
-    case 'through': return { cn: '左右通孔，上下端距', en: 'Through holes, top/bottom offset', jp: '左右貫通穴、上下端距離' }[language] + ' ' + mount.offset + ' mm';
-    case 'side': return { cn: '左右侧框安装孔', en: 'Side rail holes', jp: '側面取付穴' }[language];
-    case 'keyhole': return { cn: '背框葫芦孔 M6', en: 'Rear M6 keyholes', jp: '背面 M6 ダルマ穴' }[language];
+    case 'through': return { cn: '左右通孔', en: 'Through holes', jp: '左右貫通穴' }[language]
+      + ` 4 × Ø${THROUGH_DIAMETER} · ` + { cn: '上下端距', en: 'End offset', jp: '上下端距離' }[language] + ` ${mount.offset} mm`;
+    case 'side': return { cn: '左右侧框安装孔', en: 'Side rail holes', jp: '側面取付穴' }[language]
+      + ` 4 × Ø${THROUGH_DIAMETER} · ` + { cn: '上下端距', en: 'End offset', jp: '上下端距離' }[language] + ` ${HANGER_END} mm`;
+    case 'keyhole': return { cn: '背框葫芦孔', en: 'Rear keyholes', jp: '背面ダルマ穴' }[language] + ' 4 × M6';
   }
 }
 

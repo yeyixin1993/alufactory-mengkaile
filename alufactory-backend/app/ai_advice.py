@@ -1,6 +1,6 @@
 """Sales questions are not incomplete purchase orders. Only trusted UI actions leave here."""
 import re
-from app.ai_quote import CATALOG, quote_single, PROFILE_MACHINING_RATES, DANGER_FEE_PER_PIECE, DANGER_FEE_THRESHOLD_MM
+from app.ai_quote import CATALOG, quote_single, rounded, PROFILE_MACHINING_RATES, DANGER_FEE_PER_PIECE, DANGER_FEE_THRESHOLD_MM
 from app.profile_pricing import profile_price_per_meter, pricing_snapshot
 from app.ai_color_process import ANODIZED_INSULATION, PAINT_CONDUCTIVITY, color_process_advice, enabled as color_process_enabled
 from app.ai_quote_edits import is_machining_removal
@@ -213,30 +213,37 @@ def catalog_price_advice(message, membership="standard"):
             lines.append(line)
         if lines:
             lines.append(f'{tier}；配件各会员等级同价，以上为零售单价。')
+    marine_peg = re.search(r'(?:海洋板|BBB)[^和与、，,及]*?洞洞板|洞洞板[^和与、，,及]*?(?:海洋板|BBB)', text, re.I)
     if not accessory_query and re.search(r'海洋板|BBB', text, re.I):
-        full = bool(re.search(r'整张|整板', text))
+        full = not marine_peg and bool(re.search(r'整张|整板', text))
         prices = rules['MARINE_BOARD_FULL_SHEET_PRICE' if full else 'MARINE_BOARD_SPEC_PRICE_PER_SQM']
         thicknesses = {float(m) for m in re.findall(r'(?<![\d.])(\d+(?:\.\d+)?)\s*(?:mm|毫米|厘)', text, re.I)}
         marine_lines = []
-        for mm in ('12', '18'):
-            if thicknesses and float(mm) not in thicknesses:
+        for mm in rules['MARINE_BOARD_THICKNESSES']:
+            if thicknesses and mm not in thicknesses:
                 continue
             unit = '张' if full else '㎡'
             for spec, name in [('marine_bbb_plain', 'BBB素板'), ('marine_bbb_uv_film', '两面UV清漆+覆膜')]:
-                rate = prices[spec][mm]
-                line = f'{mm}mm海洋板{name}：原色{rate:g}元/{unit}'
+                rate = prices[spec][str(mm)]
+                if marine_peg:
+                    rate += rules['MARINE_PEGBOARD_SURCHARGE_PER_SQM']
+                rate = rounded(rate) if full else round(rate, 2)
+                product = '海洋板洞洞板' if marine_peg else '海洋板'
+                line = f'{mm}mm{product}{name}：原色{rate:g}元/{unit}'
                 if not full:
                     line += f"，彩色{rate + rules['MARINE_BOARD_COLORED_SURCHARGE_PER_SQM']:g}元/{unit}"
                 marine_lines.append(line)
         if marine_lines:
             lines.extend(marine_lines)
+            if marine_peg:
+                lines.append(f"含打孔费{rules['MARINE_PEGBOARD_SURCHARGE_PER_SQM']:g}元/㎡，按定制裁切计价。")
             lines.append(f'{tier}（海洋板各等级同价）。')
             lines.append('整张尺寸2440×1220mm，仅原色；彩色需选定制裁切，运费另计。' if full else f"单块最低计费{rules['MIN_BOARD_CHARGE_AREA_SQM']:g}㎡，运费另计。")
     if not accessory_query and re.search(r'洞洞板|铝板', text) and not re.search(r'柜门|铝框门', text):
         thicknesses = {float(m) for m in re.findall(r'(?<![\d.])(\d+(?:\.\d+)?)\s*(?:mm|毫米|厘)', text, re.I)}
         metal_lines = []
         for word, key in [('洞洞板', 'PEGBOARD'), ('铝板', 'ALUMINUM_PLATE')]:
-            if word not in text:
+            if word not in text or (word == '洞洞板' and marine_peg and text.count(word) == 1):
                 continue
             rates = rules[('VIP_PLUS_' if membership == 'vip_plus' else '') + key + '_PRICE_PER_SQM']
             for mm in rules['ENABLED_METAL_BOARD_THICKNESSES']:
@@ -316,7 +323,12 @@ def advice(message, membership="standard"):
         cards.append({'kind':'section','model':max(models,key=len) if models else '2020'})
         answers.append('请看下方P2同款截面图，壁厚和槽口尺寸以图中标注为准。未指定型号时先展示2020；可以告诉我其他型号。')
     if re.search(r'运费|邮费|shipping|freight', text, re.I) and re.search(r'怎么算|怎么计算|如何|规则|划算|按|how|calcula', text, re.I):
-        answers.append('运费按收货地区、计费重量和运输方式计算。普通快递和德邦快递：首重1kg，超过部分向上取整按续重计费；型材长度超过1500mm加20元加长费。安能：首重15kg，超过部分向上取整按续重计费。系统会比较普通、德邦、顺丰、安能等可用方式取最低。合并发货通常能减少重复首重费，但最终要比较重量和长度。铝板、洞洞板、相框及铝框门按现有报价规则包邮。')
+        if re.search(r'海洋板|BBB', text, re.I) and '型材' not in text:
+            weights = CATALOG['quickQuote']['MARINE_BOARD_WEIGHT_PER_SQM']
+            rates = '、'.join(f"{mm} mm 约 {round(kg, 2):g} kg/㎡" for mm, kg in weights.items())
+            return {'id': 'sales-advice', 'version': 1, 'guidance': [],
+                    'answer': f'海洋板和海洋板洞洞板按实际面积乘以每平方米重量，再乘以数量。{rates}。运费按收货地区、总重量和运输方式计算。'}
+        answers.append('运费按收货地区、计费重量和运输方式计算。普通快递和德邦快递首重1kg，超过部分向上取整按续重计费。型材长度超过1500mm加20元加长费。安能首重15kg，超过部分向上取整按续重计费。系统会比较普通、德邦、顺丰、安能等可用方式取最低。合并发货通常能减少重复首重费，但最终要比较重量和长度。铝板、铝制洞洞板、相框及铝框门按现有报价规则包邮。海洋板和海洋板洞洞板按实际面积和板厚计算重量，运费另计。')
         _, example = quote_single({'model':'2020','color':'natural','section':'natural','tapping':'none','length':1000,'quantity':1,'province':'上海'}, 'standard')
         if example:
             answers.append(f'按现有报价模块，2020银白色1米1根、无加工发上海：预计重量{example["weight_kg"]}kg，运费¥{example["shipping_fee"]}。')

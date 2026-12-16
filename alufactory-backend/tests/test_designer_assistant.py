@@ -123,7 +123,7 @@ class DesignerAssistantTest(unittest.TestCase):
         self.assertEqual({r.status for r in AIRequest.query.all()}, {'invalid', 'reconcile'})
 
     def test_allowlist_and_no_chained_actions(self):
-        for cmd in ['两端攻丝', '缩短5mm', '左端延长20mm', '整体上移20mm', '高度1860处加内嵌层板',
+        for cmd in ['两端攻丝', '自动打孔攻丝', '选中型材自动打孔攻丝', '缩短5mm', '左端延长20mm', '整体上移20mm', '高度1860处加内嵌层板',
                     '删除最底下的层板', '左侧加全盖侧板', '加背板', '选中第2根型材', '检查干涉', '修复干涉']:
             self.assertEqual(parse_intent(json.dumps({'commands': [cmd], 'reply': ''}), cmd)['commands'], [cmd])
         for commands in [['两端攻丝', '删除选中'], ['撤销\n删除选中'], ['前侧加侧板'], ['提交订单'], [{'scene': {}}]]:
@@ -137,6 +137,47 @@ class DesignerAssistantTest(unittest.TestCase):
                 parse_intent(json.dumps({'commands': [cmd], 'reply': ''}), message)
         result = {'commands': [], 'reply': '你想做多高的框架？'}
         self.assertEqual(parse_intent(json.dumps(result), '搭框架'), result)
+
+    def test_auto_drill_tap_proposals_preserve_scope(self):
+        for command, message in [('自动打孔攻丝', '请给整个架子各连接处钻孔并攻丝'),
+                                 ('选中型材自动打孔攻丝', '帮我把所选型材参与的接点开孔攻牙'),
+                                 ('自动打孔攻丝 全部通孔', '整个架子钻孔并攻丝，用双通孔方案'),
+                                 ('选中型材自动打孔攻丝 全部通孔', '所选型材打孔攻丝，沉头孔全部换成通孔配半圆头螺丝')]:
+            with self.subTest(command=command):
+                self.model.return_value = (json.dumps({'commands': [command], 'reply': '已加工'}), 100000, {})
+                response = self.post(self.headers, message=message, request_id=str(uuid.uuid4()))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json['commands'], [command])
+                self.assertIn('请核对', response.json['reply'])
+                self.assertNotIn('已加工', response.json['reply'])
+
+    def test_auto_drill_tap_requires_both_operations_and_exact_scope(self):
+        for message in ['只做两端攻丝', '整架自动打孔', '不要一键打孔攻丝', '取消自动打孔攻丝',
+                        '自动打孔攻丝多少钱', '打孔攻丝怎么做', '整架2040自动打孔攻丝',
+                        '只给3030打孔攻丝', 'H1接点打孔攻丝', '距端面12mm打孔攻丝',
+                        '选中型材自动打孔攻丝', '这根钻孔攻丝', '只给立柱自动打孔攻丝', '给一个接点打孔攻丝']:
+            with self.subTest(message=message), self.assertRaises(ValueError):
+                parse_intent(json.dumps({'commands': ['自动打孔攻丝'], 'reply': ''}), message)
+        with self.assertRaises(ValueError):
+            parse_intent(json.dumps({'commands': ['选中型材自动打孔攻丝'], 'reply': ''}), '整架自动打孔攻丝')
+
+    def test_all_through_requires_explicit_matching_mode_and_scope(self):
+        through = '自动打孔攻丝 全部通孔'
+        selected = '选中型材' + through
+        for command in (through, selected):
+            result = parse_intent(json.dumps({'commands': [command], 'reply': ''}), command)
+            self.assertEqual(result['commands'], [command])
+        for command, message in [
+            (through, '整架打孔攻丝'), (through, '双通孔'), (through, '全部通孔，帮我两端攻丝'),
+            (through, '整架自动打孔攻丝，部分用通孔'), (through, '请问自动打孔攻丝双通孔是什么'),
+            (through, '整架自动打孔攻丝，不要双通孔'), (through, '自动打孔攻丝，双通孔距端面12mm'),
+            (through, '自动打孔攻丝，A面全部通孔'), (through, '给一个接点打孔攻丝，全部通孔'),
+            (through, selected), (selected, through), ('自动打孔攻丝', through),
+            ('选中型材自动打孔攻丝', selected), ('两端攻丝', through), ('左端攻丝', selected),
+            ('两端攻丝', '给选中型材开孔并攻丝'), ('全部型材两端攻丝', '整架全部打孔攻丝，双通孔'),
+        ]:
+            with self.subTest(command=command, message=message), self.assertRaises(ValueError):
+                parse_intent(json.dumps({'commands': [command], 'reply': ''}), message)
 
     def test_qwen_sends_only_summary_with_cached_prompt_billing(self):
         self.extract.stop()

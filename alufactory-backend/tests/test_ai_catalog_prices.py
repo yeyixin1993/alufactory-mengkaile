@@ -45,7 +45,7 @@ class CatalogPriceTest(unittest.TestCase):
 
     def test_marine_custom_rates_are_same_for_all_memberships(self):
         for membership in ['standard', 'vip', 'vip_plus']:
-            for thickness, plain, uv in [(12, 136, 155), (18, 176, 200)]:
+            for thickness, plain, uv in [(5, 56.67, 64.58), (12, 136, 155), (18, 176, 200)]:
                 with self.subTest(membership=membership, thickness=thickness):
                     answer = self.answer(f'{thickness}mm海洋板多少钱', membership)
                     self.assert_rate(answer, plain, '㎡')
@@ -57,7 +57,7 @@ class CatalogPriceTest(unittest.TestCase):
 
     def test_marine_full_sheet_rates_are_same_for_all_memberships(self):
         for membership in ['standard', 'vip', 'vip_plus']:
-            for thickness, plain, uv in [(12, 226, 258), (18, 339, 388)]:
+            for thickness, plain, uv in [(5, 94.2, 107.5), (12, 226, 258), (18, 339, 388)]:
                 with self.subTest(membership=membership, thickness=thickness):
                     answer = self.answer(f'{thickness}mm海洋板整张多少钱', membership)
                     self.assert_rate(answer, plain, '张')
@@ -66,6 +66,21 @@ class CatalogPriceTest(unittest.TestCase):
                     self.assertIn('1220', answer)
                     self.assertIn('原色', answer)
                     self.assertIn('运费另计', answer)
+
+    def test_5mm_marine_pegboard_prices_exclude_aluminum_and_full_sheet_rates(self):
+        for membership in ('standard', 'vip', 'vip_plus'):
+            answer = self.answer('5mm海洋板洞洞板多少钱', membership)
+            self.assert_rate(answer, 156.67, '㎡')
+            self.assert_rate(answer, 164.58, '㎡')
+            self.assert_rate(answer, 256.67, '㎡')
+            self.assert_rate(answer, 264.58, '㎡')
+            self.assertNotIn('累计', answer)
+            self.assertIn('含打孔费', answer)
+            self.assertIn('运费另计', answer)
+        delivery = advice('5mm海洋板洞洞板运费怎么算')['answer']
+        self.assertIn('实际面积', delivery)
+        self.assertIn('5 mm 约 3.33 kg/㎡', delivery)
+        self.assertNotIn('包邮', delivery)
 
     def test_explicit_colored_marine_prices_include_surcharge(self):
         for membership in ['standard', 'vip', 'vip_plus']:

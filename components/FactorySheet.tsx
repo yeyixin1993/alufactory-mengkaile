@@ -1,13 +1,13 @@
 import { calculateInvoice, invoiceLabel } from '../utils/invoice';
 import type { InvoiceType, InvoiceInfo } from '../types';
 import { frameTypeName } from '../utils/framePricing';
-import { isMarineBoardItem, marineBoardShippingWeightKg, pegboardMaterialLabel } from '../utils/cartBoards';
+import { cartPegboardSpec, isMarineBoardItem, isPegboardDoor, isPegboardPart, marineBoardShippingWeightKg, pegboardMaterialLabel, pegMountLabel } from '../utils/cartBoards';
 import CartBoardDiagram, { pegboardHoleLabel } from './CartBoardDiagram';
 import { withIncludedAccessoryPacking } from '../utils/accessoryKit';
 
 import React from 'react';
 import { CartItem, User, ProductType, ProfileConfig, Language, ProfileSide, Address } from '../types';
-import { TRANSLATIONS, PROFILE_COLORS, getMarineBoardOrderColorName, getColorSwatchPhotoSrc, SHIPPING_RATES, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, SHIPPING_RATES_AN, PROFILE_WEIGHTS, SHIPPING_METHOD_NAMES } from '../constants';
+import { TRANSLATIONS, PROFILE_COLORS, getMarineBoardOrderColorName, getColorSwatchPhotoSrc, billableShippingKg, SHIPPING_RATES, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, SHIPPING_RATES_AN, PROFILE_WEIGHTS, SHIPPING_METHOD_NAMES } from '../constants';
 import type { ShippingMethod } from '../constants';
 import ProfileVisualizer from './ProfileVisualizer';
 import { describeHolePassage, getHolePhysicalGrooveIndex } from '../utils/profileMachining';
@@ -439,21 +439,19 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
   const calcForMethod = (method: 'express' | 'standard' | 'sf' | 'anneng' | 'sf_collect', province: string, weightKg: number) => {
     if (method === 'sf_collect') return 0;
     if (weightKg <= 0) return 0;
+    const rw = billableShippingKg(weightKg);
     const olFee = (method === 'express' || method === 'standard' || method === 'sf') && hasOverlength ? 20 : 0;
     if (method === 'anneng') {
       const rate = SHIPPING_RATES_AN[province] || { first: 50, next: 3 };
-      return weightKg <= 15 ? rate.first : rate.first + Math.ceil(weightKg - 15) * rate.next;
+      return rate.first + Math.max(0, rw - 15) * rate.next;
     } else if (method === 'sf') {
       const rate = SHIPPING_RATES_SF[province] || { first: 18, next: 5 };
-      const rw = Math.max(1, Math.ceil(weightKg));
       return rate.first + (rw - 1) * rate.next + olFee;
     } else if (method === 'express') {
       const rate = SHIPPING_RATES_EXPRESS[province] || { first: 8.4, next: 4 };
-      const rw = Math.max(1, Math.ceil(weightKg));
       return rate.first + (rw - 1) * rate.next + olFee;
     } else {
       const rate = SHIPPING_RATES[province] || { first: 12, next: 5 };
-      const rw = Math.max(1, Math.ceil(weightKg));
       return rate.first + (rw - 1) * rate.next + olFee;
     }
   };
@@ -1046,9 +1044,11 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                           <div><span className="text-slate-400">{language === 'cn' ? '开门方向' : language === 'jp' ? '開き方向' : 'Opening'}:</span> <span className="font-black">{cfg.openingSide === 'right' ? (language === 'cn' ? '右开' : language === 'jp' ? '右開き' : 'Right') : (language === 'cn' ? '左开' : language === 'jp' ? '左開き' : 'Left')}</span></div>
                         </>
                       )}
-                      {item.product.type === ProductType.PEGBOARD && <>
+                      {isPegboardPart(item) && <>
                         <div><span className="text-slate-400">{language === 'cn' ? '材质' : language === 'jp' ? '材質' : 'Material'}:</span> <span className="font-black">{pegboardMaterialLabel(item, language)}</span></div>
+                        {isPegboardDoor(item) && <div><span className="text-slate-400">{{cn: '面板厚度', jp: '面板厚さ', en: 'Panel thickness'}[language]}</span> <span className="font-black">{cartPegboardSpec(item).thickness} mm</span></div>}
                         <div><span className="text-slate-400">{language === 'cn' ? '孔型' : language === 'jp' ? '穴形状' : 'Hole Pattern'}:</span> <span className="font-black">{pegboardHoleLabel(item, language)}</span></div>
+                        {cfg.pegMount && <div className="col-span-2 font-black">{pegMountLabel(cartPegboardSpec(item).mount, language)}</div>}
                       </>}
                       {marineBoard && (
                         <div><span className="text-slate-400">{language === 'cn' ? '海洋板规格' : language === 'jp' ? '海洋板仕様' : 'Marine Spec'}:</span> <span className="font-black">{cfg.marineSpecName || (cfg.marineSpecId === 'marine_bbb_plain' ? (language === 'cn' ? 'BBB素板' : language === 'jp' ? 'BBB素板' : 'BBB plain board') : (language === 'cn' ? 'BBB两面UV清漆+覆膜' : language === 'jp' ? 'BBB両面UVクリア+フィルム' : 'BBB double-side UV varnish + film'))}</span></div>

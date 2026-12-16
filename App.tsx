@@ -4,7 +4,7 @@ import { calculateInvoice, invoiceLabel, normalizeInvoiceType } from './utils/in
 import { profileSnapshotColorLabel, profileSnapshotFinishLabel, productSnapshotProcessLabel } from './utils/profileSurfaceSnapshot';
 import type { InvoiceInfo, InvoiceType } from './types';
 import { repriceMetalBoards } from './utils/metalBoardPricing';
-import { isMarineBoardItem, marineBoardShippingWeightKg, pegboardMaterialLabel, pegMountLabel } from './utils/cartBoards';
+import { cartPegboardSpec, isMarineBoardItem, isPegboardDoor, isPegboardPart, marineBoardShippingWeightKg, pegboardMaterialLabel, pegMountLabel } from './utils/cartBoards';
 import { orderPegboards, type ReviewedOrder } from './utils/pegboardOrder';
 import PegboardOrderReview from './components/PegboardOrderReview';
 import CartBoardDiagram, { pegboardHoleLabel } from './components/CartBoardDiagram';
@@ -21,7 +21,7 @@ import AIChatBar from './components/AIChatBar';
 import { HashRouter, Routes, Route, Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ShoppingCart, User as UserIcon, LogOut, Menu, X, Globe, Home, Package, History, Settings, FileDown, Eye, Truck, MapPin, Plus, Trash2, Edit2, CheckCircle, ArrowLeft, Lock, Save, UserCheck, Key, Info, Pencil, ChevronRight, Download, ExternalLink, BookOpen } from 'lucide-react';
 import { Language, User, CartItem, Product, ProductType, ProfileConfig, Order, ProfileSide, DrillHole, Address, ProfileVariant, ColorDef } from './types';
-import { TRANSLATIONS, INITIAL_PRODUCTS, PROFILE_COLORS, PROFILE_VARIANTS, PROFILE_WEIGHTS, SHIPPING_RATES, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, SHIPPING_RATES_AN, SHIPPING_METHOD_NAMES, getMarineBoardOrderColorName } from './constants';
+import { TRANSLATIONS, INITIAL_PRODUCTS, PROFILE_COLORS, PROFILE_VARIANTS, PROFILE_WEIGHTS, billableShippingKg, SHIPPING_RATES, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, SHIPPING_RATES_AN, SHIPPING_METHOD_NAMES, getMarineBoardOrderColorName } from './constants';
 import type { ShippingMethod } from './constants';
 import { ApiService } from './services/apiService';
 import { setProfileMaterialPricing } from './data/profileMaterialPricing';
@@ -1076,31 +1076,29 @@ const Cart: React.FC<{
       return { fee: 0, overlength: 0 };
     }
 
+    const roundedWeight = billableShippingKg(totalWeightKg);
     const overlength = (method === 'express' || method === 'standard' || method === 'sf') && hasOverlength ? 20 : 0;
     
     if (method === 'anneng') {
       // 安能: 15kg以内是首重价, 15kg以上每kg续重
       const rate = SHIPPING_RATES_AN[province] || { first: 50, next: 3 };
-      if (totalWeightKg <= 15) {
+      if (roundedWeight <= 15) {
         return { fee: rate.first, overlength: 0 };
       } else {
-        const extraKg = Math.ceil(totalWeightKg - 15);
+        const extraKg = roundedWeight - 15;
         return { fee: rate.first + extraKg * rate.next, overlength: 0 };
       }
     } else if (method === 'sf') {
       // 顺丰: 首重1kg, 续重每kg
       const rate = SHIPPING_RATES_SF[province] || { first: 18, next: 5 };
-      const roundedWeight = Math.max(1, Math.ceil(totalWeightKg));
       return { fee: rate.first + (roundedWeight - 1) * rate.next + overlength, overlength };
     } else if (method === 'express') {
       // 普通快递: 首重1kg, 续重每kg
       const rate = SHIPPING_RATES_EXPRESS[province] || { first: 8.4, next: 4 };
-      const roundedWeight = Math.max(1, Math.ceil(totalWeightKg));
       return { fee: rate.first + (roundedWeight - 1) * rate.next + overlength, overlength };
     } else {
       // 德邦快递: 首重1kg, 续重每kg
       const rate = SHIPPING_RATES[province] || { first: 12, next: 5 };
-      const roundedWeight = Math.max(1, Math.ceil(totalWeightKg));
       return { fee: rate.first + (roundedWeight - 1) * rate.next + overlength, overlength };
     }
   };
@@ -1143,6 +1141,33 @@ const Cart: React.FC<{
 
   const { base: baseTotal, ship: shippingFee, overlength: overlengthFee, total: finalTotal, invoiceFee, invoiceRate } = calculateTotal();
 
+  const submitOrder = (reviewed?: ReviewedOrder) => {
+    if (!user?.id || !selectedAddress) throw new Error(notice(language, 'selectAddress'));
+    const pendingOrder: Order = {
+      id: editingOrderId || Math.random().toString(36).substr(2, 6).toUpperCase(),
+      date: new Date().toISOString(),
+      items: (reviewed?.items ?? cart).map(item => item.product.type === ProductType.PROFILE
+        ? { ...item, config: { ...item.config, labelService: includeLabelService } }
+        : item),
+      total: finalTotal,
+      shippingFee,
+      invoiceType, invoiceFee, invoiceRate, invoiceInfo,
+      screwFee,
+      include304Screws,
+      labelFee,
+      includeLabelService,
+      overlengthFee,
+      shippingMethod: SHIPPING_METHOD_NAMES[activeCourier][language],
+      status: 'pending',
+      userId: user.id,
+      address: selectedAddress,
+    };
+
+    return editingOrderId
+      ? ApiService.updatePendingOrder(editingOrderId, pendingOrder, reviewed?.drawings)
+      : ApiService.createOrder(pendingOrder, reviewed?.drawings);
+  };
+
   const handleSaveCart = async (reviewed?: ReviewedOrder) => {
     if (!user?.id) {
       alert(language === 'cn'
@@ -1154,77 +1179,29 @@ const Cart: React.FC<{
       return;
     }
 
+    if (!selectedAddress) return alert(notice(language, 'selectAddress'));
     if (boards.length && !reviewed) {
-      if (!selectedAddress) return alert(notice(language, 'selectAddress'));
       setDrawingReview({ action: 'save', cart });
       return;
     }
     setIsSavingCart(true);
     setSaveCartStatus('idle');
-
     try {
-      if (!selectedAddress) {
-        throw new Error(
-          language === 'cn'
-            ? '请先选择收货地址后再保存到历史待处理。'
-            : language === 'jp'
-              ? '保存前に配送先住所を選択してください。'
-              : 'Please select a shipping address before saving to pending history.'
-        );
+      await submitOrder(reviewed);
+      // Once saved, a failed cart cleanup must not prompt a duplicate order.
+      try {
+        await ApiService.syncCart([]);
+        onSaveCartSuccess();
+      } catch (syncError) {
+        console.warn('Retrying cart clear after saving order:', syncError);
+        setCart([]);
       }
-
-      const pendingOrder: Order = {
-        id: editingOrderId || Math.random().toString(36).substr(2, 6).toUpperCase(),
-        date: new Date().toISOString(),
-        items: (reviewed?.items ?? cart).map((item) => {
-          if (item.product.type !== ProductType.PROFILE) return item;
-          return {
-            ...item,
-            config: {
-              ...(item.config || {}),
-              labelService: includeLabelService,
-            },
-          };
-        }),
-        total: finalTotal,
-        shippingFee,
-        invoiceType, invoiceFee, invoiceRate, invoiceInfo,
-        screwFee,
-        include304Screws,
-        labelFee,
-        includeLabelService,
-        overlengthFee,
-        shippingMethod: SHIPPING_METHOD_NAMES[activeCourier][language],
-        status: 'pending',
-        userId: user.id,
-        address: selectedAddress,
-      };
-
-      if (editingOrderId) {
-        await ApiService.updatePendingOrder(editingOrderId, pendingOrder, reviewed?.drawings);
-      } else {
-        await ApiService.createOrder(pendingOrder, reviewed?.drawings);
-      }
-
-      // The saved pending order now owns these items. Persist the same empty
-      // cart that the UI displays so a refresh cannot bring them back.
-      await ApiService.syncCart([]);
-
       clearInvoiceDraft();
       setSaveCartStatus('saved');
-      onSaveCartSuccess();
     } catch (error) {
       console.error('Manual cart save failed:', error);
       const message = String((error as any)?.message || '');
-      if (editingOrderId && /admin access required|unauthorized|403/i.test(message)) {
-        alert(
-          language === 'cn'
-            ? '当前线上后端仍是旧版本（待处理订单更新接口仍限制管理员）。请先部署后端最新代码，再重试保存。'
-            : language === 'jp'
-              ? '本番バックエンドが旧バージョンのため、保留注文の更新が管理者限定のままです。最新バックエンドをデプロイ後、再度保存してください。'
-              : 'Production backend is still on an older version (pending order update is admin-only). Please deploy the latest backend, then save again.'
-        );
-      }
+      if (reviewed && (error as any)?.status === 400 && message) alert(message);
       setSaveCartStatus('error');
     } finally {
       setIsSavingCart(false);
@@ -1249,7 +1226,7 @@ const Cart: React.FC<{
       const pdfBase64 = await exportToPDF(printRef.current, filename, { returnBase64 });
       return { pdfBase64, filename };
     } catch (error) {
-      if (returnBase64) throw error; // Checkout owns its error message and must stop submission.
+      if (returnBase64) throw error;
       console.error('PDF export failed', error);
       alert(notice(language, 'pdfFailed'));
     } finally {
@@ -1270,46 +1247,29 @@ const Cart: React.FC<{
     
     setIsExporting(true);
     try {
-      const newOrder: Order = { 
-        id: Math.random().toString(36).substr(2, 6).toUpperCase(), 
-        date: new Date().toISOString(), 
-        items: (reviewed?.items ?? cart).map((item) => {
-          if (item.product.type !== ProductType.PROFILE) return item;
-          return {
-            ...item,
-            config: {
-              ...(item.config || {}),
-              labelService: includeLabelService,
-            },
-          };
-        }), 
-        total: finalTotal, 
-        shippingFee,
-        invoiceType, invoiceFee, invoiceRate, invoiceInfo,
-        screwFee,
-        include304Screws,
-        labelFee,
-        includeLabelService,
-        overlengthFee,
-        shippingMethod: SHIPPING_METHOD_NAMES[activeCourier][language],
-        status: 'pending', 
-        userId: user.id, 
-        address: selectedAddress 
-      };
-      
-      const createdOrder = await ApiService.createOrder(newOrder, reviewed?.drawings);
-      setPdfOrderItems(newOrder.items);
+      const createdOrder = await submitOrder(reviewed);
+      setPdfOrderItems(createdOrder.items);
       clearInvoiceDraft();
       const orderRefForPdf = createdOrder?.orderNumber || createdOrder?.id;
-      const withPricePdf = await handleGeneratePDF(true, true, orderRefForPdf);
-      const noPricePdf = await handleGeneratePDF(false, true, orderRefForPdf);
-      if (createdOrder?.id) {
-        if (withPricePdf?.pdfBase64) {
-          await ApiService.uploadOrderPdf(createdOrder.id, withPricePdf.pdfBase64, withPricePdf.filename, 'with_price');
+      try {
+        const withPricePdf = await handleGeneratePDF(true, true, orderRefForPdf);
+        const noPricePdf = await handleGeneratePDF(false, true, orderRefForPdf);
+        if (createdOrder?.id) {
+          if (withPricePdf?.pdfBase64) {
+            await ApiService.uploadOrderPdf(createdOrder.id, withPricePdf.pdfBase64, withPricePdf.filename, 'with_price');
+          }
+          if (noPricePdf?.pdfBase64) {
+            await ApiService.uploadOrderPdf(createdOrder.id, noPricePdf.pdfBase64, noPricePdf.filename, 'without_price');
+          }
         }
-        if (noPricePdf?.pdfBase64) {
-          await ApiService.uploadOrderPdf(createdOrder.id, noPricePdf.pdfBase64, noPricePdf.filename, 'without_price');
-        }
+      } catch (pdfError) {
+        // The order (including its DWG/PDF pairs) was already committed.
+        console.error('Order sheet upload failed after checkout:', pdfError);
+        alert({
+          cn: '订单已保存，但订单汇总 PDF 上传失败。请勿重复下单，可在订单历史中重新下载。',
+          en: 'Order saved. The summary PDF upload failed. Download it from order history instead of placing a duplicate order.',
+          jp: '注文は保存されました。注文明細 PDF の送信に失敗しました。再注文せず、注文履歴からダウンロードしてください。',
+        }[language]);
       }
 
       setCart([]);
@@ -1324,7 +1284,7 @@ const Cart: React.FC<{
       navigate(`/payment/${createdOrder.id}`, { state: { order: createdOrder } });
     } catch (e) {
       console.error(e);
-      alert(notice(language, 'checkoutFailed'));
+      alert(reviewed && (e as any)?.status === 400 && e instanceof Error ? e.message : notice(language, 'checkoutFailed'));
     } finally {
       setPdfOrderItems(undefined);
       setIsExporting(false);
@@ -1774,10 +1734,10 @@ const Cart: React.FC<{
                             ? getMarineBoardOrderColorName(String((item.config as any)?.colorId || 'natural'), language)
                             : (((item.config as any)?.colorId && PROFILE_COLORS.find(c => c.id === (item.config as any).colorId)?.name?.[language]) || (item.config as any)?.colorName || '-')}
                         </span>
-                        {item.product.type === ProductType.PEGBOARD && <>
+                        {isPegboardPart(item) && <>
                           <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">{language === 'cn' ? '材质' : language === 'jp' ? '材質' : 'Material'}: {pegboardMaterialLabel(item, language)}</span>
                           <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">{language === 'cn' ? '孔型' : language === 'jp' ? '穴形状' : 'Hole pattern'}: {pegboardHoleLabel(item, language)}</span>
-                          {item.config?.pegMount && <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">{pegMountLabel(item.config.pegMount, language)}</span>}
+                          {item.config?.pegMount && <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">{pegMountLabel(cartPegboardSpec(item).mount, language)}</span>}
                         </>}
                         {marineBoard && (
                           <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">{language === 'cn' ? '海洋板规格' : language === 'jp' ? '海洋板仕様' : 'Marine Spec'}: {((item.config as any)?.marineSpecName || ((item.config as any)?.marineSpecId === 'marine_bbb_plain'
@@ -2622,6 +2582,18 @@ const App: React.FC = () => {
     updateCart(previous => mode === 'replace' ? added : [...previous, ...added.filter(item => !previous.some(existing => existing.id === item.id))]);
   };
 
+  // Product editing rebuilds config. Keep a metal board's chosen mounting holes
+  // until review, where the customer can check them against the new dimensions.
+  const updateCartItem = (item: CartItem) => updateCart(previous => previous.map(existing => {
+    if (existing.id !== item.id) return existing;
+    const updated = preserveCartEntryMetadata(existing, item);
+    const mount = existing.config?.pegMount;
+    if (mount && mount.type !== 'panel' && isPegboardPart(item) && !isMarineBoardItem(item) && !isPegboardDoor(item)) {
+      updated.config.pegMount = mount;
+    }
+    return updated;
+  }));
+
   const onEditOrder = (o: Order) => {
     updateCart(prepareCartAdditions(o.items));
     // Navigate with the order's address info so the cart pre-selects the correct address
@@ -2778,7 +2750,7 @@ const App: React.FC = () => {
           <Route path="/history" element={user ? <UserProfile user={user} language={language} setUser={setUser} onEditOrder={onEditOrder} onGoToPayment={onGoToPayment} /> : <div className="p-40 text-center flex flex-col items-center"><UserIcon className="w-20 h-20 text-slate-100 mb-6"/><p className="font-black text-slate-300 text-2xl">Please login to view your orders</p></div>} />
           <Route path="/section/a-pillar-milling" element={<APillarMillingPage language={language} />} />
           <Route path="/section/:sectionId" element={<StorefrontSectionPage language={language} onAddToCart={(item) => addCartItems([item])} />} />
-          <Route path="/product/:id" element={<ProductDetail language={language} user={user} onAddToCart={(item) => addCartItems([item])} onAddBatchToCart={addCartItems} onUpdateCartItem={(item) => updateCart(previous => previous.map(x => x.id === item.id ? preserveCartEntryMetadata(x, item) : x))} draftProfiles={draftProfiles} setDraftProfiles={setDraftProfiles} />} />
+          <Route path="/product/:id" element={<ProductDetail language={language} user={user} onAddToCart={(item) => addCartItems([item])} onAddBatchToCart={addCartItems} onUpdateCartItem={updateCartItem} draftProfiles={draftProfiles} setDraftProfiles={setDraftProfiles} />} />
           <Route path="/cart" element={<Cart cart={cart} language={language} setCart={updateCart} user={user} updateUser={setUser} onSaveCartSuccess={onSaveCartSuccess} />} />
           <Route path="/payment/:orderId" element={<PaymentPage language={language} user={user} />} />
           <Route path="/preview" element={(

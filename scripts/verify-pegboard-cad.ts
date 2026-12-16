@@ -114,6 +114,11 @@ const marine = readDrawing(wood);
 assert.deepEqual([marine.plan.back, marine.plan.inset, marine.pattern.length], [0, 0, 20]);
 marine.pattern.forEach((e, i) => circle(e, 50 + 100 * (i % 5), 50 + 100 * Math.floor(i / 5), 7.5));
 assert.deepEqual([marine.plan.cutWidth, marine.plan.cutHeight, marine.plan.depth, marine.plan.through.length], [500,400,12,0]);
+for (const pattern of ['round', 'ikea', 'square'] as const) {
+  const thin = readDrawing({ ...wood, pattern, thickness: 5 });
+  assert.deepEqual([thin.plan.depth, thin.plan.back, thin.plan.inset, thin.plan.through.length], [5, 0, 0, 0]);
+  assert.ok(thin.pattern.length > 0);
+}
 const customWood = readDrawing({ ...wood, width: 459, height: 378, diameter: 16.5, pitch: 80.5, thickness: 18 });
 assert.deepEqual([customWood.plan.cutWidth, customWood.plan.cutHeight, customWood.pattern.length], [459,378,24]);
 customWood.pattern.forEach((e, i) => circle(e, 28.25 + 80.5 * (i % 6), 68.25 + 80.5 * Math.floor(i / 6), 8.25));
@@ -175,7 +180,7 @@ for (const spec of [
   { ...aluminum, width: 100 }, { ...steel, thickness: 2 }, { ...wood, mount }, { ...wood, width: 15 },
   { ...steel, width: 1501, height: 1501 }, { ...aluminum, height: 3001 }, { ...aluminum, width: 201.5 },
   { ...aluminum, pattern: 'round', pitch: 26.01 }, { ...steel, pattern: 'round', diameter: 25, pitch: 25 },
-  { ...wood, width: 54 }, { ...wood, height: 54 }, { ...wood, thickness: 5 },
+  { ...wood, width: 54 }, { ...wood, height: 54 }, { ...wood, thickness: 6 },
   { ...wood, pitch: 0 }, { ...wood, pitch: 15 }, { ...wood, pitch: 5.5 }, { ...wood, pitch: 92.25 },
   { ...wood, mount: through }, { ...aluminum, mount: { type: 'panel' } },
   { ...aluminum, pattern: 'round', diameter: 6.005, pitch: 25 },

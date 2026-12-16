@@ -54,6 +54,6 @@ export default function ProfileSurfaceSelector({ language, value, onChange, mill
     </select></label>}
     {process && <p className="text-xs text-slate-600">{language === 'cn' ? '此颜色与工艺最长：' : 'Maximum length: '}{getSurfaceMaxLength(value, catalog)} mm{milled ? (language === 'cn' ? '；同时遵守A柱加工限制' : '; milling restrictions apply') : ''}</p>}
     {error && <p role="status" className="text-xs text-amber-800">{error}</p>}
-    {(!color || !definitions.length || (process && !cutEnds.includes(currentEnd))) && <p role="alert" className="text-xs text-red-700">{language === 'cn' ? '此颜色与工艺组合当前不可用，请选择目录中可用的颜色、工艺和截面。' : 'This combination is unavailable. Choose an available color, process and cut end.'}</p>}
+    {(initializeLegacy || !!value.colorId) && (!color || !definitions.length || (process && !cutEnds.includes(currentEnd))) && <p role="alert" className="text-xs text-red-700">{language === 'cn' ? '此颜色与工艺组合当前不可用，请选择目录中可用的颜色、工艺和截面。' : 'This combination is unavailable. Choose an available color, process and cut end.'}</p>}
   </div>;
 }

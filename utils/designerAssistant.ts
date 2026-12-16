@@ -2,9 +2,12 @@ import { Euler, MathUtils, Vector3 } from 'three';
 import type { DIYSceneItem as Item } from '../components/DIYDesigner';
 import type { SurfaceProcess } from '../data/profileColorProcesses';
 import { PROFILE_COLORS, PROFILE_VARIANTS } from '../constants';
-import { buildShelfAssembly, detectShelfFrames, detectSideFrames, getShelfPlan, type ShelfFrame, type ShelfMode } from './designerShelves';
+import { BOARD_PRODUCT_RULES } from '../data/boardProductRules';
+import { buildShelfAssembly, detectShelfFrames, detectSideFrames, getShelfPlan, type PanelThickness, type ShelfFrame, type ShelfMode } from './designerShelves';
 import { inspectInterference, planInterferenceRepair } from './designerInterference';
 import { planAssistantGeometry, type GeometryAction } from './designerAssistantGeometry';
+import { planAutoDrillTap, type DrillTapScope } from './designerDrillTap';
+import type { DrillHole } from '../types';
 
 export type AssistantContext = {
   items: Item[];
@@ -13,6 +16,7 @@ export type AssistantContext = {
   board?: (item: Item) => Item;
   validSurface?: (item: Item) => boolean;
   id: () => string;
+  screw?: (profile: Item, hole: DrillHole, scene: Item[]) => Item | null;
   remove: (ids: string[], removeHoles: boolean) => Item[];
   color: (item: Item, id: string, process?: SurfaceProcess, end?: 'natural'|'colored') => Item | null;
   synchronize: (items: Item[]) => Item[];
@@ -24,6 +28,8 @@ export type AssistantPlan = {
   items?: Item[];
   selection?: string[];
   choices?: AssistantChoice[];
+  review?: AssistantChoice[];
+  drillTap?: DrillTapScope;
   requiresConfirm?: boolean;
   error?: string;
   confirmLabel?: string;
@@ -110,8 +116,14 @@ export function validateAssistantPlan(ctx: AssistantContext, plan: AssistantPlan
     const collision = inspectInterference(next).find(p => p.depth > (existing.get(JSON.stringify([p.a,p.b].sort())) ?? 0) + 1e-6);
     if (collision) return fail('这次操作会造成新的干涉，画布未改动。请先检查目标位置。');
     // Linked shelves must not disappear or get recut silently on frame edits.
+    const planned = new Map(plan.items.map(i => [i.id,i]));
     if (!plan.items.some(i => !before.has(i.id)) && plan.items.length === ctx.items.length &&
-      ctx.items.some(i => i.kind !== 'profile' && (!after.has(i.id) || size(i) !== size(after.get(i.id)!)))) {
+      ctx.items.some(i => {
+        if (i.kind === 'profile') return false;
+        // An explicit hole pattern switch also replaces the matching screw spec.
+        const expected = plan.drillTap && i.kind === 'screw' ? planned.get(i.id) : i;
+        return !expected || !after.has(i.id) || size(expected) !== size(after.get(i.id)!);
+      })) {
       return fail('这次操作会改变关联板件或配件的规格，请先处理关联件。');
     }
   }
@@ -164,6 +176,11 @@ function create(ctx: AssistantContext, s: string, frame: boolean): AssistantPlan
 function panels(ctx: AssistantContext, s: string): AssistantPlan {
   const side = /侧板|背板|后板/.test(s);
   if (side && /前面|正面|前侧|前板/.test(s)) return fail('前面预留给柜门，请在零件库中使用柜门功能。');
+  if (side && /方孔/.test(s)) return fail('侧板洞洞板支持宜家孔或圆孔，请选择孔型。');
+  const sidePattern = !side ? undefined : /宜家孔|ikea/.test(s) ? 'ikea' : /圆孔|洞洞板/.test(s) ? 'round' : undefined;
+  const specified = /厚(?:度)?(?:为)?(\d+)/.exec(s)?.[1] ?? /(?:^|\D)(\d+)mm(?:厚|(?:全盖|内嵌)?(?:侧板|背板|后板|层板))/.exec(s)?.[1];
+  const thicknessMm = BOARD_PRODUCT_RULES.marineBoard.selectableThicknessesMm.find(mm => mm === Number(specified));
+  if (specified && !thicknessMm) return fail('海洋板可选 5、12 或 18 mm。');
   const direction = /左/.test(s) ? 'left' : /右/.test(s) ? 'right' : /背|后/.test(s) ? 'back' : null;
   const h = getHeight(s);
   const whole = /全[部架柜]|所有|整架|铺满|整层/.test(s);
@@ -174,29 +191,35 @@ function panels(ctx: AssistantContext, s: string): AssistantPlan {
   for (const mode of modes) {
     const frames = (side ? detectSideFrames(ctx.items, preferred, mode) : detectShelfFrames(ctx.items, preferred))
       .filter(f => !side ? isNaN(h) || Math.abs(f.topY - h) < 0.01 : !direction || f.side === direction);
-    const available: {frame: ShelfFrame; thickness: 12|18; label: string}[] = [];
+    const available: {frame: ShelfFrame; thickness: PanelThickness; label: string; count: number}[] = [];
     const build = (targets: typeof available): AssistantPlan => {
       const additions: Item[] = [];
-      for (const {frame, thickness} of targets) {
-        const result = buildShelfAssembly(frame, {mode, thickness, id: ctx.id});
+      for (const {frame, thickness, count} of targets) {
+        const result = buildShelfAssembly(frame, {mode, thickness, id: ctx.id, confirmSplit: count > 1, sidePattern});
         if (result.error) return fail(panelErrors[result.error] || '边框没有足够的配件安装位。');
         additions.push(...(result.items as Item[]).map(i=>i.kind==='marine_board' && ctx.board ? ctx.board(i) : i));
       }
-      return { items: [...ctx.items, ...additions], selection: additions.filter(i => i.kind === 'marine_board').map(i => i.id),
-        requiresConfirm: true, message: targets.map(t => t.label).join('\n'), confirmLabel: '确认添加 ' + targets.length + ' 块' };
+      const selection = additions.filter(i => i.kind === 'marine_board').map(i => i.id);
+      return { items: [...ctx.items, ...additions], selection,
+        requiresConfirm: true, message: targets.map(t => t.label).join('\n'), confirmLabel: '确认添加 ' + selection.length + ' 块' };
     };
     frames.forEach((frame,i) => {
-      const thickness = /18mm厚|厚(?:度)?18/.test(s) ? 18 : /12mm厚|厚(?:度)?12/.test(s) ? 12 : frame.series === '2020' ? 12 : 18;
+      const thickness = thicknessMm ?? (side && mode === 'full' ? 5 : frame.series === '2020' ? 12 : 18);
       const p = getShelfPlan(frame, {mode,thickness});
-      const title = (frame.side ? sideName[frame.side] : '高度 ' + round(frame.topY) + ' mm 处') + ' · 第 ' + (i+1) + ' 格 · ' + (mode === 'inset' ? '内嵌' : '全盖');
-      if (p.error) { issues.add(title + ' · ' + (panelErrors[p.error] || '无法安装')); return; }
-      const label = title + '\n' + [p.width,p.height,thickness].join(' × ') + ' mm · ' + p.hardwareCount + (mode === 'inset' ? ' 套层板托' : ' 个 3 号角码');
-      const entry = {frame,thickness,label} as const;
+      const title = (frame.side ? sideName[frame.side] : '高度 ' + round(frame.topY) + ' mm 处') + ' · 第 ' + (i+1) + ' 格 · ' + (mode === 'inset' ? '内嵌' : '全盖')
+        + (sidePattern === 'round' ? ' · 圆孔洞洞板' : sidePattern === 'ikea' ? ' · 宜家孔洞洞板' : '');
+      if (p.error && !p.split) { issues.add(title + ' · ' + (panelErrors[p.error] || '无法安装')); return; }
+      const count = p.split?.cuts.length || 1;
+      const split = p.split ? `，超出单张规格，等分为 ${count} 块（${p.split.sizes
+        .map(size => `${size.width} × ${size.height} mm × ${size.quantity} 块`).join('、')}）` : '';
+      const warning = p.split && p.split.columns > 1 && p.split.rows > 1 ? '。部分板件只有一侧靠框，请在拼缝处补充支撑。' : '';
+      const label = title + '\n' + [p.width,p.height,thickness].join(' × ') + ' mm' + split + ' · ' + p.hardwareCount + (mode === 'inset' ? ' 套层板托' : ' 个 3 号角码') + warning;
+      const entry = {frame,thickness,label,count} as const;
       available.push(entry);
       choices.push({label, plan: () => build([entry])});
     });
     if (available.length > 1 && whole) {
-      choices.unshift({label: '全部可装的' + (mode === 'inset' ? '内嵌' : '全盖') + (side ? '侧板' : '层板') + ' · ' + available.length + ' 块', plan: () => build(available)});
+      choices.unshift({label: '全部可装的' + (mode === 'inset' ? '内嵌' : '全盖') + (side ? '侧板' : '层板') + ' · ' + available.reduce((n, a) => n + a.count, 0) + ' 块', plan: () => build(available)});
     }
   }
   const notes = issues.size ? '\n' + Array.from(issues).slice(0,6).join('\n') + (issues.size > 6 ? '\n另有 ' + (issues.size-6) + ' 项不可装' : '') : '';
@@ -297,7 +320,26 @@ export function planAssistantCommand(ctx: AssistantContext, input: string, follo
   const pick = (targets: Item[]): AssistantPlan => targets.length ? {message:'已定位 ' + targets.length + ' 件。',selection:targets.map(i=>i.id)} : fail('没有找到对应的零件。');
   if (/^(撤销|回退|撤回|undo|上一步)$/.test(s)) return {message:'撤销',history:'undo'};
   if (/^(重做|恢复上一步|redo)$/.test(s)) return {message:'重做',history:'redo'};
-  if (/^(帮助|能做什么|操作清单|示例|help)$/.test(s)) return {message:'可以先生成型材或矩形框架，再选中零件调整尺寸、攻丝、改色、加板或删除。常用指令在本地执行，其他问题使用 AI 咨询额度。',choices:options(['新增一根2020型材长800mm','生成2020框架 宽1000 深500 高800','选中全部型材','找出没贴紧的横梁','检查干涉','添加层板','添加侧板'])};
+  if (/^(帮助|能做什么|操作清单|示例|help)$/.test(s)) return {message:'可以先生成型材或矩形框架，再调整尺寸、自动打孔攻丝、改色、加板或删除。常用指令在本地执行，其他问题使用 AI 咨询额度。',choices:options(['新增一根2020型材长800mm','生成2020框架 宽1000 深500 高800','自动打孔攻丝','选中全部型材','找出没贴紧的横梁','检查干涉','添加层板','添加侧板'])};
+  // A matched pair is a single joint operation. Never let an unrecognised drilling
+  // request fall through to the simpler end-tapping action below.
+  if (/[打钻开]孔|通孔|沉头孔/.test(s) && /攻[丝牙]/.test(s)) {
+    const price = /(?:多少钱|价格|费用|报价|成本)[?？]?$/.test(s);
+    const request = s.replace(/(?:多少钱|价格|费用|报价|成本)[?？]?$/,'');
+    const pattern = /(?:,|，)?(?:改成|换成|使用|用|选)?(一沉一通孔?|全部通孔|全通孔|都用通孔|全部用通孔|全改成通孔|双通孔|两个都(?:是|用)?通孔|两个通孔|2个通孔)$/.exec(request);
+    const mode = pattern ? (pattern[1].startsWith('一沉') ? 'mixed' : 'through') : undefined;
+    const joint = /^(.*?)(?:打|钻|开)孔(?:并且|并|和|加|及|、|,|和端面|并给端面)?攻[丝牙](?:连接)?$/.exec(
+      pattern ? request.slice(0,pattern.index) : request);
+    if (!joint) return null;
+    const prefix = joint[1];
+    const variants = prefix.match(/2020|3030/g) || [];
+    const selectedOnly = /选中|已选|所选|这根|这些/.test(prefix);
+    if (variants.length > 1 || (selectedOnly && /整架|全场|整个/.test(prefix)) ||
+      prefix.replace(/请|帮我|麻烦|帮忙|给我|给|把|为|对|将|自动|一键|加上|加|添加|补齐|补上|做|进行|都|全都|当前选中|选中|已选|所选|这根|这些|全部|所有|整架|整个|全场|整套|的|型材|框架|架子|模型|柜子|连接处|连接点|接点|2020|3030/g,'')) return null;
+    const plan = planAutoDrillTap(ctx,{selected:selectedOnly,series:variants[0] as DrillTapScope['series'],mode});
+    if (!price) return plan;
+    return {message:validateAssistantPlan(ctx,plan).message + (ctx.estimate ? '' : '\n当前方案没有单独的加工估价。') + '\n仅供估算，画布未改动。'};
+  }
   const question = /怎么|如何|为什么|什么|是不是|能否|可以吗|要不要|[?？]|吗|多少|报价|价格|费用|成本|建议|预估|是否|会不会|能不能|贵|需不需要|行不行|可不可以|请问|咨询|好不好|可以不|怎么样/.test(s);
   if (question && /攻丝/.test(s) && /多少钱|报价|价格|费用|成本|要多少/.test(s) && ctx.estimate) {
     const action = geometry(s);

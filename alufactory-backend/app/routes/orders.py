@@ -162,14 +162,21 @@ def update_order(order_id):
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
 
-    if not is_admin and 'phone' in data:
+    # Storefront edits include the full item snapshot, even when the customer
+    # also has an admin account. Never silently ignore a replacement drawing.
+    if 'pegboard_drawings' in data and 'items' not in data:
+        return jsonify({'error': '洞洞板加工图须与订单明细一起提交。'}), 400
+    if 'items' in data and not is_owner:
+        return jsonify({'error': 'Unauthorized'}), 403
+    admin_update = is_admin and 'items' not in data
+    if not admin_update and 'phone' in data:
         try:
             data['phone'] = validate_shipping_phone(data['phone'])
         except ValueError:
             return jsonify({'error': SHIPPING_PHONE_ERROR}), 400
 
     try:
-        if is_admin:
+        if admin_update:
             if 'status' in data:
                 order.status = data['status']
 
@@ -258,7 +265,7 @@ def update_order(order_id):
                 replace_drawings(order, replacement_items, data)
                 db.session.expire(order, ['items'])
         
-        if not is_admin:
+        if not admin_update:
             apply_order_invoice(order, data)
         order.updated_at = datetime.utcnow()
         db.session.flush()

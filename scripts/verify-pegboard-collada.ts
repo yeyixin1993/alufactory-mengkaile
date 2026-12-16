@@ -58,6 +58,7 @@ async function verify() {
   await check({ ...aluminum, thickness: 5, height: 420, mount });
   await check({ ...defaultPegSpec('iron'), pattern: 'round', pitch: 25, mount });
   await check({ ...defaultPegSpec('marine'), thickness: 18 });
+  await check({ ...defaultPegSpec('marine'), thickness: 5, pattern: 'ikea' });
   await check({ ...defaultPegSpec('marine'), width: 589, height: 130, diameter: 16.5, pitch: 80.5 });
   await check({ ...aluminum, mount: { type: 'keyhole' } });
   await check({ ...aluminum, mount: { type: 'side' } });

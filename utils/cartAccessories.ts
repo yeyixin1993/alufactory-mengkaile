@@ -3,6 +3,7 @@ import { profileScrewRequirements, reconcileScrewEstimates } from './screwEstima
 import { CartItem, ProductType, ProfileConfig } from '../types';
 import { getDiyScrewOrderSpec } from './screwCalculator';
 import { getRotationallyCanonicalMachiningKey } from './profileManufacturingEquivalence';
+import { cartPegboardSpec, isPegboardPart } from './cartBoards';
 
 interface ScrewReference {
   linkedProfileId?: string;
@@ -449,6 +450,7 @@ export const getFactoryPanelManufacturingGroupKey = (item: CartItem) => {
     ...surfaceSnapshotFields(config),
     doorPanelType: String(config.doorPanelType || ''),
     boardMaterial: String(config.boardMaterial || 'aluminum'),
+    pegboard: isPegboardPart(item) ? cartPegboardSpec(item) : undefined,
     pegHolePattern: String(config.pegHolePattern || ''),
     pegHolePitch: Number(config.pegHolePitch || 0),
     pegHoleDiameter: Number(config.pegHoleDiameter || 0),

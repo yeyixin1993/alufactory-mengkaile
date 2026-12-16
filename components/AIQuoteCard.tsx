@@ -6,6 +6,8 @@ import {useAIText} from '../utils/aiLocale';
 import React from 'react';
 import { PROFILE_COLORS, SHIPPING_METHOD_NAMES, getMarineBoardOrderColorName } from '../constants';
 import QuickQuoteProfileDetails from './QuickQuoteProfileDetails';
+import { productPegHoles } from '../utils/pegboardPlan';
+import { pegPatternLabel } from './PegboardProductOptions';
 import { calculateQuickProfileRow, QuickProfileRow } from '../utils/quickQuoteProfile';
 const currency = (v:number) => `¥${Number(v).toFixed(2)}`;
 export default function AIQuoteCard({quote,requestId,visitorToken,onReview,canContinue=true}:{canContinue?:boolean;quote:any;requestId:string;visitorToken:string;onReview?:()=>void}) {
@@ -38,9 +40,12 @@ export default function AIQuoteCard({quote,requestId,visitorToken,onReview,canCo
         const names:Record<string,string[]>={aluminum_plate:['铝板','Aluminum plate','アルミ板'],pegboard:['洞洞板','Pegboard','ペグボード'],marine_board:['海洋板','Marine board','マリンボード'],frame:['相框','Picture frame','額縁'],cabinet_door:['铝框门','Aluminum frame door','アルミフレームドア'],accessory:['配件','Accessory','部品']};
         const langIndex=language==='cn'?0:language==='en'?1:2;
         const name=s.names?.[language]||names[s.product]?.[langIndex]||s.product;
-        const subtype=s.product==='marine_board'?(s.marine_spec==='marine_bbb_plain'?['BBB素板','BBB plain','BBB素板']:['BBB两面UV清漆+覆膜','BBB double-side UV + film','BBB両面UV+フィルム'])[langIndex]:s.product==='frame'?({wood:['木框','Wood','木製'],aluminum:['铝框','Aluminum','アルミ'],alu_wood:['铝木框','Aluminum/wood','アルミ・木製']} as any)[s.frame_type]?.[langIndex]:'';
+        const marinePeg=s.product==='pegboard' && s.boardMaterial==='marine';
+        const wood=s.product==='marine_board' || marinePeg;
+        const subtype=wood?(s.marine_spec==='marine_bbb_plain'?['BBB素板','BBB plain','BBB素板']:['BBB两面UV清漆+覆膜','BBB double-side UV + film','BBB両面UV+フィルム'])[langIndex]:s.product==='frame'?({wood:['木框','Wood','木製'],aluminum:['铝框','Aluminum','アルミ'],alu_wood:['铝木框','Aluminum/wood','アルミ・木製']} as any)[s.frame_type]?.[langIndex]:'';
         return <div key={i} className="py-3 border-b border-slate-100 text-sm">
-          <p>{name}{subtype?' · '+subtype:''}{s.color?' · '+(s.colorNames?.[language] || (s.product==='marine_board'?getMarineBoardOrderColorName(s.color,language):color(s.color))):''} · {s.product==='accessory'?(s.length?`${s.length}mm · `:''):s.product==='frame'?`${s.inner_width}×${s.inner_height}mm · `:`${s.width}×${s.height}×${s.thickness}mm · `}× {s.quantity}</p>
+          <p>{name}{subtype?' · '+subtype:''}{s.color?' · '+(s.colorNames?.[language] || (wood?getMarineBoardOrderColorName(s.color,language):color(s.color))):''} · {s.product==='accessory'?(s.length?`${s.length}mm · `:''):s.product==='frame'?`${s.inner_width}×${s.inner_height}mm · `:`${s.width}×${s.height}×${s.thickness}mm · `}× {s.quantity}</p>
+          {marinePeg && <p>{names.marine_board[langIndex]} · {pegPatternLabel(productPegHoles('marine', s.pegHolePattern, s.pegHolePitch, s.pegHoleDiameter), language)}</p>}
           {s.surfaceProcess && <p>{productSnapshotProcessLabel(s, language, s.product === 'frame' && s.frame_type === 'aluminum')}</p>}
           {r.area_sqm!==undefined&&<p>{['实际面积','Actual area','実面積'][langIndex]} {(r.area_sqm*s.quantity).toFixed(3)}㎡{r.min_area_applied?` · ${['每张最低计费','Minimum per piece','1枚の最低課金面積'][langIndex]} ${r.charged_area_sqm}㎡`:''}</p>}
           {r.hinge_count&&<p>{['每扇铰链','Hinges per door','1枚あたりヒンジ'][langIndex]} × {r.hinge_count} · {['已计入','Included','料金に含む'][langIndex]}</p>}

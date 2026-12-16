@@ -76,4 +76,22 @@ class AIOrderTests(unittest.TestCase):
         row={'product':'pegboard','width':500,'height':2000,'thickness':2,'color':'natural','quantity':1}
         item=cart_configuration(row,'standard')
         self.assertEqual(item['config']['height'],2000)
-        with self.assertRaises(ValueError):cart_configuration({**row,'width':1400},'standard')
+        self.assertEqual(cart_configuration({**row, 'width':1500}, 'standard')['config']['width'], 1500)
+        with self.assertRaises(ValueError):cart_configuration({**row,'width':1501},'standard')
+
+    def test_marine_pegboard_stays_wood_after_quote_edit_and_cart(self):
+        row = dict(product='pegboard', width=500, height=400, thickness=5, quantity=1, color='natural')
+        wood = dict(boardMaterial='marine', colorId='wood_natural', width=500, height=400, thickness=5,
+                    marineSpecId='marine_bbb_uv_film', pegHolePattern='round', pegHolePitch=87.5, pegHoleDiameter=13.5)
+        item = cart_configuration(apply_configuration(row, wood, 1), 'vip_plus')
+        self.assertEqual(item['product_id'], 'p1')
+        self.assertEqual(item['totalPrice'], 32.9)
+        for key, value in wood.items():
+            self.assertEqual(item['config'][key], value)
+        for pattern, pitch in [('round', 87.5), ('ikea', 40), ('square', 38)]:
+            edited = apply_configuration(row, dict(item['config'], pegHolePattern=pattern, unitPrice=1), 2)
+            confirmed = cart_configuration(edited, 'standard')
+            self.assertEqual(confirmed['config']['pegHolePitch'], pitch)
+            self.assertEqual(confirmed['config']['pegHolePattern'], pattern)
+            self.assertEqual(confirmed['config']['boardMaterial'], 'marine')
+            self.assertEqual(confirmed['totalPrice'], 65.8)

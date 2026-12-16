@@ -9,14 +9,18 @@ export function pegboardHoleLabel(item: CartItem, language: Language): string {
   return item.config?.pegHolePatternName || pegPatternLabel(cartPegboardSpec(item), language);
 }
 
-/** The cart and production sheet show the purchased pattern, without extra CAD mounting holes. */
+/** Show only the installation holes explicitly selected for this order. */
 function CartBoardDiagram({ item, language }: { item: CartItem; language: Language }) {
   const cfg = item.config || {};
   const isDoor = item.product.type === ProductType.CABINET_DOOR || cfg.cabinetDoor === true;
   if (item.product.type === ProductType.PEGBOARD && !isDoor) {
     try {
       const plan = buildPegboardPlan(cartPegboardSpec(item));
-      return <PegboardDiagram plan={plan} view="front" language={language} />;
+      if (plan.mount.type === 'side') return <div className="grid grid-cols-2 items-center">
+        <PegboardDiagram plan={plan} view="front" language={language} />
+        <PegboardDiagram plan={plan} view="side" language={language} />
+      </div>;
+      return <PegboardDiagram plan={plan} view={plan.mount.type === 'keyhole' ? 'back' : 'front'} language={language} />;
     } catch {
       // Older orders may not meet today's dimensions. Do not fabricate a hole layout.
       return <p className="text-xs text-slate-600">{{

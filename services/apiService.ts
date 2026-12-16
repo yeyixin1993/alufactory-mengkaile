@@ -519,6 +519,16 @@ class ApiServiceClass {
 
   // ===== ORDERS =====
   async createOrder(order: Order, drawings?: PegboardUpload[]) {
+    return this.saveOrder(order, drawings);
+  }
+
+  async updatePendingOrder(orderId: string, order: Order, drawings?: PegboardUpload[]) {
+    if (!orderId) throw new Error('Order ID is required');
+    return this.saveOrder(order, drawings, orderId);
+  }
+
+  // Both operations must serialize the same item order as the confirmed drawing manifest.
+  private async saveOrder(order: Order, drawings?: PegboardUpload[], orderId?: string): Promise<Order> {
     // Validate address exists and has all required fields
     if (!order.address) {
       throw new Error('Shipping address is required');
@@ -568,7 +578,9 @@ class ApiServiceClass {
       overlength_fee: order.overlengthFee || 0,
     };
 
-    const data = await this.request('POST', '/orders', payload);
+    const data = orderId
+      ? await this.request('PUT', `/orders/${orderId}`, payload)
+      : await this.request('POST', '/orders', payload);
     return {
       id: data.order.id,
       orderNumber: data.order.order_number,
@@ -591,47 +603,6 @@ class ApiServiceClass {
       includeLabelService: order.includeLabelService,
       overlengthFee: order.overlengthFee,
     };
-  }
-
-  async updatePendingOrder(orderId: string, order: Order, drawings?: PegboardUpload[]) {
-    if (!orderId) throw new Error('Order ID is required');
-    if (!order.address) throw new Error('Shipping address is required');
-    if (!Array.isArray(order.items) || order.items.length === 0) {
-      throw new Error('Order must have at least one item');
-    }
-    const shippingPhone = prepareShippingPhone(order.address.phone);
-
-    const formattedItems = order.items.map(item => ({
-      product_id: item.product.id,
-      product_name: item.product.name.cn || item.product.name.en || item.product.id,
-      product_type: item.product.type,
-      quantity: item.quantity,
-      unit_price: item.totalPrice / item.quantity,
-      total_price: item.totalPrice,
-      config: item.config
-    }));
-
-    const payload = {
-      items: formattedItems,
-      pegboard_drawings: drawings,
-      recipient_name: order.address.recipient_name,
-      phone: shippingPhone,
-      province: order.address.province,
-      address_detail: order.address.detail,
-      address_id: order.address.id || '',
-      subtotal: Number((order.total - order.shippingFee - (order.invoiceFee || 0)).toFixed(2)),
-      invoice_type: order.invoiceType || 'none',
-      invoice_info: order.invoiceInfo,
-      shipping_fee: order.shippingFee,
-      total_amount: order.total,
-      shipping_method: order.shippingMethod || '',
-      label_fee: order.labelFee || 0,
-      include_label_service: !!order.includeLabelService,
-      overlength_fee: order.overlengthFee || 0,
-    };
-
-    const data = await this.request('PUT', `/orders/${orderId}`, payload);
-    return data?.order;
   }
 
   async getOrders(userId: string) {

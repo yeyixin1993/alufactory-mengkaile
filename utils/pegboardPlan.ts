@@ -50,7 +50,7 @@ export const PEG_THICKNESSES: Record<PegMaterial, readonly number[]> = {
   iron: [1],
   marine: BOARD_PRODUCT_RULES.marineBoard.selectableThicknessesMm,
 };
-export const MARINE_PEG_THICKNESS_OPTIONS = [5, ...PEG_THICKNESSES.marine];
+export const MARINE_PEG_THICKNESS_OPTIONS = PEG_THICKNESSES.marine;
 
 export function frameDimensions(material: PegMaterial, thickness: number) {
   if (material === 'marine') return { inset: 0, depth: thickness, back: 0 };
@@ -72,7 +72,7 @@ export function productPegHoles(material: PegMaterial, pattern?: PegPattern, pit
 export function defaultPegSpec(material: PegMaterial): PegSpec {
   return {
     material, width: 500, height: 400,
-    thickness: PEG_THICKNESSES[material][0],
+    thickness: material === 'marine' ? 12 : PEG_THICKNESSES[material][0],
     ...productPegHoles(material),
     mount: material === 'marine' ? { type: 'panel' } : { type: 'through', offset: 100 },
   };

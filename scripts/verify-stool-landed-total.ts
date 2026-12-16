@@ -4,6 +4,7 @@ import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { calculatePrice } from '../components/DIYDesigner';
 import { materializeStoolSupportFasteners } from '../utils/stoolAssemblyReview';
+import { MARINE_BOARD_WEIGHT_PER_SQM } from '../utils/quickQuoteCatalog';
 import { SHIPPING_RATES, SHIPPING_RATES_AN, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, PROFILE_WEIGHTS } from '../constants';
 import {
   DECORATIVE_PROFILE_UNIT_PRICE,
@@ -40,8 +41,6 @@ import {
  * ¥952 → ¥909.6. No imported-part or fastener price moved; only profiles.
  */
 
-/** Mirrors `MARINE_BOARD_WEIGHT_PER_SQM` in `App.tsx` / `QuickQuote.tsx`. */
-const MARINE_BOARD_WEIGHT_PER_SQM: Record<number, number> = { 12: 8, 18: 12 };
 /** Mirrors the cart's accessory-freight allowance (`utils/membership.ts`). */
 const ACCESSORY_FREE_SHIPPING_ORDER_AMOUNT = 30;
 const ACCESSORY_SHIPPING_WEIGHT_KG = 1;

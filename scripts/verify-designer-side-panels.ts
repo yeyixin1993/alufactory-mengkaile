@@ -172,6 +172,57 @@ const oversize = detectSideFrames(cabinet('2020', true, width, 2441));
 assert.equal(oversize.length, 3);
 assert.ok(oversize.every(f => getShelfPlan(f, { mode: 'full', thickness: 12 }).error === 'board_size'));
 
+// A sheet may rotate. Crossing either physical boundary by even 1 mm requires consent.
+const fullOptions = { mode: 'full', thickness: 12, id } as const;
+for (const [w, h] of [[2440, 1220], [1220, 2440], [1210, 2410], [440, 2280]]) {
+  const back = detectSideFrames(cabinet('2020', true, w, h)).find(f => f.side === 'back')!;
+  assert.equal(getShelfPlan(back, fullOptions).split, undefined);
+  assert.equal(buildShelfAssembly(back, fullOptions).items.filter(i => i.kind === 'marine_board').length, 1);
+}
+for (const [w, h, columns, rows] of [[1540, 2280, 2, 1], [2440, 1221, 2, 1], [2441, 1220, 2, 1],
+  [440, 2441, 1, 2], [3001, 1500, 3, 1], [1500, 3001, 1, 3], [3000, 3000, 3, 2]]) {
+  const parts = cabinet('2020', true, w, h);
+  const back = detectSideFrames(parts).find(f => f.side === 'back')!;
+  const plan = getShelfPlan(back, fullOptions);
+  assert.deepEqual([plan.split?.columns, plan.split?.rows], [columns, rows]);
+  assert.deepEqual(buildShelfAssembly(back, fullOptions), { items: [], error: 'board_size' });
+  const result = buildShelfAssembly(back, { ...fullOptions, confirmSplit: true });
+  assert.equal(result.error, undefined);
+  const boards = result.items.filter(i => i.kind === 'marine_board');
+  assert.equal(boards.length, columns * rows);
+  assert.equal(result.items.length - boards.length, plan.hardwareCount);
+  assert.equal(boards.reduce((area, b) => area + b.width! * b.height!, 0), w * h);
+  for (const board of boards) {
+    assert.ok(Math.min(board.width!, board.height!) <= 1220 && Math.max(board.width!, board.height!) <= 2440);
+    assert.ok(Math.abs(board.width! - w / columns) < 1 && Math.abs(board.height! - h / rows) < 1);
+    const bounds = box(board);
+    assert.ok(bounds.min.x >= -w / 2 - 1e-5 && bounds.max.x <= w / 2 + 1e-5 && bounds.min.y >= -1e-5 && bounds.max.y <= h + 1e-5);
+    disjoint(board, [...parts, ...boards.filter(other => other !== board)]);
+    const hardware = result.items.filter(i => i.attachedProfileIds?.includes(board.id));
+    assert.equal(hardware.length, Math.max(board.width!, board.height!) > 1600 ? 8 : 6);
+    for (const part of hardware) {
+      assert.equal(part.variantId, 'catalog-no3');
+      const host = parts.find(i => i.id === part.attachedProfileIds![1])!;
+      const point = new Vector3(...part.position);
+      assert.ok(box(host).expandByScalar(0.01).containsPoint(point), 'a seam must not be used as a rail');
+      assert.ok(bounds.expandByScalar(0.01).containsPoint(point));
+    }
+  }
+  const scene = [...parts, ...result.items];
+  assert.ok(detectSideFrames(scene).find(f => f.side === 'back')?.occupied);
+  assert.deepEqual(syncAutoShelves(scene), scene);
+  const removed = expandAutoShelfRemovalIds(scene, new Set([boards[0].id]));
+  const rest = scene.filter(i => !removed.has(i.id));
+  assert.equal(rest.filter(i => i.kind === 'marine_board').length, boards.length - 1);
+  assert.deepEqual(syncAutoShelves(rest), rest);
+  const movedSplit = syncAutoShelves(scene.map(i => i.kind === 'profile'
+    ? { ...i, position: [i.position[0] + 90, i.position[1] + 10, i.position[2]] as Point } : i));
+  for (const part of result.items) {
+    const next = movedSplit.find(i => i.id === part.id)!;
+    assert.deepEqual(next.position, [part.position[0] + 90, part.position[1] + 10, part.position[2]]);
+  }
+}
+
 // Segmented posts butt against a through rail. A true gap must not be bridged.
 const segmented = stacked.flatMap<ShelfSceneItem>(item => {
   if (item.id === 'left-400') return [{ ...item, length: depth }];
@@ -244,6 +295,13 @@ for (const frame of ['2020', '2040_2020', '2047_2020', '3030'] as const) for (co
       if (mode === 'full' && panel.side === 'back') {
         const plan = getShelfPlan(panel, { mode, thickness });
         assert.deepEqual([plan.width, plan.height, plan.error], [1540, 2280, 'board_size']);
+        assert.deepEqual(plan.split?.sizes, [{ width: 770, height: 2280, quantity: 2 }]);
+        const split = buildShelfAssembly(panel, { mode, thickness, id, confirmSplit: true });
+        assert.equal(split.items.length, 18);
+        for (const board of split.items.filter(item => item.kind === 'marine_board')) {
+          disjoint(board, [...solids, ...installed[mode]]);
+          installed[mode].push(board);
+        }
         continue;
       }
       const [board] = assemble(panel, mode);

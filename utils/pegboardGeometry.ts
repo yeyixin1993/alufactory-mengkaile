@@ -32,7 +32,15 @@ function holePath(x: number, pattern: PegSpec['pattern'], diameter: number) {
   return path;
 }
 
-/** Through-slots in the designer's existing panel envelope, including door leaves. */
+// Three samples each arc with twice curveSegments. Keep a whole number of
+// segments per quadrant for exact diameters and limit the chord error to 0.05 mm.
+function roundCurveSegments(diameter: number) {
+  const maxHalfAngle = Math.acos(1 - 0.05 / (diameter / 2));
+  const perQuadrant = Math.max(2, Math.ceil(Math.PI / (4 * maxHalfAngle)));
+  return perQuadrant * 2;
+}
+
+/** Through-holes in the designer's existing panel envelope, including door leaves. */
 export const createPegboardGeometry = (
   widthMm: number, heightMm: number, thicknessMm: number, scale: number,
   options?: Pick<PegSpec, 'pattern' | 'diameter' | 'pitch'>,
@@ -40,12 +48,14 @@ export const createPegboardGeometry = (
   if (![widthMm, heightMm, thicknessMm, scale].every(v => Number.isFinite(v) && v > 0)) {
     throw new Error('Invalid pegboard dimensions or scene scale');
   }
-  const { pattern = 'ikea', diameter = 0, pitch = PEG_IKEA.pitch } = options || {};
+  const { pattern = 'ikea', diameter = 0, pitch: roundPitch = 0 } = options || {};
   const ikea = pattern === 'ikea';
+  const pitch = ikea ? PEG_IKEA.pitch : pattern === 'square' ? PEG_SQUARE.pitch : roundPitch;
   const size = ikea ? PEG_IKEA.width : pattern === 'square' ? PEG_SQUARE.width : diameter;
   const holes = buildPegboardGrid(widthMm, heightMm, size, ikea ? PEG_IKEA.height : size, pitch, PEG_EDGE, ikea);
   if (!holes.length) return new THREE.BoxGeometry(widthMm / scale, heightMm / scale, thicknessMm / scale);
 
+  const curveSegments = pattern === 'round' ? roundCurveSegments(diameter) : 4;
   const rows = new Map<number, number[]>();
   for (const { x, y } of holes) {
     if (!rows.has(y)) rows.set(y, []);
@@ -69,7 +79,7 @@ export const createPegboardGeometry = (
       shape.lineTo(-widthMm / 2, top);
       shape.closePath();
       shape.holes = xs.map(x => holePath(x, pattern, diameter));
-      template = new THREE.ExtrudeGeometry(shape, { depth: thicknessMm, bevelEnabled: false, curveSegments: 4 });
+      template = new THREE.ExtrudeGeometry(shape, { depth: thicknessMm, bevelEnabled: false, curveSegments });
       template.deleteAttribute('uv');
       templates.set(key, template);
     }

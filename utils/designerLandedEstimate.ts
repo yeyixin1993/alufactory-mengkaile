@@ -12,14 +12,19 @@
 
 import {
   PROFILE_WEIGHTS,
+  billableShippingKg,
   SHIPPING_RATES,
   SHIPPING_RATES_AN,
   SHIPPING_RATES_EXPRESS,
   SHIPPING_RATES_SF,
 } from '../constants';
 import { MARINE_BOARD_WEIGHT_PER_SQM } from './quickQuoteCatalog';
+import { marineBoardShippingWeightKg } from './cartBoards';
 import { getAccessoryShippingWeightKg } from './membership';
-import type { DIYSceneItem } from './stoolDesignerEngine';
+import type { DIYSceneItem } from '../components/DIYDesigner';
+
+type ShippingPart = Pick<DIYSceneItem, 'kind' | 'variantId' | 'length' | 'width' | 'height' | 'thickness'
+  | 'quantity' | 'catalogPreviewOnly' | 'originalCartItem'>;
 
 /** Mirrors the cart's overlength rule in `App.tsx` (profiles longer than 1.5 m). */
 export const DESIGNER_OVERLENGTH_THRESHOLD_MM = 1500;
@@ -58,7 +63,7 @@ const isAccessoryLikeItem = (item: Pick<DIYSceneItem, 'kind'>) => (
 );
 
 export const designerSceneWeightKg = (
-  items: Array<Pick<DIYSceneItem, 'kind' | 'variantId' | 'length' | 'width' | 'height' | 'thickness' | 'quantity'>>,
+  items: ShippingPart[],
   subtotalCny: number,
   user?: { membershipLevel?: unknown } | null,
 ) => {
@@ -69,6 +74,11 @@ export const designerSceneWeightKg = (
   }, 0);
 
   const marineBoardWeightKg = items.reduce((sum, item) => {
+    // P1 marine boards reopened from the catalog may use a schematic metal
+    // block. Its visual kind does not describe the goods being shipped.
+    if (item.catalogPreviewOnly && item.originalCartItem?.product) {
+      return sum + marineBoardShippingWeightKg({ ...item.originalCartItem, quantity: item.quantity });
+    }
     if (item.kind !== 'marine_board') return sum;
     const weightPerSqm = MARINE_BOARD_WEIGHT_PER_SQM[item.thickness || 18] || 0;
     const areaSqm = ((item.width || 0) * (item.height || 0)) / 1_000_000;
@@ -99,7 +109,7 @@ export const designHasOverlengthProfile = (
  * exactly as the cart does before an address exists.
  */
 export const estimateDesignerShipping = (
-  items: Array<Pick<DIYSceneItem, 'kind' | 'variantId' | 'length' | 'width' | 'height' | 'thickness' | 'quantity'>>,
+  items: ShippingPart[],
   subtotalCny: number,
   province: string,
   user?: { membershipLevel?: unknown } | null,
@@ -126,7 +136,7 @@ export const estimateDesignerShipping = (
     };
   }
 
-  const billedWeightKg = Math.max(1, Math.ceil(totalWeightKg));
+  const billedWeightKg = billableShippingKg(totalWeightKg);
   // 到付 is not offered as a preview: the customer has not chosen to pay on
   // delivery yet, and quoting ¥0 would understate what they will be charged.
   const overlength = hasOverlength ? DESIGNER_OVERLENGTH_FEE : 0;
@@ -139,9 +149,9 @@ export const estimateDesignerShipping = (
     express: expressRate.first + (billedWeightKg - 1) * expressRate.next + overlength,
     standard: standardRate.first + (billedWeightKg - 1) * standardRate.next + overlength,
     sf: sfRate.first + (billedWeightKg - 1) * sfRate.next + overlength,
-    anneng: totalWeightKg <= 15
+    anneng: billedWeightKg <= 15
       ? anRate.first
-      : anRate.first + Math.ceil(totalWeightKg - 15) * anRate.next,
+      : anRate.first + (billedWeightKg - 15) * anRate.next,
   };
 
   const cheapest: DesignerShippingMethod = (['express', 'standard', 'sf', 'anneng'] as const).reduce(

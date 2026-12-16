@@ -12,7 +12,7 @@ const bundle = await build({ absWorkingDir: root, stdin: { contents: `
   export * from './data/productSurfaceProcesses';
   export { calculateQuickProfileRow, normalizeQuickProfileRow } from './utils/quickQuoteProfile';
   export { getProfilePricePerMeter } from './utils/profileMaterialPricing';
-  export { calculatePrice, normalizeDesignItems, buildProductionData, buildDesignDocument, itemsFromProductionWorkbook, inspectDesignerSurfaceSelections, restoreCartDesign, originalCartRowForSceneItem, createChatProfilePreview } from './components/DIYDesigner';
+  export { fitDesignerColor, calculatePrice, normalizeDesignItems, buildProductionData, buildDesignDocument, itemsFromProductionWorkbook, inspectDesignerSurfaceSelections, restoreCartDesign, originalCartRowForSceneItem, createChatProfilePreview } from './components/DIYDesigner';
   export { inspectDesignerImportItems } from './utils/designerImportPreflight';
   export { writeDesignerDraft, readDesignerDraft } from './utils/designerDraft';
   export { default as ProfileSurfaceSelector } from './components/ProfileSurfaceSelector';
@@ -30,6 +30,20 @@ const api = module.exports;
 const seed = JSON.parse(readFileSync(`${root}/alufactory-backend/app/profile_colors_seed.json`, 'utf8'));
 const catalog = { enabled: true, processes: api.SURFACE_PROCESSES, colors: seed.filter(color => color.active && color.mappingStatus === 'confirmed'), legacyColors: seed.filter(color => color.active && color.mappingStatus !== 'confirmed'), retiredColors: seed.filter(color => !color.active) };
 api.setColorProcessCatalog(catalog);
+
+for (const kind of ['profile', 'plate', 'pegboard', 'l_connector']) {
+  const item = {kind, colorId:'natural', id:'sample', length:1500, width:200, height:100};
+  const change = {colorId:'green'};
+  const manual = {...change, surfaceProcess:'anodized', anodizedFinish:'gloss'};
+  assert.equal(api.fitDesignerColor(item, change).surfaceProcess, 'water_based', kind);
+  assert.equal(api.fitDesignerColor(item, manual).surfaceProcess, 'anodized', kind);
+  assert.equal(api.fitDesignerColor(item, manual).anodizedFinish, 'gloss', kind);
+  const long = kind === 'plate' || kind === 'pegboard' ? {...item, height:1501} : {...item, length:1501};
+  assert.equal(api.fitDesignerColor(long, manual).surfaceProcess, 'water_based', kind);
+  assert.equal(api.fitDesignerColor(item, {colorId:'pink'}).surfaceProcess, 'anodized', kind);
+  assert(!('id' in api.fitDesignerColor(item, manual)));
+}
+assert.equal(api.fitDesignerColor({kind:'profile'}, {colorId:'textured_brown'}).surfaceProcess, 'textured');
 
 assert.deepEqual(api.allowedProcessCutEnds('anodized', 'natural'), ['natural']);
 for (const id of ['black', 'apple_gold', 'british_grey', 'silver']) {

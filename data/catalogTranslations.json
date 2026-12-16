@@ -627,17 +627,21 @@
     "en": "BBB clear UV both sides + film",
     "jp": "BBB両面UVクリア＋保護フィルム"
   },
-  "彩色海洋板在所选板材单价上加": {
-    "en": "Colored marine plywood adds ",
-    "jp": "カラーマリン合板は選択した板の単価に "
+  "海洋板上色另加": {
+    "en": "Marine plywood color finish adds",
+    "jp": "耐水合板の塗装は追加料金"
+  },
+  "/ ㎡，洞洞板打孔另加": {
+    "en": "/ m². Pegboard drilling adds",
+    "jp": "/ ㎡、ペグボードの穴加工は追加料金"
   },
   "/ ㎡。每块最低计费": {
-    "en": " / m² to the selected price. Minimum per panel ",
-    "jp": " / ㎡加算。1枚の最低面積 "
+    "en": "/ m². Minimum billable area per panel",
+    "jp": "/ ㎡。1枚の最低計算面積は"
   },
-  "㎡；最大尺寸 2440 × 1220mm。网站当前提供 12mm、18mm。": {
-    "en": "m²; maximum 2440 × 1220mm. Available thicknesses: 12mm and 18mm.",
-    "jp": "㎡、最大2440×1220mm。現在の厚さは12mm・18mm。"
+  "㎡，最大尺寸 2440 × 1220mm。": {
+    "en": " m². Maximum size 2440 × 1220 mm.",
+    "jp": "㎡、最大寸法は2440 × 1220 mm。"
   },
   "配件 / 全规格价格": {
     "en": "Accessories / All sizes",

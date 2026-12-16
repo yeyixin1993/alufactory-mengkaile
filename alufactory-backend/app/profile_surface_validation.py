@@ -12,7 +12,9 @@ PROCESS_KINDS = {'profile': ('anodized', 'water_based', 'textured'),
                  'aluminum_plate': ('anodized', 'water_based'), 'pegboard': ('anodized', 'water_based'),
                  'marine_board': ('water_based',), 'wood_frame': ('water_based',), 'accessory': ('anodized', 'water_based'),
                  'veneered_frame': ()}
-ACCESSORIES = json.loads(Path(__file__).with_name('ai_catalog.json').read_text())['accessories']
+_CATALOG = json.loads(Path(__file__).with_name('ai_catalog.json').read_text())
+ACCESSORIES = _CATALOG['accessories']
+MARINE_BOARD_THICKNESSES = tuple(_CATALOG['boardRules']['marineBoard']['selectableThicknessesMm'])
 
 
 def has_surface_selection(config):
@@ -52,6 +54,19 @@ def product_surface_kind(product_id, config, product_type=None):
 
 def _number(value):
     return type(value) in (int, float) and not (isinstance(value, float) and not math.isfinite(value)) and value > 0
+
+
+def is_pegboard_door(config, product_type):
+    return (config.get('doorMaterial') == 'pegboard' or config.get('doorPanelType') == 'pegboard'
+            or (str(product_type).lower() == 'pegboard' and bool(config.get('cabinetDoor'))))
+
+
+def pegboard_door_thickness(config):
+    # Finished door depth is not the gauge of the face in the order drawing.
+    for key in ('panelThickness', 'materialThicknessMm'):
+        if config.get(key) is not None:
+            return config[key]
+    return 1 if config.get('boardMaterial') == 'iron' else 2
 
 
 def _validated_dimensions(config, kind):
@@ -127,16 +142,21 @@ def validate_surface_config(config, depth=0, *, product_id='p2', product_type=No
     direct = 'surfaceProcess' in config or 'surfaceCutEnd' in config
     line_selection = any(has_surface_selection(line) for line in config.get('lines', []) if isinstance(line, dict)) if isinstance(config.get('lines'), list) else False
     if product_id in ('p1', 'p5') and config.get('boardMaterial') != 'marine':
-        if config.get('boardMaterial') == 'aluminum' and config.get('thickness') not in (None, 2, 5):
+        thickness = config.get('thickness')
+        if product_id == 'p1' and is_pegboard_door(config, product_type):
+            thickness = pegboard_door_thickness(config)
+        if config.get('boardMaterial') == 'aluminum' and thickness not in (None, 2, 5):
             raise ValueError('铝板和铝制洞洞板仅提供 2 mm 和 5 mm。')
         if not (direct or line_selection) and 'width' in config and 'height' in config:
             _validated_dimensions(config, PRODUCT_KINDS[product_id])
     if product_id == 'p1' and config.get('boardMaterial') == 'marine':
-        if config.get('thickness') not in (12, 18):
-            raise ValueError('海洋板洞洞板目前仅提供 12 mm 和 18 mm。')
+        if config.get('thickness') not in MARINE_BOARD_THICKNESSES:
+            raise ValueError('海洋板洞洞板厚度可选 ' + '/'.join(map(str, MARINE_BOARD_THICKNESSES)) + ' mm。')
         # Natural wood has no coating marker but still uses the marine stock envelope.
         if not (direct or line_selection):
             _validated_dimensions(config, product_surface_kind(product_id, config, product_type))
+    if product_id == 'p6' and not (direct or line_selection) and 'width' in config and 'height' in config:
+        _validated_dimensions(config, 'marine_board')
     if direct or line_selection:
         if not current_app.config.get('PROFILE_COLOR_PROCESSES_ENABLED'):
             raise ValueError('颜色工艺实验尚未启用，暂不能提交带新工艺的制造配置。')

@@ -30,8 +30,8 @@ export function orderPegboards(cart: CartItem[]): PegboardPart[] {
 }
 
 export function drawingKey({ item, spec, quantity }: PegboardPart) {
-  const { colorId, surfaceProcess, anodizedFinish, marineSpecId, colorName, colorNames, surfaceProcessName } = item.config || {};
-  return JSON.stringify([spec, quantity, colorId, surfaceProcess, anodizedFinish, marineSpecId, colorName, colorNames, surfaceProcessName]);
+  const { colorId, surfaceProcess, anodizedFinish, marineSpecId, colorName, colorNames, surfaceProcessName, marineSpecName } = item.config || {};
+  return JSON.stringify([spec, quantity, colorId, surfaceProcess, anodizedFinish, marineSpecId, colorName, colorNames, surfaceProcessName, marineSpecName]);
 }
 
 function base64(blob: Blob): Promise<string> {
@@ -69,7 +69,7 @@ export async function prepareReviewedOrder(cart: CartItem[], rows: PegboardPart[
     const reviewed = { ...item, config: { ...item.config, pegMount: spec.mount } };
     if (production_index === null) items[item_index] = reviewed;
     else {
-      if (items[item_index] === cart[item_index]) {
+      if (items[item_index].config.productionItems === cart[item_index].config.productionItems) {
         const parent = items[item_index];
         items[item_index] = { ...parent, config: { ...parent.config, productionItems: parent.config.productionItems.slice() } };
       }

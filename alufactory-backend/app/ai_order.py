@@ -1,7 +1,7 @@
 """Validated cart configurations for AI quotes; client prices are never trusted."""
 import copy
 from app.ai_quote import CATALOG, quote_profile
-from app.ai_material_quote import product_kind
+from app.ai_material_quote import product_kind, is_marine_pegboard
 from app.ai_review import build_review
 
 PRODUCT_IDS = {'profile':'p2','aluminum_plate':'p5','pegboard':'p1','marine_board':'p6','cabinet_door':'p3','frame':'p4','accessory':'accessory'}
@@ -40,7 +40,21 @@ def apply_configuration(original, config, quantity):
         if not surface_enabled() and row['color'] not in {c['id'] for c in CATALOG['colors']}: raise ValueError('请选择相框颜色。')
     else:
         row.update(width=config.get('width'),height=config.get('height'),thickness=config.get('thickness'),color=config.get('colorId'))
-        if kind=='marine_board':
+        if kind == 'pegboard':
+            material = config.get('boardMaterial') or row.get('boardMaterial') or 'aluminum'
+            if material != row.get('boardMaterial'):
+                for field in ('marine_spec', 'board_purchase_mode', 'pegHolePattern', 'pegHolePitch', 'pegHoleDiameter'):
+                    row.pop(field, None)
+            if material == 'marine':
+                row['boardMaterial'] = material
+                for field in ('pegHolePattern', 'pegHolePitch', 'pegHoleDiameter'):
+                    if field in config:
+                        row[field] = config[field]
+            elif material == 'aluminum':
+                row.pop('boardMaterial', None)
+            else:
+                raise ValueError('请在洞洞板商品页确认该材质和规格。')
+        if kind == 'marine_board' or is_marine_pegboard(row):
             row['marine_spec']=config.get('marineSpecId')
             row['board_purchase_mode']=config.get('boardPurchaseMode','custom')
             if row['color']=='wood_natural': row['color']='natural'
@@ -52,8 +66,8 @@ def apply_configuration(original, config, quantity):
             if config.get('openingSide') not in ('left','right'): raise ValueError('请选择左开或右开。')
             row['opening_side']=config['openingSide']
             if row['thickness']!=2: raise ValueError('铝框门使用2mm门板。')
-        min_w=101 if kind in ('pegboard','cabinet_door') else 1
-        min_h=230 if kind=='cabinet_door' else 101 if kind=='pegboard' else 1
+        min_w = 101 if kind in ('pegboard','cabinet_door') and not is_marine_pegboard(row) else 1
+        min_h = 230 if kind == 'cabinet_door' else min_w
         if type(row['width']) is not int or type(row['height']) is not int or row['width']<min_w or row['height']<min_h: raise ValueError(f'请填写有效尺寸：宽至少{min_w}mm，高至少{min_h}mm。')
     if kind != 'profile':
         for field in ('surfaceProcess', 'surfaceProcessName', 'surfaceCutEnd', 'colorNames', 'colorHex', 'colorImageUrl'):
@@ -88,12 +102,24 @@ def cart_configuration(row, membership):
     elif kind=='frame':
         cfg={'dimensionBasis':s.get('dimension_basis', 'inner'),'frameType':s['frame_type'],'innerWidth':s['inner_width'],'innerHeight':s['inner_height'],'width':s['inner_width'],'height':s['inner_height'],'colorId':s['color'],'unitPrice':priced['unit_price']}
     else:
-        cfg={'width':s['width'],'height':s['height'],'thickness':s['thickness'],'colorId':'wood_natural' if kind=='marine_board' and s['color']=='natural' else s['color'],'unitPrice':priced['unit_price'],'areaSqm':priced['area_sqm'],'unitRate':priced.get('unit_rate'),'chargedArea':priced['charged_area_sqm'],'minAreaApplied':priced['min_area_applied']}
-        colors=CATALOG['marineColors'] if kind=='marine_board' else CATALOG['colors']
+        marine = kind == 'marine_board' or is_marine_pegboard(s)
+        cfg={'width':s['width'],'height':s['height'],'thickness':s['thickness'],'colorId':'wood_natural' if marine and s['color']=='natural' else s['color'],'unitPrice':priced['unit_price'],'areaSqm':priced['area_sqm'],'unitRate':priced.get('unit_rate'),'chargedArea':priced['charged_area_sqm'],'minAreaApplied':priced['min_area_applied']}
+        colors=CATALOG['marineColors'] if marine else CATALOG['colors']
         cfg['colorName']=next((c['name']['cn'] for c in colors if c['id']==cfg['colorId']),cfg['colorId'])
-        if kind=='marine_board':
+        if marine:
             cfg.update(boardPurchaseMode=s.get('board_purchase_mode','custom'),marineSpecId=s['marine_spec'],marineSpecName='BBB素板' if s['marine_spec']=='marine_bbb_plain' else 'BBB两面UV清漆+覆膜')
-        if kind=='pegboard':cfg.update(pegHolePattern='ikea',pegHolePatternName='宜家孔（竖向长圆孔）')
+            if cfg['boardPurchaseMode'] == 'full_sheet':
+                cfg.pop('unitRate', None)
+        if is_marine_pegboard(s):
+            pattern = s['pegHolePattern']
+            cfg.update(boardMaterial='marine', materialName='海洋板', pegHolePattern=pattern, pegHolePitch=s['pegHolePitch'],
+                       pegDrillingRate=CATALOG['quickQuote']['MARINE_PEGBOARD_SURCHARGE_PER_SQM'])
+            if pattern == 'round':
+                cfg['pegHoleDiameter'] = s['pegHoleDiameter']
+                cfg['pegHolePatternName'] = f"圆孔 Ø{s['pegHoleDiameter']:g} · 中心距 {s['pegHolePitch']:g} mm"
+            else:
+                cfg['pegHolePatternName'] = '宜家孔 5×15 · 中心距 40 mm · 错排 20×20' if pattern == 'ikea' else '方孔 10×10 R1 · 中心距 38 mm'
+        elif kind=='pegboard':cfg.update(pegHolePattern='ikea',pegHolePatternName='宜家孔（竖向长圆孔）')
         if kind=='cabinet_door':
             h=s['height'];n=priced['hinge_count']
             positions=[100+(h-200)*i/(n-1) for i in range(n)]
