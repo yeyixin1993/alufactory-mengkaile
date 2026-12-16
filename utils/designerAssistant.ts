@@ -5,6 +5,8 @@ import { PROFILE_COLORS, PROFILE_VARIANTS } from '../constants';
 import { buildShelfAssembly, detectShelfFrames, detectSideFrames, getShelfPlan, type ShelfFrame, type ShelfMode } from './designerShelves';
 import { inspectInterference, planInterferenceRepair } from './designerInterference';
 import { planAssistantGeometry, type GeometryAction } from './designerAssistantGeometry';
+import { planAutoDrillTap, type DrillTapScope } from './designerDrillTap';
+import type { DrillHole } from '../types';
 
 export type AssistantContext = {
   items: Item[];
@@ -13,6 +15,7 @@ export type AssistantContext = {
   board?: (item: Item) => Item;
   validSurface?: (item: Item) => boolean;
   id: () => string;
+  screw?: (profile: Item, hole: DrillHole, scene: Item[]) => Item | null;
   remove: (ids: string[], removeHoles: boolean) => Item[];
   color: (item: Item, id: string, process?: SurfaceProcess, end?: 'natural'|'colored') => Item | null;
   synchronize: (items: Item[]) => Item[];
@@ -24,6 +27,8 @@ export type AssistantPlan = {
   items?: Item[];
   selection?: string[];
   choices?: AssistantChoice[];
+  review?: AssistantChoice[];
+  drillTap?: DrillTapScope;
   requiresConfirm?: boolean;
   error?: string;
   confirmLabel?: string;
@@ -110,8 +115,14 @@ export function validateAssistantPlan(ctx: AssistantContext, plan: AssistantPlan
     const collision = inspectInterference(next).find(p => p.depth > (existing.get(JSON.stringify([p.a,p.b].sort())) ?? 0) + 1e-6);
     if (collision) return fail('这次操作会造成新的干涉，画布未改动。请先检查目标位置。');
     // Linked shelves must not disappear or get recut silently on frame edits.
+    const planned = new Map(plan.items.map(i => [i.id,i]));
     if (!plan.items.some(i => !before.has(i.id)) && plan.items.length === ctx.items.length &&
-      ctx.items.some(i => i.kind !== 'profile' && (!after.has(i.id) || size(i) !== size(after.get(i.id)!)))) {
+      ctx.items.some(i => {
+        if (i.kind === 'profile') return false;
+        // An explicit hole pattern switch also replaces the matching screw spec.
+        const expected = plan.drillTap && i.kind === 'screw' ? planned.get(i.id) : i;
+        return !expected || !after.has(i.id) || size(expected) !== size(after.get(i.id)!);
+      })) {
       return fail('这次操作会改变关联板件或配件的规格，请先处理关联件。');
     }
   }
@@ -297,7 +308,26 @@ export function planAssistantCommand(ctx: AssistantContext, input: string, follo
   const pick = (targets: Item[]): AssistantPlan => targets.length ? {message:'已定位 ' + targets.length + ' 件。',selection:targets.map(i=>i.id)} : fail('没有找到对应的零件。');
   if (/^(撤销|回退|撤回|undo|上一步)$/.test(s)) return {message:'撤销',history:'undo'};
   if (/^(重做|恢复上一步|redo)$/.test(s)) return {message:'重做',history:'redo'};
-  if (/^(帮助|能做什么|操作清单|示例|help)$/.test(s)) return {message:'可以先生成型材或矩形框架，再选中零件调整尺寸、攻丝、改色、加板或删除。常用指令在本地执行，其他问题使用 AI 咨询额度。',choices:options(['新增一根2020型材长800mm','生成2020框架 宽1000 深500 高800','选中全部型材','找出没贴紧的横梁','检查干涉','添加层板','添加侧板'])};
+  if (/^(帮助|能做什么|操作清单|示例|help)$/.test(s)) return {message:'可以先生成型材或矩形框架，再调整尺寸、自动打孔攻丝、改色、加板或删除。常用指令在本地执行，其他问题使用 AI 咨询额度。',choices:options(['新增一根2020型材长800mm','生成2020框架 宽1000 深500 高800','自动打孔攻丝','选中全部型材','找出没贴紧的横梁','检查干涉','添加层板','添加侧板'])};
+  // A matched pair is a single joint operation. Never let an unrecognised drilling
+  // request fall through to the simpler end-tapping action below.
+  if (/[打钻开]孔|通孔|沉头孔/.test(s) && /攻[丝牙]/.test(s)) {
+    const price = /(?:多少钱|价格|费用|报价|成本)[?？]?$/.test(s);
+    const request = s.replace(/(?:多少钱|价格|费用|报价|成本)[?？]?$/,'');
+    const pattern = /(?:,|，)?(?:改成|换成|使用|用|选)?(一沉一通孔?|全部通孔|全通孔|都用通孔|全部用通孔|全改成通孔|双通孔|两个都(?:是|用)?通孔|两个通孔|2个通孔)$/.exec(request);
+    const mode = pattern ? (pattern[1].startsWith('一沉') ? 'mixed' : 'through') : undefined;
+    const joint = /^(.*?)(?:打|钻|开)孔(?:并且|并|和|加|及|、|,|和端面|并给端面)?攻[丝牙](?:连接)?$/.exec(
+      pattern ? request.slice(0,pattern.index) : request);
+    if (!joint) return null;
+    const prefix = joint[1];
+    const variants = prefix.match(/2020|3030/g) || [];
+    const selectedOnly = /选中|已选|所选|这根|这些/.test(prefix);
+    if (variants.length > 1 || (selectedOnly && /整架|全场|整个/.test(prefix)) ||
+      prefix.replace(/请|帮我|麻烦|帮忙|给我|给|把|为|对|将|自动|一键|加上|加|添加|补齐|补上|做|进行|都|全都|当前选中|选中|已选|所选|这根|这些|全部|所有|整架|整个|全场|整套|的|型材|框架|架子|模型|柜子|连接处|连接点|接点|2020|3030/g,'')) return null;
+    const plan = planAutoDrillTap(ctx,{selected:selectedOnly,series:variants[0] as DrillTapScope['series'],mode});
+    if (!price) return plan;
+    return {message:validateAssistantPlan(ctx,plan).message + (ctx.estimate ? '' : '\n当前方案没有单独的加工估价。') + '\n仅供估算，画布未改动。'};
+  }
   const question = /怎么|如何|为什么|什么|是不是|能否|可以吗|要不要|[?？]|吗|多少|报价|价格|费用|成本|建议|预估|是否|会不会|能不能|贵|需不需要|行不行|可不可以|请问|咨询|好不好|可以不|怎么样/.test(s);
   if (question && /攻丝/.test(s) && /多少钱|报价|价格|费用|成本|要多少/.test(s) && ctx.estimate) {
     const action = geometry(s);

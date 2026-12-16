@@ -74,6 +74,14 @@ export interface DrillHole {
   // Stable generated-joint identity. It makes one-click connection generation
   // idempotent while keeping the hole editable like an ordinary manual hole.
   jointKey?: string;
+  // Ownership of an assistant-planned joint, so detaching it preserves manual work.
+  drillTapLink?: {
+    tappedEnd: 'left' | 'right';
+    addedTapping: boolean;
+    reusedHole: boolean;
+    addedScrew: boolean;
+    reverseThrough: boolean;
+  };
   side: ProfileSide;
   positionMm: number;
   type: HoleType;

@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, Box, ChevronDown, ChevronUp, Layers, Sparkles, Undo2, X } from 'lucide-react';
+import { ArrowUp, Box, ChevronDown, ChevronUp, Drill, Layers, Sparkles, Undo2, X } from 'lucide-react';
+import { planAutoDrillTap } from '../utils/designerDrillTap';
 import { validateNumericDrafts } from './DraftNumberInput';
 import type { Language } from '../types';
 import { interferenceReport, planAssistantCommand, validateAssistantPlan, type AssistantContext, type AssistantPlan, type AssistantChoice } from '../utils/designerAssistant';
@@ -54,6 +55,7 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
   const input = useRef<HTMLInputElement>(null);
   const latest = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const afterCommit = useRef<AssistantChoice[] | undefined>(undefined);
   const scope = JSON.stringify(selectedIds);
   const active = useRef({items, scope});
   const seq = useRef(0);
@@ -84,15 +86,25 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
       requestAnimationFrame(()=>{ if (invalid instanceof HTMLInputElement) { invalid.focus(); invalid.reportValidity(); } });
       return;
     }
-    if (plan.items) apply(plan.items,plan.selection ?? selectedIds);
+    if (plan.items) {
+      apply(plan.items,plan.selection ?? selectedIds);
+      afterCommit.current = plan.review;
+    }
     else if (plan.selection) select(plan.selection);
+    if (plan.review?.length) return report('已应用修改，可一步撤销。点选下方 '+plan.review.length+' 处未处理的接点，在画布上查看。');
     report(plan.items ? (query ? plan.message : '已应用修改，可以一步撤销。') : plan.message,query);
   };
   const offer = (proposal: AssistantPlan, query?: string, remote = false) => {
     const plan = validateAssistantPlan(ctx,proposal);
-    if (!plan.error && !plan.followUp && !plan.choices?.length && !remote && (!plan.items || !plan.requiresConfirm)) return perform(plan,query);
+    if (!plan.error && !plan.followUp && !plan.drillTap && !plan.choices?.length && !remote && (!plan.items || !plan.requiresConfirm)) return perform(plan,query);
     report(plan.message,query,!!plan.error);
-    if (plan.items || plan.choices?.length || plan.history || plan.selection || plan.followUp) setPending({plan,items,scope});
+    if (plan.items || plan.choices?.length || plan.history || plan.selection || plan.followUp || plan.drillTap) setPending({plan,items,scope});
+  };
+  const switchPattern = (mode: 'mixed'|'through') => {
+    if (!pendingPlan?.drillTap || busy) return;
+    try {
+      offer(planAutoDrillTap(ctx,{...pendingPlan.drillTap,mode}),mode === 'through' ? '全部通孔' : '一沉一通');
+    } catch { report('无法切换孔型，请检查已有加工。画布未改动。',undefined,true); }
   };
   const confirm = () => {
     if (!pending || stale) return;
@@ -106,6 +118,11 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
   useEffect(() => {
     if (stale) report('画布或选择已变化，原方案已失效。',undefined,true);
   }, [stale]);
+  useLayoutEffect(() => {
+    const choices = afterCommit.current;
+    afterCommit.current = undefined;
+    if (choices?.length) setPending({plan:{message:'待核对接点',choices},items,scope});
+  }, [items,scope]);
   useEffect(() => {
     if (!imported) return;
     seq.current++;
@@ -118,7 +135,7 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
   useLayoutEffect(() => {
     const box = scroll.current;
     if (latest.current && box) box.scrollTop = latest.current.offsetTop;
-  },[log,open,tab,busy,stale]);
+  },[log,open,tab,busy,stale,pendingPlan?.choices]);
   useEffect(() => {
     const viewport = window.visualViewport;
     const shell = input.current?.closest<HTMLElement>('.designer-shell');
@@ -144,7 +161,10 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
     setDraft('');
     input.current?.blur();
     if (/^(取消|算了|暂不调整|放弃)$/.test(query)) return report('已取消，画布未改动。',query);
-    if (/^(确认|确定|确认应用|确认移动|确认添加|确认删除)$/.test(query)) {
+    if (pendingPlan?.drillTap && /^(改成|换成|用)?(全部通孔|全通孔|都用通孔|双通孔|两个都(?:是|用)?通孔|一沉一通)$/.test(query)) {
+      return switchPattern(query.endsWith('一沉一通') ? 'mixed' : 'through');
+    }
+    if (/^(确认|确定|确认应用|确认移动|确认添加|确认删除|确认打孔攻丝)$/.test(query)) {
       if (pendingPlan && (pendingPlan.items || pendingPlan.history || pendingPlan.selection)) return confirm();
       return report('没有待确认的修改，请先选择方案。',query);
     }
@@ -208,6 +228,8 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
     } else void run(text);
   };
   const choices = pendingPlan?.choices;
+  const hasFrame = items.filter(i=>i.kind==='profile' && (i.variantId==='2020' || i.variantId==='3030')).length >= 2;
+  const pattern = pendingPlan?.drillTap?.mode;
   return <>
     <nav className="designer-tabs" aria-label={zh ? '设计工具' : 'Designer tools'}>
       {([['ai',title,Sparkles],['library',zh?'零件库':'Parts',Box],['project',zh?'属性':'Properties',Layers]] as const).map(([key,label,Icon]) =>
@@ -217,7 +239,10 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
     <section className="designer-assistant" data-testid="designer-assistant" data-open={open} aria-label={title}>
       <div className="designer-ai-header">
         <button type="button" onClick={()=>setOpen(!open)} aria-expanded={open}><Sparkles size={16}/>{title}{open?<ChevronDown size={16}/>:<ChevronUp size={16}/>}</button>
-        <span>{summary}</span>
+        {hasFrame && !pendingPlan?.items && !pattern ?
+          <button className="designer-ai-drill" type="button" data-testid="designer-ai-drill" disabled={busy}
+            onClick={()=>chip('自动打孔攻丝')} title="整架自动打孔攻丝"><Drill size={15}/>自动打孔攻丝</button> :
+          <span>{summary}</span>}
         {canUndo && <button type="button" aria-label={zh?'撤销':'Undo'} onClick={()=>void run('撤销')} disabled={busy}><Undo2 size={16}/></button>}
       </div>
       <div ref={scroll} className="designer-ai-log" aria-live="polite">
@@ -231,15 +256,27 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
           <div className={entry.error ? 'designer-ai-error' : ''}>{entry.message}</div>
         </div>)}
         {busy && <div ref={latest}>正在理解需求… <button type="button" onClick={()=>{seq.current++;setBusy(false);}}>停止等待</button></div>}
+        {!!pendingPlan?.review?.length && <details className="designer-ai-review">
+          <summary>查看未处理接点（{pendingPlan.review.length}）</summary>
+          {pendingPlan.review.map(c=><div key={c.label}>{c.label}</div>)}
+        </details>}
         {choices?.slice(0,shown).map((choice,i)=><button type="button" key={i} className="designer-ai-choice" data-primary={choice.label==='一键修复'} aria-pressed={choice.ids ? JSON.stringify(choice.ids)===scope : undefined} onClick={()=>choose(choice)}>{choice.label}</button>)}
         {choices && choices.length>shown && <button type="button" className="designer-ai-choice" onClick={()=>setShown(shown+10)}>查看更多（余 {choices.length-shown} 项）</button>}
       </div>
+      {pattern && <div className="designer-ai-pattern" role="group" aria-label="连接孔型">
+        <span>连接孔型</span>
+        <button type="button" aria-pressed={pattern==='mixed'} onClick={()=>switchPattern('mixed')}>一沉一通</button>
+        <button type="button" aria-pressed={pattern==='through'} onClick={()=>switchPattern('through')}>全部通孔</button>
+      </div>}
       {pendingPlan && (pendingPlan.items || pendingPlan.history || pendingPlan.selection) ?
         <div className="designer-ai-actions">
           <button type="button" onClick={()=>report('已取消，画布未改动。')}>取消</button>
           <button type="button" data-testid="designer-ai-confirm" onClick={confirm}>{pendingPlan.confirmLabel || '确认应用'}</button>
         </div> :
-        <div className="designer-ai-chips">{shortcuts.map(t=><button type="button" disabled={busy} key={t} onClick={()=>chip(t)}>{t===single?'新建型材':t===example?'搭矩形框架':t==='改成820mm'?'改长度':t}</button>)}</div>}
+        <div className="designer-ai-chips">
+          {hasFrame && selected.some(i=>i.kind==='profile') && <button type="button" disabled={busy} onClick={()=>chip('选中型材自动打孔攻丝')}>选中件打孔攻丝</button>}
+          {shortcuts.map(t=><button type="button" disabled={busy} key={t} onClick={()=>chip(t)}>{t===single?'新建型材':t===example?'搭矩形框架':t==='改成820mm'?'改长度':t}</button>)}
+        </div>}
       <form className="designer-ai-input" onSubmit={event=>{event.preventDefault();void run(draft);}}>
         <input ref={input} value={draft} onChange={e=>setDraft(e.target.value)} data-testid="designer-ai-input"
           onFocus={expand} maxLength={1000} aria-label={title} placeholder={zh?(items.length?'说说想怎么改…':'例如，做一根 800mm 的 2020 型材'):'Describe your design…'}
