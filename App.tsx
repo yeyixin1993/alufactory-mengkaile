@@ -915,11 +915,12 @@ const getFinishedFurnitureParameterRows = (item: CartItem, language: Language) =
 const Cart: React.FC<{ 
   cart: CartItem[], 
   language: Language, 
-  setCart: (c: CartItem[]) => void,
+  setCart: React.Dispatch<React.SetStateAction<CartItem[]>>,
+  cartReady: boolean,
   user: User | null,
   updateUser: (u: User) => void,
   onSaveCartSuccess: () => void
-}> = ({ cart, language, setCart, user, updateUser, onSaveCartSuccess }) => {
+}> = ({ cart, language, setCart, cartReady, user, updateUser, onSaveCartSuccess }) => {
   const t = TRANSLATIONS[language];
   const currency = getCurrency(language);
   const navigate = useNavigate();
@@ -946,7 +947,7 @@ const Cart: React.FC<{
   );
   const [isEditingAddress, setIsEditingAddress] = useState<Address | null | 'new'>(null);
   const [selectedCourier, setSelectedCourier] = useState<ShippingMethod | 'auto'>('auto');
-  const { confirm: confirmDeletion, dialog: deletionDialog } = useDeleteConfirmation(language);
+  const { confirm: confirmDeletion, dialog: deletionDialog } = useDeleteConfirmation(language, cart);
   const [deletingAddressId, setDeletingAddressId] = useState<string | null>(null);
   const [addressDeleteError, setAddressDeleteError] = useState('');
   const [include304Screws, setInclude304Screws] = useState(false);
@@ -1299,6 +1300,28 @@ const Cart: React.FC<{
     setIsEditingAddress('new');
   };
 
+  const clearCartLabel = { cn: '清空购物车', en: 'Clear cart', jp: 'カートを空にする' }[language];
+  const clearDisabled = !cartReady || isSavingCart || isExporting || drawingReview?.cart === cart;
+  const handleClearCart = async () => {
+    if (clearDisabled || !cart.length) return;
+    const quantity = cart.reduce((sum, item) => sum + Number(item.quantity), 0);
+    const message = {
+      cn: `将移除全部 ${cart.length} 项商品，共 ${quantity} 件。清空后无法撤销。\n已保存的订单和设计草稿不受影响。`,
+      en: `This will remove ${cart.length} cart ${cart.length === 1 ? 'entry' : 'entries'} (${quantity} ${quantity === 1 ? 'item' : 'items'} in total). You cannot undo this.\nSaved orders and design drafts will be kept.`,
+      jp: `カート内の全 ${cart.length} 項目（合計 ${quantity} 点）を削除します。この操作は取り消せません。\n保存済みの注文とデザインの下書きは残ります。`,
+    }[language];
+    const confirmed = await confirmDeletion(message, {
+      title: { cn: '清空购物车？', en: 'Clear cart?', jp: 'カートを空にしますか？' }[language],
+      action: { cn: '确认清空', en: 'Clear cart', jp: '空にする' }[language],
+    });
+    if (!confirmed) return;
+
+    // Use the same local cache and ordered cloud sync as individual removals.
+    setSaveCartStatus('idle');
+    setCart(current => current === cart ? [] : current);
+    if (editingOrderId) navigate('/cart', { replace: true });
+  };
+
   const updateCartItemQuantity = (itemId: string, newQty: number) => {
     setCart(cart.map(item => {
       if (item.id === itemId) {
@@ -1344,7 +1367,14 @@ const Cart: React.FC<{
           if (drawingReview.action === 'save') void handleSaveCart(reviewed);
           else void handleCheckout(reviewed);
         }} />}
-      <h2 className="text-5xl font-black mb-10 text-slate-900 tracking-tight">{t.cart}</h2>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 sm:mb-10">
+        <h2 className="text-3xl font-black text-slate-900 tracking-tight sm:text-5xl">{t.cart}</h2>
+        <button type="button" data-testid="clear-cart" disabled={clearDisabled} onClick={handleClearCart}
+          title={!cartReady ? { cn: '同步购物车后可清空', en: 'Available after cart sync', jp: 'カート同期後に操作できます' }[language] : undefined}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-bold text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50">
+          <Trash2 className="h-4 w-4" aria-hidden="true" />{clearCartLabel}
+        </button>
+      </div>
       
       <div style={{ position: 'absolute', top: -9999, left: -9999, pointerEvents: 'none' }}>
         <div ref={printRef} className="w-[210mm] bg-white">
@@ -1520,7 +1550,9 @@ const Cart: React.FC<{
                         {profileConfig.miterCut?.right?.enabled && <span className="text-[10px] font-black px-3 py-1 bg-amber-100 rounded-full text-amber-700 uppercase">R-45°({profileConfig.miterCut.right.side || 'AC'})</span>}
                       </div>
                       <div className="h-28 w-full max-w-lg bg-slate-50/50 rounded-[2rem] p-4">
-                        <ProfileVisualizer config={item.config} selectedSide={profileConfig.aPillarMilling?.face || 'A'} onSideChange={() => {}} interactive={false} tapLabel={t.tapAction} showSideSelector={false} />
+                        {Array.isArray(profileConfig.holes) && Array.isArray(profileConfig.tapping?.left) && Array.isArray(profileConfig.tapping?.right)
+                          ? <ProfileVisualizer config={profileConfig} selectedSide={profileConfig.aPillarMilling?.face || 'A'} onSideChange={() => {}} interactive={false} tapLabel={t.tapAction} showSideSelector={false} />
+                          : <p className="text-sm text-amber-800">{{ cn: '加工数据不完整，暂时无法预览。', en: 'Machining details are incomplete. Preview unavailable.', jp: '加工情報が不足しているため、プレビューを表示できません。' }[language]}</p>}
                       </div>
                       {profileConfig.aPillarMilling && <p className="mt-3 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800">
                         {describeAPillarMilling(profileConfig.variantId || '2020', profileConfig.length, profileConfig.aPillarMilling, language)}
@@ -2364,7 +2396,7 @@ const App: React.FC = () => {
   const skipNextCartPersistRef = useRef(false);
   const cartDirtyRef = useRef(false);
   const cartRevisionRef = useRef(0);
-  const [cartHydrationFailed, setCartHydrationFailed] = useState(false);
+  const [cartSyncError, setCartSyncError] = useState<'read' | 'write' | null>(null);
   const [cartRetry, setCartRetry] = useState(0);
   const [loadedCartScope, setLoadedCartScope] = useState<string | null>(null);
   const [readyCartScope, setReadyCartScope] = useState<string | null>(null);
@@ -2385,6 +2417,7 @@ const App: React.FC = () => {
         if (!Array.isArray(next)) return;
         cartRevisionRef.current += 1;
         cartDirtyRef.current = false;
+        setCartSyncError(previous => previous === 'write' ? null : previous);
         skipNextCartPersistRef.current = true;
         skipNextServerSyncRef.current = true;
         setCart(next);
@@ -2418,7 +2451,7 @@ const App: React.FC = () => {
     const scopeUserId = user?.id || null;
     const hydrateForScope = async () => {
       setReadyCartScope(null);
-      setCartHydrationFailed(false);
+      setCartSyncError(null);
       if (scopeUserId) {
         const guestCartKey = getCacheKey(CART_CACHE_PREFIX, null);
         const userCartKey = getCacheKey(CART_CACHE_PREFIX, scopeUserId);
@@ -2458,7 +2491,7 @@ const App: React.FC = () => {
         } catch (error) {
           // Preserve local changes, but never overwrite an unread server cart.
           if (cancelled || activeCartScopeRef.current !== scopeUserId) return;
-          setCartHydrationFailed(true);
+          setCartSyncError('read');
           console.warn('Cart server hydration skipped; local cart retained:', error);
         }
       } else {
@@ -2506,12 +2539,16 @@ const App: React.FC = () => {
       ApiService.syncCart(cart).then(() => {
         if (activeCartScopeRef.current === syncingScope && cartRevisionRef.current === syncingRevision) {
           cartDirtyRef.current = false;
+          setCartSyncError(null);
           writeCachedArray(`${getCacheKey(CART_CACHE_PREFIX, syncingScope)}:pending`, []);
         }
       }).catch((error) => {
+        if (activeCartScopeRef.current === syncingScope && cartRevisionRef.current === syncingRevision) {
+          setCartSyncError('write');
+        }
         console.warn('Background cart sync failed:', error);
       });
-    }, 700);
+    }, cart.length ? 700 : 0);
 
     return () => {
       window.clearTimeout(syncTimer);
@@ -2608,6 +2645,7 @@ const App: React.FC = () => {
     skipNextServerSyncRef.current = true;
     cartRevisionRef.current += 1;
     cartDirtyRef.current = false;
+    setCartSyncError(null);
     writeCachedArray(`${getCacheKey(CART_CACHE_PREFIX, user?.id)}:pending`, []);
     setCart([]);
     writeCachedArray(getCacheKey(CART_CACHE_PREFIX, user?.id), []);
@@ -2641,7 +2679,14 @@ const App: React.FC = () => {
     <HashRouter>
       <RouteHashSync onChange={setCurrentHash} />
       <div className={`min-h-screen font-sans text-slate-900 selection:bg-blue-100 selection:text-blue-900 ${isPreviewRoute || isDesignerRoute || isAIChatRoute ? '' : 'bg-slate-50 pb-20'}`}>
-        {cartHydrationFailed && <div role="alert" className="print:hidden bg-amber-50 p-3 text-sm text-amber-900">云端购物车暂时未能读取，当前修改保存在本机，尚未同步。<button className="ml-3 underline" onClick={() => setCartRetry(value => value + 1)}>重试同步</button></div>}
+        {cartSyncError && <div role="alert" className="print:hidden bg-amber-50 p-3 text-sm text-amber-900">
+          {cartSyncError === 'read'
+            ? { cn: '云端购物车暂时未能读取，当前修改保存在本机，尚未同步。', en: 'Could not load your cart. Local changes have not synced.', jp: 'カートを読み込めませんでした。この端末の変更は未同期です。' }[language]
+            : { cn: '购物车已在本机更新，暂未同步到云端。', en: 'Cart updated locally. Changes have not synced to your account.', jp: 'カートはこの端末で更新されましたが、まだ同期されていません。' }[language]}
+          <button type="button" className="ml-3 underline" onClick={() => setCartRetry(value => value + 1)}>
+            {{ cn: '重试同步', en: 'Retry sync', jp: '再同期' }[language]}
+          </button>
+        </div>}
         {cacheUnavailable && <div role="alert" className="print:hidden fixed bottom-4 left-4 right-4 z-[10001] rounded-xl bg-amber-100 p-4 text-amber-950 shadow-lg">浏览器存储空间不足，购物车仍可继续使用，但刷新或关闭页面可能丢失本次更改。请先保存设计或完成订单。<button className="ml-4 underline" onClick={() => setCacheUnavailable(false)}>知道了</button></div>}
         {showWeChatBrowserNotice && !/^#\/catalog\/?(?:\?|$)/i.test(currentHash) && (
           <div className="fixed inset-0 z-[10000] flex items-start justify-center bg-slate-950/65 px-4 pt-16 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="wechat-browser-title">
@@ -2751,7 +2796,9 @@ const App: React.FC = () => {
           <Route path="/section/a-pillar-milling" element={<APillarMillingPage language={language} />} />
           <Route path="/section/:sectionId" element={<StorefrontSectionPage language={language} onAddToCart={(item) => addCartItems([item])} />} />
           <Route path="/product/:id" element={<ProductDetail language={language} user={user} onAddToCart={(item) => addCartItems([item])} onAddBatchToCart={addCartItems} onUpdateCartItem={updateCartItem} draftProfiles={draftProfiles} setDraftProfiles={setDraftProfiles} />} />
-          <Route path="/cart" element={<Cart cart={cart} language={language} setCart={updateCart} user={user} updateUser={setUser} onSaveCartSuccess={onSaveCartSuccess} />} />
+          <Route path="/cart" element={<Cart cart={cart} language={language} setCart={updateCart} user={user} updateUser={setUser}
+            cartReady={loadedCartScope === (user?.id || null) && (user?.id ? readyCartScope === user.id : !ApiService.isAuthenticated())}
+            onSaveCartSuccess={onSaveCartSuccess} />} />
           <Route path="/payment/:orderId" element={<PaymentPage language={language} user={user} />} />
           <Route path="/preview" element={(
             <React.Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-400 font-black">Loading…</div>}>

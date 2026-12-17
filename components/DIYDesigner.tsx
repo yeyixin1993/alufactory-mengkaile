@@ -9,6 +9,7 @@ import { syncWardrobeDoorClearance, type WardrobeDoorClearance } from '../utils/
 import AccessoryKitOption from './AccessoryKitOption';
 import { buildAccessoryKitLines, getAccessoryKit, kitLinesTotal, roundKitMoney } from '../utils/accessoryKit';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
+import { useDeleteConfirmation } from './useDeleteConfirmation';
 import { synchronizeDesignerSceneItems as synchronizeStoolScene, completeStoolConnectionSystem, inspectGuidedConnectionSystem, createAccessoryObject as createStoolAccessoryObject, getAccessoryDimensions as getStoolAccessoryDimensions, type DIYSceneItem as StoolSceneItem } from '../utils/stoolDesignerEngine';
 import { inspectDesignerImportItems } from '../utils/designerImportPreflight';
 import { rekeyImportedDesignItems } from '../utils/designerImportRemap';
@@ -650,6 +651,15 @@ const TEXT: Record<Language, Record<string, string>> = {
     language: '语言',
     undo: '撤销',
     redo: '重做',
+    saveDesign: '保存设计',
+    saveShort: '保存',
+    clearDesign: '清空设计',
+    clearShort: '清空',
+    clearTitle: '清空当前设计？',
+    clearMessage: '将移除画布上的全部 {count} 个零件，并清除本机上的当前设计草稿。购物车不受影响。\n离开或刷新页面前，可以点「撤销」恢复。',
+    clearAction: '确认清空',
+    cleared: '已清空设计，可点「撤销」恢复',
+    clearFailed: '无法清除本机草稿，已保留当前设计。请检查浏览器存储权限后重试。',
     partsCount: '个零件',
     threadLabel: '螺纹规格',
     renderUnavailable: '当前设备无法启动 3D 渲染，请开启 WebGL 或更换较新的浏览器。',
@@ -970,6 +980,15 @@ const TEXT: Record<Language, Record<string, string>> = {
     language: 'Language',
     undo: 'Undo',
     redo: 'Redo',
+    saveDesign: 'Save design',
+    saveShort: 'Save',
+    clearDesign: 'Clear design',
+    clearShort: 'Clear',
+    clearTitle: 'Clear this design?',
+    clearMessage: 'All parts on the canvas ({count}) and the current local draft will be removed. Your cart will stay unchanged.\nUse Undo to restore the design before leaving or reloading this page.',
+    clearAction: 'Clear design',
+    cleared: 'Design cleared. Use Undo to restore it.',
+    clearFailed: 'Could not remove the local draft. Your design is unchanged. Check your browser storage permissions and try again.',
     partsCount: 'parts',
     threadLabel: 'Thread size',
     renderUnavailable: '3D rendering is unavailable on this device. Enable WebGL or try a newer browser.',
@@ -1295,6 +1314,15 @@ const TEXT: Record<Language, Record<string, string>> = {
     language: '言語',
     undo: '元に戻す',
     redo: 'やり直す',
+    saveDesign: '設計を保存',
+    saveShort: '保存',
+    clearDesign: '設計をクリア',
+    clearShort: 'クリア',
+    clearTitle: '現在の設計をクリアしますか？',
+    clearMessage: 'すべての部品（{count}個）とこの端末の現在の下書きを削除します。カートの内容は変わりません。\nページを離れたり再読み込みしたりする前なら「元に戻す」で復元できます。',
+    clearAction: 'クリアする',
+    cleared: '設計をクリアしました。「元に戻す」で復元できます。',
+    clearFailed: '下書きを削除できなかったため、設計を保持しました。ブラウザの保存設定を確認して再試行してください。',
     partsCount: '個のパーツ',
     threadLabel: 'ねじ規格',
     renderUnavailable: 'この端末で 3D レンダリングを開始できません。WebGL を有効にするか、新しいブラウザをお試しください。',
@@ -7515,6 +7543,13 @@ const ThreeAssembly: React.FC<{
   };
 
   useEffect(() => { itemsRef.current = items; }, [items]);
+  useEffect(() => {
+    if (items.length) return;
+    setContextMenu(null);
+    setOperationEditor(null);
+    setAccessoryEditMode(null);
+    setSnapHint(null);
+  }, [items.length]);
   useEffect(() => { selectedIdsRef.current = selectedIds; }, [selectedIds]);
   useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
   useEffect(() => { onSelectionChangeRef.current = onSelectionChange; }, [onSelectionChange]);
@@ -11462,8 +11497,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   const [finishedFurnitureQuote, setFinishedFurnitureQuote] = useState<FinishedFurnitureQuote | null>(() => normalizeFinishedFurnitureQuote(initialDraft.metadata?.finishedFurniture));
   const [selectedId, setSelectedIdState] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [history, setHistory] = useState<DIYSceneItem[][]>([]);
-  const [future, setFuture] = useState<DIYSceneItem[][]>([]);
+  const { confirm: confirmClear, dialog: clearDialog } = useDeleteConfirmation(language, items);
   const [notice, setNotice] = useState(initialDraft.items.length ? t.draftRestored : '');
   const [holeType, setHoleType] = useState<HoleType>('through');
   const [threadSize, setThreadSize] = useState<ThreadSize>('M6');
@@ -11500,6 +11534,13 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
    */
   const [manufacturingReleaseTarget, setManufacturingReleaseTarget] = useState<DesignerManufacturingRelease | null>(null);
   const [manufacturingAcknowledgement, setManufacturingAcknowledgement] = useState<ManufacturingAcknowledgement | null>(initialDraft.metadata?.manufacturingAcknowledgement || null);
+  // Restoring a template must also restore its pricing and manufacturing context.
+  const snapshot = () => ({
+    items: cloneItems(items), designSource, finishedFurnitureQuote, manufacturingAcknowledgement, maycadReview,
+  });
+  type DesignSnapshot = ReturnType<typeof snapshot>;
+  const [history, setHistory] = useState<DesignSnapshot[]>([]);
+  const [future, setFuture] = useState<DesignSnapshot[]>([]);
   /** The tick box is deliberately not sticky: every prompt starts unticked. */
   const [manufacturingReleaseAcknowledged, setManufacturingReleaseAcknowledged] = useState(false);
   const manufacturingReleaseResolverRef = useRef<((decision: ManufacturingReleaseDecision) => void) | null>(null);
@@ -11606,9 +11647,15 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     const synchronized = prepareCommit(next);
     const issue = synchronized.find(part => part.panelFitError && !items.some(old => old.id === part.id && old.panelFitError === part.panelFitError));
     if (issue) showNotice(designerBoardError(issue)!);
-    setHistory((current) => [...current.slice(-39), cloneItems(items)]);
+    setHistory((current) => [...current.slice(-39), snapshot()]);
     setFuture([]);
     setItems(synchronized);
+    if (!synchronized.length) {
+      setDesignSource(createDesignSourceInfo('manual_designer'));
+      setFinishedFurnitureQuote(null);
+      setManufacturingAcknowledgement(null);
+      setMaycadReview(null);
+    }
     setSelectedId(selection && synchronized.some((item) => item.id === selection) ? selection : null);
   };
 
@@ -12538,22 +12585,31 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     setDrillSetupOpen(true);
   };
 
+  const restoreSnapshot = (entry: DesignSnapshot) => {
+    setItems(cloneItems(entry.items));
+    setDesignSource(entry.designSource);
+    setFinishedFurnitureQuote(entry.finishedFurnitureQuote);
+    setManufacturingAcknowledgement(entry.manufacturingAcknowledgement);
+    setMaycadReview(entry.maycadReview);
+    setSelectedId(null);
+    setNotice('');
+    if (!entry.items.length) restorePointerMode();
+  };
+
   const undo = () => {
     const previous = history[history.length - 1];
     if (!previous) return;
-    setFuture((current) => [cloneItems(items), ...current.slice(0, 39)]);
-    setItems(cloneItems(previous));
+    setFuture((current) => [snapshot(), ...current.slice(0, 39)]);
+    restoreSnapshot(previous);
     setHistory((current) => current.slice(0, -1));
-    setSelectedId(null);
   };
 
   const redo = () => {
     const next = future[0];
     if (!next) return;
-    setHistory((current) => [...current, cloneItems(items)]);
-    setItems(cloneItems(next));
+    setHistory((current) => [...current, snapshot()]);
+    restoreSnapshot(next);
     setFuture((current) => current.slice(1));
-    setSelectedId(null);
   };
 
   const showNotice = (message: string) => {
@@ -12713,7 +12769,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         provenance: designSource, finishedFurniture: finishedFurnitureQuote, manufacturingAcknowledgement,
       });
       setDraftError('');
-      setDraftSavedAt(new Date().toLocaleTimeString());
+      setDraftSavedAt(items.length ? new Date().toLocaleTimeString() : '');
       return true;
     } catch {
       setDraftError(t.draftWriteFailed);
@@ -12743,6 +12799,28 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   }, []);
   const returnHome = () => { if (persistDraft()) navigate('/'); };
 
+  const clearDesign = async () => {
+    if (!items.length || maycadImporting) return;
+    setFileMenu(null);
+    if (!await confirmClear(t.clearMessage.replace('{count}', String(items.length)), {
+      title: t.clearTitle, action: t.clearAction,
+    })) return;
+    // Remove this session's draft before changing the scene. A failed removal
+    // must not appear successful only to bring the old design back on reload.
+    try {
+      writeDesignerDraft(window.localStorage, draftKey, []);
+    } catch {
+      setDraftError(t.clearFailed);
+      return;
+    }
+    setDraftError('');
+    setDraftSavedAt('');
+    restorePointerMode();
+    setMoreTools(false);
+    setImportCheck(null);
+    commit([], null);
+    showNotice(t.cleared);
+  };
 
   const load = () => importRef.current?.click();
 
@@ -13419,7 +13497,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             {draftError && <p role="alert" className="mt-2 max-w-xl text-sm font-bold text-red-700">{draftError}</p>}
           </div>
           <div className="designer-toolbar flex flex-wrap items-center gap-2">
-            <NumericActionButton type="button" onClick={persistDraft} className="diy-toolbar-button gap-2" data-testid="diy-save"><Save className="h-4 w-4" />{language === 'cn' ? '保存设计' : language === 'jp' ? '設計を保存' : 'Save design'}</NumericActionButton>
+            <NumericActionButton type="button" onClick={persistDraft} className="diy-toolbar-button gap-2" data-testid="diy-save"
+              aria-label={t.saveDesign} title={t.saveDesign}>
+              <Save className="h-4 w-4" /><span className="sm:hidden">{t.saveShort}</span><span className="hidden sm:inline">{t.saveDesign}</span>
+            </NumericActionButton>
             <span className="text-xs text-slate-500" role="status">{draftSavedAt && !draftError ? `${language === 'cn' ? '已自动保存到此浏览器' : language === 'jp' ? 'ブラウザに保存済み' : 'Saved in this browser'} ${draftSavedAt}` : ''}</span>
             <button type="button" data-testid="diy-return-home" onClick={returnHome} className="diy-toolbar-button gap-2"><Home className="h-4 w-4" />{t.backHome}</button>
             <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[10px] font-black text-slate-500">
@@ -13438,8 +13519,12 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             </label>
             <button onClick={undo} disabled={!history.length} className="diy-toolbar-button designer-history" aria-label={t.undo} title={t.undo}><Undo2 className="h-4 w-4" /></button>
             <button onClick={redo} disabled={!future.length} className="diy-toolbar-button designer-history" aria-label={t.redo} title={t.redo}><Redo2 className="h-4 w-4" /></button>
+            <button type="button" data-testid="diy-clear-design" onClick={clearDesign} disabled={!items.length || maycadImporting}
+              aria-label={t.clearDesign} title={t.clearDesign} className="diy-toolbar-button designer-clear gap-2">
+              <Trash2 className="h-4 w-4" /><span className="sm:hidden">{t.clearShort}</span><span className="hidden sm:inline">{t.clearDesign}</span>
+            </button>
             <button type="button" className="diy-toolbar-button designer-more" aria-expanded={moreTools} onClick={()=>setMoreTools(!moreTools)}>
-              {language==='cn' ? moreTools?'收起':'更多' : moreTools?'Close':'More'}<ChevronDown size={14}/>
+              {language === 'cn' ? (moreTools ? '收起' : '更多') : language === 'jp' ? (moreTools ? '閉じる' : '詳細') : (moreTools ? 'Close' : 'More')}<ChevronDown size={14}/>
             </button>
             <button onClick={() => setDrillMode(false)} className={`diy-toolbar-button gap-2 ${!drillMode ? 'diy-toolbar-active' : ''}`}><Move3D className="h-4 w-4" />{t.move}</button>
             <button data-testid="diy-toolbar-drill" onClick={() => {
@@ -14998,6 +15083,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           }}
         />
       </div>
+      {clearDialog}
       {manufacturingReleaseTarget && (
         <div
           className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
