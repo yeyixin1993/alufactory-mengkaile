@@ -87,6 +87,25 @@ async function checkClear(width) {
   }
   await page.locator('.designer-toolbar [aria-label="重做"]').click();
   await total.getByText('0 个零件').waitFor();
+  if (width >= 700) {
+    // The empty canvas has no selection. Shortcuts and buttons share its history.
+    for (const [undo, redo] of [['Control+z', 'Control+Shift+z'], ['Meta+z', 'Meta+Shift+z'], ['Control+z', 'Control+y']]) {
+      await page.keyboard.press(undo);
+      await total.getByText(/9988\.00/).waitFor();
+      await page.keyboard.press(redo);
+      await total.getByText('0 个零件').waitFor();
+    }
+    await page.getByTestId('diy-toolbar-drill').click();
+    await page.keyboard.press('Control+z');
+    await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
+    assert.ok(await clear.isDisabled(), 'A modal blocks canvas shortcuts');
+    await page.getByTestId('diy-language-switcher').focus();
+    await page.keyboard.press('Control+z');
+    assert.ok(await clear.isDisabled(), 'Form controls keep native undo');
+    await page.getByTestId('designer-ai-input').focus();
+    await page.keyboard.press('Meta+z');
+    assert.ok(await clear.isDisabled(), 'Typing in the assistant must not change the canvas');
+  }
   await page.reload();
   await clear.waitFor();
   assert.ok(await clear.isDisabled());
@@ -151,7 +170,7 @@ try {
   await checkClear(1440);
   await checkCloudRetry();
   assert.deepEqual(errors, []);
-  console.log('PASS: design and cart clearing, undo, draft isolation, reload and account sync retry.');
+  console.log('PASS: design and cart clearing, keyboard undo/redo, focus guards, draft isolation, reload and account sync retry.');
 } finally {
   await browser.close();
 }

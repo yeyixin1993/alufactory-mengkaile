@@ -39,7 +39,7 @@ import StoolAssemblyReviewPanel from './StoolAssemblyReviewPanel';
 import StoolGenerator from './StoolGenerator';
 import { DISPLAY_RACK_COMPONENT_CATALOG } from '../data/displayRackComponentCatalog';
 export { completeStoolConnectionSystem, inspectGuidedConnectionSystem };
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import DesignerShelfTool, { PanelSplitDialog } from './DesignerShelfTool';
 import { planMarineSplit, splitLoosePanel, withinMarineSheet, type PanelSplit } from '../utils/marinePanelSplit';
 import { syncAutoShelves, expandAutoShelfRemovalIds } from '../utils/designerShelves';
@@ -12258,35 +12258,6 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     setSelectedIds([...selectedIds]);
   };
 
-  useEffect(() => {
-    const handleDesignerShortcut = (event: KeyboardEvent) => {
-      const target = event.target;
-      const isEditing = target instanceof HTMLInputElement
-        || target instanceof HTMLTextAreaElement
-        || target instanceof HTMLSelectElement
-        || (target instanceof HTMLElement && target.isContentEditable);
-      if (deleteHolePrompt) {
-        if (event.key === 'Escape') setDeleteHolePrompt(null);
-        return;
-      }
-      if (isEditing) return;
-      if (!selectedIds.length) return;
-      // Cmd/Ctrl+D duplicates the whole selection, so a shift multi-selection
-      // is copied in one step with its arrangement preserved.
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd') {
-        event.preventDefault();
-        duplicateSelected();
-        return;
-      }
-      if (event.key !== 'Delete' && event.key !== 'Backspace') return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      event.preventDefault();
-      deleteSelected();
-    };
-    window.addEventListener('keydown', handleDesignerShortcut);
-    return () => window.removeEventListener('keydown', handleDesignerShortcut);
-  }, [items, selectedIds, deleteHolePrompt]);
-
   const addItem = (kind: DIYItemKind, variantId?: string) => {
     if (kind === 'profile') {
       startProfileDrawFromVariant(variantId || libraryProfileVariantId);
@@ -12611,6 +12582,45 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     restoreSnapshot(next);
     setFuture((current) => current.slice(1));
   };
+
+  const handleDesignerShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    if (deleteHolePrompt) {
+      if (event.key === 'Escape') setDeleteHolePrompt(null);
+      return;
+    }
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+      || target instanceof HTMLSelectElement || (target instanceof HTMLElement && target.isContentEditable)) return;
+    if (document.querySelector('dialog[open], [aria-modal="true"]')
+      || (target instanceof Element && target.closest('[role="dialog"]'))) return;
+
+    // History belongs to the whole design, even when clearing removed the selection.
+    const key = event.key.toLowerCase();
+    const historyKey = key === 'z' || (key === 'y' && event.ctrlKey && !event.shiftKey);
+    if (historyKey && !event.altKey && event.ctrlKey !== event.metaKey) {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (event.shiftKey || key === 'y') redo();
+      else undo();
+      return;
+    }
+    if (!selectedIds.length) return;
+    if ((event.metaKey || event.ctrlKey) && key === 'd') {
+      event.preventDefault();
+      duplicateSelected();
+      return;
+    }
+    if (event.key !== 'Delete' && event.key !== 'Backspace') return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    deleteSelected();
+  });
+
+  useEffect(() => {
+    window.addEventListener('keydown', handleDesignerShortcut);
+    return () => window.removeEventListener('keydown', handleDesignerShortcut);
+  }, []);
 
   const showNotice = (message: string) => {
     setNotice(message);
@@ -13517,8 +13527,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 <option value="jp">日本語</option>
               </select>
             </label>
-            <button onClick={undo} disabled={!history.length} className="diy-toolbar-button designer-history" aria-label={t.undo} title={t.undo}><Undo2 className="h-4 w-4" /></button>
-            <button onClick={redo} disabled={!future.length} className="diy-toolbar-button designer-history" aria-label={t.redo} title={t.redo}><Redo2 className="h-4 w-4" /></button>
+            <button onClick={undo} disabled={!history.length} className="diy-toolbar-button designer-history" aria-label={t.undo}
+              aria-keyshortcuts="Control+Z Meta+Z" title={`${t.undo} (Ctrl+Z / Cmd+Z)`}><Undo2 className="h-4 w-4" /></button>
+            <button onClick={redo} disabled={!future.length} className="diy-toolbar-button designer-history" aria-label={t.redo}
+              aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" title={`${t.redo} (Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y)`}><Redo2 className="h-4 w-4" /></button>
             <button type="button" data-testid="diy-clear-design" onClick={clearDesign} disabled={!items.length || maycadImporting}
               aria-label={t.clearDesign} title={t.clearDesign} className="diy-toolbar-button designer-clear gap-2">
               <Trash2 className="h-4 w-4" /><span className="sm:hidden">{t.clearShort}</span><span className="hidden sm:inline">{t.clearDesign}</span>
@@ -15216,7 +15228,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         </div>
       )}
       {maycadProfileReviewPrompt && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+        <div role="dialog" aria-modal="true" aria-label={t.maycadProfileReviewTitle} className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
           <div className="flex max-h-[88vh] w-full max-w-2xl flex-col rounded-3xl border border-white/70 bg-white p-6 shadow-2xl">
             <div className="flex items-center gap-2 text-blue-600">
               <ScanLine className="h-5 w-5" />
@@ -15320,7 +15332,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         </div>
       )}
       {drillSetupOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm">
+        <div role="dialog" aria-modal="true" aria-label={t.drillSetup} className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm">
           <div className="w-full max-w-sm rounded-3xl border border-white/70 bg-white p-6 shadow-2xl">
             <div className="flex items-center gap-2 text-blue-600"><CircleDot className="h-5 w-5" /><span className="text-[10px] font-black uppercase tracking-[0.2em]">{t.drilling}</span></div>
             <h2 className="mt-2 text-xl font-black text-slate-950">{t.drillSetup}</h2>
