@@ -176,6 +176,7 @@ export type DesignSourceChannel =
   | 'sketchup_plugin'
   | 'parametric_template'
   | 'maycad_scene'
+  | 'step_assembly'
   | 'production_xlsx'
   | 'designer_json'
   | 'system_order'

@@ -44,6 +44,8 @@ import DesignerShelfTool, { PanelSplitDialog } from './DesignerShelfTool';
 import { planMarineSplit, splitLoosePanel, withinMarineSheet, type PanelSplit } from '../utils/marinePanelSplit';
 import { syncAutoShelves, expandAutoShelfRemovalIds } from '../utils/designerShelves';
 import DesignerAssistant from './DesignerAssistant';
+import DesignerStepExchange from './DesignerStepExchange';
+import { assemblySolids, profileSize, type StepSection } from '../utils/stepGeometry';
 import { detachAssistantJoints, throughScrewEntryFace } from '../utils/designerDrillTap';
 import { createNo3ShelfBracket, createNo3ShelfBracketObject, isNo3ShelfBracket, no3ShelfBracketPrice } from '../utils/designerShelfBracket';
 import ProfileSurfaceSelector, { useColorProcessCatalog } from './ProfileSurfaceSelector';
@@ -2321,12 +2323,6 @@ const downloadBinaryFile = (content: Uint8Array, mimeType: string, filename: str
   anchor.download = filename;
   anchor.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
-};
-
-const profileSize = (variantId = '2020'): [number, number] => {
-  const first = variantId.match(/^(\d{2})(\d{2,3})/);
-  if (!first) return [20, 20];
-  return [Number(first[1]), Number(first[2])];
 };
 
 const getProfileTapGrid = (variantId = '2020') => {
@@ -5875,18 +5871,9 @@ const createRoundedN4SectionShape = (
 // Selection/color changes rebuild scene objects; keep a bounded copy of the
 // expensive machining geometry independent of disposable scene meshes.
 const aPillarGeometryCache = new Map<string, THREE.BufferGeometry>();
-const createProfileObject = (
-  item: DIYSceneItem,
-  selected: boolean,
-  transparentProfile = false,
-  showMachiningMarks = true,
-  machiningEmphasis = 0.72,
-  interfering = false,
-  linkedScrewHoleIds: ReadonlySet<string> = new Set(),
-) => {
-  const group = new THREE.Group();
+// Both the renderer and CAD exporter use the same section, without the display bevel.
+const profileSection = (item: DIYSceneItem) => {
   const [sectionWidth, sectionHeight] = profileSize(item.variantId);
-  const length = Math.max(20, item.length || 1000) / SCENE_SCALE;
   const width = sectionWidth / SCENE_SCALE;
   const height = sectionHeight / SCENE_SCALE;
   const cellSize = Math.min(width, height);
@@ -5912,9 +5899,35 @@ const createProfileObject = (
         roundedSector,
       );
 
+  const boreRadius = (y: number) => item.variantId === '2047' && Math.abs(y) < 0.0001 ? 3.4 / SCENE_SCALE : cellSize * 0.13;
+  return { shape, sectionWidth, sectionHeight, width, height, cellSize, roundedSector, tapXCenters, tapYCenters, boreRadius };
+};
+
+export const stepProfileSection = (item: DIYSceneItem): StepSection => {
+  const { shape, roundedSector, tapXCenters, tapYCenters, boreRadius } = profileSection(item);
+  // Display-space section X becomes -Z after rotating the extrusion onto +X.
+  const z = (x: number) => x * SCENE_SCALE * (roundedSector ? 1 : -1);
+  return {
+    outline: shape.getPoints(12).map(point => [point.y * SCENE_SCALE, z(point.x)]),
+    holes: tapXCenters.flatMap(x => tapYCenters.map(y => ({ y: y * SCENE_SCALE, z: z(x), radius: boreRadius(y) * SCENE_SCALE }))),
+  };
+};
+
+const createProfileObject = (
+  item: DIYSceneItem,
+  selected: boolean,
+  transparentProfile = false,
+  showMachiningMarks = true,
+  machiningEmphasis = 0.72,
+  interfering = false,
+  linkedScrewHoleIds: ReadonlySet<string> = new Set(),
+) => {
+  const group = new THREE.Group();
+  const length = Math.max(20, item.length || 1000) / SCENE_SCALE;
+  const { shape, sectionWidth, sectionHeight, width, height, cellSize, roundedSector, tapXCenters, tapYCenters, boreRadius } = profileSection(item);
   tapXCenters.forEach((x) => tapYCenters.forEach((y) => {
     const bore = new THREE.Path();
-    bore.absarc(x, y, item.variantId === '2047' && Math.abs(y) < 0.0001 ? 3.4 / SCENE_SCALE : cellSize * 0.13, 0, Math.PI * 2, false);
+    bore.absarc(x, y, boreRadius(y), 0, Math.PI * 2, false);
     shape.holes.push(bore);
   }));
 
@@ -13580,6 +13593,35 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 </div>
               )}
             </div>
+            <DesignerStepExchange
+              language={language} items={items} id={makeId}
+              onOpen={() => setFileMenu(null)}
+              solids={() => assemblySolids(items, stepProfileSection, COLOR_HEX)}
+              prepare={item => {
+                const surface = fitDesignerColor(item, { colorId: item.colorId }, processCatalog);
+                const prepared = { ...item, ...surface };
+                if ((processCatalog.enabled && !prepared.surfaceProcess)
+                  || inspectDesignerSurfaceSelections([prepared], processCatalog).length
+                  || (prepared.kind === 'profile' && prepared.length! > getSurfaceMaxLength(prepared, processCatalog))) {
+                  throw new Error(language === 'cn' ? '尺寸或颜色工艺不可用，请更改后重试。' : language === 'jp' ? '寸法または表面仕上げを確認してください。' : 'Check dimensions and color availability.');
+                }
+                return prepared;
+              }}
+              price={item => calculatePrice(item, user)}
+              failed={showNotice}
+              apply={async (incoming, modelName, warningsCount) => {
+                const imported = await applyImportedDesign(incoming, createDesignSourceInfo('step_assembly', {
+                  modelName, importedAt: new Date().toISOString(), warningsCount,
+                }));
+                if (!imported) return;
+                restorePointerMode();
+                setMoreTools(false);
+                setMobileTab('project');
+                setProjectPanelCollapsed(false);
+                setImportCheck(imported.map(part => part.id));
+                showNotice(`STEP · ${imported.length} ${t.partsCount}`);
+              }}
+            />
             <button
               type="button"
               data-testid="diy-load-maycad"
