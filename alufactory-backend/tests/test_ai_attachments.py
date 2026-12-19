@@ -4,7 +4,9 @@ from PIL import Image
 import pypdfium2 as pdfium
 import test_ai_chat as fixture
 from app.ai_attachments import parse_attachments
-from app.routes.ai_chat import image_input
+from app.routes.ai_chat import image_input, previous_attachment_context
+from app.ai_models import AIConversationMessage, AIAccount
+from app.models.user import db
 
 def attachment(name,raw,mime='application/octet-stream'):
     return {'name':name,'data':f'data:{mime};base64,'+base64.b64encode(raw).decode()}
@@ -23,9 +25,17 @@ class AttachmentParserTests(unittest.TestCase):
         self.assertEqual(len(saved),3);self.assertEqual(len(images),2);self.assertIn('2020,1000,2',text)
     def test_office(self):
         doc=archive({'word/document.xml':'<w:document xmlns:w="urn:word"><w:p><w:r><w:t>2020 两根</w:t></w:r></w:p></w:document>'})
+        _,_,text=parse_attachments([attachment('清单.docx',doc)],image_input)
+        self.assertIn('2020 两根',text)
+
+    def test_workbook_is_only_accepted_from_saved_history(self):
         sheet=archive({'xl/sharedStrings.xml':'<sst><si><t>2020</t></si></sst>', 'xl/worksheets/sheet1.xml':'<worksheet xmlns="urn:sheet"><row><c r="A1" t="s"><v>0</v></c><c r="B1"><v>1000</v></c></row></worksheet>'})
-        saved,images,text=parse_attachments([attachment('清单.docx',doc),attachment('清单.xlsx',sheet)],image_input)
-        self.assertIn('2020 两根',text);self.assertIn('A1:2020 | B1:1000',text)
+        rows=[attachment('清单.XLSX',sheet)]
+        with self.assertRaisesRegex(ValueError,'PDF、DOCX、CSV、TXT'):
+            parse_attachments(rows,image_input)
+        _,_,text=parse_attachments(rows,image_input,from_history=True)
+        self.assertIn('A1:2020 | B1:1000',text)
+
     def test_pdf_pages(self):
         pdf=pdfium.PdfDocument.new();pdf.new_page(300,200);pdf.new_page(200,300)
         out=io.BytesIO();pdf.save(out);pdf.close()
@@ -40,6 +50,28 @@ class AttachmentChatTests(unittest.TestCase):
     tearDown=fixture.AIChatTest.tearDown
     headers=fixture.AIChatTest.headers
     status=fixture.AIChatTest.status
+    @patch('app.routes.ai_chat.provider_extract',return_value=(json.dumps(fixture.SPEC),100,{}))
+    def test_new_upload_rejected_and_old_workbook_read_from_conversation(self,provider):
+        state=self.status().json
+        sheet=archive({'xl/worksheets/sheet1.xml':'<worksheet xmlns="urn:sheet"><row><c r="A1"><v>3030</v></c></row></worksheet>'})
+        old=attachment('旧清单.xlsx',sheet)
+        body={'request_id':str(uuid.uuid4()),'conversation_id':state['conversation_id'],
+              'message':'综合附件报价','attachments':[old], 'from_history':True}
+        response=self.client.post('/api/ai/chat',headers=self.headers(),json=body)
+        self.assertEqual(response.status_code,400)
+        self.assertNotIn('XLSX',response.json['error'])
+        provider.assert_not_called()
+        body['attachments']=[attachment('清单.csv',b'2020,1000,2')]
+        response=self.client.post('/api/ai/chat',headers=self.headers(),json=body)
+        self.assertEqual(response.status_code,200,response.json)
+        self.assertIn('2020,1000,2',provider.call_args.args[1])
+        # Simulate a message persisted before Excel uploads were retired.
+        stored=AIConversationMessage.query.filter_by(conversation_id=state['conversation_id']).one()
+        stored.image=[{**old,'kind':'file'}]
+        db.session.commit()
+        _,text=previous_attachment_context(db.session.get(AIAccount,'u:vip'))
+        self.assertIn('A1:3030',text)
+
     @patch('app.routes.ai_chat.provider_name',return_value='deepseek')
     @patch('app.routes.ai_chat.provider_extract',return_value=(json.dumps(fixture.SPEC),100,{}))
     def test_send_restore_and_retry(self,provider,*_):

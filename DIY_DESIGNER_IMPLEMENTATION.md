@@ -41,7 +41,7 @@ Run `node scripts/test-diy-door-placement.mjs` to check paired-door geometry, JS
 - JSON and MayCAD profile imports share a post-import both-end-tapping choice. JSON offers “keep existing tapping” rather than clearing source machining. Append/replace resolves first; tapping targets only the actual imported profile IDs and remains undoable.
 - Colored 3D rendering using the existing Mengkaile color catalog.
 - Pegboard hole pattern and marine-board grain visualization.
-- Undo/redo, duplicate/delete, local save/load, and JSON export/import support. JSON, production-Excel, and MayCAD imports into a non-empty canvas use an explicit add/replace/cancel dialog; appended assemblies receive fresh item/hole IDs with their internal profile, screw, hole, joint, and accessory relationships remapped as one batch. Sending a design to a non-empty cart uses the same add/replace/cancel decision instead of silently appending or clearing customer goods.
+- Undo/redo, duplicate/delete, local save/load, and JSON export/import support. JSON, STEP / STP and MayCAD imports into a non-empty canvas use an explicit add/replace/cancel dialog; appended assemblies receive fresh item/hole IDs with their internal profile, screw, hole, joint, and accessory relationships remapped as one batch. Sending a design to a non-empty cart uses the same add/replace/cancel decision instead of silently appending or clearing customer goods.
 - Local-only native APS SketchUp handoff through a loopback-only, random one-time `apsImport` descriptor. The designer fetches the same editable schema-v2 JSON, validates it, passes it through the ordinary non-destructive import decision, and removes the descriptor from the URL. This has not been deployed to the public site; manual JSON remains available and the public `apsBridge` parameter stays isolated for the optional legacy browser extension.
 - The maintained external-AI prompt supports exact `assembly` JSON and coordinate-free `bom-staging` JSON. Staging expands every BOM quantity into independent `quantity=1` profiles, keeps their exact machining/end-tapping data, and lays them out as non-interfering 150mm-spaced rows. These records use ordinary supported scene items, so current pricing, color editing, cart conversion, and production-PDF grouping work without claiming that the staged row positions reproduce the source assembly. The prompt also documents the verified SketchUp 20-series metadata and axis conversion.
 - Demo workbench generator for onboarding and QA.
@@ -73,6 +73,31 @@ npm run dev
 
 Open `http://localhost:3000/#/diy-designer`.
 
+### STEP / STP exchange
+
+STEP / STP replaces the designer Excel menu between JSON and MayCAD. On phones, open More to access STEP / STP. The JSON menu still saves and opens editable designs and exports production JSON. Keep the shared production workbook utilities for existing consumers.
+
+Use Python 3.11 with the pinned Open CASCADE dependency in the backend requirements. Run the following from the repository root in a virtual environment.
+
+```bash
+python -m pip install -r alufactory-backend/requirements.txt
+python alufactory-backend/run_local.py
+```
+
+In a second terminal, start the frontend with `VITE_API_URL=/api npm run dev -- --port 3000 --strictPort`. Vite proxies the STEP requests to the isolated SQLite backend on port 5001. The designer and `/#/pegboard-cad` need this service for CAD conversion. Deploy the Flask routes and dependency together with the frontend. Allow for the 20 MiB STEP input limit, 8 MiB export request, 64 MiB output and 45-second worker timeout when configuring any reverse proxy. A large exported assembly may need to be split before re-import.
+
+The designer opens a review dialog before applying catalog items. The cart and order follow the existing flow. Section 14 of `docs/DIY_DESIGNER_PROJECT_KNOWLEDGE.md` describes the recognition limits and the SketchUp extension requirement.
+
+Run the regressions with the backend virtual environment active. The last command needs the local servers and Playwright with Chromium. Set `CHROME_PATH` for an existing Chrome executable.
+
+```bash
+(cd alufactory-backend && python -m unittest discover -s tests -p 'test_*step*.py')
+STEP_PYTHON="$(command -v python)" node scripts/test-designer-step.mjs
+STEP_PYTHON="$(command -v python)" node scripts/test-pegboard-step.mjs
+STEP_PYTHON="$(command -v python)" node scripts/test-designer-step-ui.mjs
+```
+
+
 Enable the one-time local Git hook for automatic release ZIP generation:
 
 ```bash
@@ -90,7 +115,7 @@ The hook runs `npm run package:dist` before every push. A failed build or ZIP op
 5. Store assembly relationships and stable part UUIDs on orders instead of relying only on cart remarks.
 6. Add server-side price validation so browser estimates can never be used as authoritative checkout prices.
 7. Generate production drawings, exploded views, cut lists, and drill-coordinate sheets from the saved assembly.
-8. Add STEP/DXF/GLTF import/export after exact geometry and coordinate conventions are finalized.
+8. Extend assembly STEP coverage for exact manufacturing features and evaluate DXF and GLTF exchange.
 9. Create a proper accessory catalog mapping for every connector, fastener, foot, hinge, handle, and panel mounting system.
 10. Continue splitting route-specific storefront/editor code while preserving the completed Vite/PostCSS Tailwind build and on-demand PDF libraries.
 11. Extend the constrained MayCAD scene schema into natural-language scene operations and image/sketch-assisted modeling, with human review before ordering.

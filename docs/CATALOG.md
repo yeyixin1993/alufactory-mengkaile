@@ -7,7 +7,7 @@
 - 首页新增画册入口：`#/catalog`。
 - 可单独托管的离线 HTML：`public/catalog/mengkaile-catalog-2026.html`。图片内嵌，打开文件即可浏览、打印，不依赖外部字体或网络加载图片。
 - PDF：`output/pdf/mengkaile-catalog-2026.pdf`，16 页 A4 横向。
-- 两份客户 Excel：`outputs/catalog-2026/`。
+- 画册页面只提供 HTML 下载和打印保存 PDF。既有两份 Excel 价目表保留在 `outputs/catalog-2026/`，离线生成脚本可单独使用。
 - 客户点击“打印 / 保存 PDF”，选择 A4 横向、100% 缩放、关闭浏览器页眉页脚，打印机选择“另存为 PDF”。
 
 ## 数据与更新
@@ -16,7 +16,7 @@
 
 `npm run build` 的 `prebuild` 自动运行 `npm run catalog:html`。离线 HTML 使用同一 React 组件服务端渲染，并将图片嵌入；同时向忽略提交的 `.catalog-export/prices.json` 写入 Excel 导出所用价格。
 
-更新价格后应更新 `CATALOG_EDITION`，重建 HTML，重新导出并检查 PDF 与 Excel。PDF 和 Excel 是有版本的静态快照，不会在下载后自动更新。
+更新价格后应更新 `CATALOG_EDITION`，重建 HTML 并检查打印生成的 PDF。离线文件不会在下载后自动更新。
 
 Excel 导出使用 Codex bundled runtime 中的 `@oai/artifact-tool`：
 

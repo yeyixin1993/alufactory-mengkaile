@@ -15,6 +15,8 @@
   line-height: 1.55;
 }
 .designer-tabs, .designer-toolbar .designer-more { display:none; }
+.designer-toolbar .designer-clear { color:#be123c; }
+.designer-toolbar .designer-clear:hover:not(:disabled) { color:#9f1239; background:#fff1f2; border-color:#fda4af; }
 .designer-tabs button, .designer-ai-header, .designer-ai-header button, .designer-ai-input, .designer-ai-input button,
 .designer-ai-chips, .designer-ai-actions { display:flex; align-items:center; gap:6px; }
 .designer-ai-header { justify-content:space-between; color:var(--accent); font-weight:700; }
@@ -82,9 +84,9 @@
   .designer-toolbar .diy-toolbar-button { min-height:38px; padding:7px 9px; font-size:12px; gap:4px; }
   .designer-toolbar .designer-more { display:inline-flex; }
   .designer-toolbar .designer-json { order:-2; }
-  .designer-toolbar :is(.designer-history,[data-testid=diy-save]) { order:-3; }
+  .designer-toolbar :is(.designer-history,.designer-clear,[data-testid=diy-save]) { order:-3; }
   .designer-toolbar .designer-more { order:-1; }
-  .designer-shell[data-tools=false] .designer-toolbar > :not(.designer-history,.designer-json,.designer-more,[data-testid=diy-save]) { display:none; }
+  .designer-shell[data-tools=false] .designer-toolbar > :not(.designer-history,.designer-clear,.designer-json,.designer-more,[data-testid=diy-save]) { display:none; }
   .designer-workspace {
     flex:1; min-height:0; min-width:0; padding:0; gap:0;
     grid-template-columns:minmax(0,1fr);
@@ -141,7 +143,15 @@
   .designer-ai-pattern button { min-height:28px; }
   .designer-shell[data-tools=true] .designer-toolbar { max-height:115px; overflow-y:auto; }
 }
+@media (max-width:480px) {
+  .designer-toolbar .diy-toolbar-button { padding-inline:6px; }
+  .designer-toolbar .designer-json button[data-testid=diy-json-menu] > svg:first-child { display:none; }
+}
 @media (max-width:370px) {
-  .designer-toolbar .diy-toolbar-button { padding-inline:6px; font-size:11px; }
+  .designer-toolbar .diy-toolbar-button { padding-inline:5px; font-size:11px; }
   .designer-toolbar .diy-toolbar-button > svg { width:13px; }
+}
+@media (max-width:345px) {
+  .designer-toolbar [data-testid=diy-save] > svg { display:none; }
+  .designer-toolbar { gap:3px; }
 }

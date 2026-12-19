@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Box, Circle, Download, FileText, RectangleVertical, Square, TriangleAlert } from 'lucide-react';
 import type { Language } from '../types';
@@ -6,8 +6,10 @@ import { buildPegboardPlan, defaultPegSpec, frameDimensions, HANGER_END, KEYHOLE
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 import PegboardRoundFields from './PegboardRoundFields';
 import PegboardDiagram, { KeyholeDetail, type PegView } from './PegboardDiagram';
+import { pegboardStepSolid } from '../utils/pegboardStep';
 
-type Format = 'dwg' | 'pdf' | 'dae';
+type StepFormat = 'step' | 'stp';
+type Format = 'dwg' | 'pdf' | StepFormat;
 
 const mountView = (type: PegMount['type']): PegView => type === 'keyhole' ? 'back' : type === 'side' ? 'side' : 'front';
 
@@ -70,7 +72,12 @@ export default function PegboardCad({ language }: { language: Language }) {
   const [view, setView] = useState<PegView>(() => mountView(spec.mount.type));
   const mountControls = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState<Format | null>(null);
-  const [error, setError] = useState('');
+  const [stepFormat, setStepFormat] = useState<StepFormat>('step');
+  const exportingStep = busy === 'step' || busy === 'stp';
+  const stepRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => stepRequest.current?.abort(), []);
+  const [error, setError] = useState<{ format: Format; message: string } | null>(null);
+  const stepError = error?.format === 'step' || error?.format === 'stp';
   const [confirmedRound, confirmRound] = useState('');
   const [revision, setRevision] = useState(0);
   const { material, pattern, width, height, thickness, mount } = spec;
@@ -91,7 +98,7 @@ export default function PegboardCad({ language }: { language: Language }) {
     const params = drawingParams(next);
     if (fromProduct) params.set('from', 'p1');
     setSearch(params, { replace: true, preventScrollReset: true });
-    setError('');
+    setError(null);
     if (changes.pattern || 'pitch' in changes || 'diameter' in changes || changes.material) confirmRound('');
   };
   const changeMaterial = (next: PegMaterial) => {
@@ -116,7 +123,7 @@ export default function PegboardCad({ language }: { language: Language }) {
   const exportFile = async (format: Format) => {
     if (!plan || disabled) return;
     setBusy(format);
-    setError('');
+    setError(null);
     try {
       let blob: Blob;
       if (format === 'dwg') {
@@ -127,22 +134,30 @@ export default function PegboardCad({ language }: { language: Language }) {
         await document.fonts.ready;
         blob = createPegboardPdf(plan);
       } else {
-        const { createPegboardCollada } = await import('../utils/pegboardCollada');
-        blob = createPegboardCollada(plan);
+        const controller = new AbortController();
+        stepRequest.current = controller;
+        const { ApiService } = await import('../services/apiService');
+        blob = await ApiService.exportStep([pegboardStepSolid(plan)], controller.signal);
+        if (controller.signal.aborted) return;
       }
       const mounting = mount.type === 'through' ? `through-${mount.offset}`
         : mount.type === 'keyhole' ? 'keyhole-M6' : mount.type === 'side' ? `side-D${THROUGH_DIAMETER}` : mount.type;
       const name = `peg-${material}-T${thickness}-${width}x${height}-${pattern === 'round' ? 'D' + plan.holeWidth : pattern}-P${plan.pitch}-${mounting}`;
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `${name}.${format}`;
+      a.download = format === 'step' || format === 'stp'
+        ? `${name}-face-${plan.cutWidth}x${plan.cutHeight}.${format}` : `${name}.${format}`;
       document.body.append(a);
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     } catch (e) {
-      setError(`${format.toUpperCase()} ${t('生成失败', 'export failed', '出力失敗')} · ${(e as Error).message}`);
-    } finally { setBusy(null); }
+      if (stepRequest.current?.signal.aborted) return;
+      setError({ format, message: `${format.toUpperCase()} ${t('生成失败', 'export failed', '出力失敗')} · ${(e as Error).message}` });
+    } finally {
+      stepRequest.current = null;
+      setBusy(null);
+    }
   };
 
   const sideMax = marine ? 2440 : 3000;
@@ -260,7 +275,7 @@ export default function PegboardCad({ language }: { language: Language }) {
         </div>}
       </fieldset>
       <section className="min-w-0 space-y-4 lg:sticky lg:top-4">
-        {error && <div role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error}</div>}
+        {error && !stepError && <div role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-800">{error.message}</div>}
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
             <div className="flex flex-wrap rounded-lg bg-slate-100 p-1">
@@ -300,11 +315,31 @@ export default function PegboardCad({ language }: { language: Language }) {
             <TriangleAlert size={24} />{checked.problem}
           </div>}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs leading-5 text-slate-600">
+        <div className="space-y-3 px-1 text-xs leading-5 text-slate-600">
           <p>{t('图纸独立下载，不改变原商品配置。DWG 按 1:1 输出，面板切割使用 CUT_ 图层。', 'Separate drawing. Original order unchanged. DWG 1:1, CUT_ layers for the face only.', '注文内容は変わりません。DWG は原寸、面板の加工は CUT_ レイヤーです。')}</p>
-          <NumericActionButton className="flex items-center gap-1.5 font-semibold text-blue-700 hover:underline disabled:opacity-40" disabled={disabled} onClick={() => exportFile('dae')}>
-            <Box size={16}/> {busy === 'dae' ? '…' : t('SketchUp 面板模型（不含框）', 'SketchUp face only', 'SketchUp 面板のみ')} .dae
-          </NumericActionButton>
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4">
+            <div className="min-w-[200px] flex-1">
+              <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                <Box size={16}/> {t('面板实体（不含框）', '3D panel without frame', '面板の立体モデル（枠なし）')}
+              </h2>
+              <p className="mt-1">{t('SketchUp 需要兼容的 STEP 扩展或先转换格式。', 'SketchUp requires a compatible STEP extension or file conversion.', 'SketchUp では対応する STEP 拡張機能または形式変換が必要です。')}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={stepFormat} disabled={!!busy} data-testid="peg-step-format"
+                aria-label={t('模型扩展名', 'Model file extension', 'モデルの拡張子')}
+                onChange={event => setStepFormat(event.target.value as StepFormat)}
+                className="h-11 rounded-lg border border-slate-300 bg-white px-2 text-sm font-semibold text-slate-900">
+                <option value="step">.step</option><option value="stp">.stp</option>
+              </select>
+              <NumericActionButton type="button" data-testid="peg-step-export" disabled={disabled} onClick={() => exportFile(stepFormat)}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-40">
+                <Download size={16}/> {exportingStep ? t('生成中…', 'Exporting…', '出力中…') : t('导出', 'Export', '出力')} {stepFormat.toUpperCase()}
+              </NumericActionButton>
+              {exportingStep && <button type="button" className="min-h-11 px-2 font-bold text-blue-700"
+                onClick={() => stepRequest.current?.abort()}>{t('取消', 'Cancel', 'キャンセル')}</button>}
+            </div>
+            {error && stepError && <p role="alert" className="w-full text-sm text-red-800">{error.message}</p>}
+          </div>
         </div>
       </section>
     </div>

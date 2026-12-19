@@ -49,7 +49,7 @@ Do not copy competitor branding, source code, or assets. Competitor products are
 - Center: the 3D workspace with camera controls, direct manipulation, selection, snapping, machining placement, and view controls.
 - Right: when nothing is selected, show the project structure/summary. When one item is selected, show its properties and machining. Multi-selection shows batch operations.
 - Each scene element has its own remark. The remark is visible in the project structure and must survive JSON, Excel, cart, and production output.
-- File actions should be grouped rather than presented as a long toolbar: JSON actions together and Excel actions together.
+- Group file actions in the designer toolbar. Place the single **STEP / STP** action after **JSON** and before **MayCAD**. On mobile it is under **More**. Remove the Excel menu, workbook picker and download from the designer.
 - “读取本地 JSON / Open local JSON” accepts both designer-export JSON and system order-export JSON (`order_json.items`). Unsupported or empty files must show an explicit visible error notice instead of failing silently.
 - “一键填充螺丝 / Auto-fill screws” is a useful assembly action, but should live with connection/machining tools rather than clutter the primary file toolbar.
 - “编辑配件 / Edit accessories” detects actual aligned perpendicular profile contacts and initially offers No.1 corner bracket, No.5 slot connector, and drill-and-tap connection editing. The customer first chooses the accessory type, then either clicks an individual highlighted joint or applies that type to every eligible joint.
@@ -299,14 +299,13 @@ Availability and price must be verified against Mengkaile's authoritative catalo
 - **Save design JSON** downloads an editable source document.
 - **Open local JSON** restores the complete editable assembly.
 - After a successful JSON import containing profiles, reuse the MayCAD end-tapping confirmation with JSON-specific wording: customers can apply both-end tapping to all profiles in this import or preserve the file's existing tapping settings. Ask after append/replace is resolved and scope changes to the remapped imported IDs only; cancelling the import, a parse failure, or a board-only import must not open the tapping dialog. Preserve drilling, original scene profiles, and other manufacturing data. Explicitly requested tapping is no longer owned by imported end caps, so deleting a cap must not undo the customer's batch choice.
-- Importing a local JSON, production Excel, or MayCAD `.scene` into a non-empty designer must ask the customer to **add to the current design**, **replace the current design**, or cancel. Append preserves the existing assembly and re-keys every incoming part, hole, and relationship as one connected batch so repeated imports cannot reuse IDs or bind new accessories/screws to old parts.
+- Importing a local JSON, STEP / STP assembly or MayCAD `.scene` into a non-empty designer must ask the customer to **add to the current design**, **replace the current design**, or cancel. Append preserves the existing assembly and re-keys every incoming part, hole, and relationship as one connected batch so repeated imports cannot reuse IDs or bind new accessories/screws to old parts.
 - The JSON source must preserve stable IDs, item kind/model, dimensions, color/material, transform, quantity, remark, holes, physical groove mapping, tapping ports, accessories, screw-hole links, and future joint relationships.
 
 ### 13.2 Production files
 
 - **Production JSON** is a factory-oriented structured export.
-- **Production Excel** must be a real `.xlsx` ZIP workbook, never SpreadsheetML/XML renamed to `.xlsx`.
-- **Open local Excel** reads a designer-generated workbook and reconstructs the item list and estimate. Unsupported workbooks should fail clearly rather than partially guessing.
+- Keep the shared production workbook format and existing source attribution for historical records. Production JSON still restores parts and holes. The customer designer no longer imports or exports Excel. Other workbook workflows are unchanged.
 - Every profile row includes model, length, color, quantity, transform/assembly identity as needed, remark, hole details, tapping details, and pricing inputs.
 - Machining sheets use canonical A/B/C/D faces, physical groove IDs, entry/exit descriptions, and both end distances.
 - Cart conversion and the production PDF must preserve marine-board “原色”, accessory specifications, physical-product image keys, and all customer remarks.
@@ -358,24 +357,14 @@ Availability and price must be verified against Mengkaile's authoritative catalo
 - Resolution is **fail-closed** and happens before the import preflight: a missing record, a dangling or malformed reference, a digest mismatch, or a geometry map nobody references all fail the import with an explicit message. A silently mesh-less item would render as nothing while still being priced, so it is never an acceptable outcome.
 - `npm run validate:diy-json -- <file>` accepts both versions and checks reference integrity statically (key format, required record fields, every reference resolvable, no orphan records) before browser import.
 
-## 14. STEP/STP interoperability direction
+## 14. STEP / STP import, quotes and assembly export
 
-The requested long-term workflow is similar to a profile-quote page:
-
-- upload STEP/STP;
-- identify/list parts for customer verification;
-- map recognized profiles and machining to Mengkaile catalog items;
-- create a cart directly or import the recognized assembly into the designer for editing.
-
-Recommended architecture:
-
-1. Keep editable designer JSON as the native source of truth.
-2. Implement server-side STEP parsing and geometry recognition; browser-only parsing is not sufficient for reliable manufacturing interpretation.
-3. Require a customer verification table for model, length, color, machining, quantity, and recognition confidence before cart conversion.
-4. Separate “assembly STEP for external CAD” from “manufacturing STEP/cut parts”.
-5. Do not promise round-trip STEP fidelity until exact profile B-reps/CSG, boolean drilling, coordinate conventions, units, and accessory models are finalized.
-
-STEP import/export is a roadmap item, not a currently guaranteed feature.
+- The designer toolbar and mobile More menu open STEP / STP. The designer and standalone pegboard drawing page default to `.step` and offer `.stp` with the same content. Keep COLLADA / `.dae` hidden. [SketchUp’s supported formats](https://help.sketchup.com/en/sketchup/using-sketchup-data-other-modeling-programs-or-tools) do not include native STEP import. Tell customers to use a compatible extension or convert the assembly before editing it in SketchUp. Preserve the existing SketchUp-to-JSON workflow.
+- Flask receives an uncompressed single-file STEP model up to 20 MiB and sends it to an isolated Open CASCADE worker. It measures up to 500 solids in millimetres, resolves nested placements and repeated instances, and warns about skipped geometry. Reject external file references. Convert CAD X/Y/Z to designer X/Z/−Y and preserve the local basis where the measured axes agree.
+- Profile candidates use catalog section dimensions within 0.15 mm. Rectangular plate and marine board candidates use catalog thicknesses. Name plus size and size alone are different confidence levels. A shared thickness such as 5 mm requires a material choice unless a matching designer part name supplies it. Reference hardware envelopes are excluded from stock matches. No.3 brackets on automatic full-overlay panels use installation symbols in STEP, without adding manufacturing dimensions to the scene. Unknown parts require explicit resolution or exclusion. Bulk exclusion is limited to parts without candidates.
+- The customer verifies model or material, dimensions rounded to millimetres, finish, quantity and machining. Transverse cylinders centred on a physical groove can be selected as through holes after review. Ambiguous stepped bores require manual review. Never infer tapping from a cylinder. Carry full-end tapping hints only for matching named parts with verified orientation. Flag partially tapped ends for manual review. Unrecognised machining, excluded parts and unconfirmed holes are omitted from the estimate.
+- Use the same surface, stock, pricing and import checks as the designer. Use the current product-specific finish catalog for name hints and color choices. Unavailable colors require reselection. Original wood may be unpainted. A nonempty scene requires append, replace or cancel. Recalculate the total with linked hardware in the designer. Use the normal customer-initiated cart and order flow with `step_assembly` source attribution and an editable designer snapshot. A file upload never places an order.
+- Export one named solid per scene item at its actual placement in millimetres, Z up. Quantity beyond one is a name hint on that solid. The assembly represents section contours, pilot holes, panels and simplified hardware. Door leaves, imported components and accessories may use envelopes. The standalone pegboard drawing exports the cut face with its through cuts, excluding the frame. Keep editable designer JSON for exact machining intent, attachment rules, catalog options and order reconstruction. Assembly STEP is for CAD exchange only. Recheck any model edited externally before manufacturing.
 
 ## 15. Visual reference lessons
 
@@ -448,7 +437,7 @@ Before releasing a designer change, verify at minimum:
 
 - JSON save → load preserves the full editable assembly.
 - Save a design that places the same imported component more than once, reopen it, and verify §13.6: the file shrinks, every placement renders the same mesh, the parts list keeps its registered accessory names, and the estimate is unchanged. `npm run test:source-geometry-sharing` covers the file-level round trip and the fail-closed cases.
-- XLSX export is recognized as a real workbook; XLSX import reconstructs parts and estimate.
+- Desktop and mobile show one STEP / STP entry and no Excel controls. Check the default `.step` download, `.stp` import, customer review, price, cart and order source. JSON save and restore remain available.
 - Cart and factory/PDF output preserve remarks, colors, marine “原色”, machining, tapping, accessory specifications, and JPG image mapping.
 - `npm run build` passes. Treat bundle-size warnings as performance work, not a functional failure.
 
@@ -461,7 +450,7 @@ Before releasing a designer change, verify at minimum:
 5. Move accessory availability/pricing into a single authoritative catalog shared with the storefront and server.
 6. Add server-side price validation and eventually account/cloud design storage while retaining local JSON portability.
 7. Generate canonical customer/factory 2D A/B/C/D drawings from the same physical machining model.
-8. Design and validate the STEP/STP quote/import pipeline before adding STEP export.
+8. Extend STEP matching and assembly geometry coverage with additional verified machining and hardware samples.
 9. Reduce the large Three.js designer bundle through deliberate code splitting after behavior stabilizes.
 10. Build an AI-native design command layer on the same editable scene schema: natural-language prompts produce constrained scene operations, the designer renders the result, and a human reviews it before cart/order conversion.
 
@@ -1015,7 +1004,7 @@ Changing a profile color, including batch selection, chooses a permitted process
 - 葫芦孔直接显示背面，在左右背框各开两孔，正面不开安装孔。以窄槽上端圆心为挂点，距成品上下各 80 mm，距左右侧边各 10.5 mm。固定 M6 规格为下方入口 Ø13、上方槽宽 6.6、两圆心距 10、总高 19.8 mm。先装墙钉，将大孔套过螺丝头再下移，上下各留至少 10 mm。需核对实际头部和垫片能穿过入口并卡住窄槽。板高小于 180 mm 时阻止导出。
 - 460×300 带框参考 PDF 标注大孔 Ø10、总高 20、上孔轮廓顶端距板顶 40 mm，按图测得槽宽约 5 mm、侧距约 10.5 mm。采用其方向和侧距，扩大入口和窄槽以适应 M6 盘头螺丝，纵向沿用业主要求的 80 mm。参考图的宜家孔错排起始行与既有算法相反，本次仅参考安装孔，挂件孔沿用设计器算法。
 - 侧安装孔已开放。仅钻左右侧壁，各 2 个 Ø6 通孔，距成品上下各 80 mm，沿框深居中。侧视图的横坐标从正面沿框深量起，18 和 25 mm 深的框分别取 9 和 12.5 mm。螺丝穿过侧框锁入型材槽螺母。Ø6 可供 M4、M5 穿过，对 M6 无公称间隙，图纸与界面提示实物试配。板高小于 167 mm 时阻止导出。两种框孔的高度下限只防止轮廓接触或重叠，加工最小净距仍需工厂核定。
-- DWG 为 AC1015、1:1、毫米制。面板切割只取 `CUT_OUTLINE`、`CUT_PATTERN` 和 `CUT_THROUGH`，背视图单独定位 `FRAME_THROUGH` 或 `FRAME_KEYHOLE`。侧安装孔只出现在两个独立侧视图的 `FRAME_SIDE_LEFT` 和 `FRAME_SIDE_RIGHT` 层。`REF_FRAME`、`REF_SIDE`、`REF_DIMS`、`REF_NOTES` 均为参考层，不能当刀路。A3 中文 PDF 标成品与面板尺寸、孔型、阵列原点、数量、边距、安装详图和坐标换算。SketchUp 交换文件为毫米制 COLLADA .dae，仅含面板及其实际开孔，弧线离散，不包含框件。未提供原生 .skp、框型材断面、折弯展开或设备刀补。
+- DWG 为 AC1015、1:1、毫米制。面板切割只取 `CUT_OUTLINE`、`CUT_PATTERN` 和 `CUT_THROUGH`，背视图单独定位 `FRAME_THROUGH` 或 `FRAME_KEYHOLE`。侧安装孔只出现在两个独立侧视图的 `FRAME_SIDE_LEFT` 和 `FRAME_SIDE_RIGHT` 层。`REF_FRAME`、`REF_SIDE`、`REF_DIMS`、`REF_NOTES` 均为参考层，不能当刀路。A3 中文 PDF 标成品与面板尺寸、孔型、阵列原点、数量、边距、安装详图和坐标换算。SU / CAD 交换文件默认导出毫米制 .step，可选 .stp，暂时隐藏 .dae。导出面板实体及实际开孔，不含框件，SketchUp 需要兼容的 STEP 扩展或预先转换。未提供原生 .skp、框型材断面、折弯展开或设备刀补。
 - 回归执行 `npm run test:pegboard` 与 `npm run build`。本机 3000 端口复核样板、刷新恢复、孔型切换、安装冲突、材料切换、手机布局及三个文件下载。DWG 需核查单位、独立闭合轮廓、圆弧及图层，PDF 按标注加工，不量取纸面尺寸。
 
 2026-12-14 金属平板、洞洞板（铝、镀锌板）最大单张为1500×3000mm，允许旋转，短边和长边均须合规。商品页、快速报价、CAD、设计器配板及金属柜门自动拆分、AI 和订单校验采用此上限，取代此前1200×2400mm限制。颜色工艺可有更低上限。海洋板与海洋板门沿用各自原规格。
@@ -1042,3 +1031,11 @@ Changing a profile color, including batch selection, chooses a permitted process
 2026-12-16 银白本色型材统一显示“喷砂氧化本色”。PDF 生产单按型号和颜色累计米数时合并旧版氧化本色与新版银白喷砂阳极氧化本色记录。彩色型材的截面本色仍单独标注。
 
 2026-12-18 保留“丁香粉”原名和 pink 色号，支持喷砂阳极氧化（哑光或亮光，最长1500mm）和水性漆（最长3150mm），型材均为彩色截面。9号三通1515、2020、3030均可选丁香粉水性漆，仅1515三通另支持氧化。原有实物图片及历史订单快照保留。
+
+### 2026-12-17 — 清空设计与清空购物车
+
+- 设计器顶部工具栏提供「清空设计」，手机上显示「清空」。确认框列出整个画布的零件数，操作范围与当前选择无关。清空时退出绘制和加工工具，移除本次设计在当前浏览器中的草稿，重置来源、成品报价与制造确认。草稿删除失败时保留画布并提示。离开或刷新页面前可一步撤销或重做，撤销同时恢复装配、来源、报价和制造确认。购物车和已下载文件保持不变。
+- 购物车标题旁提供「清空购物车」。确认框列出所有批次的总条目数、总件数，说明无法撤销。只移除当前购物车内的商品，保留订单和设计草稿。登录用户须等云端读取成功后才能确认清空。清空后按顺序同步空购物车，写入失败保留本机待同步状态并提供重试。
+- 两处均复用站内确认框，默认聚焦「取消」，支持 Escape。待确认的画布或购物车发生变化时取消旧确认。空画布禁用清空按钮，空购物车隐藏清空按钮。
+- 设计器快捷键与工具栏共用历史记录。Ctrl+Z 或 Cmd+Z 撤销，Ctrl+Shift+Z、Cmd+Shift+Z 或 Ctrl+Y 重做。清空画布或未选中零件时同样可用。输入文字、编辑尺寸、使用输入法、操作表单或打开模态框时，快捷键不改变画布。购物车清空仍不可撤销。
+- 回归时先运行 `npm run build`，再在可用 Playwright 与 Chromium 的环境运行 `node scripts/test-clear-design-cart.mjs`。脚本读取本地构建，用模拟接口检查手机、桌面、撤销、刷新、账号同步失败与重试。

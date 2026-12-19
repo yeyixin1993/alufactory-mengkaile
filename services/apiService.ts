@@ -6,6 +6,7 @@ import { INITIAL_PRODUCTS } from '../constants';
 import { isValidShippingPhone, normalizeShippingPhone } from '../utils/shippingPhone';
 import type { ProfileMaterialPricing } from '../data/profileMaterialPricing';
 import type { PegboardUpload } from '../utils/pegboardOrder';
+import type { StepResult, StepSolid } from '../utils/stepGeometry';
 
 const normalizeBaseUrl = (url: string) => url.replace(/\/+$/, '');
 
@@ -74,6 +75,30 @@ const resolveApiBaseUrl = () => {
 };
 
 class ApiServiceClass {
+  private async stepExchange(operation: 'import' | 'export', body: BodyInit, signal?: AbortSignal) {
+    const response = await fetch(`${this.getApiBaseUrl()}/designer/step/${operation}`, {
+      method: 'POST', signal, body,
+      headers: { 'Content-Type': operation === 'export' ? 'application/json' : 'model/step' },
+    });
+    const type = response.headers.get('content-type') || '';
+    if (!response.ok || !type.includes(operation === 'import' ? 'application/json' : 'model/step')) {
+      const error = await response.json().catch(() => null);
+      throw new Error(error?.error || (response.status === 413 ? '文件过大，请拆分装配。' : 'STEP 转换服务暂不可用，请稍后重试。'));
+    }
+    return response;
+  }
+
+  async importStep(file: File, signal?: AbortSignal): Promise<StepResult> {
+    if (!/\.(stp|step)$/i.test(file.name) || !file.size || file.size > 20 * 1024 * 1024) {
+      throw new Error('请选择不超过 20 MB 的 .step 或 .stp 文件。');
+    }
+    return (await this.stepExchange('import', file, signal)).json();
+  }
+
+  async exportStep(parts: StepSolid[], signal?: AbortSignal): Promise<Blob> {
+    return (await this.stepExchange('export', JSON.stringify({ parts }), signal)).blob();
+  }
+
   async getProfileColorProcesses() {
     return this.request('GET', '/profiles/color-processes');
   }
