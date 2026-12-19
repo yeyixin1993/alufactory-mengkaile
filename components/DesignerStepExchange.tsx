@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Box, Download, Upload, X, LoaderCircle } from 'lucide-react';
-import { PROFILE_COLORS, MARINE_BOARD_COLORS } from '../constants';
+import { profileSnapshotFinishLabel } from '../utils/profileSurfaceSnapshot';
 import type { Language } from '../types';
 import type { DIYSceneItem } from './DIYDesigner';
-import { isBoard, reviewStepPart, stepBores, stepItem, stepLength, type StepRow, type StepSolid } from '../utils/stepGeometry';
+import { isBoard, reviewStepPart, stepBores, stepColors, stepItem, stepLength, type StepRow, type StepSolid } from '../utils/stepGeometry';
 import { validateNumericDrafts } from './DraftNumberInput';
 
 type Props = {
@@ -88,10 +89,11 @@ export default function DesignerStepExchange({ language, items, onOpen, prepare,
   };
   const modelName = (model: string) => model==='marine_board' ? tr('海洋板','Marine board','マリン合板')
     : model==='plate' ? tr('铝板','Aluminum plate','アルミ板') : model;
-  const reviewed = rows.map(row=>{
+  const reviewed = rows.map((row,index)=>{
     if (!row.model || row.model==='skip') return {};
     try {
-      const item = prepare(stepItem(row,id));
+      let sequence = 0;
+      const item = prepare(stepItem(row,()=> 'preview-'+index+'-'+sequence++));
       const amount = price(item);
       if (!Number.isFinite(amount) || amount<=0) throw new Error(tr('此规格暂无价格','No price available','価格未設定'));
       return {item,amount};
@@ -100,11 +102,23 @@ export default function DesignerStepExchange({ language, items, onOpen, prepare,
   const accepted = reviewed.flatMap(r=>r.item ? [r.item] : []);
   const skipped = rows.filter(r=>r.model==='skip').length;
   const pending = rows.length-skipped-accepted.length;
+  const unmatched = rows.filter(row=>!row.model && !row.models.length).length;
+  const skipUnmatched = () => {
+    setConfirmed(false);
+    setRows(prev=>prev.map(row=>!row.model && !row.models.length ? {...row,model:'skip'} : row));
+  };
   const total = reviewed.reduce((sum,r)=>sum+(r.amount||0),0);
   const submit = async () => {
     if (!confirmed || pending || !accepted.length) return;
     close();
-    try { await apply(accepted,fileName,warnings.length+skipped+rows.reduce((sum,r)=>sum+r.part.warnings.length,0)); }
+    try {
+      const incoming = accepted.map(item=>({
+        ...item,id:id(),holes:item.holes?.map(hole=>({...hole,id:id()})),
+      }));
+      const notices = rows.reduce((sum,row)=>sum + row.part.warnings.length + Number(!!row.partialTapping)
+        + Number(row.part.bores.length > (row.useBores ? stepBores(row).length : 0)),0);
+      await apply(incoming,fileName,warnings.length+skipped+notices);
+    }
     catch(e) { failed(e instanceof Error ? e.message : String(e)); }
   };
   return <>
@@ -112,9 +126,9 @@ export default function DesignerStepExchange({ language, items, onOpen, prepare,
       onClick={e=>{ if (!validateNumericDrafts(e.currentTarget)) return; onOpen(); setFormat('step'); setOpened(true); }}>
       <Box size={16}/>STEP / STP
     </button>
-    {opened && <dialog ref={dialog} className={'m-auto max-h-[92dvh] max-w-[95vw] overflow-hidden rounded-3xl bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/50 '+(rows.length?'w-[1050px]':'w-[560px]')}
+    {opened && createPortal(<dialog ref={dialog} className={'m-auto max-h-[92dvh] max-w-[95vw] overflow-hidden rounded-3xl bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/50 '+(rows.length?'w-[1050px]':'w-[560px]')}
       aria-labelledby="step-heading" onCancel={e=>{e.preventDefault();close();}}>
-      <div className="flex max-h-[92dvh] flex-col">
+      <div className="flex max-h-[92dvh] flex-col whitespace-normal text-left font-normal">
         <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div className="min-w-0"><h2 id="step-heading" className="text-lg font-black">{rows.length ? tr('核对 STEP 零件','Review STEP parts','STEP 部品の確認') : 'STEP / STP'}</h2>
             {rows.length>0 && <div className="truncate text-xs text-slate-500">{fileName} · {rows.length} {tr('个实体','solids','ソリッド')} · mm</div>}</div>
@@ -143,17 +157,26 @@ export default function DesignerStepExchange({ language, items, onOpen, prepare,
           {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
         </> : <>
           <p className="mb-3 rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
-            {tr('按外形推荐目录件，长度取整至毫米。请核对槽面、颜色、孔位和数量。未识别的加工、螺纹和配件不会自动计价，忽略的零件不会加入画布。','Geometry suggests catalog items. Verify orientation, rounded lengths, finish, holes and counts. Other machining and skipped parts are excluded.','外形による候補です。向き、整数寸法、色、穴加工と数量を確認してください。未指定の加工と除外品は含まれません。')}
+            {tr('按外形推荐目录件，尺寸取整至毫米。请核对槽面、颜色、孔位和数量。忽略项不会加入画布，未识别的加工及配件需另行添加。含联动螺丝的总价请在导入后查看。','Geometry suggests catalog items. Verify orientation, rounded lengths, finish, holes and counts. Other machining and skipped parts are excluded.','外形による候補です。向き、整数寸法、色、穴加工と数量を確認してください。未指定の加工と除外品は含まれません。')}
             {warnings.map((w,i)=><span key={i} className="block">{w}</span>)}
           </p>
+          {unmatched>0 && <button type="button" data-testid="step-skip-unmatched" onClick={skipUnmatched}
+            className="mb-3 min-h-10 rounded-xl border border-slate-200 px-3 text-sm font-bold text-slate-700 hover:bg-slate-50">
+            {tr('忽略所有无目录匹配的零件','Skip all parts without catalog matches','該当品のない部品をすべて除外')} · {unmatched}
+          </button>}
           {rows.slice(page*limit,(page+1)*limit).map((row,j)=>{
             const i=page*limit+j, {part,model}=row;
+            const [brand,type,sku] = part.name.split(':');
+            const label = brand==='MKL' && sku
+              ? type==='REF' ? tr('参考件','Reference','参考部品')+' · '+sku : modelName(sku)
+              : part.name;
             const profile=!!model && !isBoard(model) && model!=='skip';
             const bores = stepBores(row);
-            const colors = model==='marine_board'?MARINE_BOARD_COLORS:PROFILE_COLORS;
+            const colors = stepColors(model);
+            const item = reviewed[i].item;
             return <section key={i} data-testid="step-review-row" className="mb-3 rounded-xl border border-slate-200 p-3">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <b className="max-w-full truncate">{i+1}. {part.name}</b>
+                <b className="max-w-full truncate" title={part.name}>{i+1}. {label}</b>
                 <span className="font-semibold text-slate-500">{part.size.map(n=>+n.toFixed(3)).join(' × ')} mm</span>
                 <span className="text-blue-700">{row.named ? tr('名称与尺寸匹配','Name and size match','名称・寸法一致') : row.models.length ? tr('仅尺寸匹配 · 请核对','Size match only','寸法のみ一致') : tr('无目录匹配','Unmatched','該当なし')}</span>
                 {reviewed[i].amount && <b className="ml-auto">¥{reviewed[i].amount!.toFixed(2)}</b>}
@@ -162,7 +185,7 @@ export default function DesignerStepExchange({ language, items, onOpen, prepare,
                 <label>{tr('型号 / 材料','Model / material','型番 / 素材')}
                   <select className={field} value={model} data-testid="step-model" onChange={e=>{
                     const m = e.target.value;
-                    update(i,{model:m,color:m==='marine_board'?'wood_natural':'natural',length:stepLength(part,m),tapping:0,useBores:false});
+                    update(i,{model:m,named:false,color:m==='marine_board'?'wood_natural':'natural',length:stepLength(part,m),tapping:0,useBores:false});
                   }}>
                     <option value="">{tr('请选择','Select','選択')}</option>
                     {row.models.map(m=><option value={m} key={m}>{modelName(m)}</option>)}
@@ -171,14 +194,22 @@ export default function DesignerStepExchange({ language, items, onOpen, prepare,
                 </label>
                 {model && model!=='skip' && <>
                   {profile && <label>{tr('长度 mm','Length mm','長さ mm')}<input className={field} type="number" min={21} max={3150} step={1} value={row.length||''} onChange={e=>update(i,{length:Number(e.target.value),useBores:false})}/></label>}
-                  <label>{tr('颜色','Color','色')}<select className={field} value={row.color} onChange={e=>update(i,{color:e.target.value})}>
+                  <label>{tr('颜色','Color','色')}<select className={field} data-testid="step-color" value={row.color} onChange={e=>update(i,{color:e.target.value})}>
+                    {!colors.some(c=>c.id===row.color) && <option value={row.color} disabled>{row.color} · {tr('不可用','Unavailable','利用不可')}</option>}
                     {colors.map(c=><option key={c.id} value={c.id}>{c.name[language]}</option>)}</select></label>
                   <label>{tr('数量','Qty','数量')}<input type="number" className={field} min={1} max={999} value={row.quantity||''} onChange={e=>update(i,{quantity:Number(e.target.value)})}/></label>
                   {profile && <label>{tr('端面攻丝','Tapping','タップ')}<select className={field} value={row.tapping} onChange={e=>update(i,{tapping:Number(e.target.value)})}>
                     {[tr('不攻丝','None','なし'),tr('左端','Left','左'),tr('右端','Right','右'),tr('两端','Both','両端')].map((text,k)=><option key={k} value={k}>{text}</option>)}</select></label>}
                 </>}
               </div>
-              {profile && !!bores.length && <label className="mt-3 flex items-start gap-2 text-xs text-slate-700">
+              {item?.surfaceProcess && <p className="mt-2 text-xs text-slate-500">
+                {profile ? profileSnapshotFinishLabel(item,language) : item.surfaceProcessName}
+                {item.anodizedFinish==='gloss' && tr(' · 亮面',' · Gloss',' · 光沢')}
+              </p>}
+              {profile && !!row.partialTapping && <p className="mt-2 text-xs text-amber-800">
+                {tr('原件有部分端口攻丝，未自动勾选该端。这里选择攻丝会加工该端全部端口，请按原图核对。','A partially tapped end was left unchecked. Selecting it taps every port on that end. Check the drawing.','一部のみタップ加工された端は未選択です。選択するとその端の全ポートが対象になります。')}
+              </p>}
+              {profile && !!bores.length && <label className="mt-3 flex items-start gap-2 break-words text-xs text-slate-700">
                 <input type="checkbox" className="size-4" checked={row.useBores} onChange={e=>update(i,{useBores:e.target.checked})}/>
                 {tr('核对后按通孔加入（面 / 距左端 / 直径，mm）','Include as through holes (face / station / diameter, mm)','貫通穴にする（面 / 左端 / 径 mm）')}
                 {bores.map(b=>b.side+' / '+b.positionMm+' / Ø'+b.diameterMm).join(' · ')}</label>}
@@ -191,7 +222,7 @@ export default function DesignerStepExchange({ language, items, onOpen, prepare,
         </div>
         {rows.length>0 && <footer className="border-t border-slate-200 p-4 text-xs text-slate-700">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{tr('待核对','Pending','未確認')} {pending} · {tr('已忽略','Skipped','除外')} {skipped} · {tr('估价','Estimate','概算')} <b className="text-lg">¥{total.toFixed(2)}</b></span>
+            <span>{tr('待处理','Unresolved','要対応')} {pending} · {tr('已忽略','Skipped','除外')} {skipped} · {tr('零件估价','Parts estimate','部品概算')} <b className="text-lg">¥{total.toFixed(2)}</b></span>
             {rows.length>limit && <div><button className="p-2" disabled={!page} onClick={()=>setPage(page-1)}>←</button>{page+1}/{Math.ceil(rows.length/limit)}<button className="p-2" disabled={(page+1)*limit>=rows.length} onClick={()=>setPage(page+1)}>→</button></div>}
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
@@ -203,6 +234,6 @@ export default function DesignerStepExchange({ language, items, onOpen, prepare,
           </div>
         </footer>}
       </div>
-    </dialog>}
+    </dialog>,document.body)}
   </>;
 }

@@ -50,7 +50,7 @@ import { detachAssistantJoints, throughScrewEntryFace } from '../utils/designerD
 import { createNo3ShelfBracket, createNo3ShelfBracketObject, isNo3ShelfBracket, no3ShelfBracketPrice } from '../utils/designerShelfBracket';
 import ProfileSurfaceSelector, { useColorProcessCatalog } from './ProfileSurfaceSelector';
 import ProductSurfaceSelector from './ProductSurfaceSelector';
-import { getProductSurfaceError, selectProductSurface, type ProductSurfaceKind } from '../data/productSurfaceProcesses';
+import { getProductSurfaceError, isUnpaintedProductColor, selectProductSurface, type ProductSurfaceKind } from '../data/productSurfaceProcesses';
 import { surfaceSnapshotFields } from '../utils/profileSurfaceSnapshot';
 import { isSurfaceProcess, assertSurfaceIdentity, validateSurfaceSelection, getSurfaceMaxLength, getColorProcessCatalog, selectProfileSurface, finishForCutEnd, type ColorProcessCatalog, type SurfaceProcess } from '../data/profileColorProcesses';
 import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
@@ -70,7 +70,6 @@ import {
   Download,
   Eye,
   FileJson,
-  FileSpreadsheet,
   Grid3X3,
   Hammer,
   Home,
@@ -130,7 +129,7 @@ import {
   getHoleExitSide,
   physicalGrooveToDisplay,
 } from '../utils/profileMachining';
-import { buildProductionXlsx, parseProductionXlsx, type ProductionWorkbookData } from '../utils/productionXlsx';
+import type { ProductionWorkbookData } from '../utils/productionXlsx';
 import { calculateProfileInnerClearance } from '../utils/diyGeometry';
 import { profileScrewRequirements, reconcileScrewEstimates } from '../utils/screwEstimate';
 import { groupDiyAccessoryCartItems } from '../utils/cartAccessories';
@@ -505,12 +504,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     save: '保存设计 JSON',
     load: '读取本地 JSON',
     export: '生产 JSON',
-    exportExcel: '生产 Excel',
     jsonFiles: 'JSON',
-    excelFiles: 'Excel',
-    loadExcel: '读取本地 Excel',
-    excelLoaded: 'Excel已读取，列表与价格已更新',
-    excelImportFailed: 'Excel读取失败，请选择本设计器导出的生产Excel',
     maycadImport: '导入 MayCAD',
     maycadImporting: '正在解析 MayCAD 文件…',
     maycadLoaded: 'MayCAD模型已导入，可继续编辑',
@@ -834,12 +828,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     save: 'Save design JSON',
     load: 'Open local JSON',
     export: 'Production JSON',
-    exportExcel: 'Production Excel',
     jsonFiles: 'JSON',
-    excelFiles: 'Excel',
-    loadExcel: 'Open local Excel',
-    excelLoaded: 'Excel loaded; parts and pricing updated',
-    excelImportFailed: 'Unable to read Excel. Choose a production workbook exported by this designer.',
     maycadImport: 'Import MayCAD',
     maycadImporting: 'Parsing MayCAD file…',
     maycadLoaded: 'MayCAD model imported and ready to edit',
@@ -1168,12 +1157,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     save: '設計JSON保存',
     load: 'ローカルJSON読込',
     export: '生産JSON',
-    exportExcel: '生産Excel',
     jsonFiles: 'JSON',
-    excelFiles: 'Excel',
-    loadExcel: 'ローカルExcel読込',
-    excelLoaded: 'Excelを読み込み、部品表と価格を更新しました',
-    excelImportFailed: 'Excelを読み込めません。デザイナーから出力した生産Excelを選択してください。',
     maycadImport: 'MayCAD読込',
     maycadImporting: 'MayCADファイルを解析中…',
     maycadLoaded: 'MayCADモデルを読み込みました。編集できます',
@@ -2306,16 +2290,6 @@ export const restoreCartDesign = (rows: CartItem[]) => {
 };
 
 const downloadTextFile = (content: string, mimeType: string, filename: string) => {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
-};
-
-const downloadBinaryFile = (content: Uint8Array, mimeType: string, filename: string) => {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -3617,7 +3591,7 @@ export const fitCabinetDoorToOpening = (item: DIYSceneItem, opening: CabinetDoor
     ? item.doorPairSide || (item.attachmentKey?.includes(':DOUBLE:right') ? 'right' : 'left')
     : undefined;
   const bounds = cabinetDoorLeafBounds(opening, overlay, leafMode, pairSide);
-  // Row subdivision is part of the attachment key, so JSON/XLSX reloads and
+  // Row subdivision is part of the attachment key, so JSON reloads and
   // attached-door resizes preserve each leaf rather than refitting a full-height door.
   const rowMatch = item.attachmentKey?.match(/:ROWS:(\d+):(\d+)$/);
   const rowCount = rowMatch ? Math.max(1, Number(rowMatch[1])) : 1;
@@ -11527,7 +11501,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   const [newDoorLeafMode, setNewDoorLeafMode] = useState<DIYDoorLeafMode>('single');
   const [newDoorOverlay, setNewDoorOverlay] = useState<DIYDoorOverlay>('full');
   const [deleteHolePrompt, setDeleteHolePrompt] = useState<string[] | null>(null);
-  const [fileMenu, setFileMenu] = useState<'json' | 'excel' | null>(null);
+  const [jsonMenuOpen, setJsonMenuOpen] = useState(false);
   const [projectPanelCollapsed, setProjectPanelCollapsed] = useState(false);
   const [mobileTab, setMobileTab] = useState<'ai' | 'project' | 'library' | 'closed'>('ai');
   const [moreTools, setMoreTools] = useState(false);
@@ -11558,7 +11532,6 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   const [manufacturingReleaseAcknowledged, setManufacturingReleaseAcknowledged] = useState(false);
   const manufacturingReleaseResolverRef = useRef<((decision: ManufacturingReleaseDecision) => void) | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
-  const excelImportRef = useRef<HTMLInputElement>(null);
   const maycadImportRef = useRef<HTMLInputElement>(null);
   const loadedTemplateTokenRef = useRef<string | null>(null);
   const loadedSketchUpBridgeRef = useRef<string | null>(null);
@@ -11687,8 +11660,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   };
 
   /**
-   * The single door every release-bearing action goes through (add to cart,
-   * production JSON, production XLSX).
+   * Both adding to the cart and exporting production JSON require release review.
    *
    * A computed failure always stops the action. The known-unverified statements
    * stop it exactly once: the customer reads them, ticks the box, and from then
@@ -11772,6 +11744,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       ? mergeDesignSourceInfo(designSource, incomingSource)
       : incomingSource);
     setFinishedFurnitureQuote(choice === 'append' ? null : incomingFinishedFurniture);
+    setManufacturingAcknowledgement(null);
     return importedItems;
   };
 
@@ -12824,7 +12797,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
 
   const clearDesign = async () => {
     if (!items.length || maycadImporting) return;
-    setFileMenu(null);
+    setJsonMenuOpen(false);
     if (!await confirmClear(t.clearMessage.replace('{count}', String(items.length)), {
       title: t.clearTitle, action: t.clearAction,
     })) return;
@@ -12874,16 +12847,6 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       }, null, 2),
       'application/json;charset=utf-8',
       `mengkaile-production-${new Date().toISOString().slice(0, 10)}.json`,
-    );
-  };
-
-  const exportExcel = async () => {
-    const decision = await confirmManufacturingRelease();
-    if (!decision.proceed) return;
-    downloadBinaryFile(
-      buildProductionXlsx(buildProductionData(items, language)),
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      `mengkaile-production-${new Date().toISOString().slice(0, 10)}.xlsx`,
     );
   };
 
@@ -12944,24 +12907,6 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       }
     };
     reader.readAsText(file);
-  };
-
-  const importExcel = async (file?: File) => {
-    if (!file) return;
-    try {
-      const production = parseProductionXlsx(await file.arrayBuffer());
-      const importedItems = normalizeDesignItems(itemsFromProductionWorkbook(production));
-      if (!importedItems.length) throw new Error('No supported parts found in workbook');
-      const appliedItems = await applyImportedDesign(
-        importedItems,
-        createDesignSourceInfo('production_xlsx', { modelName: file.name, importedAt: new Date().toISOString() }),
-      );
-      if (!appliedItems) return;
-      showNotice(`${t.excelLoaded} · ${appliedItems.length}`);
-    } catch (error) {
-      console.warn('Unable to import DIY production workbook', error);
-      showNotice(t.excelImportFailed);
-    }
   };
 
   const importMaycad = async (file?: File) => {
@@ -13564,43 +13509,30 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
               <button
                 type="button"
                 data-testid="diy-json-menu"
-                onClick={() => setFileMenu((current) => current === 'json' ? null : 'json')}
-                className={`diy-toolbar-button gap-2 ${fileMenu === 'json' ? 'diy-toolbar-active' : ''}`}
+                aria-expanded={jsonMenuOpen}
+                onClick={() => setJsonMenuOpen(current => !current)}
+                className={`diy-toolbar-button gap-2 ${jsonMenuOpen ? 'diy-toolbar-active' : ''}`}
               >
                 <FileJson className="h-4 w-4" />{t.jsonFiles}<ChevronDown className="h-3.5 w-3.5" />
               </button>
-              {fileMenu === 'json' && (
+              {jsonMenuOpen && (
                 <div className="absolute right-0 top-full z-50 mt-2 w-52 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl">
-                  <NumericActionButton type="button" onClick={() => { save(); setFileMenu(null); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Save className="h-4 w-4" />{t.save}</NumericActionButton>
-                  <button type="button" onClick={() => { load(); setFileMenu(null); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Upload className="h-4 w-4" />{t.load}</button>
-                  <NumericActionButton type="button" onClick={() => { exportJson(); setFileMenu(null); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Download className="h-4 w-4" />{t.export}</NumericActionButton>
-                </div>
-              )}
-            </div>
-            <div className="relative">
-              <button
-                type="button"
-                data-testid="diy-excel-menu"
-                onClick={() => setFileMenu((current) => current === 'excel' ? null : 'excel')}
-                className={`diy-toolbar-button gap-2 ${fileMenu === 'excel' ? 'diy-toolbar-active' : ''}`}
-              >
-                <FileSpreadsheet className="h-4 w-4" />{t.excelFiles}<ChevronDown className="h-3.5 w-3.5" />
-              </button>
-              {fileMenu === 'excel' && (
-                <div className="absolute right-0 top-full z-50 mt-2 w-52 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl">
-                  <NumericActionButton type="button" onClick={() => { exportExcel(); setFileMenu(null); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Download className="h-4 w-4" />{t.exportExcel}</NumericActionButton>
-                  <button type="button" data-testid="diy-load-excel" onClick={() => { excelImportRef.current?.click(); setFileMenu(null); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Upload className="h-4 w-4" />{t.loadExcel}</button>
+                  <NumericActionButton type="button" onClick={() => { save(); setJsonMenuOpen(false); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Save className="h-4 w-4" />{t.save}</NumericActionButton>
+                  <button type="button" onClick={() => { load(); setJsonMenuOpen(false); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Upload className="h-4 w-4" />{t.load}</button>
+                  <NumericActionButton type="button" onClick={() => { exportJson(); setJsonMenuOpen(false); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Download className="h-4 w-4" />{t.export}</NumericActionButton>
                 </div>
               )}
             </div>
             <DesignerStepExchange
               language={language} items={items} id={makeId}
-              onOpen={() => setFileMenu(null)}
+              onOpen={() => setJsonMenuOpen(false)}
               solids={() => assemblySolids(items, stepProfileSection, COLOR_HEX)}
               prepare={item => {
-                const surface = fitDesignerColor(item, { colorId: item.colorId }, processCatalog);
+                const surface = fitDesignerColor(item, { colorId: item.colorId, surfaceProcess: item.surfaceProcess }, processCatalog);
                 const prepared = { ...item, ...surface };
-                if ((processCatalog.enabled && !prepared.surfaceProcess)
+                const kind = designerProductSurfaceKind(prepared);
+                const unpainted = kind && isUnpaintedProductColor(kind, prepared.colorId);
+                if ((processCatalog.enabled && !prepared.surfaceProcess && !unpainted)
                   || inspectDesignerSurfaceSelections([prepared], processCatalog).length
                   || (prepared.kind === 'profile' && prepared.length! > getSurfaceMaxLength(prepared, processCatalog))) {
                   throw new Error(language === 'cn' ? '尺寸或颜色工艺不可用，请更改后重试。' : language === 'jp' ? '寸法または表面仕上げを確認してください。' : 'Check dimensions and color availability.');
@@ -13634,10 +13566,6 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             </button>
             <input ref={importRef} type="file" accept="application/json,.json" className="hidden" onChange={(event) => {
               importJson(event.target.files?.[0]);
-              event.target.value = '';
-            }} />
-            <input ref={excelImportRef} type="file" accept="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xlsx" className="hidden" onChange={(event) => {
-              importExcel(event.target.files?.[0]);
               event.target.value = '';
             }} />
             <input ref={maycadImportRef} type="file" accept=".scene" className="hidden" onChange={(event) => {

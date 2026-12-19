@@ -1,8 +1,12 @@
 import { Euler, MathUtils, Matrix4, Vector3 } from 'three';
 import type { DIYSceneItem } from '../components/DIYDesigner';
 import { MARINE_BOARD_COLORS, PROFILE_COLORS, PROFILE_VARIANTS } from '../constants';
+import { ALUMINUM_PLATE_PRICE_PER_SQM, MARINE_BOARD_THICKNESSES } from '../data/boardPricing';
+import { availableSurfaceColors, getColorProcessCatalog, isSurfaceProcess } from '../data/profileColorProcesses';
+import { availableProductSurfaceColors } from '../data/productSurfaceProcesses';
+import { isCatalogNo3Schematic } from './importedSourceMesh';
 import type { DrillHole, ProfileSide } from '../types';
-import { getHolePhysicalGrooveIndex, getProfileGrooveCount, physicalGrooveToDisplay, profileSectionCenters } from './profileMachining';
+import { getHolePhysicalGrooveIndex, getProfileGrooveCount, getProfileTapPortCount, physicalGrooveToDisplay, profileSectionCenters } from './profileMachining';
 import { getDesignerScrewModelDimensions } from './designerScrewGeometry';
 import { designerPegSpec, isDesignerPegboard } from './designerPegboard';
 import { pegStepCuts } from './pegboardStep';
@@ -54,6 +58,21 @@ function sideDrills(item: DIYSceneItem): StepSolid['drills'] {
   return [...holes.values()];
 }
 
+// The scene's end switches cannot express individual ports. Keep such ends
+// out of the full-end mask and flag them for manual review instead.
+function tappingHint(item: DIYSceneItem) {
+  const count = getProfileTapPortCount(item.variantId);
+  let full = 0, partial = 0;
+  for (const side of ['left','right'] as const) {
+    if (!(side === 'left' ? item.tappingLeft : item.tappingRight)) continue;
+    const bit = side === 'left' ? 1 : 2;
+    const ports = item.originalCartItem?.config?.tapping?.[side];
+    if (Array.isArray(ports) && ports.length === count && ports.some(Boolean) && !ports.every(Boolean)) partial |= bit;
+    else full |= bit;
+  }
+  return partial ? full + 'p' + partial : String(full);
+}
+
 /** Z-up, millimetres. Local X extrudes the YZ section. No cart or customer data in the file. */
 export function assemblySolids(items: DIYSceneItem[], section: (item: DIYSceneItem) => StepSection,
   colors: Record<string,string>): StepSolid[] {
@@ -64,11 +83,21 @@ export function assemblySolids(items: DIYSceneItem[], section: (item: DIYSceneIt
     const center = cad(item.position);
     const hex = item.colorHex || colors[item.colorId] || '#b9c0c7';
     const color = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)/255) as V;
-    const label = (type:string, sku:string, tap = '0') => ['MKL',type,sku,item.colorId,item.quantity,tap,index+1]
+    const surface = item.surfaceProcess ? [item.surfaceProcess,item.surfaceCutEnd || '',item.anodizedFinish || ''] : [];
+    const label = (type:string, sku:string, tap = '0') => ['MKL',type,sku,item.colorId,item.quantity,tap,...surface,index+1]
       .join(':').replace(/[^a-zA-Z0-9:._-]/g,'_').slice(0,150);
     if (item.kind === 'profile' && !item.sourceMesh && !item.catalogPreviewOnly) {
-      return { name: label('P',item.variantId!,String(+!!item.tappingLeft + 2 * +!!item.tappingRight)),
+      return { name: label('P',item.variantId!,tappingHint(item)),
         center,axes,color,length:item.length!, ...section(item), drills:sideDrills(item) };
+    }
+    if (isCatalogNo3Schematic(item)) {
+      // Match createNo3ShelfBracketObject's mounting origin. This symbol has
+      // no manufacturing dimensions and must stay out of the stock matcher.
+      const module = item.accessoryProfileSize==='3030' ? 30 : 20;
+      const r = module/2, lip = r-module*0.1;
+      return { name:label('REF','catalog-no3'), axes, color, length:module*0.9,
+        center:center.map((n,j)=>n+r*(axes[2][j]-axes[1][j])) as V,
+        outline:[[-r,-r],[r,-r],[r,r],[lip,r],[lip,-lip],[-r,-lip]] };
     }
     const w = item.width!, h = item.height!, t = item.thickness!;
     if (item.kind === 'screw') {
@@ -87,9 +116,16 @@ export function assemblySolids(items: DIYSceneItem[], section: (item: DIYSceneIt
 
 export type StepRow = {
   part: StepPart; models: string[]; model: string; color: string; quantity: number;
-  length: number; tapping: number; useBores: boolean; named: boolean;
+  length: number; tapping: number; partialTapping: number; useBores: boolean; named: boolean;
 };
 export const isBoard = (model: string) => model === 'plate' || model === 'marine_board';
+export function stepColors(model: string) {
+  const catalog = getColorProcessCatalog();
+  if (!catalog.enabled) return model === 'marine_board' ? MARINE_BOARD_COLORS : PROFILE_COLORS;
+  if (isBoard(model)) return availableProductSurfaceColors(model === 'plate' ? 'aluminum_plate' : 'marine_board',catalog);
+  return availableSurfaceColors(catalog);
+}
+
 const close = (a:number,b:number) => Math.abs(a-b) <= 0.15;
 function profileOrder(part: StepPart, sku: string) {
   const [w,h] = profileSize(sku);
@@ -97,27 +133,49 @@ function profileOrder(part: StepPart, sku: string) {
   return options.find(([i,j,k]) => close(part.size[j],h) && close(part.size[k],w) && part.size[i]>=20.5);
 }
 
+// CAD measures axes in descending size order. Our boards are extruded along
+// local X, with width on Y and height on Z. Recover both signs and dimensions.
+function boardFrame(part: StepPart) {
+  if (part.basis && part.name.startsWith('MKL:B:')) {
+    const [thickness, width, height] = part.basis;
+    const axes: Axes = [width, height, thickness];
+    const indices = axes.map(a => part.axes.findIndex(b => Math.abs(new Vector3(...a).dot(new Vector3(...b))) > 0.999999));
+    if (!indices.includes(-1) && new Set(indices).size === 3) {
+      return { axes, size: indices.map(i => part.size[i]) as V };
+    }
+  }
+  return { axes: part.axes, size: part.size };
+}
+
 export function reviewStepPart(part: StepPart): StepRow {
   if (!part.size.every(n => n>0 && Number.isFinite(n)) || !part.center.every(Number.isFinite)) throw new Error('STEP 实体尺寸无效。');
   const [brand,type,sku,finish,qty,tap] = part.name.split(':');
   const own = brand === 'MKL';
   const models = PROFILE_VARIANTS.filter(v=>profileOrder(part,v.id)).map(v=>v.id);
-  const thickness = part.size[2];
-  if ([2,5].some(n=>close(n,thickness))) models.push('plate');
-  if ([5,12,18].some(n=>close(n,thickness))) models.push('marine_board');
+  const thickness = boardFrame(part).size[2];
+  if (Object.keys(ALUMINUM_PLATE_PRICE_PER_SQM).some(n=>close(Number(n),thickness))) models.push('plate');
+  if (MARINE_BOARD_THICKNESSES.some(n=>close(n,thickness))) models.push('marine_board');
+  // A hardware envelope can coincidentally have the same dimensions as stock.
+  if (own && type==='REF') models.length = 0;
   const namedModel = own ? sku : models.filter(id=>!isBoard(id)).sort((a,b)=>b.length-a.length)
     .find(id=>new RegExp('(?:^|[^A-Z0-9])'+id+'(?:$|[^A-Z0-9])','i').test(part.name));
   const named = !!namedModel && models.includes(namedModel) && (!own || type === 'P' || type === 'B');
   // Hardware, short cubes and arbitrary blocks must never silently become purchasable stock.
   const suggestion = models.find(id=>!isBoard(id) && profileOrder(part,id)?.[0]===0);
-  const model = (own && type === 'REF') || part.warnings.length ? ''
-    : named ? namedModel! : part.rectangular && models.some(isBoard) ? models.find(isBoard)!
+  const boards = models.filter(isBoard);
+  const model = part.warnings.length || (own && !named) ? ''
+    : named ? namedModel! : part.rectangular && boards.length===1 ? boards[0]
     : suggestion && part.size[0] > part.size[1]*1.2 ? suggestion : '';
-  const colors = model === 'marine_board' ? MARINE_BOARD_COLORS : PROFILE_COLORS;
-  const color = own && named && colors.some(c=>c.id===finish) ? finish : colors[0].id;
+  const fallback = model==='marine_board' ? 'wood_natural' : 'natural';
+  const requested = own && named && finish ? finish : fallback;
+  const color = model==='marine_board' && requested==='natural' ? 'wood_natural' : requested;
   const quantity = own && named && /^[1-9]\d{0,2}$/.test(qty) ? Number(qty) : 1;
-  const row = {part,models,model,named,color,quantity,length:stepLength(part,model),tapping:0,useBores:false};
-  if (own && named && type==='P' && /^[0-3]$/.test(tap) && pose(row).oriented) row.tapping = Number(tap);
+  const row = {part,models,model,named,color,quantity,length:stepLength(part,model),tapping:0,partialTapping:0,useBores:false};
+  const hint = own && named && type==='P' && /^([0-3])(?:p([1-3]))?$/.exec(tap);
+  if (hint) {
+    row.partialTapping = Number(hint[2] || 0);
+    if (model && pose(row).oriented) row.tapping = Number(hint[1]) & ~row.partialTapping;
+  }
   return row;
 }
 
@@ -127,8 +185,9 @@ export function stepLength(part: StepPart, model: string) {
 
 function pose(row: StepRow) {
   const {part,model} = row;
-  const order = isBoard(model) ? [0,1,2] : profileOrder(part,model)!;
-  const axes = order.map(i=>new Vector3(...scene(part.axes[i])));
+  const board = isBoard(model) ? boardFrame(part) : null;
+  const order = board ? [0,1,2] : profileOrder(part,model)!;
+  const axes = order.map(i=>new Vector3(...scene((board?.axes ?? part.axes)[i])));
   if (axes[0].clone().cross(axes[1]).dot(axes[2])<0) axes[2].negate();
   // Preserve the named extrusion's signed stations only when the measured axes agree.
   let oriented = false;
@@ -152,7 +211,7 @@ export function stepBores(row: StepRow): Omit<DrillHole,'id'>[] {
   if (!model || isBoard(model) || model==='skip') return [];
   const {axes,position} = pose(row);
   const [w,h] = profileSize(model);
-  const result = new Map<string,Omit<DrillHole,'id'>>();
+  const result = new Map<string,Omit<DrillHole,'id'> | null>();
   for (const bore of part.bores) {
     const axis = new Vector3(...scene(bore.axis));
     const top = Math.abs(axis.dot(axes[1]))>0.99999;
@@ -165,21 +224,42 @@ export function stepBores(row: StepRow): Omit<DrillHole,'id'>[] {
     if (!count || !getProfileGrooveCount(model,top?'C':'D')) continue;
     const offset = delta.dot(axes[top?2:1]);
     const slot = profileSectionCenters(top?w:h,count,model).findIndex(x=>close(offset,x));
-    if (slot<0 || bore.diameter<1 || bore.diameter>Math.min(w,h)*0.5) continue;
+    if (slot<0) continue;
     const positionMm = Math.round(station);
-    result.set([side,positionMm,slot].join('.'), {type:'through',side,positionMm,physicalGrooveIndex:slot,
+    const key = [side,positionMm,slot].join('.');
+    // Multiple cylinders at one station can be a counterbore or a stepped
+    // hole. Never let iteration order select a diameter for production.
+    if (result.has(key) || !Number.isFinite(bore.diameter) || bore.diameter<1 || bore.diameter>Math.min(w,h)*0.5) {
+      result.set(key,null);
+      continue;
+    }
+    result.set(key, {type:'through',side,positionMm,physicalGrooveIndex:slot,
       grooveIndex:physicalGrooveToDisplay(side,slot,count),diameterMm:Math.round(bore.diameter*100)/100});
   }
-  return [...result.values()];
+  return [...result.values()].filter(hole => hole !== null);
+}
+
+// Surface tags are hints only. The current catalog validates the selection
+// and computes pricing before the reviewer can accept it.
+function surfaceHint(row: StepRow): Partial<DIYSceneItem> {
+  const [brand,,sku,color,,,process,cut,finish] = row.part.name.split(':');
+  if (!row.named || brand!=='MKL' || sku!==row.model || color!==row.color
+    || !getColorProcessCatalog().enabled || !isSurfaceProcess(process)) return {};
+  return {
+    surfaceProcess:process,
+    surfaceCutEnd:cut==='natural' || cut==='colored' ? cut : undefined,
+    anodizedFinish:finish==='matte' || finish==='gloss' ? finish : undefined,
+  };
 }
 
 export function stepItem(row: StepRow, id:()=>string): DIYSceneItem {
   const { model,part,quantity,color,length } = row;
   if (!row.models.includes(model) || !(quantity>=1 && quantity<=999 && Number.isInteger(quantity))) throw new Error('请确认型号和数量。');
+  if (!stepColors(model).some(c=>c.id===color)) throw new Error('原颜色在当前目录不可用，请重新选择。');
   const {position,rotation} = pose(row);
-  const common = {id:id(),position,rotation,colorId:color,quantity,remark:''};
+  const common = {id:id(),position,rotation,colorId:color,quantity,remark:'',...surfaceHint(row)};
   if (isBoard(model)) {
-    const [width,height,thickness] = part.size.map(Math.round);
+    const [width,height,thickness] = boardFrame(part).size.map(Math.round);
     if (Math.min(width,height)<1) throw new Error('板材尺寸无效。');
     return {...common,kind:model as 'plate'|'marine_board',name:model,width,height,thickness};
   }
