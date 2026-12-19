@@ -1,6 +1,6 @@
 import { ACCESSORY_ROWS, type AccessoryRow, type AccessoryColorMode } from '../data/accessoryCatalog';
 import type { Language } from '../types';
-import { ACCESSORY_BULK_THRESHOLD } from './accessoryPricing';
+import { isAccessoryBulkEligible } from './accessoryPricing';
 
 export const KIT_SCREW_DISCOUNT = 0.5;
 export const KIT_RATIOS: Record<string, [number, number]> = { '1': [2, 2], '2': [2, 2], '3': [2, 2], '7L': [4, 4], '7T': [4, 4], '9': [3, 0] };
@@ -34,12 +34,12 @@ export function getAccessoryKit(defId: string, series: string) {
   const nut = ratio[1] ? ACCESSORY_ROWS.find(r => r.defId === `10_${series}_${NUTS[series]}` && r.series === series) : undefined;
   return screw && (!ratio[1] || nut) ? { screw, nut, screws: ratio[0], nuts: ratio[1] } : null;
 }
-export function buildAccessoryKitLines(defId: string, series: string, quantity: number, color: AccessoryColorMode, language: Language, parentKey = `${defId}::${series}`): KitLine[] {
+export function buildAccessoryKitLines(defId: string, series: string, quantity: number, color: AccessoryColorMode, language: Language, parentKey = `${defId}::${series}`, membershipLevel?: unknown): KitLine[] {
   const kit = getAccessoryKit(defId, series);
   if (!kit || quantity <= 0) return [];
   const line = (row: AccessoryRow, count: number, role: 'screw' | 'nut'): KitLine => {
     const qty = count * quantity;
-    const isBulk = qty >= ACCESSORY_BULK_THRESHOLD;
+    const isBulk = isAccessoryBulkEligible(qty, membershipLevel);
     const originalUnitPrice = color === 'natural' ? (isBulk ? row.price.naturalBulk : row.price.natural) : (isBulk ? row.price.coloredBulk : row.price.colored);
     // Keep sub-fen unit precision (e.g. 0.33 / 2); round only the line payable.
     const included = defId === '1' || defId === '3';

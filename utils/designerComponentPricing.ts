@@ -134,6 +134,7 @@ export interface ImportedComponentPricingInput {
    * reaches the same bulk threshold the accessory list would give it.
    */
   quantity?: number | null;
+  membershipLevel?: unknown;
 }
 
 const normalizeToken = (value: unknown) => String(value ?? '').trim().toLowerCase();
@@ -245,7 +246,7 @@ export const resolveImportedComponentPrice = (
   if (linkedAccessory) {
     const quantity = Math.max(1, Math.floor(Number(input.quantity) || 1));
     return {
-      unitPrice: resolveAccessoryUnitPrice(linkedAccessory, 'natural', quantity),
+      unitPrice: resolveAccessoryUnitPrice(linkedAccessory, 'natural', quantity, 0, input.membershipLevel),
       category: 'catalog_accessory',
       basis: 'piece',
       status: 'confirmed',

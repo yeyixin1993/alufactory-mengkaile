@@ -18,7 +18,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Language, CartItem, Product, User } from '../types';
 import { PROFILE_COLORS, getColorSwatchPhotoSrc } from '../constants';
-import { ACCESSORY_BULK_THRESHOLD } from '../utils/accessoryPricing';
+import { ACCESSORY_BULK_THRESHOLD, isAccessoryBulkEligible } from '../utils/accessoryPricing';
 import {
   normalizeAccessoryColorMode,
   resolveAccessoryUnitPrice,
@@ -172,7 +172,9 @@ const AccessoryQuoteEditor: React.FC<{
         totalQty: '总数量',
         selectedSeries: '已选适配型号',
         freeShippingNotice: isVipPlus ? '🔥 VIP+ 配件不限金额包邮' : '🔥 满30包邮',
-        batchRule: `同一行一次买 ${ACCESSORY_BULK_THRESHOLD} 个及以上，自动使用批量单价。`,
+        batchRule: isVipPlus
+          ? 'VIP+ 会员配件均按批量单价计费，无起订量。'
+          : `同一行一次买 ${ACCESSORY_BULK_THRESHOLD} 个及以上，自动使用批量单价。`,
         add: '加入购物车',
         update: '更新购物车',
         pickFirst: '请先选择数量',
@@ -207,7 +209,9 @@ const AccessoryQuoteEditor: React.FC<{
         totalQty: '総数量',
         selectedSeries: '選択中の対応型番',
         freeShippingNotice: isVipPlus ? '🔥 VIP+ 部品は金額に関わらず送料無料' : '🔥 30元以上で送料無料',
-        batchRule: `同一行を${ACCESSORY_BULK_THRESHOLD}個以上購入時、自動で大量単価になります。`,
+        batchRule: isVipPlus
+          ? 'VIP+ 会員は部品すべて最小注文数なしで大量単価が適用されます。'
+          : `同一行を${ACCESSORY_BULK_THRESHOLD}個以上購入時、自動で大量単価になります。`,
         add: 'カートに追加',
         update: 'カートを更新',
         pickFirst: '数量を入力してください',
@@ -241,7 +245,9 @@ const AccessoryQuoteEditor: React.FC<{
       totalQty: 'Total Qty',
       selectedSeries: 'Selected series',
       freeShippingNotice: isVipPlus ? '🔥 VIP+ accessories ship free at any order amount' : '🔥 Free shipping for orders over ¥30',
-      batchRule: `For the same row, qty >=${ACCESSORY_BULK_THRESHOLD} uses bulk unit price.`,
+      batchRule: isVipPlus
+        ? 'VIP+ members automatically receive bulk unit pricing on all accessories with no minimum quantity.'
+        : `For the same row, qty >=${ACCESSORY_BULK_THRESHOLD} uses bulk unit price.`,
       add: 'Add to Cart',
       update: 'Update Cart',
       pickFirst: 'Please enter quantity first',
@@ -267,11 +273,11 @@ const AccessoryQuoteEditor: React.FC<{
   }, [language, search]);
 
   const baseSummary = useMemo(
-    () => summarizeAccessoryQuote(qtyMap, colorMode, language, shaftLengthMm),
-    [colorMode, language, qtyMap, shaftLengthMm],
+    () => summarizeAccessoryQuote(qtyMap, colorMode, language, shaftLengthMm, user?.membershipLevel),
+    [colorMode, language, qtyMap, shaftLengthMm, user?.membershipLevel],
   );
 
-  const kitLines = baseSummary.lines.flatMap(({ row, quantity }) => kitEnabled[row.key] === false ? [] : buildAccessoryKitLines(row.defId, row.series, quantity, colorMode, language));
+  const kitLines = baseSummary.lines.flatMap(({ row, quantity }) => kitEnabled[row.key] === false ? [] : buildAccessoryKitLines(row.defId, row.series, quantity, colorMode, language, `${row.defId}::${row.series}`, user?.membershipLevel));
   const summary = { ...baseSummary, total: roundKitMoney(baseSummary.total + kitLinesTotal(kitLines)), totalQuantity: baseSummary.totalQuantity + kitLines.reduce((n, line) => n + line.quantity, 0) };
   const hasColoredEligibleRows = colorMode === 'colored' && baseSummary.lines.some(({ row }) => !row.naturalOnly);
   const surfaceKind = canAnodizeAccessorySelection(baseSummary.lines.map(({ row, quantity }) => ({
@@ -506,9 +512,9 @@ const AccessoryQuoteEditor: React.FC<{
               )}
               {filteredRows.map((row, rowIndex) => {
                 const qty = Math.max(0, Number(qtyMap[row.key] ?? 0));
-                const unitPrice = resolveAccessoryUnitPrice(row, colorMode, qty, shaftLengthMm);
-                const isBulk = !row.naturalOnly && qty >= ACCESSORY_BULK_THRESHOLD;
-                const kitTotal = kitEnabled[row.key] === false ? 0 : kitLinesTotal(buildAccessoryKitLines(row.defId, row.series, qty, colorMode, language));
+                const unitPrice = resolveAccessoryUnitPrice(row, colorMode, qty, shaftLengthMm, user?.membershipLevel);
+                const isBulk = !row.naturalOnly && qty > 0 && isAccessoryBulkEligible(qty, user?.membershipLevel);
+                const kitTotal = kitEnabled[row.key] === false ? 0 : kitLinesTotal(buildAccessoryKitLines(row.defId, row.series, qty, colorMode, language, `${row.defId}::${row.series}`, user?.membershipLevel));
                 const subtotal = roundKitMoney(round1(unitPrice * qty) + kitTotal);
                 const previousRow = filteredRows[rowIndex - 1];
                 const startsGroup = !previousRow || previousRow.defId !== row.defId;

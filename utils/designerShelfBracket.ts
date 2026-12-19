@@ -17,10 +17,10 @@ export function createNo3ShelfBracket(series: '2020' | '3030', id: string): DIYS
   };
 }
 
-export function no3ShelfBracketPrice(item: DIYSceneItem): ImportedComponentPrice {
+export function no3ShelfBracketPrice(item: DIYSceneItem, membershipLevel?: unknown): ImportedComponentPrice {
   const row = ACCESSORY_ROWS.find(entry => entry.defId === '3' && entry.series === item.accessoryProfileSize);
   if (!row) return { unitPrice: 0, category: 'unknown', basis: 'piece', status: 'pending', lengthMm: null, linkedAccessory: null };
-  return { unitPrice: resolveAccessoryUnitPrice(row, item.colorId === 'natural' ? 'natural' : 'colored', Math.max(1, item.quantity)),
+  return { unitPrice: resolveAccessoryUnitPrice(row, item.colorId === 'natural' ? 'natural' : 'colored', Math.max(1, item.quantity), 0, membershipLevel),
     category: 'catalog_accessory', basis: 'piece', status: 'confirmed', lengthMm: null, linkedAccessory: row };
 }
 

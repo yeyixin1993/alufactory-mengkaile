@@ -135,7 +135,7 @@ import { getDiyScrewOrderSpec } from '../utils/screwCalculator';
 import { resolveDesignerScrewPrice } from '../utils/designerScrewPricing';
 import { getRotationallyCanonicalMachiningKey } from '../utils/profileManufacturingEquivalence';
 import { parseMaycadSceneXml, type MaycadProfileReview } from '../utils/maycadImport';
-import { ACCESSORY_BULK_THRESHOLD, getConfirmedEndCapUnitPrice, hasConfirmedEndCapPrice } from '../utils/accessoryPricing';
+import { ACCESSORY_BULK_THRESHOLD, getConfirmedEndCapUnitPrice, hasConfirmedEndCapPrice, isAccessoryBulkEligible } from '../utils/accessoryPricing';
 import { CONNECTION_ACCESSORY_IMAGE_KEY, getConnectionAccessoryImageSrc } from '../utils/designerAccessoryImages';
 import { ACCESSORY_ROWS, ACCESSORY_CODE_IMAGE_MAP, getAccessoryRowSeriesLabel } from '../data/accessoryCatalog';
 import {
@@ -1492,7 +1492,7 @@ function getCasterUnitPrice(item: Pick<DIYSceneItem, 'accessoryThreadSize' | 'ha
 }
 
 /** One place to read every imported source component through the pricing rules. */
-const getImportedComponentPrice = (item: DIYSceneItem): ImportedComponentPrice => isNo3ShelfBracket(item) ? no3ShelfBracketPrice(item) : resolveImportedComponentPrice({
+const getImportedComponentPrice = (item: DIYSceneItem, membershipLevel?: unknown): ImportedComponentPrice => isNo3ShelfBracket(item) ? no3ShelfBracketPrice(item, membershipLevel) : resolveImportedComponentPrice({
   semanticType: item.sourceMesh?.source.semanticType,
   componentName: item.sourceMesh?.source.componentName || item.name,
   catalogItemId: item.partCatalogRef?.catalogItemId,
@@ -1503,6 +1503,7 @@ const getImportedComponentPrice = (item: DIYSceneItem): ImportedComponentPrice =
   accessoryThreadSize: item.accessoryThreadSize,
   hasBrake: item.hasBrake,
   quantity: item.quantity,
+  membershipLevel,
 });
 
 function getEndCapConfirmedProfileSize(
@@ -1516,9 +1517,10 @@ function getEndCapConfirmedProfileSize(
 
 function getEndCapUnitPrice(
   item: Pick<DIYSceneItem, 'variantId' | 'accessoryProfileSize' | 'colorId' | 'quantity'>,
+  membershipLevel?: unknown,
 ) {
   const confirmedProfileSize = getEndCapConfirmedProfileSize(item);
-  const confirmedPrice = getConfirmedEndCapUnitPrice(confirmedProfileSize || undefined, item.quantity);
+  const confirmedPrice = getConfirmedEndCapUnitPrice(confirmedProfileSize || undefined, item.quantity, membershipLevel);
   if (confirmedPrice !== null) return confirmedPrice;
   return item.colorId === 'natural'
     ? END_CAP_FALLBACK_ESTIMATED_PRICE.natural
@@ -2002,8 +2004,9 @@ export const buildImportedComponentCartItem = (
   totalPrice: number,
   product: Product,
   language: Language,
+  membershipLevel?: unknown,
 ): CartItem => {
-  const importedPrice = getImportedComponentPrice(item);
+  const importedPrice = getImportedComponentPrice(item, membershipLevel);
   const coating = isNo3ShelfBracket(item) ? {
     colorId: item.colorId || 'natural', colorName: getSceneItemColorName(item, language),
     anodizedFinish: item.anodizedFinish, ...surfaceSnapshotFields(item),
@@ -2013,7 +2016,7 @@ export const buildImportedComponentCartItem = (
   const lineId = linkedAccessory?.key
     || item.partCatalogRef?.catalogItemId
     || importedSourcePartLineId(item, importedPrice, language);
-  const kitLines = getDesignerKitLines(item, language);
+  const kitLines = getDesignerKitLines(item, language, membershipLevel);
   const accessorySubtotal = roundKitMoney(totalPrice - kitLinesTotal(kitLines));
   const config = {
     type: 'profile_accessory',
@@ -2035,7 +2038,7 @@ export const buildImportedComponentCartItem = (
       quantity,
       unitPrice: Number((accessorySubtotal / quantity).toFixed(2)),
       subtotal: accessorySubtotal,
-      isBulk: quantity >= ACCESSORY_BULK_THRESHOLD,
+      isBulk: isAccessoryBulkEligible(quantity, membershipLevel),
     }, ...kitLines],
     sourceRecordId: item.partCatalogRef?.sourceRecordId,
     // Only a catalogue-linked part quotes back a numbered accessory.
@@ -2362,11 +2365,12 @@ const naturalScrewUnitPrice = (variantId = '2020') => resolveDesignerScrewPrice(
 }).unitPrice;
 
 /** Price of one screw exactly as `calculatePrice` charges it. */
-const resolveScrewItemUnitPrice = (item: DIYSceneItem, profileSize = item.accessoryProfileSize || '2020') => resolveDesignerScrewPrice({
+const resolveScrewItemUnitPrice = (item: DIYSceneItem, profileSize = item.accessoryProfileSize || '2020', membershipLevel?: unknown) => resolveDesignerScrewPrice({
   profileSize,
   colorId: item.colorId,
   quantity: item.quantity,
   screwHead: item.screwHead,
+  membershipLevel,
   ...getDiyScrewOrderSpec(
     profileSize,
     item.screwHead,
@@ -2491,14 +2495,14 @@ const getAccessoryDimensions = (kind: DIYConnectionKind, profileSeries: DIYAcces
 };
 
 const KIT_DEFINITION_BY_KIND: Record<string, string> = { connector: '1', extruded_connector: '2', l_connector: '7L', t_connector: '7T', tee_connector: '9' };
-export const getDesignerKitLines = (item: DIYSceneItem, language: Language = 'cn') => {
+export const getDesignerKitLines = (item: DIYSceneItem, language: Language = 'cn', membershipLevel?: unknown) => {
   if (item.installationKit === false) return [];
-  const linked = item.kind === 'imported_component' ? getImportedComponentPrice(item).linkedAccessory : null;
+  const linked = item.kind === 'imported_component' ? getImportedComponentPrice(item, membershipLevel).linkedAccessory : null;
   const defId = linked?.defId || KIT_DEFINITION_BY_KIND[item.kind];
-  return defId ? buildAccessoryKitLines(defId, linked?.series || item.accessoryProfileSize || '2020', Math.max(1, item.quantity || 1), item.colorId === 'natural' ? 'natural' : 'colored', language) : [];
+  return defId ? buildAccessoryKitLines(defId, linked?.series || item.accessoryProfileSize || '2020', Math.max(1, item.quantity || 1), item.colorId === 'natural' ? 'natural' : 'colored', language, `${defId}::${linked?.series || item.accessoryProfileSize || '2020'}`, membershipLevel) : [];
 };
 
-const getStandardAccessoryUnitPrice = (item: DIYSceneItem) => {
+const getStandardAccessoryUnitPrice = (item: DIYSceneItem, membershipLevel?: unknown) => {
   if (!isConnectionAccessoryKind(item.kind)) return null;
   const profileSeries = item.accessoryProfileSize || '2020';
   const prices = ACCESSORY_PRICES[item.kind][profileSeries];
@@ -2506,7 +2510,7 @@ const getStandardAccessoryUnitPrice = (item: DIYSceneItem) => {
   // Only silver white uses the natural-price tier. Bright silver is a
   // decorative color and follows the same price tier as every other color.
   const isNatural = item.colorId === 'natural';
-  const isBulk = Math.max(1, item.quantity || 1) >= 20;
+  const isBulk = isAccessoryBulkEligible(Math.max(1, item.quantity || 1), membershipLevel);
   if (isNatural) return isBulk ? prices.naturalBulk : prices.natural;
   return isBulk ? prices.coloredBulk : prices.colored;
 };
@@ -11373,20 +11377,21 @@ export const calculatePrice = (item: DIYSceneItem, user?: User | null) => {
   }
   if (item.kind === 'caster') return Number((getCasterUnitPrice(item) * quantity).toFixed(1));
   if (item.kind === 'foot') return Number((FOOT_UNIT_PRICE * quantity).toFixed(1));
-  if (item.kind === 'end_cap') return Number((getEndCapUnitPrice(item) * quantity).toFixed(1));
+  const membershipLevel = user?.membershipLevel;
+  if (item.kind === 'end_cap') return Number((getEndCapUnitPrice(item, membershipLevel) * quantity).toFixed(1));
   // Screws are identified by a machining rule rather than by a picked SKU, so
   // the accessory catalog is asked first and everything it does not carry
   // falls back to the owner-confirmed flat default. A screw is never ¥0.
   if (item.kind === 'screw') {
-    return Number((resolveScrewItemUnitPrice(item).unitPrice * quantity).toFixed(2));
+    return Number((resolveScrewItemUnitPrice(item, undefined, membershipLevel).unitPrice * quantity).toFixed(2));
   }
   // Imported source components keep their own recorded identity; a part whose
   // price is not confirmed yet stays at ¥0 instead of inventing a number.
   if (item.kind === 'imported_component') {
-    return roundKitMoney(getImportedComponentPrice(item).unitPrice * quantity + kitLinesTotal(getDesignerKitLines(item)));
+    return roundKitMoney(getImportedComponentPrice(item, membershipLevel).unitPrice * quantity + kitLinesTotal(getDesignerKitLines(item, 'cn', membershipLevel)));
   }
-  const standardAccessoryPrice = getStandardAccessoryUnitPrice(item);
-  return roundKitMoney(Number((((standardAccessoryPrice ?? item.accessoryPrice) || 0) * quantity).toFixed(1)) + kitLinesTotal(getDesignerKitLines(item)));
+  const standardAccessoryPrice = getStandardAccessoryUnitPrice(item, membershipLevel);
+  return roundKitMoney(Number((((standardAccessoryPrice ?? item.accessoryPrice) || 0) * quantity).toFixed(1)) + kitLinesTotal(getDesignerKitLines(item, 'cn', membershipLevel)));
 };
 
 interface NumberFieldProps {
@@ -11642,7 +11647,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   // The 凳子's tier fasteners are owner-confirmed purchased parts rather than
   // scene items, so the running estimate has to add them explicitly — otherwise
   // the panel would quote one number and the cart would charge another.
-  const stoolSupportFasteners = useMemo(() => materializeStoolSupportFasteners(items.filter(item => item.kind !== 'imported_component' || getImportedComponentPrice(item).linkedAccessory?.defId !== '3')), [items]);
+  const stoolSupportFasteners = useMemo(() => materializeStoolSupportFasteners(items.filter(item => item.kind !== 'imported_component' || getImportedComponentPrice(item, user?.membershipLevel).linkedAccessory?.defId !== '3'), user?.membershipLevel), [items, user?.membershipLevel]);
   const componentTotal = useMemo(
     () => items.reduce((sum, item) => sum + calculatePrice(item, user), 0) + stoolSupportFasteners.total,
     [items, user, stoolSupportFasteners, profilePricing],
@@ -11650,7 +11655,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   // Imported source components are read through one shared pricing rule so the
   // panel and the running total can never disagree.
   const selectedImportedPrice = selected && selected.kind === 'imported_component'
-    ? getImportedComponentPrice(selected)
+    ? getImportedComponentPrice(selected, user?.membershipLevel)
     : null;
   const selectedImportedIsWheel = selectedImportedPrice?.category === 'caster';
   const total = finishedFurnitureQuote?.pricingModel === 'display_rack_3_0'
@@ -13206,7 +13211,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         return { id: makeId(), product, quantity: item.quantity, config, totalPrice };
       }
       if (item.kind === 'imported_component') {
-        return buildImportedComponentCartItem(item, totalPrice, accessoryProduct, language);
+        return buildImportedComponentCartItem(item, totalPrice, accessoryProduct, language, user?.membershipLevel);
       }
       const board12ShelfSupport = isBoardShelfSupport(item);
       const fixedRackHardware = isFixedRackHardware(item);
@@ -13241,7 +13246,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             ? fixedRackAccessory
             : { id: 'diy-shelf-support', code: 0, label: t.shelfSupport, imageKey: '' },
       }[item.kind as 'connector' | 'extruded_connector' | 'l_connector' | 't_connector' | 'hidden_connector' | 'tee_connector' | 'screw' | 'foot' | 'caster' | 'end_cap' | 'shelf_support'];
-      const kitLines = getDesignerKitLines(item, language);
+      const kitLines = getDesignerKitLines(item, language, user?.membershipLevel);
       const accessorySubtotal = roundKitMoney(totalPrice - kitLinesTotal(kitLines));
       const unitPrice = Number((accessorySubtotal / Math.max(1, item.quantity)).toFixed(2));
       const linkedProfile = item.linkedProfileId
@@ -13259,7 +13264,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       // A screw line references the accessory-catalog row it was priced from, so
       // the order, the factory sheet and the accessory list all name one SKU.
       const screwPricing = item.kind === 'screw'
-        ? resolveScrewItemUnitPrice(item, compatibleProfileSize)
+        ? resolveScrewItemUnitPrice(item, compatibleProfileSize, user?.membershipLevel)
         : undefined;
       const accessoryId = screwPricing?.accessoryRowKey || accessoryDefinition.id;
       const accessoryLengthMm = item.kind === 'shelf_support' && !board12ShelfSupport
@@ -13316,7 +13321,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             quantity: item.quantity,
             unitPrice,
             subtotal: accessorySubtotal,
-            isBulk: !board12ShelfSupport && item.quantity >= 20,
+            isBulk: !board12ShelfSupport && isAccessoryBulkEligible(item.quantity, user?.membershipLevel),
           }, ...kitLines],
           diyPosition: item.position,
           diyRotation: item.rotation,

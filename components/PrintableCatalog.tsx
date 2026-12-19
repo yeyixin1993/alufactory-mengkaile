@@ -143,7 +143,7 @@ function AccessoryTable({ start, end }: { start: number; end: number }) {
 }
 function VipAccessoryTable() {
   const middle = Math.ceil(CUSTOMER_ACCESSORY_DEFINITIONS.length / 2);
-  return <div className="mkl-vip-accessory-pair">{[CUSTOMER_ACCESSORY_DEFINITIONS.slice(0, middle), CUSTOMER_ACCESSORY_DEFINITIONS.slice(middle)].map((items, index) => <table key={index} className="mkl-table mkl-vip-accessories"><caption>彩色配件批量价 · 元 / 件 · 同一明细 ≥{ACCESSORY_BULK_THRESHOLD} 件</caption><thead><tr><th>配件</th>{['1515','2020','3030','4040'].map(size => <th key={size}>{size}</th>)}</tr></thead><tbody>{items.map(a => <tr key={a.id}><th>{accessoryName(a)}</th>{(['1515','2020','3030','4040'] as AccessoryProfileSize[]).map(size => <td key={size}>{a.prices[size] ? money(a.prices[size]!.coloredBulk) : '—'}</td>)}</tr>)}</tbody></table>)}</div>;
+  return <div className="mkl-vip-accessory-pair">{[CUSTOMER_ACCESSORY_DEFINITIONS.slice(0, middle), CUSTOMER_ACCESSORY_DEFINITIONS.slice(middle)].map((items, index) => <table key={index} className="mkl-table mkl-vip-accessories"><caption>VIP+ 彩色配件批量价 · 元 / 件 · 无起订量（本色配件同享无起订量批量价）</caption><thead><tr><th>配件</th>{['1515','2020','3030','4040'].map(size => <th key={size}>{size}</th>)}</tr></thead><tbody>{items.map(a => <tr key={a.id}><th>{accessoryName(a)}</th>{(['1515','2020','3030','4040'] as AccessoryProfileSize[]).map(size => <td key={size}>{a.prices[size] ? money(a.prices[size]!.coloredBulk) : '—'}</td>)}</tr>)}</tbody></table>)}</div>;
 }
 
 /* 海洋板家具两栏卡片网格：横版 A4 每页横向并排两张紧凑产品卡（图 + 名称/规格/材质色 + 价格），

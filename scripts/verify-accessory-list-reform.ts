@@ -125,6 +125,23 @@ assert(
   resolveAccessoryUnitPrice(tierRow, 'natural', ACCESSORY_BULK_THRESHOLD - 1) === tierRow.price.natural,
   'below the threshold the retail tier must apply',
 );
+assert(
+  resolveAccessoryUnitPrice(tierRow, 'natural', 1, 0, 'vip_plus') === tierRow.price.naturalBulk,
+  'VIP+ members must get natural bulk pricing with no minimum quantity',
+);
+assert(
+  resolveAccessoryUnitPrice(tierRow, 'colored', 1, 0, 'vip_plus') === tierRow.price.coloredBulk,
+  'VIP+ members must get colored bulk pricing with no minimum quantity',
+);
+assert(
+  resolveAccessoryUnitPrice(tierRow, 'natural', 1, 0, 'vip') === tierRow.price.natural,
+  'regular VIP members below threshold must still use retail pricing',
+);
+const vipPlusSummary = summarizeAccessoryQuote({ [tierRow.key]: 1 }, 'colored', 'cn', 0, 'vip_plus');
+assert(
+  vipPlusSummary.lines[0].isBulk && vipPlusSummary.lines[0].unitPrice === tierRow.price.coloredBulk,
+  'VIP+ accessory summary must mark bulk and use bulk unit price at qty 1',
+);
 const lengthRow = ACCESSORY_ROWS.find((row) => row.lengthPriced)!;
 assert(
   resolveAccessoryUnitPrice(lengthRow, 'natural', 1, 500) === Math.round(lengthRow.price.natural * 0.5 * 100) / 100,

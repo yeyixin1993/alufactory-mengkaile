@@ -26,7 +26,7 @@ import {
   getAccessoryRowSeriesLabel,
   type AccessoryColorMode,
 } from '../data/accessoryCatalog';
-import { ACCESSORY_BULK_THRESHOLD } from '../utils/accessoryPricing';
+import { ACCESSORY_BULK_THRESHOLD, isAccessoryBulkEligible } from '../utils/accessoryPricing';
 import {
   resolveAccessoryUnitPrice,
   setAccessoryQuantity,
@@ -395,8 +395,8 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
   }, [marineBoardCalculated, pegboardCalculated]);
 
   const rawAccessorySummary = useMemo(
-    () => summarizeAccessoryQuote(accessoryQtyMap, accessoryColorMode, language, 1000),
-    [accessoryColorMode, accessoryQtyMap, language],
+    () => summarizeAccessoryQuote(accessoryQtyMap, accessoryColorMode, language, 1000, membershipLevel),
+    [accessoryColorMode, accessoryQtyMap, language, membershipLevel],
   );
 
   const accessoryKind = canAnodizeAccessorySelection(rawAccessorySummary.lines.map(({row,quantity}) => ({...row,quantity}))) ? 'anodizable_accessory' : 'accessory';
@@ -1457,8 +1457,8 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                     const qty = Math.max(0, Number(accessoryQtyMap[row.key] ?? 0));
                     // Quick quote has no shaft length input, so length-priced
                     // parts are quoted per metre.
-                    const unitPrice = resolveAccessoryUnitPrice(row, accessoryColorMode, qty, 1000);
-                    const isBulk = !row.naturalOnly && qty >= ACCESSORY_BULK_THRESHOLD;
+                    const unitPrice = resolveAccessoryUnitPrice(row, accessoryColorMode, qty, 1000, membershipLevel);
+                    const isBulk = !row.naturalOnly && qty > 0 && isAccessoryBulkEligible(qty, membershipLevel);
                     const subtotal = round1(unitPrice * qty);
                     const previous = accessoryRowsFiltered[index - 1];
                     const startsGroup = !previous || previous.defId !== row.defId;

@@ -6,7 +6,7 @@ import {
   type AccessoryColorMode,
   type AccessoryRow,
 } from '../data/accessoryCatalog';
-import { ACCESSORY_BULK_THRESHOLD } from './accessoryPricing';
+import { isAccessoryBulkEligible } from './accessoryPricing';
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -48,8 +48,9 @@ export const resolveAccessoryUnitPrice = (
   colorMode: AccessoryColorMode,
   quantity: number,
   shaftLengthMm = 0,
+  membershipLevel?: unknown,
 ): number => {
-  const isBulk = !row.naturalOnly && quantity >= ACCESSORY_BULK_THRESHOLD;
+  const isBulk = !row.naturalOnly && isAccessoryBulkEligible(quantity, membershipLevel);
   const catalogPrice = row.naturalOnly || colorMode === 'natural'
     ? (isBulk ? row.price.naturalBulk : row.price.natural)
     : (isBulk ? row.price.coloredBulk : row.price.colored);
@@ -63,15 +64,16 @@ export const buildAccessoryQuoteLines = (
   quantities: Record<string, number>,
   colorMode: AccessoryColorMode,
   shaftLengthMm = 0,
+  membershipLevel?: unknown,
 ): AccessoryQuoteLine[] => ACCESSORY_ROWS.flatMap((row) => {
   const quantity = Math.max(0, Number(quantities[row.key] ?? 0));
   if (quantity <= 0) return [];
-  const unitPrice = resolveAccessoryUnitPrice(row, colorMode, quantity, shaftLengthMm);
+  const unitPrice = resolveAccessoryUnitPrice(row, colorMode, quantity, shaftLengthMm, membershipLevel);
   return [{
     row,
     key: row.key,
     quantity,
-    isBulk: !row.naturalOnly && quantity >= ACCESSORY_BULK_THRESHOLD,
+    isBulk: !row.naturalOnly && isAccessoryBulkEligible(quantity, membershipLevel),
     unitPrice,
     subtotal: round1(unitPrice * quantity),
   }];
@@ -82,8 +84,9 @@ export const summarizeAccessoryQuote = (
   colorMode: AccessoryColorMode,
   language: Language,
   shaftLengthMm = 0,
+  membershipLevel?: unknown,
 ): AccessoryQuoteSummary => {
-  const lines = buildAccessoryQuoteLines(quantities, colorMode, shaftLengthMm);
+  const lines = buildAccessoryQuoteLines(quantities, colorMode, shaftLengthMm, membershipLevel);
   return {
     lines,
     totalQuantity: lines.reduce((sum, line) => sum + line.quantity, 0),

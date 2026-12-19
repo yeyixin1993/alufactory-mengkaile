@@ -406,6 +406,7 @@ const EMPTY_FASTENERS: StoolSupportFasteners = {
  */
 export function materializeStoolSupportFasteners(
   items: readonly StoolAssemblyReviewItem[],
+  membershipLevel?: unknown,
 ): StoolSupportFasteners {
   const review = reviewStoolAssembly(items);
   if (!review.applicable) return EMPTY_FASTENERS;
@@ -423,7 +424,7 @@ export function materializeStoolSupportFasteners(
     // The spec is only usable while the catalog still prices it; a missing row
     // must not turn into a free part.
     if (!row) return [];
-    const unitPrice = resolveAccessoryUnitPrice(row, 'natural', sets);
+    const unitPrice = resolveAccessoryUnitPrice(row, 'natural', sets, 0, membershipLevel);
     return [{
       catalogItemId, label, quantity: sets, unitPrice,
       subtotal: Number((unitPrice * sets).toFixed(2)),
