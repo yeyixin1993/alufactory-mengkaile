@@ -320,7 +320,7 @@ def previous_attachment_context(account):
             continue
         if isinstance(saved, str):
             return [image_input(saved)], ''
-        _, images, text = parse_attachments(saved, image_input)
+        _, images, text = parse_attachments(saved, image_input, from_history=True)
         return images, text
     return [], ''
 
@@ -1470,23 +1470,3 @@ def review_wechat_application(application_id):
         db.session.rollback()
         return jsonify(error='此微信交易号已入账，或申请已处理，请核对。'),409
     return jsonify(status=status)
-
-
-@ai_bp.route('/admin/knowledge/export.xlsx', methods=['GET'])
-@admin_required
-def knowledge_excel_export():
-    from flask import send_file
-    from app.ai_knowledge_export import export_workbook
-    response = send_file(export_workbook(), as_attachment=True,
-        download_name='萌开产品信息及AI话术汇总.xlsx',
-        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    response.headers['Cache-Control'] = 'no-store'
-    return response
-
-@ai_bp.route('/admin/knowledge/source.xlsx', methods=['GET'])
-@admin_required
-def knowledge_excel_source():
-    from flask import send_file
-    from pathlib import Path
-    return send_file(Path(__file__).resolve().parents[1] / 'knowledge_files/owner-source-20261212.xlsx',
-                     as_attachment=True, download_name='萌开产品信息+常用话术.xlsx')

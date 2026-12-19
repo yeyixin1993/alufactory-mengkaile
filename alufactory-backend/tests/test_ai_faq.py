@@ -94,9 +94,7 @@ class FAQTest(unittest.TestCase):
                 if i >= 6:
                     self.assertEqual(data['guidance'], [{'kind': 'accessory_numbers'}])
 
-    def test_owner_workbook_and_admin_backup(self):
-        import io
-        import openpyxl
+    def test_owner_rules_preserve_visual_draft(self):
         from app.routes.ai_chat import visual_draft
         self.assertIsNone(match_faq('最右边的是什么'))
         self.assertIn('211cm', match_faq('设备树高度').answer)
@@ -111,22 +109,28 @@ class FAQTest(unittest.TestCase):
             self.assertIn('包含',result.json['reply'])
             provider.assert_not_called()
         db.session.refresh(account);self.assertEqual(visual_draft(account.history),spec)
-        updated=match_faq('设备树高度');updated.notes='=1+1';db.session.commit()
-        for path in ('export.xlsx','source.xlsx'):
-            url='/api/ai/admin/knowledge/'+path
-            self.assertNotEqual(self.client.get(url).status_code,200)
-            self.assertEqual(self.client.get(url,headers=self.headers('vip')).status_code,403)
-            response=self.client.get(url,headers=self.headers())
-            self.assertEqual(response.status_code,200)
-            if path=='export.xlsx':
-                wb=openpyxl.load_workbook(io.BytesIO(response.data))
-                data=list(wb.active.values)
-                self.assertTrue(any('211cm' in str(r[1]) for r in data))
-                self.assertTrue(any(r[3]=='未启用' for r in data))
-                self.assertTrue(any(r[0]=='彩色是什么表面工艺' for r in data))
-                row=next(r for r in wb.active if r[0].value=='设备树高度')
-                self.assertEqual(row[5].value,'=1+1');self.assertEqual(row[5].data_type,'s')
-            response.close()
+
+    def test_admin_json_backup_preserves_owner_rules_without_excel_downloads(self):
+        for path in ('export.xlsx', 'source.xlsx'):
+            with self.subTest(path=path):
+                url = '/api/ai/admin/knowledge/' + path
+                self.assertEqual(self.client.get(url, headers=self.headers()).status_code, 404)
+
+        updated = match_faq('设备树高度')
+        updated.notes = '=1+1'
+        db.session.commit()
+        seed_faq_rules()
+        url = '/api/ai/admin/faq'
+        self.assertEqual(self.client.get(url, headers=self.headers('vip')).status_code, 403)
+        response = self.client.get(url, headers=self.headers())
+        self.assertEqual(response.status_code, 200)
+        rules = response.get_json()['rules']
+        self.assertEqual(len(rules), AIFaqRule.query.count())
+        self.assertTrue(any(not rule['enabled'] for rule in rules))
+        saved = next(rule for rule in rules if rule['id'] == updated.id)
+        self.assertIn('211cm', saved['answer'])
+        self.assertEqual(saved['notes'], '=1+1')
+        self.assertEqual(saved['source'], updated.source)
 
     def test_seed_and_exact_matching(self):
         self.assertEqual(AIFaqRule.query.count(),131)
