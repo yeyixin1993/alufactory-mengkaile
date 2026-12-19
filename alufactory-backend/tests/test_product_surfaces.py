@@ -49,12 +49,13 @@ class ProductSurfacesTest(unittest.TestCase):
         types={'p1':'PEGBOARD','p2':'PROFILE','p4':'FRAME','p5':'ALUMINUM_PLATE','p6':'MARINE_BOARD','accessory':'ACCESSORY'}
         return dict(product_id=pid,product_type=types.get(pid,'PROFILE'),product_name='测试商品',quantity=1,unit_price=100,total_price=100,config=config)
 
-    def test_pink_tees(self):
-        for series in ('1515','2020','3030'):
-            row = next(r for r in ACCESSORIES if r['code'] == 9 and str(r['series']) == series)
-            config = self.accessory([row], 'water_based')
-            config['colorId'] = config['lines'][0]['colorId'] = 'pink'
-            validate_surface_items([self.item('accessory', config)])
+    def test_pink_apple_gold_and_lime_gold_tees(self):
+        for color_id in ('pink', 'apple_gold', 'lime_gold'):
+            for series in ('1515','2020','3030'):
+                row = next(r for r in ACCESSORIES if r['code'] == 9 and str(r['series']) == series)
+                config = self.accessory([row], 'water_based')
+                config['colorId'] = config['lines'][0]['colorId'] = color_id
+                validate_surface_items([self.item('accessory', config)])
 
     def accessory(self, rows, process='anodized'):
         return {'type':'profile_accessory','colorMode':'colored','colorId':'black','surfaceProcess':process,
