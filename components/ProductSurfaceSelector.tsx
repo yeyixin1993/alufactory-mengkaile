@@ -37,7 +37,7 @@ export default function ProductSurfaceSelector({ kind, language, value, onChange
       {colors.map(c => <option key={c.id} value={c.id}>{c.name[language] || c.name.cn}</option>)}
     </select></label>
     {natural && <p className="text-xs text-slate-600">{label('保留本色，不增加上色工艺。', 'Natural finish, with no added coloring process.', '素地のままで、追加の着色は行いません。')}</p>}
-    {!natural && color && <div><p className="mb-2 font-bold">{label('上色工艺', 'Surface process', '表面処理')}</p><div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+    {!natural && color && <div><p className="mb-2 font-bold">{label('上色工艺', 'Surface process', '表面処理')}</p><div className={`grid grid-cols-1 gap-2 ${processes.length === 3 ? 'sm:grid-cols-3' : processes.length === 2 ? 'sm:grid-cols-2' : ''}`}>
       {processes.map(process => <button key={process} type="button" aria-pressed={value.surfaceProcess === process} onClick={() => pick(value.colorId, process)} className={`rounded-xl border-2 px-3 py-3 text-left font-bold ${value.surfaceProcess === process ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-slate-200 bg-white text-slate-700'}`}>{productSurfaceProcessName(kind, process, language, catalog)}</button>)}
     </div></div>}
     {!natural && value.surfaceProcess === 'anodized' && finishes.length > 1 && <div><p className="mb-2 font-bold">{label('表面效果', 'Surface finish', '表面仕上げ')}</p><div className="grid grid-cols-2 gap-2">

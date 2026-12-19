@@ -85,7 +85,7 @@ class FAQTest(unittest.TestCase):
     def test_december_workbook_replies(self):
         for i, (question, expected) in enumerate([
             ('彩色铝型材样段六元是多长', '20mm'), ('喷漆是什么喷漆', '水性漆'),
-            ('枪把接口是什么规格', '1/4'), ('设备树会不会倒', '底座半径'),
+            ('枪把接口是什么规格', '1/4'), ('设备树会不会倒', '成品'),
             ('能否开票', '普票'), ('攻丝的长度/深度', '20mm'),
             ('5号L型连接片是什么', '内置角码'), ('帮我确定配件', '编号')]):
             with self.subTest(question=question):
@@ -108,7 +108,7 @@ class FAQTest(unittest.TestCase):
         with patch('app.routes.ai_chat.provider_extract') as provider:
             result=self.send('设备树的材料包里面有3d打印件吗',index=991)
             self.assertEqual(result.status_code,200,result.json)
-            self.assertIn('包含',result.json['reply'])
+            self.assertIn('成品',result.json['reply'])
             provider.assert_not_called()
         db.session.refresh(account);self.assertEqual(visual_draft(account.history),spec)
         updated=match_faq('设备树高度');updated.notes='=1+1';db.session.commit()

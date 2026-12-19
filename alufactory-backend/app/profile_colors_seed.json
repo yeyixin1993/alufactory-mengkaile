@@ -472,15 +472,20 @@
       "jp": "ライラックピンク"
     },
     "allowedProcesses": [
-      "anodized"
+      "anodized",
+      "water_based"
     ],
     "allowedCutEndsByProcess": {
       "anodized": [
         "colored"
+      ],
+      "water_based": [
+        "colored"
       ]
     },
     "maxLengthMmByProcess": {
-      "anodized": 1500
+      "anodized": 1500,
+      "water_based": 3150
     },
     "mappingStatus": "confirmed",
     "active": true,

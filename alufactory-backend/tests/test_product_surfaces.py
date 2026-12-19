@@ -49,6 +49,13 @@ class ProductSurfacesTest(unittest.TestCase):
         types={'p1':'PEGBOARD','p2':'PROFILE','p4':'FRAME','p5':'ALUMINUM_PLATE','p6':'MARINE_BOARD','accessory':'ACCESSORY'}
         return dict(product_id=pid,product_type=types.get(pid,'PROFILE'),product_name='测试商品',quantity=1,unit_price=100,total_price=100,config=config)
 
+    def test_pink_tees(self):
+        for series in ('1515','2020','3030'):
+            row = next(r for r in ACCESSORIES if r['code'] == 9 and str(r['series']) == series)
+            config = self.accessory([row], 'water_based')
+            config['colorId'] = config['lines'][0]['colorId'] = 'pink'
+            validate_surface_items([self.item('accessory', config)])
+
     def accessory(self, rows, process='anodized'):
         return {'type':'profile_accessory','colorMode':'colored','colorId':'black','surfaceProcess':process,
                 'lines':[{'id':r['key'],'catalogKey':r['key'],'code':r['code'],'series':r['series'],'quantity':1,'surfaceProcess':process,'colorId':'black'} for r in rows]}
@@ -327,6 +334,70 @@ class ProductSurfacesTest(unittest.TestCase):
             validate_surface_config({**base,'surfaceProcess':'water_based','lines':[coated]},product_id='accessory')
             with self.assertRaises(ValueError):
                 validate_surface_config({**base,'lines':[{**coated,'surfaceProcess':'anodized'}]},product_id='accessory')
+
+    def test_designer_painted_order_screws_and_no3_brackets_with_unpainted_kits(self):
+        catalog = {row['key']: row for row in ACCESSORIES}
+        for series, thread, length, head, suffix in [
+            ('2020', 'M6', 30, 'socket_cylinder', 'cap'),
+            ('2020', 'M6', 20, 'button_socket', 'btn'),
+            ('2020', 'M6', 8, 'flat_socket', 'cs'),
+            ('3030', 'M8', 45, 'socket_cylinder', 'cap'),
+            ('3030', 'M8', 20, 'button_socket', 'btn'),
+        ]:
+            row = catalog[f'10_{series}_{thread.lower()}x{length}_{suffix}::{series}']
+            config = dict(self.accessory([row], 'water_based'), profileSize=series,
+                          screwHead=head, screwThreadSize=thread, screwLengthMm=length)
+            validate_surface_config(config, product_id='accessory')
+        for series, bolt, nut in [('2020', 'm5x8_cap', 'm5_tnut'), ('3030', 'm6x12_cap', 'm6_tnut')]:
+            for process in ['water_based', 'anodized']:
+                config = self.accessory([catalog[f'3::{series}']], process)
+                for role, spec in [('screw', bolt), ('nut', nut)]:
+                    key = catalog[f'10_{series}_{spec}::{series}']['key']
+                    config['lines'].append(dict(id=key, code=10, series=series, kitRole=role, quantity=2))
+                validate_surface_config(config, product_id='accessory')
+
+    def test_designer_screw_families_accept_paint_without_exposing_internal_skus(self):
+        public_keys = {row['key'] for row in ACCESSORIES}
+        for series, thread in [('1515', 'M4'), ('2020', 'M6'), ('3030', 'M8'), ('4040', 'M8')]:
+            for head, suffix in [('socket_cylinder', 'cap'), ('button_socket', 'btn'), ('flat_socket', 'cs')]:
+                key = f'10_{series}_{thread.lower()}_{suffix}::{series}'
+                with self.subTest(key=key):
+                    self.assertNotIn(key, public_keys)
+                    row = dict(key=key, code=10, series=series)
+                    config = dict(self.accessory([row], 'water_based'), profileSize=series,
+                                  screwHead=head, screwThreadSize=thread, screwLengthMm=33)
+                    validate_surface_config(config, product_id='accessory')
+                    del config['lines'][0]['catalogKey']
+                    nested = dict(product={'id': 'accessory', 'type': 'ACCESSORY'}, config=config)
+                    validate_surface_config({'productionItems': [nested]}, product_id='p8')
+
+    def test_designer_screw_paint_cart_and_order_require_matching_identity(self):
+        row = dict(key='10_4040_m8_btn::4040', code=10, series='4040')
+        config = dict(self.accessory([row], 'water_based'), profileSize='4040',
+                      screwHead='button_socket', screwThreadSize='M8', screwLengthMm=29)
+        line, = config['lines']
+        for patch in [dict(series='1515'), dict(code=2), dict(colorId='red'), dict(id='3::4040'),
+                      dict(catalogKey='10_4040_m4_btn::4040'), dict(catalogKey='10_4040_m8_bad::4040'),
+                      dict(catalogKey='10_3030_m8x20_btn::3030')]:
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                validate_surface_config(dict(config, lines=[dict(line, **patch)]), product_id='accessory')
+        for patch in [dict(profileSize='3030'), dict(screwHead='flat_socket'), dict(screwThreadSize='M6'),
+                      dict(screwLengthMm=0), dict(screwLengthMm=True)]:
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                validate_surface_config(dict(config, **patch), product_id='accessory')
+        for process in ['anodized', 'textured']:
+            bad = dict(config, surfaceProcess=process, lines=[dict(line, surfaceProcess=process)])
+            with self.subTest(process=process), self.assertRaises(ValueError):
+                validate_surface_config(bad, product_id='accessory')
+        item = dict(self.item('accessory', config), unit_price=2, total_price=2)
+        added = self.client.post('/api/cart/items', headers=self.headers, json=item)
+        self.assertEqual(added.status_code, 200, added.get_json())
+        self.assertEqual(added.json['cart']['items'][0]['config'], config)
+        order = dict(items=[item], recipient_name='客户', phone='13900000852', province='上海',
+                     address_detail='测试', subtotal=2, shipping_fee=0, total_amount=2)
+        saved = self.client.post('/api/orders', headers=self.headers, json=order)
+        self.assertEqual(saved.status_code, 201, saved.get_json())
+        self.assertEqual(saved.json['order']['items'][0]['config'], config)
 
     def test_product_identity_and_nested_items_cannot_bypass_limits(self):
         bad=self.item('p5',self.board(width=2000));bad['config']['category']='marine_board'

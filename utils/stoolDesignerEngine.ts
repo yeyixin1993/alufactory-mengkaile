@@ -68,6 +68,7 @@ interface DIYSceneItem {
   position: Vec3;
   rotation: Vec3;
   colorId: string;
+  colorHex?: string;
   quantity: number;
   variantId?: string;
   length?: number;
@@ -3488,21 +3489,22 @@ const createAccessoryObject = (
     metalness: 0.9,
     roughness: 0.2,
   });
+  const screwColor = item.colorId && item.colorId !== 'natural' ? (item.colorHex || COLOR_HEX[item.colorId] || '#aeb7c2') : null;
   const screwHeadMaterial = new THREE.MeshStandardMaterial({
     // Keep the exposed socket ring visibly silver even without an HDR
     // environment map; very high metalness made it read as a black helper dot.
-    color: '#eef2f6',
-    metalness: 0.55,
-    roughness: 0.24,
+    color: screwColor || '#eef2f6',
+    metalness: screwColor ? 0.72 : 0.55,
+    roughness: screwColor ? 0.28 : 0.24,
     emissive: new THREE.Color(selected ? '#64748b' : '#000000'),
     emissiveIntensity: selected ? 0.16 : 0,
     depthTest: !showInternalHardware,
     depthWrite: !showInternalHardware,
   });
   const screwShaftMaterial = new THREE.MeshStandardMaterial({
-    color: '#aeb7c2',
-    metalness: 0.9,
-    roughness: 0.22,
+    color: screwColor || '#aeb7c2',
+    metalness: screwColor ? 0.8 : 0.9,
+    roughness: screwColor ? 0.26 : 0.22,
     emissive: new THREE.Color(selected ? '#475569' : '#000000'),
     emissiveIntensity: selected ? 0.12 : 0,
     depthTest: !showInternalHardware,

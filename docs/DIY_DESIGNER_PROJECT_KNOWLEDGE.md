@@ -222,6 +222,13 @@ Existing 3D workflow:
 
 ## 11. Screws and connection hardware
 
+- **2026-12-19 设计器配件改色与螺丝报价**
+  - 支持全选可改色配件、只选螺丝、只选其他配件或按规格选择。同规格可跨现有颜色选择，混选只开放共同可用的工艺。结构螺丝可用本色或水性漆，3 号角码也支持氧化。固定表面件、仅预览件和导入的原始模型不参与批量改色。一次改色可整体撤销，保留数量、位置和孔位关联。重新配螺丝时保留已关联螺丝的颜色，新配螺丝默认本色。
+  - 设计器、生产清单和购物车按 10 月 28 日的目录规则区分本色、彩色及批量价。2020 的三种标准结构螺丝每颗 0.50 元，喷漆后 1.00 元。3030 的两种标准结构螺丝每颗 0.75 元，喷漆后 1.25 元。独立定价的目录行按其自身价格。套装内未单独标色的紧固件按本色显示。
+  - 报价和工厂 PDF 按规格、颜色、工艺、单价区分螺丝，保留订单中的颜色和价格。购买数量用于计价，预估配发量沿用下方规则，同一规格跨颜色只加两颗备用。无有效孔位时仍列出已购螺丝。无价单及隐藏的成品明细不显示金额。
+  - 设计器中称为「3号角码」的配件对应商品目录中的「3号 角铝」，两者使用同一编号和系列价格。自动配的银白螺丝和改回本色的同规格、同价螺丝合并显示。
+  - 回归用 `npm run test:screw-estimate`、`npm run test:screw-pricing` 和 `npm run test:screw-pdf`。
+
 - **2026-10-20 packing estimate (owner revision):** use actual quantity-weighted eligible hole counts plus two spares per purchasing specification directly, not the maximum with saved designer screw quantities. Designer, cart and PDF share this rule. Removing holes reduces the estimate; zero eligible holes means zero estimated screws and zero spares. Compatible series/head/thread/length are grouped across variants and colors; suppressed process holes and ordinary threaded holes are excluded, while explicit head overrides remain authoritative. Existing screw rows supply display metadata only. Source purchasing quantities and historical order prices remain unchanged; this is a packing estimate. Auto-generated linked screws account for profile piece quantity, and editing holes in a design already using automatic screws fills newly missing links. PDF alone cannot prove the edit history behind an old short count. This supersedes earlier maximum/confirmed-quantity estimate rules.
 
 
@@ -904,7 +911,7 @@ End caps are 4mm thick. All profiles are sandblasted by default, including natur
 - 银白只做阳极氧化。亮银色、中国红、宝石蓝、紫色、浅青蓝/天蓝色、松绿、深空灰支持阳极氧化与水性漆；黑色三种工艺均可。
 - 可乐红、柳绿、冷青绿、墨青绿、青骊咖（业主口述“清理咖”对应现有颜色）、米白、奶白、黛蓝、橄榄棕、摩卡咖只做水性漆。
 - 金色(苹果金)、青金、橙色、咖啡只做阳极氧化。“金色”和“苹果金”是同一颜色，沿用 `apple_gold` ID；新氧化咖啡与原有水性漆摩卡咖使用不同 ID。棕砂纹只做喷涂砂纹。
-- 新增奶白、橙色、氧化咖啡、棕砂纹；不根据名称猜测真实色值或制造实物照片。未确认的剩余颜色（当前丁香粉）保持待确认，不擅自分配工艺。
+- 新增奶白、橙色、氧化咖啡、棕砂纹；不根据名称猜测真实色值或制造实物照片。未确认的颜色保持待确认，不擅自分配工艺。
 
 后台“型材颜色与工艺”维护稳定颜色 ID、中文/英文/日文名、可选色值或图片、排序、启停、允许工艺及每工艺长度上限。停用只阻止新购，历史订单颜色名称与制造配置使用保存时快照。新建、修改及停用均需管理员权限。
 
@@ -1033,3 +1040,5 @@ Changing a profile color, including batch selection, chooses a permitted process
 - 回归用 `npm run test:designer-drill-tap`。可追加 `-- "<本地测试 JSON 路径>"` 验证 37 根 3030 的旋转框架。66 个接点中 64 处配对，2 处对顶待处理。默认 42 沉、22 通。全部通孔为 0 沉、64 通，均配 64 颗关联螺丝。
 
 2026-12-16 银白本色型材统一显示“喷砂氧化本色”。PDF 生产单按型号和颜色累计米数时合并旧版氧化本色与新版银白喷砂阳极氧化本色记录。彩色型材的截面本色仍单独标注。
+
+2026-12-18 保留“丁香粉”原名和 pink 色号，支持喷砂阳极氧化（哑光或亮光，最长1500mm）和水性漆（最长3150mm），型材均为彩色截面。9号三通1515、2020、3030均可选丁香粉水性漆，仅1515三通另支持氧化。原有实物图片及历史订单快照保留。

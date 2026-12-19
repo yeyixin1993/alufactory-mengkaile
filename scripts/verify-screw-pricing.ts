@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { calculatePrice } from '../components/DIYDesigner';
+import { Mesh, MeshStandardMaterial } from 'three';
+import { calculatePrice, createAccessoryObject, normalizeDesignItems } from '../components/DIYDesigner';
 import {
   ACCESSORY_DEFINITIONS,
   ACCESSORY_ROWS,
@@ -151,6 +152,25 @@ assert.equal(unknownSeries.unitPrice, 0.5, '未知系列也必须计价，不得
 const missingHead = resolveDesignerScrewPrice({ profileSize: '2020', screwHead: null, threadSize: 'M6', lengthMm: 30 });
 assert.equal(missingHead.unitPrice, 0.5, '缺少头型时也必须计价');
 
+// The authored 1515 mounting SKU has a distinct bulk tariff. Applying a
+// universal surcharge after looking up the natural price would lose it.
+const mounting = { profileSize: '1515', screwHead: 'socket_cylinder', threadSize: 'M4', lengthMm: 12 } as const;
+for (const [quantity, natural, colored] of [[19, 0.5, 1], [20, 0.33, 0.8]]) {
+  assert.equal(resolveDesignerScrewPrice({ ...mounting, quantity, colorId: 'natural' }).unitPrice, natural);
+  assert.equal(resolveDesignerScrewPrice({ ...mounting, quantity, colorId: 'green' }).unitPrice, colored);
+}
+assert.equal(resolveDesignerScrewPrice({ profileSize: '9999', screwHead: 'flat_socket', colorId: 'red' }).unitPrice, 1);
+assert.equal(resolveDesignerScrewPrice({ profileSize: '3030', colorId: 'black' }).unitPrice, 1.25);
+for (const spec of DESIGNER_SCREW_REFERENCE_SPECS) {
+  const input = { ...spec, profileSize: spec.series };
+  const natural = resolveDesignerScrewPrice(input);
+  for (const quantity of [1, 20]) {
+    const painted = resolveDesignerScrewPrice({ ...input, quantity, colorId: 'silver' });
+    assert.equal(painted.unitPrice, natural.unitPrice + 0.5, natural.accessoryDefinitionId!);
+    assert.equal(painted.accessoryRowKey, natural.accessoryRowKey);
+  }
+}
+
 // 6. Never zero, for every series × head the designer can reach, and always at
 //    the series' own tier. A price that resolves to an authored catalog row
 //    keeps that row's price; anything else bills the flat default.
@@ -191,6 +211,27 @@ assert.equal(Number(screwTotal.toFixed(2)), 21, `凳子夹具的 28 颗螺丝合
 for (const screw of screws) {
   assert.equal(calculatePrice(screw), 0.75, `${screw.name} ${screw.accessoryProfileSize} 单颗应为 3030 档位 ¥0.75`);
 }
+const paintedScrews = normalizeDesignItems(screws.map(item => ({
+  ...item, colorId: 'green', surfaceProcess: 'water_based', accessoryPrice: 0.75,
+})));
+assert.ok(paintedScrews.every(item => item.accessoryPrice === 1.25), '改色后应更新旧的本色单价');
+assert.equal(paintedScrews.reduce((total, item) => total + calculatePrice(item), 0), 35);
+assert.equal(calculatePrice({ ...paintedScrews[0], quantity: 20 }), 25);
+assert.equal(calculatePrice({ ...paintedScrews[0], colorId: 'natural', surfaceProcess: undefined }), 0.75);
+
+// The stool template uses its own geometry factory. Verify the actual shaft,
+// head and collar, including the stored paint swatch on a re-opened design.
+const painted = paintedScrews.find(item => item.screwHead === 'socket_cylinder')!;
+for (const [colorId, colorHex, expected] of [
+  ['natural', undefined, ['aeb7c2', 'eef2f6', 'eef2f6']],
+  ['green', undefined, ['6f9145', '6f9145', '6f9145']],
+  ['green', '#124578', ['124578', '124578', '124578']],
+] as const) {
+  const model = createAccessoryObject({ ...painted, colorId, colorHex }, false, true);
+  const surfaces = model.children.flatMap(node => node instanceof Mesh && node.material instanceof MeshStandardMaterial
+    ? [node.material.color.getHexString()] : []);
+  assert.deepEqual(surfaces, expected);
+}
 
 const screwSpecs = new Map<string, number>();
 for (const screw of screws) {
@@ -201,10 +242,10 @@ assert.equal(screwSpecs.get('3030·socket_cylinder·45mm'), 20, '3030 圆柱头 
 assert.equal(screwSpecs.get('3030·button_socket·20mm'), 8, '3030 按钮头 M8×20 应为 8 颗');
 
 // 8. Whole-design totals through the designer's own price surface.
-// ¥479.4 (profiles/boards/connectors) + ¥11.48 光轴 + ¥72 固定支座（16 件 3号角码 3030）
-// + ¥88 轮子 + ¥23.12 拉手 + ¥64 装饰料 + ¥21 螺丝 = ¥775.0.
+// Dynamic profile pricing reduced the original fixture by ¥42.40 on
+// 2026-11-27, as covered by verify-component-pricing.ts. Screws remain ¥21.
 const designTotal = Number(items.reduce((sum, item) => sum + calculatePrice(item), 0).toFixed(1));
-assert.equal(designTotal, 775, '凳子模板（普通轮子）整单应为 ¥775.0，而不是导入件归零时的 ¥479.4');
+assert.equal(designTotal, 732.6, '凳子模板（普通轮子）零件合计应为 ¥732.6');
 
 console.log('Designer screw pricing regression checks passed.');
 console.log(`  default screw unit price: ¥${DEFAULT_SCREW_UNIT_PRICE}`);

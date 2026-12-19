@@ -17,7 +17,7 @@ import {
   getProfileManufacturingGroupKey,
   groupFactoryDisplayCartItems,
   isDiyScrewAccessory,
-  estimateDiyScrewCartItems,
+  diyScrewFulfillmentRows,
 } from '../utils/cartAccessories';
 import { getAccessoryShippingWeightKg } from '../utils/membership';
 import { expandFinishedFurnitureCartItems } from '../utils/finishedFurnitureCart';
@@ -25,7 +25,7 @@ import { expandFinishedFurnitureCartItems } from '../utils/finishedFurnitureCart
 // so it reads the catalog's own map rather than keeping a second copy. The copy
 // it used to hold had already drifted: it asked for `/images/accessory/3.jpg`
 // while the catalog still fell back to the whole 1–10 chart.
-import { ACCESSORY_CODE_IMAGE_MAP } from '../data/accessoryCatalog';
+import { ACCESSORY_CODE_IMAGE_MAP, ACCESSORY_ROWS } from '../data/accessoryCatalog';
 import { describeAPillarMilling, getAPillarMillingLayout } from '../data/aPillarMilling';
 import { profileSnapshotColorLabel, profileSnapshotFinishLabel, productSnapshotProcessLabel } from '../utils/profileSurfaceSnapshot';
 
@@ -49,6 +49,7 @@ interface FactorySheetProps {
   overlengthFee?: number;
 }
 
+const naturalOnlyAccessories = new Set(ACCESSORY_ROWS.filter(row => row.naturalOnly).map(row => row.key));
 const getCurrency = (lang: Language) => lang === 'cn' ? '￥' : '$';
 
 /** Profiles that only accept end tapping (no drilling) as their processing state. */
@@ -296,9 +297,15 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
 
   const baseTotal = cart.reduce((acc, i) => acc + i.totalPrice, 0);
   const displayCart = React.useMemo(() => groupFactoryDisplayCartItems(productionCart), [productionCart]);
-  const diyScrewRows = React.useMemo(() => estimateDiyScrewCartItems(productionCart), [productionCart]);
-  const showAnyDiyScrewPrice = showPrice && diyScrewRows.some((row) => !row.hideComponentPrice);
+  const diyScrewRows = React.useMemo(() => diyScrewFulfillmentRows(productionCart), [productionCart]);
+  const showAnyDiyScrewPrice = showPrice && diyScrewRows.some(row => row.quantity > 0 && !row.hideComponentPrice);
+  // A visible-only subtotal alongside a mixed-order quantity would understate the actual cost.
+  const showScrewTotal = showAnyDiyScrewPrice && !diyScrewRows.some(row => row.quantity > 0 && row.hideComponentPrice);
   const hasDiyScrewRows = diyScrewRows.length > 0;
+  const purchasedScrews = diyScrewRows.reduce((sum, row) => sum + row.quantity, 0);
+  const packingScrews = diyScrewRows.reduce((sum, row) => sum + row.packingQuantity, 0);
+  const purchaseLabel = language === 'cn' ? '购买数量' : language === 'jp' ? '購入数' : 'Ordered';
+  const packingLabel = language === 'cn' ? '预估配发' : language === 'jp' ? '出荷見込' : 'Est. packing';
   const nonScrewDisplayCart = React.useMemo(
     () => displayCart.filter((item) => !isDiyScrewAccessory(item)),
     [displayCart],
@@ -372,9 +379,9 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
     const map = new Map<string, { socketCylinder: number; buttonSocket: number; flatSocket: number }>();
     diyScrewRows.forEach((row) => {
       const current = map.get(row.profileModel) || { socketCylinder: 0, buttonSocket: 0, flatSocket: 0 };
-      if (row.screwHead === 'button_socket') current.buttonSocket += row.quantity;
-      else if (row.screwHead === 'flat_socket') current.flatSocket += row.quantity;
-      else current.socketCylinder += row.quantity;
+      if (row.screwHead === 'button_socket') current.buttonSocket += row.packingQuantity;
+      else if (row.screwHead === 'flat_socket') current.flatSocket += row.packingQuantity;
+      else current.socketCylinder += row.packingQuantity;
       map.set(row.profileModel, current);
     });
     return map;
@@ -542,17 +549,19 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
         <div data-pdf-block className="bg-slate-50 border border-slate-200 rounded-xl p-4">
           <div className="text-xs font-black text-slate-500 uppercase tracking-widest mb-2">{t.qq_profileMetersByModelColor || '型材米数汇总'}</div>
           <ul className="space-y-1.5 text-xs text-slate-700">
-            {profileMetersSummary.map((row) => (
+            {profileMetersSummary.map((row, index) => (
               <li key={row.key} className="flex items-start justify-between gap-3 leading-5">
                 <span className="min-w-0 break-words">
                   {row.name}
                   {(() => {
                     const model = row.modelId;
+                    // The screw counts span profile colors. Print the model total only once.
+                    if (hasDiyScrewRows && profileMetersSummary.findIndex(entry => entry.modelId === model) !== index) return null;
                     const diyScrews = diyScrewByModel.get(model);
                     if (diyScrews && (diyScrews.socketCylinder > 0 || diyScrews.buttonSocket > 0 || diyScrews.flatSocket > 0)) {
                       return (
                         <span className="ml-2 text-[10px] text-cyan-700">
-                          ｜圆柱头内六角 {diyScrews.socketCylinder} / 半圆头内六角 {diyScrews.buttonSocket} / 扁头内六角 {diyScrews.flatSocket}（按实际孔数，含备用）
+                          ｜圆柱头内六角 {diyScrews.socketCylinder} / 半圆头内六角 {diyScrews.buttonSocket} / 扁头内六角 {diyScrews.flatSocket}（本型号合计，含备用，颜色见螺丝明细）
                         </span>
                       );
                     }
@@ -632,34 +641,38 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
         </div>
       </div>
 
-      {diyScrewRows.length > 0 && (
-        <div data-pdf-block className="break-inside-avoid overflow-hidden rounded-xl border-2 border-cyan-700 bg-white">
+      {hasDiyScrewRows && (
+        <div data-pdf-block data-testid="factory-screw-summary" className="break-inside-avoid overflow-hidden rounded-xl border-2 border-cyan-700 bg-white">
           <div className="flex items-center justify-between bg-cyan-700 px-5 py-3 text-white">
             <div className="font-black tracking-wide">
-              {language === 'cn' ? '螺丝配发预估' : language === 'jp' ? 'ねじ配布見積' : 'Screw packing estimate'}
+              {language === 'cn' ? '螺丝明细' : language === 'jp' ? 'ねじの明細' : 'Screw details'}
             </div>
             <div className="flex items-center gap-5 text-xs font-bold">
-              <span>{t.quantity}: {diyScrewRows.reduce((sum, row) => sum + row.quantity, 0)}</span>
-              {showAnyDiyScrewPrice && <span>{currency}{diyScrewRows.filter((row) => !row.hideComponentPrice).reduce((sum, row) => sum + row.totalPrice, 0).toFixed(1)}</span>}
+              <span>{purchaseLabel} {purchasedScrews}</span>
+              {packingScrews > 0 && <span>{packingLabel} {packingScrews}</span>}
+              {showScrewTotal && <span>{currency}{diyScrewRows.reduce((sum, row) => sum + row.totalPrice, 0).toFixed(2)}</span>}
             </div>
           </div>
           <div className="p-4">
-            <div className="mb-3 text-[10px] font-bold text-cyan-700">
+            {packingScrews > 0 && <div className="mb-3 text-[10px] font-bold text-cyan-700">
               {language === 'cn'
-                ? '预估配发数量按实际配孔数计算，每种螺丝规格另含2颗备用；原订单金额不变。'
+                ? '按购买数量计价。预估配发按实际配孔数计算，每种规格另含 2 颗备用，同规格不同颜色共用备用数量。'
                 : language === 'jp'
-                  ? '穴数＋同規格の予備2本を表示。注文金額は変更しません。'
-                  : 'Packing estimate: actual hole count plus 2 spares per screw specification. Original order amounts are unchanged.'}
-            </div>
-            <table className="w-full border-collapse text-left text-[10px]">
+                  ? '購入数で計算します。出荷見込は穴数に同規格の予備 2 本を加えた数です。色違いでも予備は同規格で合計 2 本です。'
+                  : 'Only ordered quantities are charged. Packing estimates include 2 spares per specification, shared across colors.'}
+            </div>}
+            <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="bg-cyan-50 text-cyan-900">
-                  <th className="border border-cyan-100 p-2">{language === 'cn' ? '来源型材 / 规格' : language === 'jp' ? '元形材 / 規格' : 'Profile / spec'}</th>
-                  <th className="border border-cyan-100 p-2">{language === 'cn' ? '螺丝类型' : language === 'jp' ? 'ねじタイプ' : 'Screw type'}</th>
-                  <th className="border border-cyan-100 p-2">{language === 'cn' ? '长度' : language === 'jp' ? '長さ' : 'Length'}</th>
-                  <th className="border border-cyan-100 p-2">{t.color}</th>
-                  <th className="border border-cyan-100 p-2 text-right">{t.quantity}</th>
-                  {showAnyDiyScrewPrice && <th className="border border-cyan-100 p-2 text-right">{language === 'cn' ? '原明细金额' : language === 'jp' ? '元の明細金額' : 'Original line amount'}</th>}
+                  <th className="border border-cyan-100 p-2">{language === 'cn' ? '型材' : language === 'jp' ? '形材' : 'Profile'}</th>
+                  <th className="border border-cyan-100 p-2">{language === 'cn' ? '螺丝类型及规格' : language === 'jp' ? 'ねじの種類・規格' : 'Type and size'}</th>
+                  <th className="border border-cyan-100 p-2">{language === 'cn' ? '颜色及工艺' : language === 'jp' ? '色・表面処理' : 'Color and finish'}</th>
+                  <th className="border border-cyan-100 p-2 text-right">{purchaseLabel}</th>
+                  {packingScrews > 0 && <th className="border border-cyan-100 p-2 text-right">{packingLabel}</th>}
+                  {showAnyDiyScrewPrice && <>
+                    <th className="border border-cyan-100 p-2 text-right">{language === 'cn' ? '单价' : language === 'jp' ? '単価' : 'Unit price'}</th>
+                    <th className="border border-cyan-100 p-2 text-right">{language === 'cn' ? '小计' : language === 'jp' ? '小計' : 'Subtotal'}</th>
+                  </>}
                 </tr>
               </thead>
               <tbody>
@@ -676,9 +689,8 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                   const screwSpec = row.screwThreadSize && row.screwLengthMm
                     ? `${row.screwThreadSize}×${row.screwLengthMm}`
                     : '';
-                  const colorName = PROFILE_COLORS.find((color) => color.id === row.colorId)?.name?.[language]
-                    || row.colorName
-                    || '-';
+                  const colorName = profileSnapshotColorLabel(row, language);
+                  const showRowPrice = !row.hideComponentPrice && row.quantity > 0;
                   const modelLabel = getProfileModelLabel(row.profileModel, language);
                   const profileSpec = row.profileModel === row.profileSize
                     ? modelLabel
@@ -687,10 +699,16 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                     <tr key={`${row.profileModel}-${row.profileSize}-${row.screwHead}-${row.screwThreadSize}-${row.screwLengthMm}-${rowIndex}`}>
                       <td className="border border-slate-100 p-2 font-black">{profileSpec}</td>
                       <td className="border border-slate-100 p-2">{screwSpec ? `${screwType} · ${screwSpec}` : screwType}</td>
-                      <td className="border border-slate-100 p-2">{row.screwLengthMm ? `${row.screwLengthMm}mm` : '-'}</td>
-                      <td className="border border-slate-100 p-2">{colorName}{row.surfaceProcess && <div className="mt-1 text-[10px]">{productSnapshotProcessLabel(row, language)}</div>}</td>
-                      <td className="border border-slate-100 p-2 text-right font-black">{row.quantity}</td>
-                      {showAnyDiyScrewPrice && <td className="border border-slate-100 p-2 text-right font-bold">{row.hideComponentPrice ? '' : `${currency}${row.totalPrice.toFixed(1)}`}</td>}
+                      <td className="border border-slate-100 p-2">
+                        <strong>{colorName}</strong>
+                        {row.surfaceProcess && <div className="mt-1 text-[10px]">{productSnapshotProcessLabel(row, language)}</div>}
+                      </td>
+                      <td className="border border-slate-100 p-2 text-right font-black">{row.quantity || '—'}</td>
+                      {packingScrews > 0 && <td className="border border-slate-100 p-2 text-right">{row.packingQuantity || '—'}</td>}
+                      {showAnyDiyScrewPrice && <>
+                        <td className="border border-slate-100 p-2 text-right whitespace-nowrap">{showRowPrice && `${currency}${(row.totalPrice / row.quantity).toFixed(2)}`}</td>
+                        <td className="border border-slate-100 p-2 text-right font-bold whitespace-nowrap">{showRowPrice && `${currency}${row.totalPrice.toFixed(2)}`}</td>
+                      </>}
                     </tr>
                   );
                 })}
@@ -752,7 +770,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                 </div>
                 <div className="flex items-center gap-6">
                   <div className="bg-white/20 px-3 py-1 rounded font-bold uppercase text-xs">{t.quantity}: {isAccessory ? Number(cfg?.totalQuantity || item.quantity) : item.quantity}</div>
-                  {showComponentPrice && <div className="font-black text-xl">{currency}{item.totalPrice.toFixed(1)}</div>}
+                  {showComponentPrice && <div className="font-black text-xl">{currency}{item.totalPrice.toFixed(isAccessory ? 2 : 1)}</div>}
                 </div>
              </div>
 
@@ -986,6 +1004,15 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                                 const imageKey = String(line?.imageKey || line?.id || code || '');
                                 const imgSrc = ACCESSORY_CODE_IMAGE_MAP[imageKey] || ACCESSORY_CODE_IMAGE_MAP[code] || '';
                                 const lineName = line?.name || `#${code || lineIdx + 1}`;
+                                // Unmarked kit hardware and natural-only SKUs do not inherit the main part's coating.
+                                const unpainted = naturalOnlyAccessories.has(line.catalogKey || line.id)
+                                  || (line.kitRole && !line.surfaceProcess) || line.colorId === 'natural';
+                                const coating = line.kitRole || (line.colorId && line.colorId !== cfg.colorId)
+                                  ? line : { ...cfg, ...line };
+                                const lineFinish = unpainted
+                                  ? (language === 'cn' ? '原色 · 不上漆' : language === 'jp' ? '原色・無塗装' : 'Natural · unpainted')
+                                  : [profileSnapshotColorLabel(coating, language), productSnapshotProcessLabel(coating, language)]
+                                    .filter(label => label && label !== '-').join(' · ');
                                 const qty = Number(line?.quantity || 0);
                                 const subtotal = Number(line?.subtotal || 0);
 
@@ -1006,6 +1033,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                                     </div>
                                     <div className="min-w-0 flex-1 text-xs">
                                       <div className="font-black text-slate-800 whitespace-normal break-words leading-snug" title={lineName}>{lineName}</div>
+                                      {lineFinish && <div className="font-bold text-cyan-800">{lineFinish}</div>}
                                       <div className="text-slate-500">{language === 'cn' ? '数量' : language === 'jp' ? '数量' : 'Qty'}: {qty}{['diy-12mm-board-shelf-support', 'diy-18mm-board-shelf-support'].includes(line.id) && <>
                                         {language === 'cn' ? ' 套' : language === 'jp' ? ' セット' : ' kits'}
                                         {showComponentPrice && <> · {currency}{Number(line.unitPrice ?? subtotal / qty).toFixed(2)}{language === 'cn' ? '/套' : language === 'jp' ? '/セット' : '/kit'}</>}
@@ -1116,7 +1144,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
            <div className="flex-1" />
 
            <div className="w-80 space-y-3 text-right">
-             <div className="flex justify-between text-slate-500 text-xs"><span>{t.total}:</span><span className="font-bold text-slate-800">{currency}{baseTotal.toFixed(1)}</span></div>
+             <div className="flex justify-between text-slate-500 text-xs"><span>{t.total}:</span><span className="font-bold text-slate-800">{currency}{baseTotal.toFixed(2)}</span></div>
              <div className="flex justify-between text-slate-500 text-xs">
                <span>{t.shippingFee}{shippingLabel ? ` (${shippingLabel})` : ''}:</span>
                <span className="font-bold text-slate-800">{currency}{shippingFee.toFixed(1)}</span>

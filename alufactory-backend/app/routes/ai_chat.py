@@ -22,7 +22,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from app.models.user import db, User, normalize_membership_level
 from app.ai_models import AIAccount, AISettings, AILedger, AIRequest, AIRateWindow, AIFaqRule, AIKnowledgeMiss, SCALE
-from app.ai_advice import (advice, catalog_price_advice, equipment_tree_advice,
+from app.ai_advice import (advice, catalog_price_advice, equipment_tree_shop_advice,
                            end_tapping_spec_advice, END_TAPPING_STANDARD_ANSWER,
                            surface_process_advice, SURFACE_PROCESS_ANSWER,
                            is_price_question, CONTACT, sample_shop_advice, SAMPLE_SHOP_ANSWER, SAMPLE_SHOP_URL)
@@ -489,11 +489,10 @@ def chat():
             edited_quote['shipping_method'] = shipping_change
     matched = match_faq(message) if not image and not attachments and not confirmation else None
     unit_prices = catalog_price_advice(message, membership) if not image and not attachments and not confirmation else None
-    equipment_specs = equipment_tree_advice(message) if not image and not attachments and not confirmation else None
     tapping_specs = end_tapping_spec_advice(message) if not image and not attachments and not confirmation else None
     surface_specs = surface_process_advice(message, membership) if not image and not attachments and not confirmation else None
     owner_reply = serialize_rule(matched) if matched and (matched.source or '').startswith('萌开产品信息') else None
-    faq = surface_specs or tapping_specs or owner_reply or equipment_specs or unit_prices or (advice(message, membership) if not image and not attachments and not quote_context and not confirmation else None) or (serialize_rule(matched) if matched else None)
+    faq = surface_specs or tapping_specs or owner_reply or unit_prices or (advice(message, membership) if not image and not attachments and not quote_context and not confirmation else None) or (serialize_rule(matched) if matched else None)
     material_unit_query = bool(unit_prices and unit_prices['id'] == 'catalog-unit-prices'
         and re.search(r'每米|一米|1米|/米|单价', message)
         and not re.search(r'清单|这批|这些|重新|取消|去掉|删除|第.+[行项根]', message))
@@ -515,6 +514,8 @@ def chat():
     recalled = None if faq or image or attachments or quote_context else pick_knowledge(message)
     if recalled:
         faq = serialize_rule(recalled)
+    if not confirmation:
+        faq = equipment_tree_shop_advice(message) or faq
     if not faq and edited_quote is None and not configured():
         if looks_like_question(message):
             record_miss(message, 'no-provider', knowledge_references(message))

@@ -50,7 +50,10 @@ class CatalogPriceRouteTest(unittest.TestCase):
         response = self.client.post('/api/ai/chat', headers=self.headers.get(tier, {}), json={
             'message': message, 'request_id': f'00000000-0000-4000-8000-{self.index:012d}', **extra})
         self.assertEqual(response.status_code, 200, response.json)
-        self.assertEqual(response.json['guidance'], [])
+        if '设备树' not in message:
+            self.assertEqual(response.json['guidance'], [])
+        else:
+            self.assertEqual(response.json['guidance'][0]['kind'], 'equipment_tree_shop')
         return response.json
 
     @patch('app.routes.ai_chat.provider_extract')
@@ -80,15 +83,18 @@ class CatalogPriceRouteTest(unittest.TestCase):
     @patch('app.routes.ai_chat.provider_extract')
     def test_equipment_tree_specs_work_during_quote_without_changing_it(self, provider):
         first = self.send('设备树光轴直径多少', 'vip')
-        self.assertEqual(first['rule_id'], 'equipment-tree-specs')
-        self.assertIn('35mm的实心镀铬硬轴', first['reply'])
+        self.assertEqual(first['rule_id'], 'equipment-tree-shop')
+        self.assertIn('成品', first['reply'])
         spec = {'items': [{'model': '2020', 'color': 'natural', 'length': 800, 'quantity': 2}],
                 '_visual_pending': True}
         account = db.session.get(AIAccount, 'u:vip')
         account.history = [{'role': 'assistant', 'content': json.dumps(spec)}]
         db.session.commit()
         result = self.send('设备树打印件有多少种颜色', 'vip')
-        self.assertEqual(result['reply'], '设备树的3D打印件采用PETG材料，目前仅有黑色。')
+        self.assertIn('成品', result['reply'])
+        for question in ['设备树多少钱', '设备树怎么安装', '设备树', '设备树高度']:
+            response = self.send(question, 'vip')
+            self.assertEqual(response['guidance'], [{'kind': 'equipment_tree_shop', 'url': 'https://item.taobao.com/item.htm?ft=t&id=1075424169782'}])
         self.assertEqual(result['charged_cny'], 0)
         self.assertIsNone(result['quote'])
         db.session.refresh(account)

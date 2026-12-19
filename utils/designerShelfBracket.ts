@@ -29,11 +29,14 @@ export function no3ShelfBracketPrice(item: DIYSceneItem): ImportedComponentPrice
  * into +Z and down Y. These display dimensions are deliberately not saved as
  * manufacturing dimensions or used to identify a catalogue series.
  */
-export function createNo3ShelfBracketObject(item: DIYSceneItem, selected: boolean): THREE.Group {
+export function createNo3ShelfBracketObject(item: DIYSceneItem, selected: boolean, color?: string): THREE.Group {
   const group = new THREE.Group();
   const module = (item.accessoryProfileSize === '3030' ? 30 : 20) / 100;
   const wall = module * 0.1;
-  const material = new THREE.MeshStandardMaterial({ color: selected ? '#60a5fa' : '#cbd5e1', metalness: 0.55, roughness: 0.35 });
+  const material = new THREE.MeshStandardMaterial({
+    color: item.colorId !== 'natural' && color ? color : '#cbd5e1',
+    emissive: selected ? '#204676' : '#000000', metalness: 0.55, roughness: 0.35,
+  });
   const top = new THREE.Mesh(new THREE.BoxGeometry(module * 0.9, wall, module), material);
   top.position.set(0, -wall / 2, module / 2);
   const side = new THREE.Mesh(new THREE.BoxGeometry(module * 0.9, module, wall), material);

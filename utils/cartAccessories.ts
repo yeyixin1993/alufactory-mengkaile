@@ -58,8 +58,23 @@ const screwLengthFromConfig = (config: any) => {
   return match ? Number(match[1]) : null;
 };
 
+// Older orders sometimes saved the paint snapshot on the screw line only.
+// Group by the same values that the factory will see.
+const screwSurface = (config: any) => {
+  const line = config.lines?.find?.((entry: any) => !entry?.kitRole);
+  const colorName = String(config.colorName || line?.colorName || '');
+  const fields = surfaceSnapshotFields({ ...line, ...config });
+  const natural = config.colorMode === 'natural' && !colorName && !fields.colorNames;
+  return {
+    ...fields,
+    colorId: String(config.colorId || line?.colorId || (natural ? 'natural' : '')),
+    colorName,
+  };
+};
+
 const screwGroupKey = (item: CartItem) => {
   const config = (item.config || {}) as any;
+  const surface = screwSurface(config);
   const orderSpec = getDiyScrewOrderSpec(
     config.profileSize || config.size || config.variantId,
     config.screwHead,
@@ -78,8 +93,9 @@ const screwGroupKey = (item: CartItem) => {
     productId: item.product.id,
     profileSize: config.profileSize || config.size || config.variantId || '',
     colorMode: config.colorMode || '',
-    colorId: config.colorId || '',
-    ...surfaceSnapshotFields(config),
+    // Auto-filled silver and a manual return to unpainted have different labels.
+    ...(surface.colorId === 'natural' && !surface.surfaceProcess ? { colorId: 'natural' } : surface),
+    hideComponentPrice: Boolean(config.hideComponentPrice),
     screwHead: config.screwHead || '',
     screwThreadSize: orderSpec.threadSize,
     screwLengthMm: orderSpec.lengthMm,
@@ -112,6 +128,7 @@ const accessoryGroupKey = (item: CartItem) => {
     colorMode: config.colorMode || '',
     colorId: config.colorId || '',
     ...surfaceSnapshotFields(config),
+    anodizedFinish: config.anodizedFinish,
     finish: config.finish || '',
     accessoryLengthMm: Number(config.accessoryLengthMm || 0),
     accessoryWidthMm: Number(config.accessoryWidthMm || 0),
@@ -536,7 +553,7 @@ export const summarizeDiyScrewCartItems = (cart: CartItem[]): DiyScrewCartSummar
     if (!isDiyScrewAccessory(item)) return [];
     const config = (item.config || {}) as any;
     const lines = Array.isArray(config.lines) ? config.lines : [];
-    const quantity = lines.reduce((sum: number, line: any) => sum + Math.max(0, Number(line?.quantity || 0)), 0)
+    const quantity = lines.reduce((sum: number, line: any) => line?.kitRole ? sum : sum + Math.max(0, Number(line?.quantity || 0)), 0)
       || Math.max(0, Number(config.totalQuantity || 0));
     if (quantity <= 0) return [];
     const orderSpec = getDiyScrewOrderSpec(
@@ -551,9 +568,7 @@ export const summarizeDiyScrewCartItems = (cart: CartItem[]): DiyScrewCartSummar
       screwThreadSize: orderSpec.threadSize,
       screwLengthMm: orderSpec.lengthMm,
       includesElasticFastener: Boolean(orderSpec.includesElasticFastener),
-      colorId: String(config.colorId || ''),
-    ...surfaceSnapshotFields(config),
-      colorName: String(config.colorName || ''),
+      ...screwSurface(config),
       quantity,
       totalPrice: Number(item.totalPrice || config.unitTotal || 0),
       hideComponentPrice: Boolean(config.hideComponentPrice),
@@ -563,20 +578,25 @@ export const summarizeDiyScrewCartItems = (cart: CartItem[]): DiyScrewCartSummar
 
 export const hasDiyScrewCartItems = (cart: CartItem[]) => summarizeDiyScrewCartItems(cart).length > 0;
 
-/** Packing estimate only: keep historical purchased amounts and source rows unchanged. */
-export const estimateDiyScrewCartItems = (cart: CartItem[]): DiyScrewCartSummaryRow[] => {
+/** Keep purchase quantities and prices intact, even if no hole needs packing. */
+export const diyScrewFulfillmentRows = (cart: CartItem[]): (DiyScrewCartSummaryRow & { packingQuantity: number })[] => {
   const confirmed = summarizeDiyScrewCartItems(cart);
   if (!confirmed.length) return [];
   const required = profileScrewRequirements(cart.filter(item => item.product.type === ProductType.PROFILE).map(item => ({
     variantId: (item.config as ProfileConfig).variantId, holes: (item.config as ProfileConfig).holes, quantity: item.quantity,
   })));
-  const { rows, missing } = reconcileScrewEstimates(confirmed, required);
-  // Estimated packing quantities are not billed line quantities; monetary totals
-  // remain on the original cart/order rather than being shown against this estimate.
-  return [...rows.map(row => ({ ...row, hideComponentPrice: true })), ...missing.map(row => {
+  const { rows, missing } = reconcileScrewEstimates(confirmed.map((row, index) => ({ ...row, index })), required);
+  const result = confirmed.map(row => ({ ...row, packingQuantity: 0 }));
+  for (const row of rows) result[row.index].packingQuantity = row.quantity;
+  return [...result, ...missing.map(row => {
     const spec = getDiyScrewOrderSpec(row.profileSize, row.screwHead as any, row.screwLengthMm || 1);
-    return { ...row, profileModel: row.profileSize, screwThreadSize: spec.threadSize,
+    return { ...row, quantity: 0, packingQuantity: row.quantity, profileModel: row.profileSize, screwThreadSize: spec.threadSize,
       includesElasticFastener: Boolean(spec.includesElasticFastener), colorId: 'natural', colorName: '银白',
       totalPrice: 0, hideComponentPrice: true };
   })];
 };
+
+/** Packing only. Never apply the purchase price to spare screws. */
+export const estimateDiyScrewCartItems = (cart: CartItem[]): DiyScrewCartSummaryRow[] =>
+  diyScrewFulfillmentRows(cart).flatMap(({ packingQuantity, ...row }) =>
+    packingQuantity ? [{ ...row, quantity: packingQuantity, hideComponentPrice: true }] : []);

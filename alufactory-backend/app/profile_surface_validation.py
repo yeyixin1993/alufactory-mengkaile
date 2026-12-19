@@ -15,6 +15,13 @@ PROCESS_KINDS = {'profile': ('anodized', 'water_based', 'textured'),
 _CATALOG = json.loads(Path(__file__).with_name('ai_catalog.json').read_text())
 ACCESSORIES = _CATALOG['accessories']
 MARINE_BOARD_THICKNESSES = tuple(_CATALOG['boardRules']['marineBoard']['selectableThicknessesMm'])
+# Length-agnostic No.10 rows in data/designerScrewAccessoryCatalog.ts are
+# designer-only and deliberately absent from the public/AI accessory catalog.
+_DESIGNER_SCREW_FAMILIES = {
+    f'10_{series}_{thread.lower()}_{suffix}::{series}': (series, thread, head)
+    for series, thread in [('1515', 'M4'), ('2020', 'M6'), ('3030', 'M8'), ('4040', 'M8')]
+    for head, suffix in [('socket_cylinder', 'cap'), ('button_socket', 'btn'), ('flat_socket', 'cs')]
+}
 
 
 def has_surface_selection(config):
@@ -82,8 +89,17 @@ def _validated_dimensions(config, kind):
     return width, height
 
 
-def _accessory_row(line):
+def _accessory_row(line, config):
     key = line.get('catalogKey') or line.get('accessoryKey') or line.get('id')
+    family = next((_DESIGNER_SCREW_FAMILIES[ref] for ref in (key, line.get('id'))
+                   if isinstance(ref, str) and ref in _DESIGNER_SCREW_FAMILIES), None)
+    if family:
+        series, thread, head = family
+        if (line.get('code') != 10 or line.get('series') != series or line.get('id') != key
+                or config.get('profileSize') != series or config.get('screwHead') != head
+                or config.get('screwThreadSize') != thread or not _number(config.get('screwLengthMm'))):
+            raise ValueError('设计器螺丝编号与系列、头型、螺纹或长度不匹配。')
+        return {'key': key, 'code': 10, 'series': series, 'naturalOnly': False}
     row = next((a for a in ACCESSORIES if a['key'] == key), None)
     if row is None:
         # Designer rows may use an instance ID; the catalog defId/imageKey is stable.
@@ -111,7 +127,7 @@ def _validate_accessory_lines(config, color_limit):
     for line in lines:
         if not isinstance(line, dict):
             raise ValueError('配件明细格式错误。')
-        row = _accessory_row(line)
+        row = _accessory_row(line, config)
         if row and row.get('naturalOnly') and (line.get('colorId') not in (None, 'natural', 'wood_natural') or line.get('colorMode') == 'colored'):
             raise ValueError('仅供应原色的配件不能标记彩色。')
         if not has_surface_selection(line):

@@ -82,6 +82,14 @@ def surface_process_advice(message, membership="standard"):
         return None
     return {'id': 'surface-process-specs', 'version': 1, 'guidance': [], 'answer': SURFACE_PROCESS_ANSWER}
 
+def equipment_tree_shop_advice(message):
+    if not re.search(r'设备树|設備樹|(?:equipment|device)\s*tree', message, re.I):
+        return None
+    return {'id': 'equipment-tree-shop', 'version': 1,
+            'answer': '设备树是成品，直接点击下方淘宝链接选择款式下单即可。',
+            'guidance': [{'kind': 'equipment_tree_shop', 'url': 'https://item.taobao.com/item.htm?ft=t&id=1075424169782'}]}
+
+
 def equipment_tree_advice(message):
     """Confirmed specifications apply to the equipment tree, not all accessories."""
     text = message.strip()

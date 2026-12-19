@@ -127,7 +127,7 @@ class AIColorProcessTest(unittest.TestCase):
                dict(color='natural',surfaceProcess='anodized',section='colored'),
                dict(color='black',surfaceProcess='textured',section='colored'),
                dict(surfaceProcess='anodized',surfaceCutEnd='natural',section='colored'),
-               dict(color='pink',surfaceProcess='water_based')]
+               dict(color='pink',surfaceProcess='textured')]
         for updates in cases:
             with self.subTest(updates=updates):
                 reply,q=quote_single(self.spec(**updates),'standard')

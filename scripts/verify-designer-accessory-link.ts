@@ -71,7 +71,7 @@ assert.ok(row3030, '3030 的固定支座必须解析到一行目录配件');
 assert.equal(row3030.defId, '3', '解析出的目录行必须是 3号角码');
 assert.equal(row3030.series, '3030', '解析出的目录行必须是 3030 档');
 assert.equal(row3030.code, 3, '目录编号必须是 3');
-assert.equal(row3030.name.cn, '3号角码', '中文名必须是 3号角码');
+assert.equal(row3030.name.cn, '3号 角铝', '设计器中的 3号角码应关联到目录里的 3号 角铝');
 assert.equal(row3030.price.natural, 4.5, '3030 本色价应为 ¥4.5');
 assert.equal(
   row3030.key,

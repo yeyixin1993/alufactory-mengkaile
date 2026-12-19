@@ -132,7 +132,7 @@ import { calculateProfileInnerClearance } from '../utils/diyGeometry';
 import { profileScrewRequirements, reconcileScrewEstimates } from '../utils/screwEstimate';
 import { groupDiyAccessoryCartItems } from '../utils/cartAccessories';
 import { getDiyScrewOrderSpec } from '../utils/screwCalculator';
-import { DEFAULT_SCREW_UNIT_PRICE, resolveDesignerScrewPrice } from '../utils/designerScrewPricing';
+import { resolveDesignerScrewPrice } from '../utils/designerScrewPricing';
 import { getRotationallyCanonicalMachiningKey } from '../utils/profileManufacturingEquivalence';
 import { parseMaycadSceneXml, type MaycadProfileReview } from '../utils/maycadImport';
 import { ACCESSORY_BULK_THRESHOLD, getConfirmedEndCapUnitPrice, hasConfirmedEndCapPrice } from '../utils/accessoryPricing';
@@ -421,6 +421,10 @@ const TEXT: Record<Language, Record<string, string>> = {
     rightEnd: '右端',
     estimatedPrice: '预估价',
     confirmedPrice: '单价',
+    screwPriceFromCatalog: '按目录颜色计价',
+    screwPriceFromSeriesCatalog: '按系列和颜色计价',
+    screwPriceDefault: '按系列和颜色估价',
+    screwCatalogReference: '螺丝目录编号',
     casterThread: '丝杆规格',
     casterBrake: '刹车类型',
     casterWithBrake: '带刹车',
@@ -630,6 +634,13 @@ const TEXT: Record<Language, Record<string, string>> = {
     machiningLegend: '加工符号',
     multiSelected: '批量选择',
     selectAllProfiles: '全选型材',
+    selectAllAccessories: '全选配件',
+    selectAllScrews: '全选螺丝',
+    chooseAccessorySpec: '按规格选择配件',
+    exceptScrews: '配件（不含螺丝）',
+    selectedAccessories: '已选配件',
+    structuralScrews: '结构螺丝',
+    commonProcesses: '混选仅显示共同支持的工艺。',
     shiftHint: 'Shift+单击可追加或取消选择；从空白处 Shift+拖动可框选；拖选区中心的彩色轴可整批一起移动，Shift+拖轴则整批复制并平移，也可按 Ctrl/Cmd+D 复制整批。',
     newProfileLength: '选择型材规格与长度',
     addProfile: '添加型材',
@@ -741,6 +752,10 @@ const TEXT: Record<Language, Record<string, string>> = {
     rightEnd: 'Right end',
     estimatedPrice: 'Estimated price',
     confirmedPrice: 'Unit price',
+    screwPriceFromCatalog: 'Catalog price for selected color',
+    screwPriceFromSeriesCatalog: 'Series and color price',
+    screwPriceDefault: 'Estimated by series and color',
+    screwCatalogReference: 'Screw catalog ID',
     casterThread: 'Stem thread',
     casterBrake: 'Brake type',
     casterWithBrake: 'With brake',
@@ -950,6 +965,13 @@ const TEXT: Record<Language, Record<string, string>> = {
     machiningLegend: 'Machining symbols',
     multiSelected: 'Batch selection',
     selectAllProfiles: 'Select all profiles',
+    selectAllAccessories: 'All accessories',
+    selectAllScrews: 'All screws',
+    chooseAccessorySpec: 'Select accessories by specification',
+    exceptScrews: 'Accessories except screws',
+    selectedAccessories: 'Selected accessories',
+    structuralScrews: 'Structural screws',
+    commonProcesses: 'Only processes available for every selected part are shown.',
     shiftHint: 'Shift-click toggles items; Shift-drag empty space marquee-selects; drag a colored axis at the selection centre to move the whole batch, Shift-drag it to duplicate and move the whole batch, or press Ctrl/Cmd+D to duplicate the batch.',
     newProfileLength: 'Choose profile and length',
     addProfile: 'Add profile',
@@ -1072,7 +1094,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     priceNotYetAvailable: '価格未設定のため暫定 ¥0 で計上',
     screwPriceFromCatalog: '付属品カタログ単価で計算',
     screwPriceFromSeriesCatalog: 'この長さのカタログ価格なし。型番統一単価で計算',
-    screwPriceDefault: `カタログ未登録のため統一 ¥${DEFAULT_SCREW_UNIT_PRICE}/個 で計上`,
+    screwPriceDefault: 'シリーズと色による参考単価',
     screwCatalogReference: '付属品カタログ仕様',
     importedSourcePart: '取込元の部品',
     importedSourceUnknown: '取込元の種別が未記録です',
@@ -1275,6 +1297,13 @@ const TEXT: Record<Language, Record<string, string>> = {
     machiningLegend: '加工記号',
     multiSelected: '一括選択',
     selectAllProfiles: '形材を全選択',
+    selectAllAccessories: '部品を全選択',
+    selectAllScrews: 'ねじを全選択',
+    chooseAccessorySpec: '規格別に部品を選択',
+    exceptScrews: 'ねじ以外の部品',
+    selectedAccessories: '選択中の部品',
+    structuralScrews: '構造用ねじ',
+    commonProcesses: 'すべての選択部品に共通する処理のみ表示します。',
     shiftHint: 'Shift+クリックで選択を追加・解除。空白部からShift+ドラッグで範囲選択。選択中心の色軸ドラッグで一括移動、Shift+ドラッグで一括複製・移動、Ctrl/Cmd+Dでも一括複製できます。',
     newProfileLength: '形材規格と長さを選択',
     addProfile: '形材を追加',
@@ -1359,7 +1388,7 @@ export const synchronizeDesignerSceneItems = (source: DIYSceneItem[]): DIYSceneI
   return [
     ...normalized.flatMap(item => synchronized.has(item.id) ? [synchronized.get(item.id) as DIYSceneItem] : []),
     ...[...synchronized.values()].filter(item => !originalIds.has(item.id)),
-  ];
+  ].map(withCurrentScrewPrice);
 };
 
 /**
@@ -1510,7 +1539,7 @@ const buildSelectedColorPatch = (
     : (selected.finish === 'powder' ? 'powder' as const : 'electrophoretic' as const);
   return {
     colorId,
-    ...(selected.kind === 'shelf_support' ? {
+    ...(selected.kind === 'shelf_support' && !isBoardShelfSupport(selected) && !isFixedRackHardware(selected) ? {
       finish: shelfSupportFinish,
       accessoryPrice: getShelfSupportUnitPrice(selected.thickness || 0, shelfSupportFinish),
     } : {}),
@@ -1624,6 +1653,7 @@ export const normalizeDesignItems = (source: DIYSceneItem[]): DIYSceneItem[] => 
     return { ...sourceItem, catalogItemId: undefined, fastenerCatalogId: undefined,
       partCatalogRef: resolveStoolAccessoryReference(item.sourceMesh), autoGenerated: false, quantity: 1 };
   }
+  if (item.kind === 'screw') return withCurrentScrewPrice(item);
   const shelfSupportFinish: ProfileFinish = item.finish
     || (item.colorId === 'natural' ? 'oxidized' : 'powder');
   const connectionDimensions = isConnectionAccessoryKind(item.kind)
@@ -1974,6 +2004,10 @@ export const buildImportedComponentCartItem = (
   language: Language,
 ): CartItem => {
   const importedPrice = getImportedComponentPrice(item);
+  const coating = isNo3ShelfBracket(item) ? {
+    colorId: item.colorId || 'natural', colorName: getSceneItemColorName(item, language),
+    anodizedFinish: item.anodizedFinish, ...surfaceSnapshotFields(item),
+  } : undefined;
   const linkedAccessory = importedPrice.linkedAccessory;
   const quantity = Math.max(1, Math.round(item.quantity || 1));
   const lineId = linkedAccessory?.key
@@ -1985,15 +2019,17 @@ export const buildImportedComponentCartItem = (
     type: 'profile_accessory',
     installationKit: item.installationKit !== false,
     profileSize: linkedAccessory?.series || item.accessoryProfileSize || '',
-    colorMode: 'natural',
+    colorMode: coating && coating.colorId !== 'natural' ? 'colored' : 'natural',
     colorId: item.colorId || 'natural',
     colorName: getDesignerColorName(item.colorId || 'natural', language, item.kind),
+    ...coating,
     quantities: Object.fromEntries([[lineId, quantity], ...kitLines.map(line => [line.id, line.quantity])]),
     totalQuantity: quantity + kitLines.reduce((sum, line) => sum + line.quantity, 0),
     unitTotal: totalPrice,
     lines: [{
       id: lineId,
       code: linkedAccessory?.code ?? 0,
+      ...(coating && { ...coating, catalogKey: linkedAccessory?.key, series: linkedAccessory?.series }),
       name: getItemLabel(item, language),
       imageKey: linkedAccessory ? (linkedAccessory.imageKey || linkedAccessory.defId) : '',
       quantity,
@@ -2313,7 +2349,7 @@ const getProfileTapGrid = (variantId = '2020') => {
 
 /**
  * Default "natural screw" price for one profile series, used by the part
- * library and by the colour-normalisation pass.
+ * library and newly generated, unpainted screws.
  *
  * The number itself no longer lives here: screws are priced from the accessory
  * catalog (`utils/designerScrewPricing`) and anything the catalog does not
@@ -2326,15 +2362,24 @@ const naturalScrewUnitPrice = (variantId = '2020') => resolveDesignerScrewPrice(
 }).unitPrice;
 
 /** Price of one screw exactly as `calculatePrice` charges it. */
-const resolveScrewItemUnitPrice = (item: DIYSceneItem) => resolveDesignerScrewPrice({
-  profileSize: item.accessoryProfileSize || '2020',
+const resolveScrewItemUnitPrice = (item: DIYSceneItem, profileSize = item.accessoryProfileSize || '2020') => resolveDesignerScrewPrice({
+  profileSize,
+  colorId: item.colorId,
+  quantity: item.quantity,
   screwHead: item.screwHead,
   ...getDiyScrewOrderSpec(
-    item.accessoryProfileSize,
+    profileSize,
     item.screwHead,
     Math.max(1, Math.round(item.height || 35)),
   ),
 });
+
+// Keep saved/exported unit prices in sync when a hole, profile or paint changes.
+const withCurrentScrewPrice = (item: DIYSceneItem): DIYSceneItem => {
+  if (item.kind !== 'screw' || item.catalogPreviewOnly) return item;
+  const price = resolveScrewItemUnitPrice(item).unitPrice;
+  return item.accessoryPrice === price ? item : { ...item, accessoryPrice: price };
+};
 
 const ACCESSORY_PROFILE_SIZES: DIYAccessoryProfileSize[] = ['1515', '2020', '3030', '4040'];
 
@@ -2681,6 +2726,7 @@ const workbookColorId = (part: ProductionWorkbookData['parts'][number], kind: DI
 
 export const designerProductSurfaceKind = (item: DIYSceneItem): ProductSurfaceKind | null => {
   if (item.catalogPreviewOnly) return null;
+  if (isNo3ShelfBracket(item)) return 'anodizable_accessory';
   if (item.kind === 'plate') return 'aluminum_plate';
   if (item.kind === 'pegboard' || item.kind === 'marine_board') return item.kind;
   if (isFixedRackHardware(item) || item.kind === 'caster' || item.kind === 'foot') return null;
@@ -2690,6 +2736,33 @@ export const designerProductSurfaceKind = (item: DIYSceneItem): ProductSurfaceKi
   }
   return null;
 };
+
+const isAccessorySurface = (kind: ProductSurfaceKind | null) =>
+  kind === 'accessory' || kind === 'anodizable_accessory';
+
+// Match physical specifications, regardless of the current color, location or hole ID.
+export function designerAccessorySelection(items: DIYSceneItem[]) {
+  const all: DIYSceneItem[] = [];
+  const screws: DIYSceneItem[] = [];
+  const others: DIYSceneItem[] = [];
+  const groups = new Map<string, DIYSceneItem[]>();
+  for (const item of items) {
+    if (item.importedBomOnly || hasImportedSourceMesh(item) || !isAccessorySurface(designerProductSurfaceKind(item))) continue;
+    all.push(item);
+    (item.kind === 'screw' ? screws : others).push(item);
+    const size = item.accessoryProfileSize || '2020';
+    const key = item.kind === 'screw'
+      ? [item.kind, size, item.screwHead, getDiyScrewOrderSpec(size, item.screwHead, item.height || 35).lengthMm]
+      : item.kind === 'shelf_support'
+        ? [item.kind, item.shelfSupportType || 'linear', isBoardShelfSupport(item) ? size : item.thickness]
+        : [item.kind, item.variantId || size, size];
+    const spec = key.join(':');
+    const group = groups.get(spec);
+    if (group) group.push(item);
+    else groups.set(spec, [item]);
+  }
+  return { all, screws, others, groups };
+}
 
 // Color pickers prefer water-based paint. An explicit process button takes
 // precedence where it fits, including on a mixed-length selection.
@@ -2706,7 +2779,14 @@ export function fitDesignerColor(item: DIYSceneItem, patch: Partial<DIYSceneItem
     } else if (kind) {
       const choice = selectProductSurface(kind, patch.colorId, process, previous, source);
       if (choice && (!choice.surfaceProcess || choice.surfaceProcess === process)
-        && !getProductSurfaceError(kind, choice, { width: item.width, height: item.height, length: item.length }, source)) return choice;
+        && !getProductSurfaceError(kind, choice, { width: item.width, height: item.height, length: item.length }, source)) {
+        if (isAccessorySurface(kind)) {
+          const next = { ...choice, ...buildSelectedColorPatch({ ...item, finish: patch.finish || item.finish }, choice.colorId) };
+          const price = getStandardAccessoryUnitPrice({ ...item, ...next });
+          return price == null ? next : { ...next, accessoryPrice: price };
+        }
+        return choice;
+      }
     }
   }
   return patch; // Keep an unavailable choice visible for the normal validation message.
@@ -2734,6 +2814,7 @@ export const itemsFromProductionWorkbook = (production: ProductionWorkbookData):
     return [{ ...createNo3ShelfBracket(part.accessoryProfileSize, part.id || makeId()),
       position: part.positionMm as Vec3, rotation: part.rotationDeg as Vec3,
       quantity: Math.max(1, Math.round(part.quantity || 1)), colorId: part.colorId || 'natural',
+      ...surfaceSnapshotFields(part), anodizedFinish: part.anodizedFinish,
       installationKit: part.installationKit, attachedProfileIds: part.attachedProfileIds,
       attachmentKey: part.attachmentKey, lockedPosition: part.lockedPosition,
       remark: part.remark,
@@ -6215,7 +6296,7 @@ export const createAccessoryObject = (
   linkedHoleType?: HoleType,
   linkedHoleSeat?: DrillHole['fastenerSeat'],
 ) => {
-  if (isNo3ShelfBracket(item)) return createNo3ShelfBracketObject(item, selected);
+  if (isNo3ShelfBracket(item)) return createNo3ShelfBracketObject(item, selected, item.colorHex || COLOR_HEX[item.colorId]);
   if (hasImportedSourceMesh(item) || isStoolItem(item)) {
     return createStoolAccessoryObject(item, selected, showInternalHardware, linkedHoleType, linkedHoleSeat);
   }
@@ -6231,21 +6312,22 @@ export const createAccessoryObject = (
     metalness: 0.9,
     roughness: 0.2,
   });
+  const screwColor = item.colorId && item.colorId !== 'natural' ? (item.colorHex || COLOR_HEX[item.colorId] || '#aeb7c2') : null;
   const screwHeadMaterial = new THREE.MeshStandardMaterial({
     // Keep the exposed socket ring visibly silver even without an HDR
     // environment map; very high metalness made it read as a black helper dot.
-    color: '#eef2f6',
-    metalness: 0.55,
-    roughness: 0.24,
+    color: screwColor || '#eef2f6',
+    metalness: screwColor ? 0.72 : 0.55,
+    roughness: screwColor ? 0.28 : 0.24,
     emissive: new THREE.Color(selected ? '#64748b' : '#000000'),
     emissiveIntensity: selected ? 0.16 : 0,
     depthTest: !showInternalHardware,
     depthWrite: !showInternalHardware,
   });
   const screwShaftMaterial = new THREE.MeshStandardMaterial({
-    color: '#aeb7c2',
-    metalness: 0.9,
-    roughness: 0.22,
+    color: screwColor || '#aeb7c2',
+    metalness: screwColor ? 0.8 : 0.9,
+    roughness: screwColor ? 0.26 : 0.22,
     emissive: new THREE.Color(selected ? '#475569' : '#000000'),
     emissiveIntensity: selected ? 0.12 : 0,
     depthTest: !showInternalHardware,
@@ -11135,7 +11217,7 @@ interface ProjectDisplayGroup {
 }
 
 const isGroupableProjectAccessory = (item: DIYSceneItem) => (
-  isConnectionAccessoryKind(item.kind)
+  isNo3ShelfBracket(item) || isConnectionAccessoryKind(item.kind)
   || item.kind === 'screw'
   || item.kind === 'foot'
   || item.kind === 'caster'
@@ -11149,6 +11231,7 @@ const projectAccessorySpecKey = (item: DIYSceneItem) => JSON.stringify({
   profileSize: item.accessoryProfileSize || '',
   colorId: item.colorId || '',
   ...surfaceSnapshotFields(item),
+  anodizedFinish: item.anodizedFinish,
   finish: item.finish || '',
   shelfSupportType: item.shelfSupportType || '',
   fixedReferenceId: item.fixedReferenceId || '',
@@ -11543,7 +11626,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     setSelectedIds(id ? [id] : []);
   };
   const setSelection = (ids: string[]) => {
-    const unique = [...new Set(ids)].filter((id) => items.some((item) => item.id === id));
+    const available = new Set(items.map(item => item.id));
+    const unique = [...new Set(ids)].filter(id => available.has(id));
     setSelectedIds(unique);
     setSelectedIdState(unique[unique.length - 1] || null);
   };
@@ -11595,6 +11679,42 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     && (selectedIds.length !== editableProfileIds.length || !editableProfileIds.every(id => selectedIds.includes(id)))
     && <button type="button" data-testid="diy-select-all-profiles" onClick={() => setSelection(editableProfileIds)}
       className="rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100">{t.selectAllProfiles}</button>;
+  const accessories = useMemo(() => designerAccessorySelection(items), [items]);
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const selectedAccessories = accessories.all.filter(item => selectedSet.has(item.id));
+  const selectAccessories = (parts: DIYSceneItem[]) => setSelection(parts.map(item => item.id));
+  const accessorySelectionButton = (parts: DIYSceneItem[], label: string, testId: string) => {
+    const active = selectedIds.length === parts.length && parts.every(item => selectedSet.has(item.id));
+    return <button type="button" data-testid={testId} aria-pressed={active} onClick={() => selectAccessories(parts)}
+      className={`flex-1 rounded-lg px-2 py-2 text-xs font-bold ${active ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`}>
+      {label}
+    </button>;
+  };
+  const accessoryTools = processCatalog.enabled && accessories.all.length > 0 && (
+    <div className="my-3 space-y-2" data-testid="diy-accessory-selection">
+      <div className="flex gap-2">
+        {accessories.others.length > 0 && accessorySelectionButton(accessories.all, t.selectAllAccessories, 'diy-select-all-accessories')}
+        {accessories.screws.length > 0 && accessorySelectionButton(accessories.screws, t.selectAllScrews, 'diy-select-all-screws')}
+      </div>
+      {accessories.groups.size > 1 && <select className="diy-select" aria-label={t.chooseAccessorySpec}
+        data-testid="diy-accessory-spec" value="" onChange={event => {
+          const group = event.target.value === 'others' ? accessories.others : accessories.groups.get(event.target.value);
+          if (group) selectAccessories(group);
+        }}>
+        <option value="" disabled>{t.chooseAccessorySpec}</option>
+        {accessories.others.length > 0 && accessories.screws.length > 0 && <option value="others">{t.exceptScrews}</option>}
+        {Array.from(accessories.groups, ([spec, parts]) => {
+          const first = parts[0];
+          const label = first.kind === 'screw'
+            ? getItemLabel({ ...first, linkedHoleId: undefined }, language)
+            : first.kind === 'end_cap' ? `${t.endCap} · ${first.variantId || first.accessoryProfileSize}`
+            : first.kind === 'shelf_support' && !isBoardShelfSupport(first) ? `${t.shelfSupport} · ${first.thickness}mm`
+            : getItemLabel(first, language);
+          return <option key={spec} value={spec}>{label} × {parts.reduce((sum, part) => sum + part.quantity, 0)}</option>;
+        })}
+      </select>}
+    </div>
+  );
   const projectDisplayGroups = useMemo(() => groupProjectItemsForDisplay(items), [items]);
   const collidingProfileIds = useMemo(() => findCollidingProfileIds(items), [items]);
   const currency = language === 'cn' ? '￥' : '$';
@@ -11717,7 +11837,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
 
   const updateSelected = (patch: Partial<DIYSceneItem>) => {
     if (!selected) return;
-    if (isNo3ShelfBracket(selected) && Object.keys(patch).some(key => !['quantity', 'position', 'rotation', 'remark', 'installationKit'].includes(key))) return;
+    if (isNo3ShelfBracket(selected) && Object.keys(patch).some(key => ![
+      'quantity', 'position', 'rotation', 'remark', 'installationKit', 'colorId', 'colorNames', 'colorHex',
+      'colorImageUrl', 'surfaceProcess', 'surfaceProcessName', 'surfaceCutEnd', 'anodizedFinish', 'finish',
+    ].includes(key))) return;
     if (selected.catalogPreviewOnly && Object.keys(patch).some(key => !['quantity', 'position', 'rotation', 'remark'].includes(key))) {
       showNotice(language === 'cn' ? '此商品为平铺示意，请在商品详情修改规格。' : 'Edit this catalog product in its product details.');
       return;
@@ -11779,6 +11902,18 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     commit(selected.kind === 'profile' && patch.holes !== undefined && hasAutoScrews ? withAutoFilledScrews(next) : next, selected.id);
   };
 
+  const selectedSurface = selected ? designerProductSurfaceKind(selected) : null;
+  const selectedProductColor = selected && selectedSurface && (processCatalog.enabled || selected.surfaceProcess) && (() => {
+    const error = getProductSurfaceError(selectedSurface, selected,
+      { width: selected.width, height: selected.height, length: selected.length }, processCatalog);
+    return <>
+      <ProductSurfaceSelector preferWaterBased initializeLegacy={false} kind={selectedSurface} language={language}
+        value={{ ...surfaceSnapshotFields(selected), colorId: selected.colorId, anodizedFinish: selected.anodizedFinish }}
+        onChange={value => updateSelected(value)} />
+      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+    </>;
+  })();
+
   const updateSelectedDoor = (patch: Partial<DIYSceneItem>) => {
     if (!selected || selected.kind !== 'cabinet_door') return;
     // A pair describes geometry, not a linked property-edit selection.
@@ -11822,19 +11957,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
 
   const fillScrews = () => {
     const updated = new Set<string>();
-    const profilesById = new Map<string, DIYSceneItem>(items
-      .filter((item) => item.kind === 'profile')
-      .map((item) => [item.id, item]));
-    const naturalizedItems = items.map((item) => {
-      if (item.kind !== 'screw' || !item.autoGenerated || !item.linkedProfileId) return item;
-      const linkedProfile = profilesById.get(item.linkedProfileId);
-      const accessoryPrice = naturalScrewUnitPrice(linkedProfile?.variantId);
-      if ((item.colorId === 'natural' || item.colorId === 'silver') && item.accessoryPrice === accessoryPrice) return item;
-      updated.add(item.id);
-      return { ...item, colorId: 'natural', accessoryPrice };
-    });
-    const next = syncLinkedScrews(naturalizedItems);
-    const previous = new Map<string, DIYSceneItem>(naturalizedItems.map(item => [item.id, item]));
+    // Existing screws may have customer-selected paint. Only new links
+    // default to natural, and filling again must leave painted ones intact.
+    const next = syncLinkedScrews(items);
+    const previous = new Map<string, DIYSceneItem>(items.map(item => [item.id, item]));
     for (const screw of next) {
       if (screw.kind !== 'screw') continue;
       const old = previous.get(screw.id);
@@ -12182,18 +12308,16 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     };
   };
 
-  const updateSelectedItems = (patch: Partial<DIYSceneItem>, scope: 'all' | 'profiles' | 'non_profiles' | ProductSurfaceKind = 'all') => {
+  const updateSelectedItems = (patch: Partial<DIYSceneItem>, scope: 'all' | 'profiles' | 'non_profiles' | 'accessories' | ProductSurfaceKind = 'all') => {
     if (!selectedIds.length) return;
-    const selectedSet = new Set(selectedIds);
     commit(items.map((item) => {
       if (!selectedSet.has(item.id) || (scope === 'profiles' && item.kind !== 'profile') || (scope === 'non_profiles' && item.kind === 'profile')) return item;
-      if (!['all', 'profiles', 'non_profiles'].includes(scope) && designerProductSurfaceKind(item) !== scope) return item;
+      if (scope === 'accessories') {
+        if (item.importedBomOnly || !isAccessorySurface(designerProductSurfaceKind(item))) return item;
+      } else if (!['all', 'profiles', 'non_profiles'].includes(scope) && designerProductSurfaceKind(item) !== scope) return item;
       if (hasImportedSourceMesh(item) && ['kind', 'length', 'width', 'height', 'thickness', 'quantity', 'variantId', 'colorId', 'sourceMesh'].some(key => key in patch)) return item;
       if (patch.colorId && (item.kind === 'caster' || item.kind === 'foot')) return item;
-      const updated = { ...item, ...fitDesignerColor(item, patch, processCatalog) };
-      return item.kind === 'end_cap' && patch.colorId
-        ? { ...updated, accessoryPrice: getEndCapUnitPrice(updated) }
-        : updated;
+      return { ...item, ...fitDesignerColor(item, patch, processCatalog) };
     }), selectedIds[selectedIds.length - 1]);
     // commit selects only its primary item. Keep the original selection for
     // subsequent process, finish and cut-end edits.
@@ -13135,12 +13259,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       // A screw line references the accessory-catalog row it was priced from, so
       // the order, the factory sheet and the accessory list all name one SKU.
       const screwPricing = item.kind === 'screw'
-        ? resolveDesignerScrewPrice({
-          profileSize: compatibleProfileSize,
-          screwHead: item.screwHead,
-          threadSize: screwThreadSize,
-          lengthMm: screwLengthMm,
-        })
+        ? resolveScrewItemUnitPrice(item, compatibleProfileSize)
         : undefined;
       const accessoryId = screwPricing?.accessoryRowKey || accessoryDefinition.id;
       const accessoryLengthMm = item.kind === 'shelf_support' && !board12ShelfSupport
@@ -13173,6 +13292,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           type: 'profile_accessory',
           profileSize: compatibleProfileSize,
           colorMode: item.colorId === 'natural' ? 'natural' : 'colored',
+          anodizedFinish: item.anodizedFinish,
           colorId: item.colorId,
           ...surfaceSnapshotFields(item),
           colorName: getSceneItemColorName(item, language),
@@ -13187,10 +13307,12 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             code: accessoryDefinition.code,
             name: accessoryLineName,
             imageKey: accessoryDefinition.imageKey,
-            catalogKey: ACCESSORY_ROWS.find(row => row.defId === accessoryDefinition.imageKey && row.series === compatibleProfileSize)?.key,
+            catalogKey: screwPricing?.accessoryRowKey || ACCESSORY_ROWS.find(row => row.defId === accessoryDefinition.imageKey && row.series === compatibleProfileSize)?.key,
             series: compatibleProfileSize,
             colorId: item.colorId,
             ...surfaceSnapshotFields(item),
+            anodizedFinish: item.anodizedFinish,
+            colorName: getSceneItemColorName(item, language),
             quantity: item.quantity,
             unitPrice,
             subtotal: accessorySubtotal,
@@ -14015,7 +14137,27 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 <button onClick={() => setSelectedId(null)} className="text-xs font-black text-blue-600 transition hover:text-blue-500">← {t.backToProject}</button>
                 {selectAllProfilesButton}
               </div>
+              {accessoryTools}
               <h2 className="text-sm font-black uppercase tracking-widest text-slate-500">{t.multiSelected} · {selectedIds.length}</h2>
+              {processCatalog.enabled && selectedAccessories.length > 0 && (() => {
+                const { value, summary } = batchSurface(selectedAccessories);
+                const anodizable = selectedAccessories.filter(item => designerProductSurfaceKind(item) === 'anodizable_accessory');
+                const onlyScrews = selectedAccessories.every(item => item.kind === 'screw');
+                const quantity = selectedAccessories.reduce((sum, item) => sum + item.quantity, 0);
+                const subtotal = selectedAccessories.reduce((sum, item) => sum + calculatePrice(item, user), 0);
+                return <div className="mt-3 space-y-2" data-testid="diy-batch-accessory-color">
+                  <p className="flex justify-between text-xs font-bold text-slate-700" data-testid="diy-accessory-subtotal">
+                    <span>{onlyScrews ? t.structuralScrews : t.selectedAccessories} × {quantity}</span>
+                    <span>{currency}{subtotal.toFixed(2)}</span>
+                  </p>
+                  <ProductSurfaceSelector preferWaterBased initializeLegacy={false} language={language}
+                    kind={anodizable.length === selectedAccessories.length ? 'anodizable_accessory' : 'accessory'}
+                    value={value} onChange={choice => updateSelectedItems(choice, 'accessories')} />
+                  {anodizable.length > 0 && anodizable.length < selectedAccessories.length &&
+                    <p className="text-xs text-slate-500">{t.commonProcesses}</p>}
+                  {summary}
+                </div>;
+              })()}
               <p className="mt-2 rounded-xl bg-blue-50 p-3 text-[10px] font-bold leading-relaxed text-blue-700">{t.shiftHint}</p>
               <div className="mt-4 grid grid-cols-2 gap-2">
                 <button onClick={duplicateSelected} className="diy-toolbar-button gap-2"><Copy className="h-4 w-4" />{t.duplicate}</button>
@@ -14053,7 +14195,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                   {summary}
                 </div>;
               })()}
-              {processCatalog.enabled && Array.from(new Set<ProductSurfaceKind>(items.filter(item => selectedIds.includes(item.id)).map(designerProductSurfaceKind).filter((kind): kind is ProductSurfaceKind => kind !== null))).map(kind => {
+              {processCatalog.enabled && Array.from(new Set<ProductSurfaceKind>(items.filter(item => selectedIds.includes(item.id)).map(designerProductSurfaceKind).filter((kind): kind is ProductSurfaceKind => kind !== null && !isAccessorySurface(kind)))).map(kind => {
                 const matches = items.filter(item => selectedIds.includes(item.id) && designerProductSurfaceKind(item) === kind);
                 const { value, summary } = batchSurface(matches);
                 return <div key={kind} className="mt-5">
@@ -14102,6 +14244,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 <h2 className="text-sm font-black uppercase tracking-widest text-slate-500">{t.projectSummary}</h2>
                 {selectAllProfilesButton}
               </div>
+              {accessoryTools}
               <div className="mt-4 grid grid-cols-2 gap-2">
                 <div className="rounded-2xl bg-slate-100 p-3">
                   <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">{t.project}</div>
@@ -14181,6 +14324,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                     <span className="text-[10px] font-black opacity-60">{String(index + 1).padStart(2, '0')}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-xs font-bold">{getItemLabel(item, language)}</span>
+                      {isAccessorySurface(designerProductSurfaceKind(item)) &&
+                        <span className="block truncate text-[10px] text-slate-500">{getSceneItemColorName(item, language)}</span>}
                       {!!getProfileMachiningSummary(item, language) && (
                         <span className="mt-0.5 block truncate text-[10px] font-bold text-rose-500">
                           {getProfileMachiningSummary(item, language)}
@@ -14206,6 +14351,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 <button onClick={() => setSelectedId(null)} className="text-xs font-black text-blue-600 transition hover:text-blue-500">← {t.backToProject}</button>
                 {selectAllProfilesButton}
               </div>
+              {accessoryTools}
               <h2 className="text-sm font-black uppercase tracking-widest text-slate-500">{t.properties}</h2>
               {selected.originalCartItem && <details className="mt-3 rounded-xl bg-slate-50 p-3 text-xs"><summary>{language === 'cn' ? '原购物商品详情' : 'Original product details'} · {selected.originalCartItem.product.name[language]}</summary><div className="mt-2 space-y-1"><p>{[selected.originalCartItem.config?.variantId, selected.originalCartItem.config?.colorName, selected.originalCartItem.config?.remark].filter(Boolean).join(' · ')}</p><p>{[selected.originalCartItem.config?.length, selected.originalCartItem.config?.width, selected.originalCartItem.config?.height, selected.originalCartItem.config?.thickness].filter(Boolean).join(' × ')} mm · ×{selected.originalCartItem.quantity}</p>{(selected.originalCartItem.config?.lines || []).map((line: any, index: number) => <p key={index}>{line.name} ×{line.quantity}</p>)}</div></details>}
               {collidingProfileIds.has(selected.id) && (
@@ -14214,6 +14360,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 </div>
               )}
               <div key={selected.id} className="mt-4 space-y-5">
+              {isAccessorySurface(selectedSurface) && selectedProductColor}
               <div className="flex items-center gap-2">
                 {selected.kind !== 'end_cap' && selected.kind !== 'cabinet_door' && <button onClick={() => {
                   const duplicated = {
@@ -14673,12 +14820,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                         selected.screwHead,
                         Math.max(1, Math.round(selected.height || 35)),
                       );
-                      const screwPricing = resolveDesignerScrewPrice({
-                        profileSize: selected.accessoryProfileSize,
-                        screwHead: selected.screwHead,
-                        threadSize: orderSpec.threadSize,
-                        lengthMm: orderSpec.lengthMm,
-                      });
+                      const screwPricing = resolveScrewItemUnitPrice(selected);
                       const pricedFromCatalog = screwPricing.source !== 'default';
                       return <>
                       <div className="rounded-xl border border-blue-100 bg-white px-3 py-3">
@@ -14779,7 +14921,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
               )}
 
               {selected.kind === 'profile' && (processCatalog.enabled || processPreview || selected.surfaceProcess) && <ProfileSurfaceSelector preferWaterBased initializeLegacy={false} language={language} value={{ surfaceProcess: selected.surfaceProcess, surfaceProcessName: selected.surfaceProcessName, surfaceCutEnd: selected.surfaceCutEnd, anodizedFinish: selected.anodizedFinish, colorNames: selected.colorNames, colorHex: selected.colorHex, colorImageUrl: selected.colorImageUrl, colorId: selected.colorId, finish: selected.finish || profileFinishForColor(selected.colorId) }} milled={!!selected.aPillarMilling} onChange={value => updateSelected(value)} />}
-              {(processCatalog.enabled || selected.surfaceProcess) && designerProductSurfaceKind(selected) && <><ProductSurfaceSelector preferWaterBased initializeLegacy={false} kind={designerProductSurfaceKind(selected)!} language={language} value={{ ...surfaceSnapshotFields(selected), colorId: selected.colorId, anodizedFinish: selected.anodizedFinish }} onChange={value => updateSelected(value)} />{getProductSurfaceError(designerProductSurfaceKind(selected)!, selected, {width: selected.width, height: selected.height, length: selected.length}, processCatalog) && <p role="alert" className="text-xs text-red-700">{getProductSurfaceError(designerProductSurfaceKind(selected)!, selected, {width: selected.width, height: selected.height, length: selected.length}, processCatalog)}</p>}</>}
+              {!isAccessorySurface(selectedSurface) && selectedProductColor}
               {!(processCatalog.enabled && (selected.kind === 'profile' || designerProductSurfaceKind(selected))) && !selected.surfaceProcess && selected.kind !== 'caster' && selected.kind !== 'foot' && !isFixedRackHardware(selected) && <div>
                 <div className="mb-2 flex items-center gap-2"><Paintbrush className="h-4 w-4 text-blue-600" /><span className="diy-field-label !mb-0">{t.color}</span></div>
                 {usesAccessoryColorMode(selected.kind) ? (

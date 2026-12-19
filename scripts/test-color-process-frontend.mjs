@@ -15,6 +15,7 @@ const bundle = await build({ absWorkingDir: root, stdin: { contents: `
   export { fitDesignerColor, calculatePrice, normalizeDesignItems, buildProductionData, buildDesignDocument, itemsFromProductionWorkbook, inspectDesignerSurfaceSelections, restoreCartDesign, originalCartRowForSceneItem, createChatProfilePreview } from './components/DIYDesigner';
   export { inspectDesignerImportItems } from './utils/designerImportPreflight';
   export { writeDesignerDraft, readDesignerDraft } from './utils/designerDraft';
+  export { default as ProductSurfaceSelector } from './components/ProductSurfaceSelector';
   export { default as ProfileSurfaceSelector } from './components/ProfileSurfaceSelector';
   export { default as AIQuoteCard } from './components/AIQuoteCard';
   export { configuration as aiReviewConfiguration } from './components/AIManufacturingReview';
@@ -40,7 +41,7 @@ for (const kind of ['profile', 'plate', 'pegboard', 'l_connector']) {
   assert.equal(api.fitDesignerColor(item, manual).anodizedFinish, 'gloss', kind);
   const long = kind === 'plate' || kind === 'pegboard' ? {...item, height:1501} : {...item, length:1501};
   assert.equal(api.fitDesignerColor(long, manual).surfaceProcess, 'water_based', kind);
-  assert.equal(api.fitDesignerColor(item, {colorId:'pink'}).surfaceProcess, 'anodized', kind);
+  assert.equal(api.fitDesignerColor(item, {colorId:'pink'}).surfaceProcess, 'water_based', kind);
   assert(!('id' in api.fitDesignerColor(item, manual)));
 }
 assert.equal(api.fitDesignerColor({kind:'profile'}, {colorId:'textured_brown'}).surfaceProcess, 'textured');
@@ -189,3 +190,12 @@ const frameConfig = {...api.selectProductSurface('aluminum_frame','black','anodi
 const restoredFrame = {...scene,kind:'plate',catalogPreviewOnly:true,originalCartItem:{product:{id:'p4',type:'FRAME'},config:frameConfig}};
 assert.equal(api.inspectDesignerSurfaceSelections([restoredFrame]).length,0,'An unchanged tagged frame restored from cart remains releasable');
 assert.equal(api.inspectDesignerSurfaceSelections([{...restoredFrame,originalCartItem:{...restoredFrame.originalCartItem,config:{...frameConfig,width:3151}}}]).length,1);
+
+for (const series of ['1515','2020','3030']) {
+  const kind = api.canAnodizeAccessorySelection([{code:9,series,quantity:1}]) ? 'anodizable_accessory' : 'accessory';
+  const value = api.selectProductSurface(kind, 'pink', 'water_based');
+  assert.equal(value?.surfaceProcess, 'water_based');
+  const html = api.renderToStaticMarkup(api.createElement(api.ProductSurfaceSelector, {kind, language:'cn', value, allowUnpainted:false, onChange:()=>{}}));
+  assert.match(html, /<option[^>]*value="pink"[^>]*>丁香粉<\/option>/);
+}
+console.log('PASS: pink tee dropdown for 1515, 2020 and 3030.');

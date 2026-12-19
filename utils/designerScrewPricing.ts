@@ -13,7 +13,8 @@
  *    (`10_3030_m8x45_cap`) — the catalog stays the single source of truth;
  * 2. otherwise the length-agnostic row for that series + head + thread wins
  *    (`10_1515_m4_cap`), used when the design rule has no confirmed length;
- * 3. otherwise the owner-confirmed flat default applies.
+ * 3. otherwise use the series rate and paint surcharge. Unknown series
+ *    use the flat rate as their unpainted base.
  *
  * A screw therefore never costs ¥0. Specifications the accessory catalog did
  * not carry are generated into it by `data/designerScrewAccessoryCatalog.ts`,
@@ -22,6 +23,7 @@
 import { ACCESSORY_ROWS, type AccessoryRow } from '../data/accessoryCatalog';
 import { DESIGNER_SCREW_REFERENCE_SPECS } from '../data/designerScrewAccessoryCatalog';
 import type { ScrewHeadType } from '../types';
+import { resolveAccessoryUnitPrice } from './accessoryQuote';
 import {
   DEFAULT_SCREW_UNIT_PRICE,
   buildScrewAccessoryDefinitionId,
@@ -42,6 +44,10 @@ export interface ScrewPricingInput {
   threadSize?: string | null;
   /** Order length in mm. Omit when the rule has no confirmed length. */
   lengthMm?: number | null;
+  /** Legacy screws without an explicit color remain unpainted. */
+  colorId?: string;
+  /** Purchased units only. Packing spares do not count towards the bulk tier. */
+  quantity?: number;
 }
 
 export interface ResolvedScrewPrice {
@@ -62,7 +68,7 @@ export const findScrewAccessoryRow = (definitionId: string): AccessoryRow | null
 
 const unresolved = (
   requestedDefinitionId: string | null,
-  unitPrice = DEFAULT_SCREW_UNIT_PRICE,
+  unitPrice: number,
 ): ResolvedScrewPrice => ({
   unitPrice,
   source: 'default',
@@ -73,12 +79,16 @@ const unresolved = (
 
 /**
  * Unit price for one screw. Exact catalog identity first, then the
- * length-agnostic series identity, then the owner-confirmed flat default.
+ * length-agnostic series identity, then the series or default rate.
  */
 export const resolveDesignerScrewPrice = (input: ScrewPricingInput): ResolvedScrewPrice => {
   const series = String(input.profileSize || '').trim();
   const screwHead = input.screwHead;
-  if (!series || !screwHead) return unresolved(null);
+  const colorMode = input.colorId && input.colorId !== 'natural' ? 'colored' : 'natural';
+  // Only unknown specifications use this fallback. Authored No.10 rows can
+  // have their own colored bulk price, so always prefer the actual row.
+  const fallbackPrice = resolveScrewUnitPriceForSeries(series) + (colorMode === 'colored' ? 0.5 : 0);
+  if (!series || !screwHead) return unresolved(null, fallbackPrice);
 
   const threadSize = String(input.threadSize || '').trim() || inferScrewThreadSizeForSeries(series);
   const lengthMm = Number(input.lengthMm);
@@ -91,7 +101,7 @@ export const resolveDesignerScrewPrice = (input: ScrewPricingInput): ResolvedScr
     const exactRow = findScrewAccessoryRow(exactId);
     if (exactRow) {
       return {
-        unitPrice: exactRow.price.natural,
+        unitPrice: resolveAccessoryUnitPrice(exactRow, colorMode, input.quantity ?? 1),
         source: 'catalog_exact',
         accessoryDefinitionId: exactRow.defId,
         accessoryRowKey: exactRow.key,
@@ -104,7 +114,7 @@ export const resolveDesignerScrewPrice = (input: ScrewPricingInput): ResolvedScr
   const seriesRow = findScrewAccessoryRow(seriesId);
   if (seriesRow) {
     return {
-      unitPrice: seriesRow.price.natural,
+      unitPrice: resolveAccessoryUnitPrice(seriesRow, colorMode, input.quantity ?? 1),
       source: 'catalog_series',
       accessoryDefinitionId: seriesRow.defId,
       accessoryRowKey: seriesRow.key,
@@ -112,10 +122,7 @@ export const resolveDesignerScrewPrice = (input: ScrewPricingInput): ResolvedScr
     };
   }
 
-  // Safety net only: the catalog carries every series × head the designer can
-  // reach, so this branch means the series itself is unknown. Keep the
-  // series ladder anyway, so an unknown series is never cheaper than a 3030.
-  return unresolved(exactId || seriesId, resolveScrewUnitPriceForSeries(series));
+  return unresolved(exactId || seriesId, fallbackPrice);
 };
 
 export interface MissingScrewSpecification {
