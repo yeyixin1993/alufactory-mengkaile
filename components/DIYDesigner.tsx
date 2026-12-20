@@ -109,6 +109,8 @@ import {
   DesignSourceInfo,
   DrillHole,
   HoleType,
+  MANUAL_HOLE_TYPES,
+  ManualHoleType,
   Language,
   Product,
   ProductType,
@@ -11630,7 +11632,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const { confirm: confirmClear, dialog: clearDialog } = useDeleteConfirmation(language, items);
   const [notice, setNotice] = useState(initialDraft.items.length ? t.draftRestored : '');
-  const [holeType, setHoleType] = useState<HoleType>('through');
+  const [holeType, setHoleType] = useState<ManualHoleType>('through');
   const [threadSize, setThreadSize] = useState<ThreadSize>('M6');
   const [drillMode, setDrillMode] = useState(false);
   const [drillSetupOpen, setDrillSetupOpen] = useState(false);
@@ -13695,7 +13697,6 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       positionMm,
       type: holeType,
       threadSize: holeType === 'threaded' ? threadSize : undefined,
-      ...(holeType === 'custom' ? {diameterMm: 5, suppressAutoFastener:true} : {}),
       grooveIndex: displayGrooveIndex,
       physicalGrooveIndex,
     };
@@ -15630,14 +15631,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             <h2 className="mt-2 text-xl font-black text-slate-950">{t.drillSetup}</h2>
             <label className="mt-5 block">
               <span className="diy-field-label">{t.holeType}</span>
-              <select value={holeType} onChange={(event) => setHoleType(event.target.value as HoleType)} className="diy-select">
-                <option value="through">{t.through}</option>
-                <option value="countersunk">{t.countersunk}</option>
-                <option value="threaded">{t.threaded}</option>
-                <option value="custom">{holeTypeName('custom',language)}</option>
+              <select value={holeType} onChange={(event) => setHoleType(event.target.value as ManualHoleType)} className="diy-select">
+                {MANUAL_HOLE_TYPES.map(type => <option key={type} value={type}>{t[type]}</option>)}
               </select>
             </label>
-            {holeType === 'custom' && <p className="my-2 text-xs text-blue-800">{language === 'cn' ? '点选放置 Ø5 mm 贯穿孔后，可在打孔面板编辑孔径、深度和偏心距。' : 'Place a Ø5 mm hole, then edit its diameter, depth and offset in the machining panel.'}</p>}
             {holeType === 'threaded' && (
               <label className="mt-4 block">
                 <span className="diy-field-label">{t.threadLabel}</span>

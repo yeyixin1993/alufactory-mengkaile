@@ -15,7 +15,7 @@ export function customHoleError(hole: Hole, length: number, widthAcrossFace: num
   if ((hole.type === 'custom' || diameterMm !== undefined) && !positive(diameterMm)) return '孔径必须大于 0 mm。';
   if (!Number.isFinite(offsetMm)) return '偏心距必须为有限数值。';
   if (depthMm !== undefined && (!positive(depthMm) || depthMm >= thickness)) return '盲孔深度须大于 0 且小于型材厚度，贯穿时请留空。';
-  if (hole.type === 'through' && depthMm !== undefined) return '通孔无需孔深，请清空孔深或改为自定义孔。';
+  if (hole.type === 'through' && depthMm !== undefined) return '通孔不能指定盲孔深度，请核对源文件。';
   if (headType !== undefined || headDiameterMm !== undefined || headDepthMm !== undefined) {
     if (headType !== 'flat' && headType !== 'cone') return '请选择平底或锥形沉头。';
     if (!positive(diameterMm) || !positive(headDiameterMm) || headDiameterMm <= diameterMm) return '请填写孔径，沉头直径须大于孔径。';

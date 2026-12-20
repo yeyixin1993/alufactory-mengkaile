@@ -100,6 +100,9 @@ async function checkClear(width) {
       await total.getByText('0 个零件').waitFor();
     }
     await page.getByTestId('diy-toolbar-drill').click();
+    const drillOptions = page.getByRole('dialog').locator('select').first().locator('option');
+    assert.deepEqual(await drillOptions.evaluateAll(options => options.map(option => option.value)),
+      ['through', 'countersunk', 'threaded'], '3D drilling offers standard holes only');
     await page.keyboard.press('Control+z');
     await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
     assert.ok(await clear.isDisabled(), 'A modal blocks canvas shortcuts');

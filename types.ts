@@ -59,7 +59,10 @@ export interface User {
 
 // Profile Specifics
 export type ProfileSide = 'A' | 'B' | 'C' | 'D';
-export type HoleType = 'through' | 'countersunk' | 'threaded' | 'custom';
+// File imports can carry custom machining. The storefront only authors standard holes.
+export const MANUAL_HOLE_TYPES = ['through', 'countersunk', 'threaded'] as const;
+export type ManualHoleType = typeof MANUAL_HOLE_TYPES[number];
+export type HoleType = ManualHoleType | 'custom';
 export type ThreadSize = 'M3' | 'M4' | 'M5' | 'M6' | 'M8';
 export type ScrewHeadType = 'socket_cylinder' | 'button_socket' | 'flat_socket';
 export type ProfileFinish = 'oxidized' | 'electrophoretic' | 'powder';

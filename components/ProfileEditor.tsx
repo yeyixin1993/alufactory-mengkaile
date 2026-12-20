@@ -721,7 +721,9 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
         </div>
 
         {onSaveConfiguration&&holes.length>0&&<div className="my-4 space-y-3">
-          <h4 className="font-bold text-slate-700">{tr("孔位明细 · 可直接修改或删除")}</h4>
+          <h4 className="font-bold text-slate-700">{holes.some(hasHoleDimensions)
+            ? {cn: '孔位明细 · 导入尺寸只读', en: 'Hole details · Imported dimensions are read-only', jp: '穴の詳細 · 取込寸法は読み取り専用です'}[language]
+            : tr("孔位明细 · 可直接修改或删除")}</h4>
           {holes.map((hole,i)=>hasHoleDimensions(hole) ? <div key={hole.id} className="flex items-center gap-2 rounded-xl bg-slate-50 p-3 text-sm">
             <span className="flex-1">{i+1}. {hole.side} · {hole.positionMm} mm · {describeCustomHole(hole, language)}</span>
             <button type="button" aria-label={language==='cn'?`删除孔${i+1}`:language==='en'?`Delete hole ${i+1}`:`穴${i+1}を削除`} onClick={()=>setHoles(prev=>prev.filter(h=>h.id!==hole.id))} className="rounded-lg p-2 text-red-500"><Trash2 size={16}/></button>

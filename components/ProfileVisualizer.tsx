@@ -312,6 +312,7 @@ const ProfileVisualizer: React.FC<ProfileVisualizerProps> = ({
 
           {/* Holes */}
           {visibleHoles.map(hole => {
+            const editable = interactive && hole.type !== 'custom';
             const isExit = hole.side !== selectedSide;
             const isCountersunkEntry = (hole.type === 'countersunk' || !!hole.headType) && !isExit;
             const isThreaded = hole.type === 'threaded';
@@ -332,14 +333,14 @@ const ProfileVisualizer: React.FC<ProfileVisualizerProps> = ({
                 key={hole.id}
                 data-testid={`profile-hole-${hole.id}`}
                 title={dimensions || undefined}
-                className={`absolute -translate-y-1/2 transform -translate-x-1/2 group ${interactive ? 'cursor-pointer' : ''}`}
+                className={`absolute -translate-y-1/2 transform -translate-x-1/2 group ${editable ? 'cursor-pointer' : 'cursor-default'}`}
                 style={{ 
                   left: `${(hole.positionMm / length) * 100}%`,
                   top: verticalPos
                 }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  interactive && onHoleClick?.(hole.id);
+                  editable && onHoleClick?.(hole.id);
                 }}
               >
                  {interactive && onHoleClick && <span className="absolute left-1/2 top-1/2 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full" />}
@@ -347,7 +348,7 @@ const ProfileVisualizer: React.FC<ProfileVisualizerProps> = ({
                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full pointer-events-none" style={{ border: '1px solid #475569', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' } as React.CSSProperties} />
                  )}
                  <div 
-                   className={`rounded-full border border-white/50 transition-transform ${interactive ? 'group-hover:scale-125 group-hover:bg-red-500' : ''}`}
+                   className={`rounded-full border border-white/50 transition-transform ${editable ? 'group-hover:scale-125 group-hover:bg-red-500' : ''}`}
                    style={{ width: '8px', height: '8px', backgroundColor: hole.id === previewHoleId ? '#2563eb' : '#000', outline: hole.id === previewHoleId ? '3px solid #93c5fd' : undefined, WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' } as React.CSSProperties}
                  />
                  {isThreaded && (

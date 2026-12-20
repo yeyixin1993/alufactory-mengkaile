@@ -6,7 +6,7 @@ import type { DrillHole, Language, ProfileSide } from '../types';
 import type { DIYSceneItem } from './DIYDesigner';
 import { getProfileVisualGrooveCount } from '../utils/profileMachining';
 import { isBoard, reviewStepPart, stepBores, stepColors, stepItem, stepLength, type StepRow, type StepSolid } from '../utils/stepGeometry';
-import { DesignerHoleEditor, holeOffset, holeTypeName } from './DesignerHoleEditor';
+import { DesignerHoleEditor, ImportedCustomHole, holeOffset, holeTypeName } from './DesignerHoleEditor';
 import { DraftNumberInput, NumericActionButton, validateNumericDrafts } from './DraftNumberInput';
 
 type Props = {
@@ -66,15 +66,18 @@ function StepHoleReview({ language, row, holes, update }: {
       }}/>
       {tr('导入侧孔','Include side holes','側面穴の取込')} · {holes.length}
     </label>}
-    <details data-testid="step-hole-review" className="rounded-lg bg-slate-50 p-2">
+    {(holes.length > 0 || row.reviewedHoles) && <details data-testid="step-hole-review" className="rounded-lg bg-slate-50 p-2">
       <summary className="cursor-pointer break-words text-blue-800">
-        <b>{holes.length ? tr('核对与编辑孔位','Review and edit holes','穴の確認・編集') : tr('补充侧孔','Add side holes','側面穴を追加')}</b>
+        <b>{tr('核对孔位','Review holes','穴の確認')}</b>
         {!!holes.length && <span className="ml-2 font-semibold text-slate-600">
           {holes.slice(0,2).map(h=>describe(h)).join(' ／ ')}{holes.length>2 && ' …'} mm
         </span>}
       </summary>
       <p className="my-2 leading-relaxed text-amber-800">{tr('请核对进孔面、端距和孔深。无法仅凭圆孔判断螺纹，请按图纸选择螺纹规格。编辑后会勾选导入。','Check entry faces, distances and depths. A bore alone cannot confirm a thread. Select the thread from the drawing. Editing enables import.','入口面・端距離・深さを確認してください。円筒形状だけではねじは判別できません。図面に従って選択してください。編集した穴は取り込まれます。')}</p>
-      {holes.map((hole,index)=><div key={index} className="mb-2 rounded-lg border border-slate-200 bg-white">
+      {holes.map((hole,index)=>hole.type === 'custom'
+        ? <div key={index} className="mb-2"><ImportedCustomHole language={language} hole={hole} length={length}
+            onDelete={()=>{setEditing(null); write(holes.filter((_,k)=>k!==index));}} /></div>
+        : <div key={index} className="mb-2 rounded-lg border border-slate-200 bg-white">
         <NumericActionButton type="button" className="flex min-h-10 w-full items-center justify-between gap-2 p-2 text-left hover:bg-blue-50"
           aria-expanded={editing===index} onClick={()=>setEditing(editing===index ? null : index)}>
           <span>{index+1}. {describe(hole,true)} mm</span>
@@ -87,16 +90,12 @@ function StepHoleReview({ language, row, holes, update }: {
         </div>}
       </div>)}
       <div className="flex flex-wrap items-center gap-3 font-bold text-blue-700">
-        <NumericActionButton type="button" className="min-h-10 px-2" onClick={()=>{
-          setEditing(holes.length);
-          write([...holes,{side:'A',positionMm:length/2,type:'custom',offsetMm:0,suppressAutoFastener:true}]);
-        }}>+ {tr('添加自定义孔','Add custom hole','カスタム穴を追加')}</NumericActionButton>
         {row.reviewedHoles && <button type="button" className="min-h-10 px-2" onClick={()=>{
           setEditing(null);
           update({reviewedHoles:undefined,useBores:!!measured.length});
         }}>{tr('恢复识别孔位','Reset to detected holes','検出結果に戻す')}</button>}
       </div>
-    </details>
+    </details>}
     {part.bores.length>measured.length && <p className="text-amber-800">{tr('存在无法匹配的侧孔，请对照原图补加工。','Unmapped bores require manual review.','未対応の穴を確認してください。')}</p>}
   </div>;
 }
@@ -236,7 +235,7 @@ export default function DesignerStepExchange({ language, items, onOpen, prepare,
           {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
         </> : <>
           <p className="mb-3 rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
-            {tr('按外形推荐型号，型材长度取整至毫米。请核对封面、颜色、孔位和数量。仅识别明确标出的螺纹规格，螺距和公差请对照图纸核实。自定义孔按通孔计价。忽略项不会加入画布，未识别的加工及配件需另行添加。含联动螺丝的总价请在导入后查看。','Check suggested models, closed faces, rounded profile lengths, finish, holes and counts. Confirm threads from the drawing. Custom holes use through-hole pricing. Skipped parts and unrecognised machining are excluded.','推奨型番、閉鎖面、整数長さ、色、穴加工と数量を確認してください。ねじは図面で確認してください。カスタム穴は貫通穴と同じ価格です。未指定の加工と除外品は含まれません。')}
+            {tr('按外形推荐型号，型材长度取整至毫米。请核对封面、颜色、孔位和数量。仅识别明确标出的螺纹规格，螺距和公差请对照图纸核实。导入的自定义孔参数只读，按通孔计价。忽略项不会加入画布，未识别的加工及配件需另行添加。含联动螺丝的总价请在导入后查看。','Check suggested models, closed faces, rounded profile lengths, finish, holes and counts. Confirm threads from the drawing. Imported custom holes are read-only and priced as through holes. Skipped parts and unrecognised machining are excluded.','推奨型番、閉鎖面、整数長さ、色、穴加工と数量を確認してください。ねじは図面で確認してください。カスタム穴は読み取り専用で、貫通穴と同じ価格です。未指定の加工と除外品は含まれません。')}
             {warnings.map((w,i)=><span key={i} className="block">{w}</span>)}
           </p>
           {unmatched>0 && <button type="button" data-testid="step-skip-unmatched" onClick={skipUnmatched}
