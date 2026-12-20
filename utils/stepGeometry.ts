@@ -5,7 +5,8 @@ import { ALUMINUM_PLATE_PRICE_PER_SQM, MARINE_BOARD_THICKNESSES } from '../data/
 import { availableSurfaceColors, getColorProcessCatalog, isSurfaceProcess } from '../data/profileColorProcesses';
 import { availableProductSurfaceColors } from '../data/productSurfaceProcesses';
 import { isCatalogNo3Schematic } from './importedSourceMesh';
-import type { DrillHole, ProfileSide } from '../types';
+import { customHoleError, holeFaceDimensions } from './customHole';
+import type { DrillHole, ProfileSide, ThreadSize } from '../types';
 import { getHolePhysicalGrooveIndex, getProfileGrooveCount, getProfileTapPortCount, physicalGrooveToDisplay, profileSectionCenters } from './profileMachining';
 import { getDesignerScrewModelDimensions } from './designerScrewGeometry';
 import { designerPegSpec, isDesignerPegboard } from './designerPegboard';
@@ -19,11 +20,13 @@ export type StepSolid = Placement & {
   holes?: { y: number; z: number; radius: number }[];
   cutouts?: [number, number][][];
   roundedCuts?: { y: number; z: number; width: number; height: number; radius: number }[];
-  drills?: { start: V; direction: V; radius: number; depth: number }[];
+  drills?: { start: V; direction: V; radius: number; depth: number; endRadius?: number }[];
 };
 export type StepPart = Placement & {
   basis?: Axes; color?: V; size: V; rectangular: boolean; longitudinalBores: number;
-  bores: { point: V; axis: V; diameter: number }[]; warnings: string[];
+  sealedNormals?: V[];
+  bores: { point: V; axis: V; diameter: number; through?: boolean; depth?: number;
+    headDiameter?: number; headDepth?: number; headType?: 'flat' | 'cone'; threadSize?: ThreadSize }[]; warnings: string[];
 };
 export type StepResult = { parts: StepPart[]; warnings: string[] };
 export type StepSection = Pick<StepSolid, 'outline' | 'holes'>;
@@ -38,24 +41,58 @@ const unit: Axes = [[1,0,0],[0,1,0],[0,0,1]];
 const rect = (w: number, h: number): StepSolid['outline'] =>
   [[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]];
 
+export function stepHoleIssue(hole: Omit<DrillHole,'id'>, model: string, length: number): string {
+  const {span,thickness} = holeFaceDimensions(model, hole.side);
+  if (hole.positionMm < 5 || hole.positionMm > length - 5) return '孔中心距两端至少 5 mm。';
+  if (hole.type === 'threaded' && !hole.threadSize) return '请选择螺纹规格。';
+  if (hole.type === 'countersunk' && !hole.headType) return '请填写沉头形式、直径和深度。';
+  return customHoleError(hole,length,span,thickness) || '';
+}
+
 function sideDrills(item: DIYSceneItem): StepSolid['drills'] {
-  const [w,h] = profileSize(item.variantId);
   const holes = new Map<string, NonNullable<StepSolid['drills']>[number]>();
   for (const hole of item.holes || []) {
     const top = hole.side === 'A' || hole.side === 'C';
-    const span = top ? w : h, depth = top ? h : w;
+    const {span, thickness} = holeFaceDimensions(item.variantId!,hole.side);
+    const issue = customHoleError(hole,item.length!,span,thickness);
+    if (issue) throw new Error(item.name + ' · ' + issue);
     const count = Math.max(1,getProfileGrooveCount(item.variantId,hole.side));
-    const offset = profileSectionCenters(span,count,item.variantId)[getHolePhysicalGrooveIndex(hole,item.variantId)];
+    const offset = hole.offsetMm ?? profileSectionCenters(span,count,item.variantId)[getHolePhysicalGrooveIndex(hole,item.variantId)];
     const x = hole.positionMm - item.length! / 2;
-    const start: V = top ? [x,-depth/2-1,offset] : [x,offset,-depth/2-1];
-    // The assembly represents the pilot only. Thread and countersink specs stay in native JSON.
-    const radius = hole.diameterMm ? hole.diameterMm / 2 : Math.min(2.1, Math.min(w,h)*0.091);
-    const key = [top, x, offset].join('/');
+    const sign = hole.side === 'A' || hole.side === 'B' ? 1 : -1;
+    const start: V = top ? [x,sign * thickness/2,offset] : [x,offset,sign * thickness/2];
+    const direction: V = top ? [0,-sign,0] : [0,0,-sign];
+    const radius = hole.diameterMm ? hole.diameterMm / 2 : Math.min(2.1, Math.min(span,thickness)*0.091);
+    // Opposing blind cuts are independent. A through bore needs just one cutter.
+    const key = [hole.depthMm ? hole.side : top, x, offset, hole.depthMm].join('/');
     if (!holes.has(key) || holes.get(key)!.radius < radius) {
-      holes.set(key, { start, direction:top ? [0,1,0] : [0,0,1], depth: depth+2, radius });
+      holes.set(key, { start, direction, depth:hole.depthMm ?? thickness, radius });
+    }
+    if (hole.headType && hole.headDepthMm && hole.headDiameterMm) {
+      holes.set('head/'+hole.id, {start,direction,radius:hole.headDiameterMm/2,depth:hole.headDepthMm,
+        ...(hole.headType==='cone' ? {endRadius:radius} : {})});
     }
   }
   return [...holes.values()];
+}
+
+// Explicit thread designations can survive our own exchange without guessing
+// threads from a pilot diameter. Match the station and axis again on import.
+function sideHints(item: DIYSceneItem, budget: number) {
+  const hints: string[] = [];
+  for (const h of item.holes || []) {
+    const kind = h.type === 'threaded' ? h.threadSize : h.type === 'custom' ? 'K' : undefined;
+    if (!kind) continue;
+    const {span} = holeFaceDimensions(item.variantId!,h.side);
+    const count = Math.max(1,getProfileGrooveCount(item.variantId,h.side));
+    const offset = h.offsetMm ?? profileSectionCenters(span,count,item.variantId)[getHolePhysicalGrooveIndex(h,item.variantId)];
+    const tag = h.side + mm(h.positionMm) + 'Z' + mm(offset) + kind;
+    if (tag.length+1 <= budget) {
+      hints.push(tag);
+      budget -= tag.length+1;
+    }
+  }
+  return hints.join('_');
 }
 
 // The scene's end switches cannot express individual ports. Keep such ends
@@ -84,8 +121,13 @@ export function assemblySolids(items: DIYSceneItem[], section: (item: DIYSceneIt
     const hex = item.colorHex || colors[item.colorId] || '#b9c0c7';
     const color = [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)/255) as V;
     const surface = item.surfaceProcess ? [item.surfaceProcess,item.surfaceCutEnd || '',item.anodizedFinish || ''] : [];
-    const label = (type:string, sku:string, tap = '0') => ['MKL',type,sku,item.colorId,item.quantity,tap,...surface,index+1]
-      .join(':').replace(/[^a-zA-Z0-9:._-]/g,'_').slice(0,150);
+    const label = (type:string, sku:string, tap = '0') => {
+      const meta = ['MKL',type,sku,item.colorId,item.quantity,tap,...(surface.length ? surface : ['','',''])]
+        .join(':').replace(/[^a-zA-Z0-9:._-]/g,'_').slice(0,144);
+      const suffix = ':' + (index + 1);
+      const tags = type === 'P' ? sideHints(item,150-meta.length-suffix.length) : '';
+      return meta + (tags ? ':' + tags : '') + suffix;
+    };
     if (item.kind === 'profile' && !item.sourceMesh && !item.catalogPreviewOnly) {
       return { name: label('P',item.variantId!,tappingHint(item)),
         center,axes,color,length:item.length!, ...section(item), drills:sideDrills(item) };
@@ -116,6 +158,7 @@ export function assemblySolids(items: DIYSceneItem[], section: (item: DIYSceneIt
 
 export type StepRow = {
   part: StepPart; models: string[]; model: string; color: string; quantity: number;
+  reviewedHoles?: Omit<DrillHole, 'id'>[];
   length: number; tapping: number; partialTapping: number; useBores: boolean; named: boolean;
 };
 export const isBoard = (model: string) => model === 'plate' || model === 'marine_board';
@@ -162,10 +205,16 @@ export function reviewStepPart(part: StepPart): StepRow {
   const named = !!namedModel && models.includes(namedModel) && (!own || type === 'P' || type === 'B');
   // Hardware, short cubes and arbitrary blocks must never silently become purchasable stock.
   const suggestion = models.find(id=>!isBoard(id) && profileOrder(part,id)?.[0]===0);
+  const normals = part.sealedNormals ?? [];
+  const adjacent = normals.length === 2 && Math.abs(new Vector3(...normals[0]).dot(new Vector3(...normals[1]))) < 0.00001;
+  const opposite = normals.length === 2 && new Vector3(...normals[0]).dot(new Vector3(...normals[1])) < -.99999;
+  const sealed = suggestion && (adjacent || opposite || normals.length === 1)
+    && suggestion + '-N' + normals.length + (opposite ? '-OPP' : '');
+  const bestProfile = sealed && models.includes(sealed) ? sealed : suggestion;
   const boards = models.filter(isBoard);
   const model = part.warnings.length || (own && !named) ? ''
     : named ? namedModel! : part.rectangular && boards.length===1 ? boards[0]
-    : suggestion && part.size[0] > part.size[1]*1.2 ? suggestion : '';
+    : suggestion && part.size[0] > part.size[1]*1.2 ? bestProfile : '';
   const fallback = model==='marine_board' ? 'wood_natural' : 'natural';
   const requested = own && named && finish ? finish : fallback;
   const color = model==='marine_board' && requested==='natural' ? 'wood_natural' : requested;
@@ -176,6 +225,7 @@ export function reviewStepPart(part: StepPart): StepRow {
     row.partialTapping = Number(hint[2] || 0);
     if (model && pose(row).oriented) row.tapping = Number(hint[1]) & ~row.partialTapping;
   }
+  row.useBores = stepBores(row).length > 0;
   return row;
 }
 
@@ -199,42 +249,68 @@ function pose(row: StepRow) {
       oriented = true;
     }
   }
+  // A = +Y, B = +Z. Match closed faces without mirroring the long axis.
+  if (!oriented && /-N[12](-OPP)?$/.test(model) && part.sealedNormals?.length) {
+    const closed = part.sealedNormals.map(v => new Vector3(...scene(v)));
+    const y = closed.find(v => Math.abs(v.dot(axes[0])) < 1e-5);
+    if (y) {
+      const z = axes[0].clone().cross(y).normalize();
+      if (model.endsWith('-N1') || model.endsWith('-OPP') || closed.some(v => v.dot(z) > .99999)) {
+        axes[1] = y; axes[2] = z;
+      } else if (closed.some(v => v.dot(z) < -.99999)) {
+        axes[1] = z.negate(); axes[2] = y;
+      }
+    }
+  }
   const matrix = new Matrix4().makeBasis(axes[0],axes[1],axes[2]);
   const euler = new Euler().setFromRotationMatrix(matrix,'XYZ');
   const rotation = [euler.x,euler.y,euler.z].map(n=>MathUtils.radToDeg(n)) as V;
   return { position:scene(part.center), rotation, axes, oriented };
 }
 
-// Only propose transverse bores centred on an actual catalog groove. Never infer a thread.
+// Preserve the real entry normal, including drills on sealed faces and off-slot
+// stations. A blind opening has no opposite-face marker or automatic screw.
+const mm = (x: number) => Math.round(x*1000)/1000;
 export function stepBores(row: StepRow): Omit<DrillHole,'id'>[] {
-  const {part, model, length} = row;
+  const {part, model} = row;
   if (!model || isBoard(model) || model==='skip') return [];
-  const {axes,position} = pose(row);
+  if (row.reviewedHoles) return row.reviewedHoles;
+  const {axes,position,oriented} = pose(row);
   const [w,h] = profileSize(model);
+  const tags = oriented ? (part.name.split(':')[9] || '').split('_')
+    .map(tag=>/^([ABCD])([0-9.]+)Z(-?[0-9.]+)(M[34568]|K)$/.exec(tag)) : [];
   const result = new Map<string,Omit<DrillHole,'id'> | null>();
   for (const bore of part.bores) {
     const axis = new Vector3(...scene(bore.axis));
     const top = Math.abs(axis.dot(axes[1]))>0.99999;
     if (!top && Math.abs(axis.dot(axes[2]))<0.99999) continue;
     const delta = new Vector3(...scene(bore.point)).sub(new Vector3(...position));
-    const station = delta.dot(axes[0]) + part.size[profileOrder(part,model)![0]] / 2;
-    if (!close(station,Math.round(station)) || station<4.99 || station>length-4.99) continue;
-    const side:ProfileSide = top ? 'A':'B';
-    const count = getProfileGrooveCount(model,side);
-    if (!count || !getProfileGrooveCount(model,top?'C':'D')) continue;
-    const offset = delta.dot(axes[top?2:1]);
-    const slot = profileSectionCenters(top?w:h,count,model).findIndex(x=>close(offset,x));
-    if (slot<0) continue;
-    const positionMm = Math.round(station);
-    const key = [side,positionMm,slot].join('.');
-    // Multiple cylinders at one station can be a counterbore or a stepped
-    // hole. Never let iteration order select a diameter for production.
-    if (result.has(key) || !Number.isFinite(bore.diameter) || bore.diameter<1 || bore.diameter>Math.min(w,h)*0.5) {
+    const positionMm = mm(delta.dot(axes[0]) + part.size[profileOrder(part,model)![0]] / 2);
+    const positive = axis.dot(axes[top?1:2]) > 0;
+    let side:ProfileSide = top ? positive ? 'A':'C' : positive ? 'B':'D';
+    const offsetMm = mm(delta.dot(axes[top?2:1]));
+    const blind = bore.through === false;
+    const key = [blind ? side : top,positionMm,offsetMm].join('/');
+    // Independent raw cylinders at one station are ambiguous. Only combine
+    // shoulders when the CAD reader verified a common stepped wall.
+    if (result.has(key) || !Number.isFinite(bore.diameter) || bore.diameter<=0 || bore.diameter>Math.min(w,h)) {
       result.set(key,null);
       continue;
     }
-    result.set(key, {type:'through',side,positionMm,physicalGrooveIndex:slot,
-      grooveIndex:physicalGrooveToDisplay(side,slot,count),diameterMm:Math.round(bore.diameter*100)/100});
+    const hint = tags.find(m=>m && Math.abs(Number(m[2])-positionMm)<.002 && Math.abs(Number(m[3])-offsetMm)<.002
+      && (top ? 'AC':'BD').includes(m[1]) && (!blind || m[1]===side));
+    if (hint && !blind && !bore.headType) side = hint[1] as ProfileSide;
+    const count = Math.max(1,getProfileGrooveCount(model,side));
+    const centers = profileSectionCenters(top?w:h,count,model);
+    const slot = centers.reduce((best,x,i)=>Math.abs(offsetMm-x)<Math.abs(offsetMm-centers[best])?i:best,0);
+    const threadSize = bore.threadSize || (hint?.[4].startsWith('M') ? hint[4] as ThreadSize : undefined);
+    const type = threadSize ? 'threaded' : hint?.[4]==='K' ? 'custom' : bore.headType ? 'countersunk'
+      : blind || !close(offsetMm,centers[slot]) ? 'custom' : 'through';
+    result.set(key, {type,side,positionMm,physicalGrooveIndex:slot,offsetMm,
+      grooveIndex:physicalGrooveToDisplay(side,slot,count),diameterMm:mm(bore.diameter),
+      ...(blind ? {depthMm:mm(bore.depth ?? 0)} : {}),
+      ...(bore.headType ? {headType:bore.headType, headDepthMm:mm(bore.headDepth ?? 0),headDiameterMm:mm(bore.headDiameter ?? 0)} : {}),
+      threadSize,suppressAutoFastener:true});
   }
   return [...result.values()].filter(hole => hole !== null);
 }
@@ -264,7 +340,12 @@ export function stepItem(row: StepRow, id:()=>string): DIYSceneItem {
     return {...common,kind:model as 'plate'|'marine_board',name:model,width,height,thickness};
   }
   if (length<21 || length>3150 || !Number.isInteger(length)) throw new Error('型材长度须为 21–3150 整毫米。');
+  const holes = row.useBores ? stepBores(row).map(h=>{
+    const issue = stepHoleIssue(h,model,length);
+    if (issue) throw new Error(h.side+' · '+h.positionMm+' mm · '+issue);
+    return {...h,id:id(),suppressAutoFastener:true};
+  }) : [];
   return {...common,kind:'profile',name:model,variantId:model,length,
-    holes:row.useBores ? stepBores(row).map(h=>({...h,id:id()})) : [],
+    holes,
     tappingLeft:!!(row.tapping & 1),tappingRight:!!(row.tapping & 2),finish:color==='natural'?'oxidized':'powder'};
 }

@@ -45,6 +45,9 @@ import { planMarineSplit, splitLoosePanel, withinMarineSheet, type PanelSplit } 
 import { syncAutoShelves, expandAutoShelfRemovalIds } from '../utils/designerShelves';
 import DesignerAssistant from './DesignerAssistant';
 import DesignerStepExchange from './DesignerStepExchange';
+import { PROFILE_MACHINING_RATES } from '../data/profilePricing';
+import { hasHoleDimensions } from '../utils/customHole';
+import { holeTypeName } from './DesignerHoleEditor';
 import { assemblySolids, profileSize, type StepSection } from '../utils/stepGeometry';
 import { detachAssistantJoints, throughScrewEntryFace } from '../utils/designerDrillTap';
 import { createNo3ShelfBracket, createNo3ShelfBracketObject, isNo3ShelfBracket, no3ShelfBracketPrice } from '../utils/designerShelfBracket';
@@ -56,6 +59,7 @@ import { isSurfaceProcess, assertSurfaceIdentity, validateSurfaceSelection, getS
 import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
 import { useProfileMaterialPricing } from './useProfileMaterialPricing';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useDesignerProjects, type ProjectLink } from './DesignerProjects';
 import { designerDraftKey, readDesignerDraft, writeDesignerDraft } from '../utils/designerDraft';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -270,7 +274,8 @@ interface DIYDesignerProps {
   onLanguageChange: (language: Language) => void;
   user?: User | null;
   cartItemCount: number;
-  onAddBatchToCart: (items: CartItem[], mode: 'append' | 'replace') => void;
+  cartItems?: CartItem[];
+  onAddBatchToCart: (items: CartItem[], mode: 'append' | 'replace' | 'replace-project') => void;
 }
 
 const SCENE_SCALE = 100;
@@ -1644,7 +1649,7 @@ const normalizeManufacturingMeasurements = (source: DIYSceneItem[]) => source.ma
       ? (item.holes || []).map((hole) => ({
         ...hole,
         positionMm: THREE.MathUtils.clamp(
-          Math.round(Number(hole.positionMm || 0)),
+          hasHoleDimensions(hole) ? Number(hole.positionMm) : Math.round(Number(hole.positionMm || 0)),
           5,
           maximumHolePositionMm,
         ),
@@ -1830,6 +1835,8 @@ export const buildProductionData = (items: DIYSceneItem[], language: Language) =
         leftDistanceMm: hole.positionMm,
         rightDistanceMm: Math.max(0, length - hole.positionMm),
         diameterMm: hole.diameterMm,
+        offsetMm: hole.offsetMm, depthMm: hole.depthMm, headType: hole.headType,
+        headDiameterMm: hole.headDiameterMm, headDepthMm: hole.headDepthMm,
         suppressAutoFastener: hole.suppressAutoFastener,
         holeType: hole.type,
         threadSize: hole.threadSize || jointSpec?.threadSize || '',
@@ -2158,7 +2165,7 @@ const normalizeFinishedFurnitureQuote = (value: unknown): FinishedFurnitureQuote
 };
 
 const VALID_PROFILE_SIDES = new Set<ProfileSide>(['A', 'B', 'C', 'D']);
-const VALID_HOLE_TYPES = new Set<HoleType>(['through', 'countersunk', 'threaded']);
+const VALID_HOLE_TYPES = new Set<HoleType>(['through', 'countersunk', 'threaded', 'custom']);
 const VALID_THREAD_SIZES = new Set<ThreadSize>(['M3', 'M4', 'M5', 'M6', 'M8']);
 const VALID_PROFILE_FINISHES = new Set<ProfileFinish>(['oxidized', 'electrophoretic', 'powder']);
 
@@ -2196,7 +2203,7 @@ const mapSystemOrderProfileItemsToDesignerItems = (
       : undefined;
     const rawDiameterMm = Number(rawHole?.diameterMm);
     const diameterMm = Number.isFinite(rawDiameterMm) && rawDiameterMm > 0 && rawDiameterMm <= 100
-      ? Math.round(rawDiameterMm * 10) / 10
+      ? rawDiameterMm
       : undefined;
     return [{
       id: makeId(),
@@ -2204,10 +2211,12 @@ const mapSystemOrderProfileItemsToDesignerItems = (
       type: holeType,
       threadSize,
       diameterMm,
-      suppressAutoFastener: rawHole?.suppressAutoFastener === true,
+      offsetMm: rawHole.offsetMm, depthMm: rawHole.depthMm, headType: rawHole.headType,
+      headDiameterMm: rawHole.headDiameterMm, headDepthMm: rawHole.headDepthMm,
+      suppressAutoFastener: rawHole?.suppressAutoFastener === true || holeType === 'custom',
       grooveIndex: physicalGrooveIndex,
       physicalGrooveIndex,
-      positionMm: Math.min(length - 5, Math.max(5, Math.round(rawPosition))),
+      positionMm: Math.min(length - 5, Math.max(5, hasHoleDimensions(rawHole) ? rawPosition : Math.round(rawPosition))),
     } satisfies DrillHole];
   });
 
@@ -2838,7 +2847,7 @@ export const itemsFromProductionWorkbook = (production: ProductionWorkbookData):
       .map<DrillHole>((hole) => {
         const side = (['A', 'B', 'C', 'D'].includes(hole.entryFace) ? hole.entryFace : 'A') as ProfileSide;
         const physicalGrooveIndex = Math.max(0, Number(hole.physicalGrooveId.match(/\d+/)?.[0] || 1) - 1);
-        const type = (['through', 'countersunk', 'threaded'].includes(hole.holeType) ? hole.holeType : 'through') as HoleType;
+        const type = (['through', 'countersunk', 'threaded', 'custom'].includes(hole.holeType) ? hole.holeType : 'through') as HoleType;
         const importedThreadSize = (['M3', 'M4', 'M5', 'M6', 'M8'].includes(hole.threadSize)
           ? hole.threadSize
           : undefined) as ThreadSize | undefined;
@@ -2858,6 +2867,8 @@ export const itemsFromProductionWorkbook = (production: ProductionWorkbookData):
           fastenerLengthMm: hole.fastenerLengthMm,
           fastenerDirection: hole.fastenerDirection === 'outward' ? 'outward' : undefined,
           diameterMm: hole.diameterMm,
+        offsetMm: hole.offsetMm, depthMm: hole.depthMm, headType: hole.headType,
+        headDiameterMm: hole.headDiameterMm, headDepthMm: hole.headDepthMm,
           suppressAutoFastener: hole.suppressAutoFastener,
           grooveIndex: physicalGrooveToDisplay(side, physicalGrooveIndex, Math.max(1, getProfileGrooveCount(variantId, side))),
           physicalGrooveIndex,
@@ -3169,7 +3180,7 @@ const profileDimensions = (item: DIYSceneItem) => {
 };
 
 const screwHeadForHole = (hole: DrillHole): DIYScrewHead | null => {
-  if (hole.suppressAutoFastener) return null;
+  if (hole.suppressAutoFastener || hole.type === 'custom' || hole.depthMm != null) return null;
   if (hole.fastenerHead) return hole.fastenerHead;
   if (hole.type === 'countersunk') return 'socket_cylinder';
   if (hole.type === 'through') return 'button_socket';
@@ -5757,13 +5768,13 @@ const createProfileSectionShape = (
   xCenters: number[],
   yCenters: number[],
   roundedSector = false,
+  totalDepth = cellSize * 0.34,
 ) => {
   const opening = cellSize * 0.26;
   const shoulder = cellSize * 0.44;
   const inner = cellSize * 0.22;
   const neckDepth = cellSize * 0.09;
   const shoulderDepth = cellSize * 0.18;
-  const totalDepth = cellSize * 0.34;
   const left = -width / 2;
   const right = width / 2;
   const bottom = -height / 2;
@@ -5956,9 +5967,12 @@ const profileSection = (item: DIYSceneItem) => {
         grooveXCenters,
         grooveYCenters,
         roundedSector,
+        // Measured from the 3030-N2 samples. A 10.2 mm blind drill removes
+        // 1 mm of metal below the slot, even when smaller than the slot mouth.
+        item.variantId === '3030-N2' ? 9.2 / SCENE_SCALE : undefined,
       );
 
-  const boreRadius = (y: number) => item.variantId === '2047' && Math.abs(y) < 0.0001 ? 3.4 / SCENE_SCALE : cellSize * 0.13;
+  const boreRadius = (y: number) => item.variantId === '3030-N2' || (item.variantId === '2047' && Math.abs(y) < 0.0001) ? 3.4 / SCENE_SCALE : cellSize * 0.13;
   return { shape, sectionWidth, sectionHeight, width, height, cellSize, roundedSector, tapXCenters, tapYCenters, boreRadius };
 };
 
@@ -6061,12 +6075,13 @@ const createProfileObject = (
       const markerType: HoleType = isEntry ? hole.type : 'through';
       const grooveRadius = cellSize * 0.13;
       const specifiedRadius = hole.diameterMm
-        ? THREE.MathUtils.clamp((hole.diameterMm / SCENE_SCALE) / 2, 0.012, grooveRadius * 0.95)
+        ? hole.diameterMm / (2 * SCENE_SCALE)
         : undefined;
       const innerRadius = specifiedRadius ?? (markerType === 'threaded'
         ? Math.min(0.018, grooveRadius * 0.58)
         : Math.min(0.021, grooveRadius * 0.7));
-      const outerRadius = markerType === 'countersunk'
+      const outerRadius = isEntry && hole.headDiameterMm ? hole.headDiameterMm / (2 * SCENE_SCALE)
+        : specifiedRadius ? innerRadius + 0.003 : markerType === 'countersunk'
         ? Math.max(grooveRadius * 1.28, Math.min(0.036, cellSize * 0.18))
         : grooveRadius * 0.88;
       const marker = new THREE.Group();
@@ -6124,7 +6139,24 @@ const createProfileObject = (
         }
       }
       marker.position.x = x;
-      const crossPosition = grooveCoordinate(hole.side, getHolePhysicalGrooveIndex(hole, item.variantId));
+      const crossPosition = hole.offsetMm == null ? grooveCoordinate(hole.side, getHolePhysicalGrooveIndex(hole, item.variantId))
+        : hole.offsetMm / SCENE_SCALE;
+      // The marker's +Z points out of the selected face. Show measured walls
+      // under the surface in X-ray mode, terminating a blind hole at its floor.
+      if (isEntry && transparentProfile && specifiedRadius) {
+        const depth = hole.depthMm != null ? hole.depthMm/SCENE_SCALE : (side === 'A' || side === 'C' ? height : width);
+        const shoulder = (hole.headDepthMm || 0) / SCENE_SCALE;
+        const wall = (r1: number, r2: number, start: number, end: number) => {
+          if (end <= start) return;
+          const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,end-start,28,1,false),
+            new THREE.MeshBasicMaterial({color:'#334155', transparent:true, opacity:0.58, side:THREE.DoubleSide,depthWrite:false}));
+          sleeve.rotation.x = Math.PI/2;
+          sleeve.position.z = -0.012 - (start+end)/2;
+          marker.add(sleeve);
+        };
+        wall(outerRadius,hole.headType === 'cone' ? innerRadius : outerRadius,0,shoulder);
+        wall(innerRadius,innerRadius,shoulder,depth);
+      }
       if (side === 'A' || side === 'C') {
         marker.position.y = side === 'A' ? height / 2 + 0.012 : -height / 2 - 0.012;
         marker.position.z = crossPosition;
@@ -6146,7 +6178,7 @@ const createProfileObject = (
     const hasLinkedCountersunkScrew = hole.type === 'countersunk' && linkedScrewHoleIds.has(hole.id);
     if (!hasLinkedCountersunkScrew) {
       addHoleMarker(hole.side, true);
-      addHoleMarker(OPPOSITE_PROFILE_SIDE[hole.side], false);
+      if (hole.depthMm == null) addHoleMarker(OPPOSITE_PROFILE_SIDE[hole.side], false);
     }
   });
 
@@ -11320,11 +11352,12 @@ const getProfileMachiningSummary = (item: DIYSceneItem, language: Language) => {
   const holeCounts = (item.holes || []).reduce<Record<HoleType, number>>((counts, hole) => {
     counts[hole.type] += 1;
     return counts;
-  }, { through: 0, countersunk: 0, threaded: 0 });
+  }, { through: 0, countersunk: 0, threaded: 0, custom: 0 });
   const holeSummary = ([
     ['through', t.through],
     ['countersunk', t.countersunk],
     ['threaded', t.threaded],
+    ['custom', holeTypeName('custom',language)],
   ] as Array<[HoleType, string]>)
     .filter(([type]) => holeCounts[type] > 0)
     .map(([type, label]) => `${label} ${holeCounts[type]}`);
@@ -11375,7 +11408,10 @@ export const calculatePrice = (item: DIYSceneItem, user?: User | null) => {
     const membership = normalizeMembershipLevel(user?.membershipLevel);
     const material = ((item.length || 1000) / 1000) * getProfilePricePerMeter(variant.id, item.surfaceProcess ? (item.finish || profileFinishForColor(item.colorId)) : profileFinishForColor(item.colorId), membership);
     const milling = ((item.length || 1000) / 1000) * (getAPillarMillingSpec(item.variantId || '2020', item.aPillarMilling?.specId)?.feePerMeter || 0);
-    const holes = (item.holes || []).reduce((sum, hole) => sum + (hole.type === 'through' ? 1 : 1.8), 0);
+    const holes = (item.holes || []).reduce((sum, hole) => sum + (
+      hole.type === 'threaded' ? PROFILE_MACHINING_RATES.threaded_hole_count :
+      hole.type === 'countersunk' ? PROFILE_MACHINING_RATES.countersunk_count : PROFILE_MACHINING_RATES.through_hole_count
+    ), 0);
     const tapPortCount = getProfileTapPortCount(item.variantId);
     const tapping = (sceneTappingPorts(item, 'left').filter(Boolean).length + sceneTappingPorts(item, 'right').filter(Boolean).length) * 1.5;
     const danger = membership !== 'vip_plus' && (item.length || 0) > 20 && (item.length || 0) <= 100 ? 5 : 0;
@@ -11539,6 +11575,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   onLanguageChange,
   user,
   cartItemCount,
+  cartItems = [],
   onAddBatchToCart,
 }) => {
   const t = TEXT[language];
@@ -11549,20 +11586,39 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   // Pin ownership for this editor session; signing in must not overwrite
   // another account's previously saved draft with the open guest scene.
   const [draftKey] = useState(() => designerDraftKey(user?.id));
-  const [initialDraft] = useState(() => {
-    if ((location.state as any)?.designerCartRows || new URLSearchParams(location.search).has('template')) return { items: [] as DIYSceneItem[], failed: false };
-    try {
-      const restored = readDesignerDraft<DIYSceneItem>(window.localStorage, draftKey);
-      const metadata = JSON.parse(window.localStorage.getItem(draftKey) || '{}');
-      if (restored.length) {
-        const inspected = inspectDesignerImportItems(restored);
-        if (!inspected.valid) throw new Error(inspected.issues.map(issue => issue.message).join(' '));
-      }
-      return { items: synchronizeDesignerSceneItems(normalizeDesignItems(restored)), failed: false, metadata };
-    } catch {
-      return { items: [] as DIYSceneItem[], failed: true };
+  const readWorkingDraft = (key: string) => {
+    const restored = readDesignerDraft<DIYSceneItem>(window.localStorage, key);
+    const metadata = JSON.parse(window.localStorage.getItem(key) || '{}');
+    if (restored.length) {
+      const inspected = inspectDesignerImportItems(restored);
+      if (!inspected.valid) throw new Error(inspected.issues.map(issue => issue.message).join(' '));
     }
+    return { items: synchronizeDesignerSceneItems(normalizeDesignItems(restored)), metadata, failed:false };
+  };
+  const [initialDraft] = useState(() => {
+    try { return readWorkingDraft(draftKey); }
+    catch { return { items: [] as DIYSceneItem[], failed: true, metadata: undefined }; }
   });
+  // A cart/order snapshot, a template, or a guest returning from login should
+  // never silently replace an account's unsaved working copy.
+  const incomingCart = location.state?.designerCartRows as CartItem[] | undefined;
+  const incomingGuest = !!user && !!location.state?.importGuestDraft;
+  const incomingTemplate = new URLSearchParams(location.search).has('template');
+  const [holdIncoming, setHoldIncoming] = useState(() => {
+    if (!user || !(incomingGuest || incomingCart || incomingTemplate) || initialDraft.metadata?.dirty === false ||
+        (!initialDraft.items.length && !initialDraft.metadata?.dirty)) return false;
+    const config = incomingCart?.[0]?.config;
+    if (location.state?.designerFromCart && config?.designerProjectId === initialDraft.metadata?.project?.localId &&
+        config?.designerSnapshot && incomingCart?.every(row => row.config?.designerProjectId === config.designerProjectId)) {
+      try {
+        const doc = decodeDesignerSnapshot(config.designerSnapshot);
+        const copy = normalizeDesignItems(expandImportedSourceGeometries(doc.items,doc.sourceGeometries));
+        if (JSON.stringify(copy) === JSON.stringify(initialDraft.items)) return false;
+      } catch { /* The import will report an unreadable snapshot after confirmation. */ }
+    }
+    return true;
+  });
+  const transferredGuest = useRef<string | null>(null);
   const [items, setItems] = useState<DIYSceneItem[]>(initialDraft.items);
   const { catalog: processCatalog } = useColorProcessCatalog();
   const [draftError, setDraftError] = useState(initialDraft.failed ? t.draftReadFailed : '');
@@ -11609,6 +11665,13 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
    */
   const [manufacturingReleaseTarget, setManufacturingReleaseTarget] = useState<DesignerManufacturingRelease | null>(null);
   const [manufacturingAcknowledgement, setManufacturingAcknowledgement] = useState<ManufacturingAcknowledgement | null>(initialDraft.metadata?.manufacturingAcknowledgement || null);
+  const [projectLink, setProjectLink] = useState<ProjectLink>(() =>
+    initialDraft.metadata?.project?.localId ? initialDraft.metadata.project : { localId: makeId() });
+  const [sceneKey, setSceneKey] = useState(0);
+  const [savedScene, setSavedScene] = useState(() => initialDraft.metadata?.dirty === false || (!items.length && !initialDraft.metadata?.dirty)
+    ? {items, designSource, finishedFurnitureQuote, manufacturingAcknowledgement} : null);
+  const dirty = !savedScene || items !== savedScene.items || designSource !== savedScene.designSource
+    || finishedFurnitureQuote !== savedScene.finishedFurnitureQuote || manufacturingAcknowledgement !== savedScene.manufacturingAcknowledgement;
   // Restoring a template must also restore its pricing and manufacturing context.
   const snapshot = () => ({
     items: cloneItems(items), designSource, finishedFurnitureQuote, manufacturingAcknowledgement, maycadReview,
@@ -12815,7 +12878,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
 
   useEffect(() => {
     const token = new URLSearchParams(location.search).get('template');
-    if (!token || loadedTemplateTokenRef.current === token) return;
+    if (holdIncoming || !token || loadedTemplateTokenRef.current === token) return;
     loadedTemplateTokenRef.current = token;
     const storageKey = `${DIY_TEMPLATE_STORAGE_PREFIX}${token}`;
     try {
@@ -12829,6 +12892,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         showNotice(`${t.rackConnectionCheckFailed}：${connectionCheck.issues[0]}`);
         return;
       }
+      setProjectLink({localId:makeId()});
+      setManufacturingAcknowledgement(null);
       setItems(normalizeManufacturingMeasurements(completedItems));
       const templateQuote = normalizeFinishedFurnitureQuote(payload.finishedFurniture);
       setFinishedFurnitureQuote(templateQuote ? { ...templateQuote, parameters: { ...payload.summary } } : null);
@@ -12849,17 +12914,28 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     } catch (error) {
       console.warn('Unable to load parametric furniture template', error);
     }
-  }, [location.search, navigate, t.rackConnectionCheckFailed, t.rackConnectionCheckPassed, t.templateLoaded]);
+  }, [holdIncoming, location.search, navigate, t.rackConnectionCheckFailed, t.rackConnectionCheckPassed, t.templateLoaded]);
 
   const openedCartRef = useRef<unknown>(null);
   useEffect(() => {
     const rows = (location.state as any)?.designerCartRows as CartItem[] | undefined;
-    if (!rows || openedCartRef.current === rows) return;
+    if (holdIncoming || !rows || openedCartRef.current === rows) return;
     openedCartRef.current = rows;
     try {
       const restored = restoreCartDesign(rows);
       if (!restored.items.length) throw new Error(t.jsonImportUnsupported);
       setDraftError('');
+      const config = rows[0]?.config;
+      const sameProject = location.state?.designerFromCart && config?.designerProjectId &&
+        rows.every(row => row.config?.designerProjectId === config.designerProjectId);
+      const own = sameProject && user && String(config.designerProjectOwnerId) === String(user.id);
+      setProjectLink(sameProject ? {
+        localId:config.designerProjectId, name:config.designerProjectName,
+        ...(own && config.designerCloudProjectId && config.designerProjectRevision
+          ? {id:config.designerCloudProjectId,revision:config.designerProjectRevision} : {}),
+      } : {localId:makeId()});
+      setSavedScene(null);
+      setManufacturingAcknowledgement(null);
       setItems(synchronizeDesignerSceneItems(restored.items));
       setDesignSource(restored.provenance);
       setFinishedFurnitureQuote(restored.finishedFurniture);
@@ -12869,17 +12945,15 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     } catch (error) {
       setDraftError(`${t.draftReadFailed} ${String(error)}`);
     }
-  }, [location.state]);
+  }, [holdIncoming, location.state]);
 
+  const projectDocument = () => buildDesignDocument(items, language, designSource, finishedFurnitureQuote, {
+    shareSourceGeometries: true,
+    ...(manufacturingAcknowledgement ? { manufacturingAcknowledgement } : {}),
+  });
   const save = () => {
     downloadTextFile(
-      JSON.stringify(buildDesignDocument(
-        items, language, designSource, finishedFurnitureQuote,
-        {
-          shareSourceGeometries: true,
-          ...(manufacturingAcknowledgement ? { manufacturingAcknowledgement } : {}),
-        },
-      )),
+      JSON.stringify(projectDocument()),
       'application/json;charset=utf-8',
       `mengkaile-design-${new Date().toISOString().slice(0, 10)}.json`,
     );
@@ -12887,12 +12961,23 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   };
 
   const [draftSavedAt, setDraftSavedAt] = useState('');
-  const persistDraft = () => {
-    if (items === initialDraft.items && (initialDraft.failed || (location.state as any)?.designerCartRows || new URLSearchParams(location.search).has('template'))) return false;
+  // Unmount/pagehide should only flush pending edits. A clean stale tab
+  // must not clobber a newer working copy from a different editor tab.
+  const cachedScene = useRef<unknown>();
+  const draftVersion = useMemo(() => ({}), [items, designSource, finishedFurnitureQuote, manufacturingAcknowledgement, projectLink, dirty]);
+  const persistDraft = (force = false) => {
+    if (!force && cachedScene.current === draftVersion) return true;
+    if (initialDraft.failed && items === initialDraft.items) return false;
     try {
       writeDesignerDraft(window.localStorage, draftKey, normalizeDesignItems(items), {
         provenance: designSource, finishedFurniture: finishedFurnitureQuote, manufacturingAcknowledgement,
+        project: projectLink, dirty,
       });
+      if (transferredGuest.current && transferredGuest.current === window.localStorage.getItem(designerDraftKey())) {
+        window.localStorage.removeItem(designerDraftKey());
+        transferredGuest.current = null;
+      }
+      cachedScene.current = draftVersion;
       setDraftError('');
       setDraftSavedAt(items.length ? new Date().toLocaleTimeString() : '');
       return true;
@@ -12908,7 +12993,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     if (initialDraft.failed && items === initialDraft.items) return;
     const timer = window.setTimeout(() => latestDraftSave.current(), 600);
     return () => window.clearTimeout(timer);
-  }, [items, designSource, finishedFurnitureQuote, manufacturingAcknowledgement]);
+  }, [items, designSource, finishedFurnitureQuote, manufacturingAcknowledgement, projectLink, dirty]);
   useEffect(() => {
     const flush = () => {
       latestDraftSave.current();
@@ -12924,6 +13009,85 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   }, []);
   const returnHome = () => { if (persistDraft()) navigate('/'); };
 
+  const projects = useDesignerProjects({
+    language, loggedIn: !!user, link: projectLink, dirty, document: projectDocument,
+    cancelHandoff: () => navigate('/diy-designer',{replace:true,state:null}),
+    login: () => { if (persistDraft(true)) navigate('/login', { state: {returnToDesigner:true} }); },
+    saved: (project, copy) => {
+      const localId = !copy && cartItems.some(row => row.config?.designerProjectId === projectLink.localId)
+        ? projectLink.localId : project.id;
+      setProjectLink({id:project.id, localId, name:project.name, revision:project.revision});
+      setSavedScene({items, designSource, finishedFurnitureQuote, manufacturingAcknowledgement});
+      showNotice(language === 'cn' ? '已保存到账号 · ' + project.name : language === 'jp' ? '保存済み · ' + project.name : 'Saved · ' + project.name);
+    },
+    rename: project => setProjectLink(prev => ({...prev, name:project.name, revision:project.revision})),
+    detach: () => {setProjectLink({localId:makeId()});setSavedScene(null);},
+    open: (project, raw) => {
+      const doc = raw as ReturnType<typeof projectDocument> | undefined;
+      if (project && (!doc || doc.format !== 'mengkaile-diy' || !isSupportedDesignSchemaVersion(doc.schemaVersion) || !Array.isArray(doc.items))) {
+        throw new Error(t.jsonImportUnsupported);
+      }
+      const expanded = doc ? expandImportedSourceGeometries(doc.items as DIYSceneItem[], doc.sourceGeometries) : [];
+      if (expanded.length) {
+        const check = inspectDesignerImportItems(expanded);
+        if (!check.valid) throw new Error(check.issues.map(i=>i.message).join(' '));
+      }
+      const release = doc?.productionRelease;
+      const scene = {
+        items: synchronizeDesignerSceneItems(normalizeDesignItems(expanded)),
+        designSource: doc ? designSourceFromDocument(doc, 'designer_json') : createDesignSourceInfo('manual_designer'),
+        finishedFurnitureQuote: normalizeFinishedFurnitureQuote(doc?.finishedFurniture),
+        manufacturingAcknowledgement: release?.acknowledgedAt && Array.isArray(release.acknowledgedAdvisories)
+          ? {advisories: release.acknowledgedAdvisories, acknowledgedAt: release.acknowledgedAt} : null,
+      };
+      setProjectLink(project ? {localId:project.id, id:project.id, name:project.name, revision:project.revision} : {localId:makeId()});
+      setItems(scene.items); setDesignSource(scene.designSource); setFinishedFurnitureQuote(scene.finishedFurnitureQuote);
+      setManufacturingAcknowledgement(scene.manufacturingAcknowledgement); setSavedScene(scene);
+      setHistory([]); setFuture([]); setSelection([]); restorePointerMode(); setImportCheck(null);
+      setDeleteHolePrompt(null); setSplitRequest(undefined); setImportTappingPrompt(null);
+      setMaycadReview(null); setMaycadProfileReviewPrompt(null); setDraftError(''); setNotice('');
+      setSceneKey(n => n + 1); setMoreTools(false);
+    },
+  });
+  const askedToSwitch = useRef(false);
+  const [nameGuest, setNameGuest] = useState(false);
+  useEffect(() => {
+    if (askedToSwitch.current || !(incomingGuest || incomingCart || incomingTemplate)) return;
+    askedToSwitch.current = true;
+    const proceed = () => {
+      if (incomingGuest) {
+        const guest = readWorkingDraft(designerDraftKey());
+        transferredGuest.current = window.localStorage.getItem(designerDraftKey());
+        setItems(guest.items);
+        setProjectLink({localId:guest.metadata.project?.localId || makeId()});
+        setSavedScene(null);
+        setDesignSource(guest.metadata.provenance || createDesignSourceInfo('manual_designer'));
+        setFinishedFurnitureQuote(normalizeFinishedFurnitureQuote(guest.metadata.finishedFurniture));
+        setManufacturingAcknowledgement(guest.metadata.manufacturingAcknowledgement || null);
+        setNameGuest(true);
+      }
+      setHoldIncoming(false);
+    };
+    if (holdIncoming) {
+      const name = incomingGuest ? '登录前的设计' : incomingCart ? '购物清单' : '家具模板';
+      projects.switchTo({name:language === 'cn' ? name : language === 'jp' ? '別のデザイン' : 'Incoming design',handoff:proceed});
+    } else if (incomingGuest) {
+      try { proceed(); } catch { setDraftError(t.draftReadFailed); }
+    }
+    // Keep pending handoffs in memory, without replaying them on page refresh.
+    if (incomingGuest) navigate('/diy-designer', {replace:true,state:null});
+  }, []);
+  useEffect(() => {
+    if (!nameGuest) return;
+    setNameGuest(false);
+    persistDraft();
+    projects.save();
+  }, [nameGuest]);
+  const projectGroupId = (projectLink.id && cartItems.find(row =>
+    row.config?.designerCloudProjectId === projectLink.id)?.config.designerProjectId) || projectLink.localId;
+  const inCart = cartItems.some(row => row.config?.designerProjectId === projectGroupId);
+
+
   const clearDesign = async () => {
     if (!items.length || maycadImporting) return;
     setJsonMenuOpen(false);
@@ -12933,7 +13097,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     // Remove this session's draft before changing the scene. A failed removal
     // must not appear successful only to bring the old design back on reload.
     try {
-      writeDesignerDraft(window.localStorage, draftKey, []);
+      writeDesignerDraft(window.localStorage, draftKey, [], { project:projectLink, dirty:true });
     } catch {
       setDraftError(t.clearFailed);
       return;
@@ -13492,9 +13656,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     if (!items.length) return;
     const release = await confirmManufacturingRelease();
     if (!release.proceed) return;
-    const choice = cartItemCount > 0
-      ? await requestImportConflictChoice('cart')
-      : 'append';
+    const choice = inCart ? 'replace-project'
+      : !user && cartItemCount > 0 ? await requestImportConflictChoice('cart') : 'append';
     if (choice === 'cancel') {
       showNotice(t.importCancelled);
       return;
@@ -13503,13 +13666,17 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       shareSourceGeometries: true,
       ...(release.acknowledgement ? { manufacturingAcknowledgement: release.acknowledgement } : {}),
     });
-    const projectId = makeId();
     const designerSnapshot = encodeDesignerSnapshot(document);
     onAddBatchToCart(toCartItems(release.acknowledgement).map(row => ({
-      ...row, config: { ...row.config, designerProjectId: projectId, designerSnapshot },
+      ...row, config: {
+        ...row.config, designerProjectId: projectGroupId, designerSnapshot,
+        designerProjectName: projectLink.name || projects.title,
+        designerCloudProjectId: projectLink.id, designerProjectRevision: projectLink.revision,
+        designerProjectOwnerId: user?.id, designerUnsavedChanges: dirty || undefined,
+      },
     })), choice);
     persistDraft();
-    showNotice(t.cartAdded);
+    showNotice(inCart && language === 'cn' ? '已更新购物车中的该项目' : t.cartAdded);
     window.setTimeout(() => navigate('/cart'), 450);
   };
 
@@ -13528,6 +13695,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       positionMm,
       type: holeType,
       threadSize: holeType === 'threaded' ? threadSize : undefined,
+      ...(holeType === 'custom' ? {diameterMm: 5, suppressAutoFastener:true} : {}),
       grooveIndex: displayGrooveIndex,
       physicalGrooveIndex,
     };
@@ -13587,16 +13755,23 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         <div className="mx-auto flex max-w-[1800px] flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div>
             <h1 className="text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">{t.title}</h1>
-            <p className="mt-1 text-sm font-medium text-slate-500">{t.subtitle}</p>
+            <NumericActionButton data-testid="diy-projects" onClick={() => { setJsonMenuOpen(false); projects.list(); }}
+              disabled={projects.busy || maycadImporting} className="designer-project-link flex min-w-0 max-w-full items-center gap-2 rounded-lg py-1 text-sm font-semibold text-blue-700 hover:bg-blue-50">
+              {projects.icon}
+              <span className="shrink-0">{language === 'cn' ? '我的项目' : language === 'jp' ? 'マイプロジェクト' : 'My projects'}</span>
+              <span className="max-w-[min(40vw,190px)] truncate text-slate-800" title={projects.title}>{projects.title}</span>
+              <span role="status" className="shrink-0 text-xs font-normal text-slate-500">{projects.state}</span>
+            </NumericActionButton>
             {items.some(item => item.catalogPreviewOnly) && <p className="mt-2 text-sm text-amber-700">{language === 'cn' ? '部分目录商品以平铺示意块显示，保留原商品详情与价格。请从购物车商品详情修改这些商品的规格。' : 'Some catalog products are shown as schematic blocks; their original specifications and prices are preserved.'}</p>}
             {draftError && <p role="alert" className="mt-2 max-w-xl text-sm font-bold text-red-700">{draftError}</p>}
           </div>
           <div className="designer-toolbar flex flex-wrap items-center gap-2">
-            <NumericActionButton type="button" onClick={persistDraft} className="diy-toolbar-button gap-2" data-testid="diy-save"
+            <NumericActionButton type="button" disabled={projects.busy || maycadImporting} onClick={() => {persistDraft(); projects.save();}} className="diy-toolbar-button gap-2" data-testid="diy-save"
               aria-label={t.saveDesign} title={t.saveDesign}>
               <Save className="h-4 w-4" /><span className="sm:hidden">{t.saveShort}</span><span className="hidden sm:inline">{t.saveDesign}</span>
             </NumericActionButton>
-            <span className="text-xs text-slate-500" role="status">{draftSavedAt && !draftError ? `${language === 'cn' ? '已自动保存到此浏览器' : language === 'jp' ? 'ブラウザに保存済み' : 'Saved in this browser'} ${draftSavedAt}` : ''}</span>
+            {projects.dialog}
+            <span className="sr-only" role="status">{draftSavedAt && !draftError ? `${language === 'cn' ? '已自动保存到此浏览器' : language === 'jp' ? 'ブラウザに保存済み' : 'Saved in this browser'} ${draftSavedAt}` : ''}</span>
             <button type="button" data-testid="diy-return-home" onClick={returnHome} className="diy-toolbar-button gap-2"><Home className="h-4 w-4" />{t.backHome}</button>
             <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[10px] font-black text-slate-500">
               <span className="hidden sm:inline">{t.language}</span>
@@ -15125,7 +15300,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             {language === 'cn' ? `螺丝配发预估：${screwEstimateCount}颗（实际配孔数＋每规格2颗备用）` : language === 'jp' ? `ねじ配布見積：${screwEstimateCount}本（穴数＋規格ごとの予備2本）` : `Screw packing estimate: ${screwEstimateCount} (actual holes + 2 spares per spec)`}
           </div>}
           <NumericActionButton onClick={addDesignToCart} disabled={!items.length} className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-4 text-sm font-black text-white shadow-xl shadow-blue-600/20 transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none">
-            <ShoppingCart className="h-5 w-5" />{t.addCart} · {currency}{total.toFixed(2)}
+            <ShoppingCart className="h-5 w-5" />{inCart ? (language === 'cn' ? '更新购物车中的项目' : language === 'jp' ? 'カート内の更新' : 'Update project in cart') : t.addCart} · {currency}{total.toFixed(2)}
           </NumericActionButton>
           {manufacturingRelease.applies && (
             <NumericActionButton
@@ -15173,7 +15348,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             </div>
           )}
         </aside>
-        <DesignerAssistant
+        <React.Fragment key={sceneKey}><DesignerAssistant
           language={language} tab={mobileTab}
           show={tab=>{ setMobileTab(tab); setMoreTools(false); if (tab === 'ai') setProjectPanelCollapsed(false); }}
           imported={importTappingPrompt ? null : importCheck} checked={()=>setImportCheck(null)}
@@ -15210,7 +15385,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
               return {...item,...patch};
             },
           }}
-        />
+        /></React.Fragment>
       </div>
       {clearDialog}
       {manufacturingReleaseTarget && (
@@ -15459,8 +15634,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 <option value="through">{t.through}</option>
                 <option value="countersunk">{t.countersunk}</option>
                 <option value="threaded">{t.threaded}</option>
+                <option value="custom">{holeTypeName('custom',language)}</option>
               </select>
             </label>
+            {holeType === 'custom' && <p className="my-2 text-xs text-blue-800">{language === 'cn' ? '点选放置 Ø5 mm 贯穿孔后，可在打孔面板编辑孔径、深度和偏心距。' : 'Place a Ø5 mm hole, then edit its diameter, depth and offset in the machining panel.'}</p>}
             {holeType === 'threaded' && (
               <label className="mt-4 block">
                 <span className="diy-field-label">{t.threadLabel}</span>

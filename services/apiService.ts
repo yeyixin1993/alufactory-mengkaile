@@ -74,7 +74,23 @@ const resolveApiBaseUrl = () => {
   return 'https://mengkaile.top/api'; // Default fallback
 };
 
+export type DesignerProject = {
+  id: string; name: string; revision: number; itemCount: number; createdAt: string; updatedAt: string;
+};
+
 class ApiServiceClass {
+  designerProjects = {
+    list: (): Promise<{ projects: DesignerProject[]; limit: number }> =>
+      this.request('GET', '/designer/projects'),
+    open: (id: string): Promise<{ project: DesignerProject; document: unknown }> =>
+      this.request('GET', '/designer/projects/' + encodeURIComponent(id)),
+    create: (name: string, document: object): Promise<{ project: DesignerProject }> =>
+      this.request('POST', '/designer/projects', { name, document }),
+    update: (id: string, revision: number, changes: { name?: string; document?: object }): Promise<{ project: DesignerProject }> =>
+      this.request('PUT', '/designer/projects/' + encodeURIComponent(id), { revision, ...changes }),
+    remove: (id: string, revision: number): Promise<{ success: boolean }> =>
+      this.request('DELETE', '/designer/projects/' + encodeURIComponent(id), { revision }),
+  };
   private async stepExchange(operation: 'import' | 'export', body: BodyInit, signal?: AbortSignal) {
     const response = await fetch(`${this.getApiBaseUrl()}/designer/step/${operation}`, {
       method: 'POST', signal, body,
@@ -151,6 +167,12 @@ class ApiServiceClass {
   private async request(method: string, endpoint: string, data?: any) {
     const API_BASE_URL = this.getApiBaseUrl();
     const requestToken = this.authToken;
+    const checkProjectSession = () => {
+      if (endpoint.startsWith('/designer/projects') && (!requestToken ||
+        requestToken !== this.authToken || requestToken !== localStorage.getItem('authToken'))) {
+        throw new Error('登录账号已切换，请重新打开设计器。');
+      }
+    };
     const originalData = data;
     let requestData = data;
     let encryptedAttempted = false;
@@ -186,6 +208,7 @@ class ApiServiceClass {
     }
 
     const doFetch = async (bodyData: any) => {
+      checkProjectSession();
       const reqOptions: RequestInit = {
         ...options,
         body: bodyData ? JSON.stringify(bodyData) : undefined,
@@ -197,6 +220,7 @@ class ApiServiceClass {
       } catch {
         payload = null;
       }
+      checkProjectSession();
       return { resp, payload };
     };
 

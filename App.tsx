@@ -39,6 +39,10 @@ import { calculateScrewPlan, inferInclude304ScrewsByTotal } from './utils/screwC
 import { preloadImages } from './utils/imagePreload';
 import { exportElementToPdf } from './utils/pdfExport';
 import { diyScrewFulfillmentRows } from './utils/cartAccessories';
+import CartProject from './components/CartProject';
+import { describeCustomHole, hasHoleDimensions } from './utils/customHole';
+import { describeHolePassage } from './utils/profileMachining';
+import { cartProjectName, groupCartItems, replaceCartProject, detachOrderProjects, type CartGroup } from './utils/cartProjects';
 import { isValidShippingPhone, normalizeShippingPhone } from './utils/shippingPhone';
 import { getDesignSourceLabel, normalizeDesignSourceInfo } from './utils/designSource';
 import {
@@ -138,6 +142,10 @@ const Auth: React.FC<{ language: Language, onLogin: (user: User) => void }> = ({
       }
       const user = await ApiService.login(phone, password);
       onLogin(user);
+      if (location.state?.returnToDesigner) {
+        navigate('/diy-designer', { replace: true, state: { importGuestDraft: true } });
+        return;
+      }
       
       const redirectTo = new URLSearchParams(location.search).get('redirect') || '/';
       navigate(redirectTo);
@@ -184,17 +192,13 @@ const RouteHashSync: React.FC<{ onChange: (hash: string) => void }> = ({ onChang
 };
 
 // Keep separate complete-product quotes separate when reopening a mixed order.
-const DesignerOrderLinks: React.FC<{ items: CartItem[]; language: Language }> = ({ items, language }) => {
+const DesignerOrderLinks: React.FC<{ items: CartItem[]; language: Language; catalogOnly?: boolean }> = ({ items, language, catalogOnly }) => {
   const navigate = useNavigate();
-  const groups = new Map<string, CartItem[]>();
-  items.forEach(item => {
-    const key = item.config?.designerProjectId || item.config?.designerSnapshot || 'catalog';
-    groups.set(key, [...(groups.get(key) || []), item]);
-  });
-  return <>{[...groups.values()].map((rows, index) => <button key={index}
-    onClick={() => navigate('/diy-designer', { state: { designerCartRows: rows } })}
-    className="bg-blue-50 text-blue-700 px-3 py-2 rounded-xl text-xs font-black">
-    {language === 'cn' ? '在设计器里查看 / 再次设计' : language === 'jp' ? 'デザイナーで開く' : 'Open in designer'}{groups.size > 1 ? ` ${index + 1} · ${rows[0].product.name[language]}` : ''}
+  const groups = groupCartItems(items, true).filter(group => !catalogOnly || !group.project);
+  return <>{groups.map(group => <button key={group.key}
+    onClick={() => navigate('/diy-designer', { state: { designerCartRows: group.rows } })}
+    className="max-w-full bg-blue-50 text-blue-700 px-3 py-2 rounded-xl text-xs font-black [overflow-wrap:anywhere]">
+    {language === 'cn' ? '在设计器里查看 / 再次设计' : language === 'jp' ? 'デザイナーで開く' : 'Open in designer'}{group.project ? ' · ' + cartProjectName(group, language) : ''}
   </button>)}</>;
 };
 
@@ -1324,6 +1328,23 @@ const Cart: React.FC<{
     if (editingOrderId) navigate('/cart', { replace: true });
   };
 
+  const removeProject = async (group: CartGroup) => {
+    if (clearDisabled) return;
+    const name = cartProjectName(group, language);
+    if (!await confirmDeletion({
+      cn: `从购物车移除“${name}”的全部 ${group.rows.length} 项明细？已保存的设计项目不会被删除。`,
+      en: `Remove all ${group.rows.length} lines for “${name}” from your cart? Your saved project will be kept.`,
+      jp: `「${name}」の全 ${group.rows.length} 項目をカートから削除しますか？保存済みのデザインは残ります。`,
+    }[language], {
+      title: { cn: '移出购物车？', en: 'Remove from cart?', jp: 'カートから削除しますか？' }[language],
+      action: { cn: '确认移出', en: 'Remove', jp: '削除' }[language],
+    })) return;
+    const removing = new Set(group.rows);
+    setSaveCartStatus('idle');
+    setCart(current => current === cart ? current.filter(row => !removing.has(row)) : current);
+    if (editingOrderId && removing.size === cart.length) navigate('/cart', { replace: true });
+  };
+
   const updateCartItemQuantity = (itemId: string, newQty: number) => {
     setCart(cart.map(item => {
       if (item.id === itemId) {
@@ -1468,8 +1489,9 @@ const Cart: React.FC<{
           </div>
 
           <div className="space-y-6">
-            {!!cart.length && <DesignerOrderLinks items={cart} language={language} />}
-            {cart.map(item => {
+            <DesignerOrderLinks items={cart} language={language} catalogOnly />
+            {groupCartItems(cart).map(group => {
+              const renderRow = (item: CartItem) => {
               const marineBoard = isMarineBoardItem(item);
               const profileConfig = item.config as ProfileConfig;
               const profileColorLabel = profileSnapshotColorLabel(profileConfig || {}, language);
@@ -1478,16 +1500,16 @@ const Cart: React.FC<{
               const finishedFurnitureParameters = getFinishedFurnitureParameterRows(item, language);
 
               return (
-                <div key={item.id} className="bg-white p-8 rounded-[2.5rem] shadow-2xl border border-slate-100 flex flex-col group hover:border-blue-200 transition-all">
-                  <div className="flex justify-between items-start">
-                    <div className="flex-1">
-                      <h4 className="font-black text-slate-800 text-2xl mb-1">{item.product.name[language]}</h4>
-                      <div className="mb-2 text-xs text-slate-500" data-testid="cart-added-at">
+                <div key={item.id} className={group.project ? 'rounded-2xl border border-slate-200 p-3 sm:p-5' : 'bg-white p-8 rounded-[2.5rem] shadow-2xl border border-slate-100 flex flex-col group hover:border-blue-200 transition-all'}>
+                  <div className="flex flex-wrap justify-between items-start">
+                    <div className="min-w-0 flex-1">
+                      <h4 className={group.project ? 'font-black text-slate-800 text-base mb-1' : 'font-black text-slate-800 text-2xl mb-1'}>{item.product.name[language]}</h4>
+                      {!group.project && <div className="mb-2 text-xs text-slate-500" data-testid="cart-added-at">
                         {language === 'cn' ? '加入时间（北京时间）' : language === 'jp' ? '追加日時（UTC+8）' : 'Added (UTC+8)'}：
                         {item.config?.cartAddedAt && Number.isFinite(Date.parse(item.config.cartAddedAt))
                           ? <time dateTime={item.config.cartAddedAt}>{formatEast8DateTime(item.config.cartAddedAt)}</time>
                           : (language === 'cn' ? '历史条目，时间未记录' : language === 'jp' ? '過去の項目・日時未記録' : 'Legacy item, time not recorded')}
-                      </div>
+                      </div>}
                       {item.product.type !== ProductType.PROFILE && (item.config as any)?.surfaceProcess && <p className="text-sm text-indigo-700">{profileSnapshotColorLabel(item.config as any, language)} · {productSnapshotProcessLabel(item.config as any, language, (item.config as any)?.frameType === 'aluminum')}</p>}
                       {designSource && (
                         <div className="mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-[10px] font-black text-emerald-700">
@@ -1498,19 +1520,19 @@ const Cart: React.FC<{
                       )}
                       <div className="mt-1 flex items-center gap-2">
                         <span className="text-xs font-bold text-slate-500 uppercase">{t.quantity}:</span>
-                        <DraftNumberInput
+                        {group.project ? <span className="text-sm font-bold">{item.quantity}</span> : <DraftNumberInput
                           type="number" 
                           min="1" 
                           value={item.quantity} 
                           onChange={(e) => updateCartItemQuantity(item.id, parseInt(e.target.value) || 1)}
                           className="w-16 px-2 py-0.5 border rounded text-center text-sm font-bold bg-blue-50 border-blue-200 focus:ring-2 focus:ring-blue-500 outline-none"
-                        />
+                        />}
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-3xl font-black text-slate-900 mb-4">{currency}{item.totalPrice.toFixed(1)}</div>
-                      <div className="flex gap-2 justify-end">
-                        <button onClick={() => navigate('/diy-designer', { state: { designerCartRows: item.config?.designerProjectId ? cart.filter(row => row.config?.designerProjectId === item.config.designerProjectId) : [item] } })} className="bg-indigo-50 text-indigo-700 px-4 py-2 rounded-xl text-xs font-black">{language === 'cn' ? '在设计器里查看' : language === 'jp' ? 'デザイナーで開く' : 'Open in designer'}</button>
+                      <div className={group.project ? 'text-lg font-black text-slate-900' : 'text-3xl font-black text-slate-900 mb-4'}>{currency}{item.totalPrice.toFixed(group.project ? 2 : 1)}</div>
+                      {!group.project && <div className="flex flex-wrap gap-2 justify-end">
+                        <button onClick={() => navigate('/diy-designer', { state: { designerCartRows: [item] } })} className="bg-indigo-50 text-indigo-700 px-4 py-2 rounded-xl text-xs font-black">{language === 'cn' ? '在设计器里查看' : language === 'jp' ? 'デザイナーで開く' : 'Open in designer'}</button>
                         <button onClick={() => navigate(`/product/${item.product.id}`, { state: { editItem: item, returnCartSearch: location.search } })} className="bg-blue-50 text-blue-600 px-4 py-2 rounded-xl text-xs font-black hover:bg-blue-600 hover:text-white transition-all flex items-center gap-2"><Pencil className="w-4 h-4"/>{t.edit}</button>
                         <button onClick={async () => {
                           const name = item.product.name[language];
@@ -1523,7 +1545,7 @@ const Cart: React.FC<{
                               : `Remove “${name}” × ${item.quantity} from your cart?${time}\nCancel to keep this item.`;
                           if (await confirmDeletion(message)) setCart(previous => previous.filter(x => x.id !== item.id));
                         }} className="bg-red-50 text-red-500 px-4 py-2 rounded-xl text-xs font-black hover:bg-red-600 hover:text-white transition-all flex items-center gap-2"><Trash2 className="w-4 h-4"/>{t.remove}</button>
-                      </div>
+                      </div>}
                     </div>
                   </div>
                   {isFinishedFurniture && (
@@ -1553,9 +1575,14 @@ const Cart: React.FC<{
                       </div>
                       <div className="h-28 w-full max-w-lg bg-slate-50/50 rounded-[2rem] p-4">
                         {Array.isArray(profileConfig.holes) && Array.isArray(profileConfig.tapping?.left) && Array.isArray(profileConfig.tapping?.right)
-                          ? <ProfileVisualizer config={profileConfig} selectedSide={profileConfig.aPillarMilling?.face || 'A'} onSideChange={() => {}} interactive={false} tapLabel={t.tapAction} showSideSelector={false} />
+                          ? <ProfileVisualizer language={language} config={profileConfig} selectedSide={profileConfig.aPillarMilling?.face || profileConfig.holes.find(hasHoleDimensions)?.side || 'A'} onSideChange={() => {}} interactive={false} tapLabel={t.tapAction} showSideSelector={false} />
                           : <p className="text-sm text-amber-800">{{ cn: '加工数据不完整，暂时无法预览。', en: 'Machining details are incomplete. Preview unavailable.', jp: '加工情報が不足しているため、プレビューを表示できません。' }[language]}</p>}
                       </div>
+                      {Array.isArray(profileConfig.holes) && profileConfig.holes.filter(hasHoleDimensions).map(hole => (
+                        <p key={hole.id} className="mt-3 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-bold leading-relaxed text-blue-800">
+                          {describeHolePassage(hole, profileConfig.variantId || '2020', language)} · {{ cn: '距左端', en: 'From left', jp: '左端から' }[language]} {hole.positionMm} mm · {describeCustomHole(hole, language)}
+                        </p>
+                      ))}
                       {profileConfig.aPillarMilling && <p className="mt-3 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800">
                         {describeAPillarMilling(profileConfig.variantId || '2020', profileConfig.length, profileConfig.aPillarMilling, language)}
                       </p>}
@@ -1801,6 +1828,13 @@ const Cart: React.FC<{
                   )}
                 </div>
               );
+              };
+              if (!group.project) return renderRow(group.rows[0]);
+              return <CartProject key={group.key} group={group} language={language} currency={currency} disabled={clearDisabled}
+                onOpen={() => navigate('/diy-designer', { state: { designerCartRows: group.rows, designerFromCart: true } })}
+                onRemove={() => void removeProject(group)}>
+                {renderRow}
+              </CartProject>;
             })}
           </div>
         </div>
@@ -2391,6 +2425,7 @@ const App: React.FC = () => {
   const [cart, setCart] = useState<CartItem[]>(() => readCachedArray<CartItem>(getCacheKey(CART_CACHE_PREFIX)));
   const [draftProfiles, setDraftProfiles] = useState<CartItem[]>(() => readCachedArray<CartItem>(getCacheKey(DRAFT_CACHE_PREFIX)));
   const [user, setUser] = useState<User | null>(null);
+  const [checkingDesignerOwner, setCheckingDesignerOwner] = useState(() => ApiService.isAuthenticated());
   const [currentHash, setCurrentHash] = useState(() => window.location.hash);
   const t = TRANSLATIONS[language];
   const userMembership = normalizeMembershipLevel(user?.membershipLevel);
@@ -2567,15 +2602,16 @@ const App: React.FC = () => {
         return;
       }
 
+      const requestedToken = ApiService.getToken();
       const latest = await ApiService.getCurrentUser();
-      if (!mounted) return;
+      if (!mounted || requestedToken !== ApiService.getToken() || requestedToken !== localStorage.getItem('authToken')) return;
 
       // Always adopt latest backend user snapshot (including membershipLevel).
-      setUser(latest);
+      if (latest || !ApiService.isAuthenticated()) setUser(latest);
     };
 
     // Initial load
-    syncCurrentUser();
+    syncCurrentUser().finally(() => { if (mounted) setCheckingDesignerOwner(false); });
 
     // Keep VIP/membership status in sync with backend changes.
     const pollId = window.setInterval(syncCurrentUser, 60_000);
@@ -2590,12 +2626,21 @@ const App: React.FC = () => {
       }
     };
 
+    // A session change in another tab must re-initialize both the API client
+    // and the per-account cart/draft scopes before the next project action.
+    const refreshSession = (event: StorageEvent) => {
+      if ((event.key === 'authToken' || event.key === null) && ApiService.getToken() !== localStorage.getItem('authToken')) {
+        window.location.reload();
+      }
+    };
+    window.addEventListener('storage', refreshSession);
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       mounted = false;
       window.clearInterval(pollId);
+      window.removeEventListener('storage', refreshSession);
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
@@ -2607,9 +2652,10 @@ const App: React.FC = () => {
     setCart(previous => repriceMetalBoards(typeof value === 'function' ? value(previous) : value));
   };
 
-  const addCartItems = (items: CartItem[], mode: 'append' | 'replace' = 'append') => {
+  const addCartItems = (items: CartItem[], mode: 'append' | 'replace' | 'replace-project' = 'append') => {
     const added = prepareCartAdditions(items);
-    updateCart(previous => mode === 'replace' ? added : [...previous, ...added]);
+    updateCart(previous => mode === 'replace' ? added
+      : mode === 'replace-project' ? replaceCartProject(previous, added) : [...previous, ...added]);
   };
 
   const addConfirmedAIItems = (items: CartItem[], mode: 'append' | 'replace' = 'append') => {
@@ -2634,7 +2680,7 @@ const App: React.FC = () => {
   }));
 
   const onEditOrder = (o: Order) => {
-    updateCart(prepareCartAdditions(o.items));
+    updateCart(detachOrderProjects(prepareCartAdditions(o.items)));
     // Navigate with the order's address info so the cart pre-selects the correct address
     window.location.hash = `/cart?addressId=${encodeURIComponent(o.addressId || o.address?.id || '')}&editOrderId=${encodeURIComponent(o.id)}`;
   };
@@ -2779,13 +2825,14 @@ const App: React.FC = () => {
           <Route path="/pegboard-cad" element={<React.Suspense fallback={<div className="p-12">正在加载洞洞板图纸…</div>}><PegboardCad language={language} /></React.Suspense>} />
           <Route path="/diy-designer" element={(
             <React.Suspense fallback={<div className="min-h-[70vh] flex items-center justify-center text-slate-400 font-black">{language === 'cn' ? '正在加载 3D 设计器…' : language === 'jp' ? '3D デザイナーを読み込み中…' : 'Loading 3D designer…'}</div>}>
-              <DIYDesigner
+              {!checkingDesignerOwner && <DIYDesigner key={user?.id ?? 'guest'}
                 language={language}
                 onLanguageChange={setLanguage}
                 user={user}
                 cartItemCount={cart.length}
+                cartItems={cart}
                 onAddBatchToCart={addCartItems}
-              />
+              />}
             </React.Suspense>
           )} />
           <Route path="/quick-quote" element={(

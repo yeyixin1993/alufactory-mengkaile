@@ -65,6 +65,8 @@ async function checkClear(width) {
   await page.goto(origin + '/#/diy-designer');
   await total.getByText(/9988\.00/).waitFor();
   await page.getByTestId('diy-save').click();
+  await page.getByTestId('project-login').waitFor();
+  await page.keyboard.press('Escape');
   const before = JSON.parse(await read(page, draftKey));
   const beforeCart = await read(page, cartKey);
   await clear.click();
@@ -81,6 +83,8 @@ async function checkClear(width) {
   await page.locator('.designer-toolbar [aria-label="撤销"]').click();
   await total.getByText(/9988\.00/).waitFor();
   await page.getByTestId('diy-save').click();
+  await page.getByTestId('project-login').waitFor();
+  await page.keyboard.press('Escape');
   const after = JSON.parse(await read(page, draftKey));
   for (const key of ['items', 'finishedFurniture', 'provenance', 'manufacturingAcknowledgement']) {
     assert.deepEqual(after[key], before[key]);

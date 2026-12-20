@@ -70,10 +70,10 @@ export const calculateScrewPlan = (cart: CartItem[], include304Screws: boolean):
     if (qty <= 0) return;
 
     const countersunkPerPiece = Array.isArray(cfg.holes)
-      ? cfg.holes.filter((h) => h.type === 'countersunk').length
+      ? cfg.holes.filter((h) => h.type === 'countersunk' && !h.suppressAutoFastener && h.depthMm == null).length
       : 0;
     const throughPerPiece = Array.isArray(cfg.holes)
-      ? cfg.holes.filter((h) => h.type === 'through').length
+      ? cfg.holes.filter((h) => h.type === 'through' && !h.suppressAutoFastener && h.depthMm == null).length
       : 0;
 
     if (countersunkPerPiece <= 0 && throughPerPiece <= 0) return;

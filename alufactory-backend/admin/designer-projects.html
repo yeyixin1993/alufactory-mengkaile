@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>设计项目 · 管理后台</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; padding:24px; font:15px/1.6 system-ui,sans-serif; color:#19302c; background:#f4f7f6 }
+main { max-width:1200px; margin:auto }
+a { color:#175c50 }
+h1 { font-size:28px; margin:12px 0 0 }
+h2 { font-size:19px; margin:0; overflow-wrap:anywhere; min-width:0 }
+p { margin:4px 0 }
+.muted, small { font-size:13px; color:#546963 }
+small { display:block; margin-top:2px }
+.panel, dialog { background:#fff; border:1px solid #dce5e1; border-radius:16px; padding:20px }
+.panel { margin-top:20px }
+.bar { display:flex; align-items:center; flex-wrap:wrap; gap:10px }
+input, button, .primary { padding:9px 13px; font:inherit; border-radius:8px; border:1px solid #cbd8d2 }
+input { min-width:0; width:min(370px,100%) }
+button { color:#174e42; background:#eff5f2; cursor:pointer }
+.primary { background:#175c50; border-color:#175c50; color:white; text-decoration:none }
+button:hover:enabled, .primary:hover { filter:brightness(.94) }
+button:disabled { opacity:.5; cursor:default }
+#status { margin-left:auto }
+.error { color:#ac2222 }
+table { width:100%; text-align:left; margin:18px 0; border-collapse:collapse }
+th, td { padding:12px; border-bottom:1px solid #e0e7e3 }
+th { font-size:13px; color:#546963; background:#f4f7f6 }
+td:nth-child(-n+2) { width:26%; overflow-wrap:anywhere }
+tbody tr:hover { background:#f8fbfa }
+.pager { justify-content:flex-end }
+dialog { width:min(900px,94%); max-height:90vh; color:inherit; overflow-wrap:anywhere }
+dialog::backdrop { background:#132e2d77 }
+dialog .bar { flex-wrap:nowrap; justify-content:space-between }
+dialog button { flex-shrink:0 }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; max-height:50vh; background:#f4f7f6; padding:14px; font:13px/1.6 monospace; border-radius:8px }
+@media(max-width:800px) {
+  body, .panel, dialog { padding:12px }
+  input { width:100%; font-size:16px }
+  table, tbody, td { display:block }
+  thead { position:absolute; clip-path:inset(100%); width:1px; height:1px; overflow:hidden }
+  tr { display:grid; gap:5px; border-top:1px solid #dce5e1; padding:14px 0 }
+  td, td:nth-child(-n+2) { padding:0; width:auto; border:none }
+  td:last-child button { margin-top:4px; width:100% }
+  .pager { justify-content:center }
+}
+</style>
+</head>
+<body>
+<main>
+  <a href="/admin/">← 返回后台</a>
+  <h1>设计项目</h1>
+  <p class="muted">查看客户最近保存的设计。此处仅可预览和下载 JSON。</p>
+  <section class="panel" aria-label="设计项目列表">
+    <form class="bar" id="search" role="search">
+      <input id="query" type="search" aria-label="搜索项目或用户" placeholder="项目名、用户名、手机号或用户 ID">
+      <button class="primary" type="submit">查询</button>
+      <button type="button" id="refresh">刷新</button>
+      <span id="status" class="muted" role="status"></span>
+    </form>
+    <table aria-label="客户设计项目">
+      <thead><tr><th>项目名称</th><th>所属用户</th><th>零件数</th><th>更新时间</th><th>操作</th></tr></thead>
+      <tbody id="projects"></tbody>
+    </table>
+    <nav class="bar pager" aria-label="分页">
+      <button id="prev" disabled>上一页</button>
+      <span class="muted" id="page"></span>
+      <button id="next" disabled>下一页</button>
+    </nav>
+  </section>
+</main>
+
+<template id="row">
+  <tr>
+    <td><strong></strong><small></small></td>
+    <td><span></span><small></small></td>
+    <td class="count"></td>
+    <td><time></time></td>
+    <td><button aria-haspopup="dialog">查看 JSON</button></td>
+  </tr>
+</template>
+<dialog id="detail" aria-labelledby="name">
+  <form method="dialog" class="bar"><h2 id="name"></h2><button autofocus>关闭</button></form>
+  <p class="muted" id="owner"></p>
+  <p class="muted" id="version"></p>
+  <p id="notice" role="status"></p>
+  <pre id="json" tabindex="0" aria-label="项目 JSON 预览" hidden></pre>
+  <a id="download" class="primary" hidden>下载完整 JSON</a>
+</dialog>
+
+<script>
+const el = id => document.getElementById(id);
+const dialog = el('detail');
+const download = el('download');
+const previewLimit = 120000;
+let page = 1;
+let search = '';
+let listRequest, detailRequest;
+
+async function api(path, signal) {
+  const token = localStorage.getItem('authToken');
+  if (token) {
+    const response = await fetch('/api/admin/designer-projects' + path, {
+      headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', signal
+    });
+    if (response.ok) return response.json();
+    if (response.status === 403) throw Error('仅管理员可查看项目。');
+    if (response.status !== 401) {
+      const result = await response.json().catch(() => ({}));
+      throw Error(result.error || '加载失败，请刷新重试。');
+    }
+  }
+  location.replace('/admin/login.html');
+  throw Error('请重新登录。');
+}
+
+function when(value) {
+  return new Date(value).toLocaleString('zh-CN', { hour12: false });
+}
+
+function owner(project) {
+  return [project.phone, '用户 ID ' + project.userId].filter(Boolean).join(' · ');
+}
+
+function projectRow(project) {
+  const row = el('row').content.firstElementChild.cloneNode(true);
+  row.querySelector('strong').textContent = project.name;
+  row.cells[0].querySelector('small').textContent = '版本 ' + project.revision;
+  row.querySelector('span').textContent = project.username || '未设置用户名';
+  row.cells[1].querySelector('small').textContent = owner(project);
+  row.querySelector('.count').textContent = project.itemCount + ' 件';
+  const time = row.querySelector('time');
+  time.dateTime = project.updatedAt;
+  time.textContent = '更新于 ' + when(project.updatedAt);
+  row.querySelector('button').onclick = () => showProject(project);
+  return row;
+}
+
+async function load(targetPage) {
+  listRequest?.abort();
+  listRequest = new AbortController();
+  const { signal } = listRequest;
+  const status = el('status');
+  el('projects').replaceChildren();
+  el('prev').disabled = el('next').disabled = true;
+  el('page').textContent = '';
+  status.className = 'muted';
+  status.textContent = '正在加载…';
+  try {
+    const params = new URLSearchParams({page: targetPage, pageSize: 20, search});
+    const data = await api('?' + params, signal);
+    if (signal.aborted) return;
+    const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
+    if (data.page > pages) return load(pages);
+    page = data.page;
+    el('projects').replaceChildren(...data.projects.map(projectRow));
+    status.textContent = data.total ? '共 ' + data.total + ' 个项目' : (search ? '未找到匹配的项目' : '暂无已保存的项目');
+    el('page').textContent = page + ' / ' + pages;
+    el('prev').disabled = page <= 1;
+    el('next').disabled = page >= pages;
+  } catch (error) {
+    if (signal.aborted) return;
+    status.className = 'error';
+    status.textContent = error.message;
+  }
+}
+
+async function showProject(summary) {
+  detailRequest = new AbortController();
+  const { signal } = detailRequest;
+  const notice = el('notice');
+  el('name').textContent = summary.name;
+  notice.className = 'muted';
+  notice.textContent = '正在读取项目…';
+  dialog.showModal();
+  try {
+    const {project, document: design} = await api('/' + encodeURIComponent(summary.id), signal);
+    if (signal.aborted || !dialog.open) return;
+    el('name').textContent = project.name;
+    el('owner').textContent = [project.username, owner(project)].filter(Boolean).join(' · ');
+    el('version').textContent = '版本 ' + project.revision + ' · ' + project.itemCount +
+      ' 件 · 创建于 ' + when(project.createdAt) + ' · 更新于 ' + when(project.updatedAt);
+    const json = JSON.stringify(design, null, 2);
+    notice.textContent = json.length > previewLimit ? '文件较大，仅预览前 12 万个字符。请下载完整 JSON 查看全部内容。' : '';
+    el('json').textContent = json.slice(0, previewLimit);
+    el('json').hidden = false;
+    const safeName = project.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 60);
+    download.download = safeName + '-v' + project.revision + '.json';
+    download.href = URL.createObjectURL(new Blob([json], {type:'application/json'}));
+    download.hidden = false;
+  } catch (error) {
+    if (signal.aborted) return;
+    notice.className = 'error';
+    notice.textContent = error.message;
+  }
+}
+
+dialog.onclose = () => {
+  detailRequest.abort();
+  if (download.href) URL.revokeObjectURL(download.href);
+  download.removeAttribute('href');
+  download.hidden = el('json').hidden = true;
+  el('json').textContent = el('owner').textContent = el('version').textContent = '';
+};
+el('search').onsubmit = event => {
+  event.preventDefault();
+  search = el('query').value.trim();
+  load(1);
+};
+el('refresh').onclick = () => load(page);
+el('prev').onclick = () => load(page - 1);
+el('next').onclick = () => load(page + 1);
+load(1);
+</script>
+</body>
+</html>

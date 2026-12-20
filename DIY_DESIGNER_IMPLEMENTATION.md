@@ -73,6 +73,12 @@ npm run dev
 
 Open `http://localhost:3000/#/diy-designer`.
 
+### Account projects
+
+Run the local Flask service and Vite as described below. Startup creates the `designer_projects` table in the configured user database. Owner-scoped CRUD uses `/api/designer/projects` and `/api/designer/projects/<id>`. Updates and deletions require the current revision. The administrator can search and inspect JSON at `/admin/designer-projects.html`. Save is manual, browser recovery is separate and guest login returns to the open design. Re-adding a design replaces the matching cart group. The stored order snapshot remains independent.
+
+Test with `(cd alufactory-backend && python -m unittest discover -s tests -p test_designer_projects.py)`, `npm run test:designer-cart-restore`, `node scripts/test-designer-draft.mjs`, then `npm run build` and `node scripts/test-designer-projects-ui.mjs` with Playwright and Chrome. The browser test mocks accounts, projects and carts.
+
 ### STEP / STP exchange
 
 STEP / STP replaces the designer Excel menu between JSON and MayCAD. On phones, open More to access STEP / STP. The JSON menu still saves and opens editable designs and exports production JSON. Keep the shared production workbook utilities for existing consumers.
@@ -86,7 +92,7 @@ python alufactory-backend/run_local.py
 
 In a second terminal, start the frontend with `VITE_API_URL=/api npm run dev -- --port 3000 --strictPort`. Vite proxies the STEP requests to the isolated SQLite backend on port 5001. The designer and `/#/pegboard-cad` need this service for CAD conversion. Deploy the Flask routes and dependency together with the frontend. Allow for the 20 MiB STEP input limit, 8 MiB export request, 64 MiB output and 45-second worker timeout when configuring any reverse proxy. A large exported assembly may need to be split before re-import.
 
-The designer opens a review dialog before applying catalog items. The cart and order follow the existing flow. Section 14 of `docs/DIY_DESIGNER_PROJECT_KNOWLEDGE.md` describes the recognition limits and the SketchUp extension requirement.
+The designer opens a review dialog before applying catalog items. Verify sealed faces, entry faces, offsets, end distances, depths and recesses. For the optional four 3030-N2 samples, set DESIGNER_STEP_SAMPLE_DIR to their directory for the backend and Node round-trip tests. Run npm run test:custom-holes to check pricing and PDF rendering. The cart and order follow the existing flow. Section 14 of `docs/DIY_DESIGNER_PROJECT_KNOWLEDGE.md` describes the recognition limits and the SketchUp extension requirement.
 
 Run the regressions with the backend virtual environment active. The last command needs the local servers and Playwright with Chromium. Set `CHROME_PATH` for an existing Chrome executable.
 

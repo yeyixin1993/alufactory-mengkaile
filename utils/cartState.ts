@@ -1,4 +1,5 @@
 import type { CartItem } from '../types';
+import { cartProjectId } from './cartProjects';
 
 export const stableSerialize = (value: unknown): string => {
   if (value === null || value === undefined) return String(value);
@@ -33,7 +34,10 @@ export const reconcileCartItems = (local: CartItem[], remote: CartItem[]): CartI
       ...(entryId(previous) && !entryId(item) ? { cartEntryId: entryId(previous), cartAddedAt: previous.config.cartAddedAt } : {}),
     } };
   });
-  return [...result, ...remaining];
+  // An older local copy of a whole project has different cart entry IDs.
+  // Never combine rows from that snapshot with its replacement.
+  const remoteProjects = new Set(remote.map(cartProjectId).filter(Boolean));
+  return [...result, ...remaining.filter(row => !remoteProjects.has(cartProjectId(row)))];
 };
 
 /** Give legacy rows a durable sync identity, without inventing their addition date. */
@@ -79,12 +83,19 @@ export const finishCartHydration = (baseline: CartItem[], current: CartItem[], r
       if (latest) result.push(latest);
     }
   }
-  for (const item of current) {
-    if (!baseline.some(original => original.id === item.id)) {
+  const additions = current.filter(item => !baseline.some(original => original.id === item.id));
+  // A project sent to cart during GET replaces even a previously unseen
+  // remote version. Ordinary additions and unrelated projects still merge.
+  const replaced = new Set(additions.map(cartProjectId).filter(Boolean));
+  if (replaced.size) {
+    for (let index = result.length - 1; index >= 0; index--) {
+      if (replaced.has(cartProjectId(result[index]))) result.splice(index, 1);
+    }
+  }
+  for (const item of additions) {
       const matchIndex = result.findIndex(existing => sameEntry(existing, item));
       if (matchIndex >= 0) result.splice(matchIndex, 1);
       result.push(item);
-    }
   }
   return ensureCartEntryIds(result);
 };

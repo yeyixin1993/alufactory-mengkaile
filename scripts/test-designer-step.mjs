@@ -5,7 +5,7 @@ import { build } from 'esbuild';
 
 const { outputFiles } = await build({
   stdin: { contents: `
-    export { stepProfileSection, calculatePrice, fitDesignerColor } from './components/DIYDesigner';
+    export { stepProfileSection, calculatePrice, fitDesignerColor, buildDesignDocument } from './components/DIYDesigner';
     export { createNo3ShelfBracket } from './utils/designerShelfBracket';
     export { PROFILE_VARIANTS } from './constants';
     export { assemblySolids, reviewStepPart, stepBores, stepItem } from './utils/stepGeometry';
@@ -40,7 +40,7 @@ const brackets=['2020','3030'].map(series=>api.createNo3ShelfBracket(series,'mou
 brackets[1].rotation=[0,90,0];
 const parts = api.assemblySolids([...members,...brackets],api.stepProfileSection,{natural:'#edf2f5'});
 const python = process.env.STEP_PYTHON || 'python3';
-const parsed = JSON.parse(execFileSync(python, ['-c', `
+const exchange = parts => JSON.parse(execFileSync(python, ['-c', `
 import json,sys,os
 from flask import Flask
 sys.path.insert(0,os.path.abspath('alufactory-backend'))
@@ -55,6 +55,7 @@ response=client.post('/api/designer/step/import',data=exported.data,content_type
 assert response.status_code==200,response.data[:400].decode()
 print(json.dumps(response.get_json()))
 `], {input:JSON.stringify(parts),maxBuffer:5e6, encoding:'utf8'}));
+const parsed = exchange(parts);
 assert.equal(parsed.parts.length,members.length+brackets.length);
 const symbols=parsed.parts.filter(p=>p.name.startsWith('MKL:REF:catalog-no3:')).sort((a,b)=>a.size[0]-b.size[0]);
 assert.deepEqual(symbols.map(p=>p.size),[[20,20,18],[30,30,27]]);
@@ -69,7 +70,7 @@ const mapped=parsed.parts.filter(p=>!p.name.startsWith('MKL:REF:')).map(part=>{
   const original=members[index];
   assert.equal(row.model,original.variantId||original.kind,JSON.stringify(part));
   assert.equal(row.quantity,original.quantity);
-  assert.equal(row.useBores,false);
+  assert.equal(row.useBores,!!original.holes?.length);
   if(original.holes?.length) {
     assert.equal(api.stepBores(row).length,1,JSON.stringify(part));
     row.useBores=true;
@@ -126,3 +127,58 @@ for(const diameter of [8,12]){
 assert.throws(()=>api.stepItem({...suggested,length:3200},id));
 assert.throws(()=>api.stepItem({...suggested,quantity:-1},id));
 console.log('PASS: real STEP solids for',api.PROFILE_VARIANTS.length,'catalog profiles, catalog colors, No.3 mounting symbols, oriented boards, stepped bores, partial tapping, quantity, prices and unmapped cases.');
+
+// Geometry must survive actual B-rep exchange, not just a JSON round trip.
+function compareDrills(input) {
+  const {items,production} = api.buildDesignDocument(input,'cn',{channel:'step_assembly'});
+  const returned = exchange(api.assemblySolids(items,api.stepProfileSection,{})).parts;
+  const holes = [];
+  for (const original of items) {
+    const after = returned.map(p=>api.stepItem(api.reviewStepPart(p),id)).find(item =>
+      original.position.every((v,j)=>Math.abs(item.position[j]-v)<.001));
+    assert.equal(after.variantId,original.variantId);
+    assert.equal(after.holes.length,original.holes.length);
+    for (const hole of original.holes) {
+      const actual = after.holes.find(h=>h.side===hole.side && h.positionMm===hole.positionMm && h.offsetMm===hole.offsetMm);
+      assert.ok(actual,JSON.stringify(hole));
+      for (const key of ['type','diameterMm','depthMm','headType','headDepthMm','headDiameterMm','threadSize']) {
+        assert.equal(actual[key],hole[key],key+' '+JSON.stringify(hole));
+      }
+      assert.equal(actual.suppressAutoFastener,true);
+      holes.push(actual);
+    }
+  }
+  assert.equal(holes.length,production.holes.length);
+  return holes;
+}
+const custom = {...sample,variantId:'3030-N2',name:'3030-N2',holes:[
+  {id:'a',side:'A',type:'threaded',threadSize:'M6',diameterMm:5,positionMm:20.5,depthMm:11,offsetMm:0},
+  {id:'b',side:'B',type:'countersunk',diameterMm:5,headType:'cone',headDiameterMm:10,headDepthMm:2.5,positionMm:80.75,offsetMm:0},
+  {id:'c',side:'C',type:'custom',diameterMm:6,positionMm:123.45,depthMm:10.2,offsetMm:0},
+  {id:'d',side:'D',type:'custom',diameterMm:8,positionMm:240.25,depthMm:10.2,offsetMm:0},
+  {id:'e',side:'A',type:'custom',diameterMm:4.25,positionMm:400,depthMm:6,offsetMm:-7.5},
+]};
+compareDrills([custom]);
+console.log('PASS: four-face machining, fractional stations, blind cuts in slots, cone and thread.');
+if (process.env.DESIGNER_STEP_SAMPLE_DIR) {
+  const all = [];
+  for (const [name,n] of [['一',11],['两',28],['三',30],['四',34]]) {
+    const file = process.env.DESIGNER_STEP_SAMPLE_DIR+'/'+name+'面开孔.stp';
+    const result = JSON.parse(execFileSync(python,['-c',`
+import json,sys
+sys.path.insert(0,'alufactory-backend/app')
+from step_recognition import read_step
+print(json.dumps(read_step(sys.argv[1])))
+`,file],{encoding:'utf8'}));
+    const items = result.parts.map(part=>api.stepItem(api.reviewStepPart(part),id));
+    assert.ok(items.every(item=>item.variantId==='3030-N2'));
+    assert.equal(api.inspectDesignerImportItems(items).valid,true);
+    const holes = compareDrills(items);
+    assert.equal(holes.length,n);
+    all.push(...holes);
+  }
+  assert.equal(all.filter(h=>h.depthMm===10.2).length,89);
+  assert.equal(all.filter(h=>h.headType==='flat' && h.headDiameterMm===12 && h.headDepthMm===9.2).length,9);
+  assert.equal(all.filter(h=>h.type==='through').length,5);
+  console.log('PASS: 103 measured drills across four real STEP files, designer JSON and B-rep re-import.');
+}

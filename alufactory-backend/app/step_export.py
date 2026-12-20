@@ -9,7 +9,7 @@ from OCP.BRepBuilderAPI import (
 )
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
@@ -184,8 +184,13 @@ def _solid(part, dense=False):
         raise ValueError('STEP 孔阵列体积校验失败')
     for drill in part.get('drills', []):
         axis = gp_Ax2(gp_Pnt(*_vector(drill['start'])), _direction(drill['direction']))
-        tool = BRepPrimAPI_MakeCylinder(axis, _number(drill['radius'], minimum=0.01),
-                                       _number(drill['depth'], minimum=0.01)).Shape()
+        radius = _number(drill['radius'], minimum=0.0005)
+        depth = _number(drill['depth'], minimum=0.001)
+        if 'endRadius' in drill:
+            tip = _number(drill['endRadius'], minimum=0.0005, maximum=radius - 1e-6)
+            tool = BRepPrimAPI_MakeCone(axis, radius, tip, depth).Shape()
+        else:
+            tool = BRepPrimAPI_MakeCylinder(axis, radius, depth).Shape()
         cut = BRepAlgoAPI_Cut(shape, tool)
         if not cut.IsDone():
             raise ValueError('STEP 钻孔运算失败')

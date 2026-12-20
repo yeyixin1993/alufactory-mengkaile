@@ -3,6 +3,7 @@ import { DrillHole, ProfileConfig, ProfileSide, TappingConfig, MiterCutConfig, L
 import { PROFILE_VARIANTS } from '../constants';
 import { getAPillarMillingLayout } from '../data/aPillarMilling';
 import APillarMillingDiagram from './APillarMillingDiagram';
+import { describeCustomHole, holeFaceDimensions } from '../utils/customHole';
 import {
   getHoleDisplayGrooveIndex,
   getProfileGrooveCount,
@@ -129,7 +130,7 @@ const ProfileVisualizer: React.FC<ProfileVisualizerProps> = ({
   tapLabel,
   showSideSelector = true,
   modelLabel,
-  language = 'cn'
+  language = 'cn' as Language
 }) => {
   const { length, variantId, holes, tapping } = config;
   const selectedVariant = PROFILE_VARIANTS.find(v => v.id === variantId) || PROFILE_VARIANTS[0];
@@ -312,11 +313,16 @@ const ProfileVisualizer: React.FC<ProfileVisualizerProps> = ({
           {/* Holes */}
           {visibleHoles.map(hole => {
             const isExit = hole.side !== selectedSide;
-            const isCountersunkEntry = hole.type === 'countersunk' && !isExit;
+            const isCountersunkEntry = (hole.type === 'countersunk' || !!hole.headType) && !isExit;
             const isThreaded = hole.type === 'threaded';
+            const dimensions = describeCustomHole(hole, language);
             
             let verticalPos = '50%';
-            if (grooveCount >= 2) {
+            if (hole.offsetMm != null) {
+              const { span } = holeFaceDimensions(selectedVariant.id, selectedSide);
+              const sign = selectedSide === 'C' || selectedSide === 'D' ? 1 : -1;
+              verticalPos = `${(0.5 + sign * hole.offsetMm / span) * 100}%`;
+            } else if (grooveCount >= 2) {
               const displayGrooveIndex = getHoleDisplayGrooveIndex(hole, selectedSide, selectedVariant.id);
               verticalPos = `${((displayGrooveIndex + 1) / (grooveCount + 1)) * 100}%`;
             }
@@ -325,6 +331,7 @@ const ProfileVisualizer: React.FC<ProfileVisualizerProps> = ({
               <div
                 key={hole.id}
                 data-testid={`profile-hole-${hole.id}`}
+                title={dimensions || undefined}
                 className={`absolute -translate-y-1/2 transform -translate-x-1/2 group ${interactive ? 'cursor-pointer' : ''}`}
                 style={{ 
                   left: `${(hole.positionMm / length) * 100}%`,
@@ -358,7 +365,7 @@ const ProfileVisualizer: React.FC<ProfileVisualizerProps> = ({
                  
                  {interactive && (
                     <div className="absolute -top-8 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] px-2 py-1 rounded opacity-0 group-hover:opacity-100 whitespace-nowrap z-20 pointer-events-none">
-                    {hole.positionMm}mm {hole.type === 'countersunk' ? '(CS)' : hole.type === 'threaded' ? `(${hole.threadSize || 'TH'})` : '(T)'} {isExit ? '[Exit]' : ''}
+                    {hole.positionMm}mm {hole.type === 'custom' ? '' : hole.type === 'countersunk' ? '(CS)' : hole.type === 'threaded' ? `(${hole.threadSize || 'TH'})` : '(T)'} {dimensions} {isExit ? '[Exit]' : ''}
                     </div>
                  )}
               </div>
