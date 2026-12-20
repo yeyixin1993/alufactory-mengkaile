@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
+import { DesignerHoleEditor, holeTypeName } from './DesignerHoleEditor';
+import { hasHoleDimensions, describeCustomHole } from '../utils/customHole';
+import { stepHoleIssue } from '../utils/stepGeometry';
 import ProfileVisualizer from './ProfileVisualizer';
 import { DrillHole, HoleType, Language, ProfileSide, ThreadSize } from '../types';
 import { describeHolePassage, displayGrooveToPhysical, getHoleDisplayGrooveIndex, getProfileGrooveCount, grooveOrdinal } from '../utils/profileMachining';
@@ -28,6 +31,7 @@ const DesignerProfileMachining: React.FC<Props> = ({ variantId, length, colorId,
   const [thread, setThread] = useState<ThreadSize>('M6');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftVisible, setDraftVisible] = useState(false);
+  const [advanced, setAdvanced] = useState<DrillHole | null>(null);
   const [error, setError] = useState('');
   const [inputRevision, setInputRevision] = useState(0);
   useEffect(() => {
@@ -36,25 +40,27 @@ const DesignerProfileMachining: React.FC<Props> = ({ variantId, length, colorId,
   const existing = holes.find(hole => hole.id === editingId);
   const count = Math.max(1, getProfileGrooveCount(variantId, side));
   const displayGroove = Math.min(groove, count - 1);
-  const valid = Number.isFinite(position) && Number.isInteger(position) && position >= 5 && position <= length - 5;
-  const draft: DrillHole = {
+  const valid = advanced ? !stepHoleIssue(advanced,variantId,length) : Number.isFinite(position) && Number.isInteger(position) && position >= 5 && position <= length - 5;
+  const draft: DrillHole = advanced ? {...advanced,id:'__designer_hole_draft__'} : {
     ...existing,
     id: '__designer_hole_draft__', side, positionMm: position, type,
     threadSize: type === 'threaded' ? thread : undefined,
     grooveIndex: displayGroove,
     physicalGrooveIndex: displayGrooveToPhysical(side, displayGroove, count),
   };
-  const cancel = () => { setEditingId(null); setDraftVisible(false); setError(''); setInputRevision(value => value + 1); };
+  const cancel = () => { setAdvanced(null); setType('through'); setEditingId(null); setDraftVisible(false); setError(''); setInputRevision(value => value + 1); };
   const edit = (id: string) => {
     const hole = holes.find(entry => entry.id === id);
     if (!hole) return;
     // Opening a hole from its exit face must not reverse a countersink's entry.
+    setAdvanced(hasHoleDimensions(hole) ? hole : null);
     setSide(hole.side); setPosition(hole.positionMm);
     setGroove(getHoleDisplayGrooveIndex(hole, hole.side, variantId));
     setType(hole.type); setThread(hole.threadSize || 'M6');
     setEditingId(id); setDraftVisible(true); setError(''); setInputRevision(value => value + 1);
   };
   const save = () => {
+    if (advanced && !valid) {setError(stepHoleIssue(advanced,variantId,length));return;}
     if (!valid || (editingId && !existing)) {
       setError(tr('请输入距端至少 5mm 的整数孔位；孔已删除时请重新选点。', 'Enter a whole-mm position at least 5mm from either end; select again if the hole was deleted.', '端から5mm以上の整数位置を入力してください。削除済みの穴は再選択してください。'));
       return;
@@ -76,12 +82,17 @@ const DesignerProfileMachining: React.FC<Props> = ({ variantId, length, colorId,
         previewHoleId={draftVisible ? draft.id : undefined}
         onHoleClick={id => { if (id !== draft.id) edit(id); }}
         onBarClick={(event, span, rect) => {
-          setPosition(Math.max(5, Math.min(span - 5, Math.round((event.clientX - rect.left) / rect.width * span))));
+          const mm = Math.max(5, Math.min(span - 5, Math.round((event.clientX - rect.left) / rect.width * span)));
+          if (advanced) setAdvanced({...advanced,side,positionMm:mm});
+          setPosition(mm);
           setGroove(Math.max(0, Math.min(count - 1, Math.floor((event.clientY - rect.top) / rect.height * count))));
           setDraftVisible(true); setError('');
         }} />
     </div>
     <p className="text-xs font-bold text-blue-800">{draftVisible ? tr('待确认', 'Pending confirmation', '未確定') : tr('新孔', 'New hole', '新しい穴')} · {describeHolePassage(draft, variantId, language)}</p>
+    {advanced ? <DesignerHoleEditor language={language} hole={advanced} variantId={variantId} length={length}
+      onChange={hole=>{setAdvanced(hole);setSide(hole.side);setError('');}}
+      onDelete={()=>{if (existing) onChange(holes.filter(entry => entry.id !== existing.id));cancel();}} /> : <>
     <div className="grid grid-cols-2 gap-2">
       {(['left', 'right'] as const).map(end => <label key={end} className="text-xs font-bold text-slate-700">
         {end === 'left' ? tr('距起点 (mm)', 'From start (mm)', '始点から (mm)') : tr('距终点 (mm)', 'From end (mm)', '終点から (mm)')}
@@ -95,13 +106,18 @@ const DesignerProfileMachining: React.FC<Props> = ({ variantId, length, colorId,
       {value === 'through' ? tr('通孔', 'Through', '貫通穴') : value === 'countersunk' ? tr('沉孔', 'Counterbore', '座ぐり穴') : tr('螺纹孔', 'Threaded', 'ねじ穴')}
     </button>)}</div>
     {type === 'threaded' && <label className="block text-xs">{tr('螺纹规格', 'Thread size', 'ねじサイズ')}<select className="diy-select" value={thread} onChange={event => { setThread(event.target.value as ThreadSize); setDraftVisible(true); }}>{['M3','M4','M5','M6','M8'].map(size => <option key={size}>{size}</option>)}</select></label>}
-    {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+    <button type="button" data-testid="diy-custom-hole" className="w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700" onClick={()=>{
+      setAdvanced({...draft, type:'custom',diameterMm:5,threadSize:undefined,suppressAutoFastener:true});
+      setDraftVisible(true);setError('');
+    }}>{holeTypeName('custom',language)} · {tr('孔径 / 深度 / 偏心','Diameter / depth / offset','穴径 / 深さ / オフセット')}</button>
+    </>}
+    {error && <p role="alert"  className="text-xs text-red-700">{error}</p>}
     <div className="flex gap-2">
       <NumericActionButton onClick={save} className="flex-1 rounded-xl bg-blue-600 p-3 text-xs font-bold text-white">{existing ? tr('保存修改', 'Save changes', '変更を保存') : tr('开孔', 'Add hole', '穴を追加')}</NumericActionButton>
       <button type="button" onClick={cancel} className="rounded-xl border bg-white px-3 text-xs">{tr('取消', 'Cancel', '取消')}</button>
     </div>
     <div className="space-y-2">{holes.map(hole => <div key={hole.id} className={`flex flex-wrap items-center gap-2 rounded-lg border bg-white p-2 text-xs ${editingId === hole.id ? 'border-blue-500 ring-1 ring-blue-100' : 'border-slate-200'}`}>
-      <button type="button" onClick={() => edit(hole.id)} className="flex-1 text-left font-bold text-slate-700">{describeHolePassage(hole, variantId, language)} · {hole.positionMm}mm · {hole.type === 'through' ? tr('通孔', 'Through', '貫通穴') : hole.type === 'countersunk' ? tr('沉孔', 'Counterbore', '座ぐり穴') : hole.threadSize}</button>
+      <button type="button" onClick={() => edit(hole.id)} className="flex-1 text-left font-bold text-slate-700">{describeHolePassage(hole, variantId, language)} · {hole.positionMm}mm · {hole.type === 'custom' ? '' : holeTypeName(hole.type,language)} {hole.threadSize} {describeCustomHole(hole,language)}</button>
       <button type="button" onClick={() => edit(hole.id)} className="rounded-lg bg-blue-50 px-3 py-2 font-bold text-blue-700">{tr('编辑', 'Edit', '編集')}</button>
       <button type="button" onClick={() => { onChange(holes.filter(entry => entry.id !== hole.id)); if (editingId === hole.id) cancel(); }} className="p-2 text-slate-500 hover:text-red-600">{tr('删除', 'Delete', '削除')}</button>
     </div>)}</div>

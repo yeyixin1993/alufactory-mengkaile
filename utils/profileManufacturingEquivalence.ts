@@ -42,6 +42,8 @@ const hasEnabledMiter = (miterCut?: MiterCutConfig) => (
 );
 
 const canSafelyRotateHoleSet = (variantId: string, holes: DrillHole[]) => holes.every((hole) => {
+  // Offset orientation must be retained even when opposing faces look alike.
+  if (hole.type === 'custom' || hole.offsetMm != null || hole.headType || hole.depthMm != null) return false;
   // Multi-slot faces need a separately verified slot-permutation table. Until
   // that exists, never infer equivalence for them.
   const exitSide = OPPOSITE_PROFILE_SIDE[hole.side];
@@ -65,6 +67,11 @@ const normalizeHoles = (
     positionMm: Number(hole.positionMm || 0),
     type: hole.type,
     diameterMm: Number(hole.diameterMm || 0),
+    offsetMm: hole.offsetMm,
+    depthMm: hole.depthMm,
+    headDiameterMm: hole.headDiameterMm,
+    headDepthMm: hole.headDepthMm,
+    headType: hole.headType,
     suppressAutoFastener: Boolean(hole.suppressAutoFastener),
     threadSize: hole.threadSize || '',
     physicalGrooveIndex: getHolePhysicalGrooveIndex(hole, variantId),

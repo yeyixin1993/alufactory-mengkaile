@@ -112,4 +112,22 @@ await queuedB;
 await flush();
 assert.equal(calls.length, 10);
 
-console.log('Cart API passed: stable entry IDs/time, serial immutable PUTs, GET ordering/errors, retry recovery and account-change cancellation.');
+// Clearing every row must run after an in-flight quantity change, even on retry.
+(ApiService as any).authToken = 'account-c';
+const priorEdit = ApiService.syncCart([row(12)]);
+const failedClear = assert.rejects(ApiService.syncCart([]), /Try again/);
+const priorCall = await waitForCall(10);
+assert.equal(calls.length, 11);
+replyToPut(priorCall);
+await priorEdit;
+const clearCall = await waitForCall(11);
+assert.deepEqual(clearCall.body, { items: [] });
+clearCall.finish(500, { error: 'Try again' });
+await failedClear;
+const retryClear = ApiService.syncCart([]);
+const retryCall = await waitForCall(12);
+assert.deepEqual(retryCall.body, { items: [] });
+replyToPut(retryCall);
+assert.deepEqual((await retryClear).items, []);
+
+console.log('Cart API passed: stable entry IDs/time, serial immutable PUTs, GET ordering/errors, clear/retry and account-change cancellation.');

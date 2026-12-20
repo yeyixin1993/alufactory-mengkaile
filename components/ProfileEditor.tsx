@@ -13,6 +13,7 @@ import { TRANSLATIONS, PROFILE_VARIANTS, PROFILE_COLORS, COLOR_ONLY_COLORED_SECT
 import { profileSnapshotColorLabel, profileSnapshotFinishLabel } from '../utils/profileSurfaceSnapshot';
 import { normalizeMembershipLevel } from '../utils/membership';
 import { displayGrooveToPhysical, getProfileGrooveCount, getProfileTapPortCount } from '../utils/profileMachining';
+import { customHoleError, describeCustomHole, hasHoleDimensions, holeFaceDimensions } from '../utils/customHole';
 import { Plus, Trash2, List, ShoppingCart, Pencil, X, Hammer, Settings2, Copy } from 'lucide-react';
 import ProfileVisualizer from './ProfileVisualizer';
 import ProfileSectionGuide from './ProfileSectionGuide';
@@ -47,9 +48,9 @@ const PRICE_MITER_CUT = PROFILE_MACHINING_RATES.miter45_count;
 const MIN_PROFILE_LENGTH_MM = 20;
 const MAX_PROFILE_LENGTH_MM = 3150;
 
-const roundHolePositionsToWholeMm = (holes: DrillHole[] = []) => holes.map((hole) => ({
+const prepareHolePositions = (holes: DrillHole[] = []) => holes.map((hole) => ({
   ...hole,
-  positionMm: Math.round(Number(hole.positionMm || 0)),
+  positionMm: hasHoleDimensions(hole) ? Number(hole.positionMm) : Math.round(Number(hole.positionMm || 0)),
 }));
 
 const normalizeTappingForVariant = (
@@ -91,7 +92,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
     initialConfig?.variantId || '2020',
     initialConfig?.tapping,
   ));
-  const [holes, setHoles] = useState<DrillHole[]>(() => roundHolePositionsToWholeMm(initialConfig?.holes || []));
+  const [holes, setHoles] = useState<DrillHole[]>(() => prepareHolePositions(initialConfig?.holes || []));
   const [miterCut, setMiterCut] = useState<MiterCutConfig>(initialConfig?.miterCut || { left: { enabled: false, direction: 'up', side: 'AC' }, right: { enabled: false, direction: 'up', side: 'AC' } });
   const [showMiterCut, setShowMiterCut] = useState<boolean>(!!(initialConfig?.miterCut?.left?.enabled || initialConfig?.miterCut?.right?.enabled));
   const [remark, setRemark] = useState<string>(String(initialConfig?.remark || ''));
@@ -275,7 +276,12 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
     if (!validateSurfaceSelection({ surfaceProcess, surfaceCutEnd, length, colorId, finish: effectiveFinish }, !!effectiveAPillar, processCatalog)) { alert(notice(language, 'invalidSurface')); return; }
     if (length <= MIN_PROFILE_LENGTH_MM) { alert(t.minLengthDangerous); return; }
     if (length > selectedColor.maxLength) { alert(t.maxLengthExceeded); return; }
-    const sortedHoles = roundHolePositionsToWholeMm(holes)
+    for (const hole of holes.filter(hasHoleDimensions)) {
+      const { span, thickness } = holeFaceDimensions(variantId, hole.side);
+      const error = customHoleError(hole, length, span, thickness);
+      if (error) { alert(error); return; }
+    }
+    const sortedHoles = prepareHolePositions(holes)
       .sort((a, b) => a.side.localeCompare(b.side) || a.positionMm - b.positionMm);
     // If miter cut toggle is off, pass no miter cut
     const effectiveMiterCut = showMiterCut ? miterCut : defaultMiterCut;
@@ -716,7 +722,10 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
 
         {onSaveConfiguration&&holes.length>0&&<div className="my-4 space-y-3">
           <h4 className="font-bold text-slate-700">{tr("孔位明细 · 可直接修改或删除")}</h4>
-          {holes.map((hole,i)=><div key={hole.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-3">
+          {holes.map((hole,i)=>hasHoleDimensions(hole) ? <div key={hole.id} className="flex items-center gap-2 rounded-xl bg-slate-50 p-3 text-sm">
+            <span className="flex-1">{i+1}. {hole.side} · {hole.positionMm} mm · {describeCustomHole(hole, language)}</span>
+            <button type="button" aria-label={language==='cn'?`删除孔${i+1}`:language==='en'?`Delete hole ${i+1}`:`穴${i+1}を削除`} onClick={()=>setHoles(prev=>prev.filter(h=>h.id!==hole.id))} className="rounded-lg p-2 text-red-500"><Trash2 size={16}/></button>
+          </div> : <div key={hole.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-3">
             <span className="text-sm">{i+1}.</span>
             <select aria-label={language==='cn'?`孔${i+1}加工面`:language==='en'?`Hole ${i+1} face`:`穴${i+1} 加工面`} value={hole.side} onChange={e=>setHoles(prev=>prev.map(h=>h.id===hole.id?{...h,side:e.target.value as ProfileSide,physicalGrooveIndex:0}:h))} className="rounded-lg border p-2">{(['A','B','C','D'] as const).map(s=><option key={s} value={s}>{s} {language==='en'?'face':'面'}</option>)}</select>
             <DraftNumberInput aria-label={language==='cn'?`孔${i+1}位置毫米`:language==='en'?`Hole ${i+1} position in millimeters`:`穴${i+1} 位置（mm）`} type="number" step="1" min="5" max={length-5} value={hole.positionMm} onChange={e=>setHoles(prev=>prev.map(h=>h.id===hole.id?{...h,positionMm:Math.round(Number(e.target.value))}:h))} className="w-24 rounded-lg border p-2"/><span className="text-xs">mm</span>
@@ -780,7 +789,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
                         <td className="px-4 text-right">
                           <div className="flex gap-1 justify-end opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                             <button onClick={() => duplicateDraftItem(item)} title={t.copy} className="p-2 text-slate-400 hover:text-emerald-600 hover:bg-white rounded-xl transition-all"><Copy className="w-4 h-4"/></button>
-                            <button onClick={() => { setEditingId(item.id); setSurfaceProcess(item.config.surfaceProcess); setSurfaceCutEnd(item.config.surfaceCutEnd); setSurfaceProcessName(item.config.surfaceProcessName); setColorNames(item.config.colorNames); setColorHex(item.config.colorHex); setColorImageUrl(item.config.colorImageUrl); setVariantId(item.config.variantId); setLength(item.config.length); setHoles(roundHolePositionsToWholeMm(item.config.holes)); setTapping(normalizeTappingForVariant(item.config.variantId, item.config.tapping)); setFinish(item.config.finish); setColorId(item.config.colorId); setAPillar(normalizeAPillarMillingConfig(item.config.variantId, item.config.aPillarMilling)); setRemark(item.config.remark || ''); const mc = item.config.miterCut || { left: { enabled: false, direction: 'up', side: 'AC' }, right: { enabled: false, direction: 'up', side: 'AC' } }; setMiterCut(mc); setShowMiterCut(!!(mc.left?.enabled || mc.right?.enabled)); }} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-white rounded-xl transition-all"><Pencil className="w-4 h-4"/></button>
+                            <button onClick={() => { setEditingId(item.id); setSurfaceProcess(item.config.surfaceProcess); setSurfaceCutEnd(item.config.surfaceCutEnd); setSurfaceProcessName(item.config.surfaceProcessName); setColorNames(item.config.colorNames); setColorHex(item.config.colorHex); setColorImageUrl(item.config.colorImageUrl); setVariantId(item.config.variantId); setLength(item.config.length); setHoles(prepareHolePositions(item.config.holes)); setTapping(normalizeTappingForVariant(item.config.variantId, item.config.tapping)); setFinish(item.config.finish); setColorId(item.config.colorId); setAPillar(normalizeAPillarMillingConfig(item.config.variantId, item.config.aPillarMilling)); setRemark(item.config.remark || ''); const mc = item.config.miterCut || { left: { enabled: false, direction: 'up', side: 'AC' }, right: { enabled: false, direction: 'up', side: 'AC' } }; setMiterCut(mc); setShowMiterCut(!!(mc.left?.enabled || mc.right?.enabled)); }} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-white rounded-xl transition-all"><Pencil className="w-4 h-4"/></button>
                             <button onClick={() => setDraftProfiles(draftProfiles.filter(x => x.id !== item.id))} className="p-2 text-slate-400 hover:text-red-500 hover:bg-white rounded-xl transition-all"><Trash2 className="w-4 h-4"/></button>
                           </div>
                         </td>

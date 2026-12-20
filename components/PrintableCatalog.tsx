@@ -359,7 +359,7 @@ export function CatalogPages({ user, language = 'cn', profilePricing = getProfil
       <ol className="mkl-order-steps"><li><b>选择材料与颜色</b><p>核对型号、厚度、表面颜色与截面处理。</p></li><li><b>填写尺寸与加工</b><p>尺寸统一使用 mm；注明孔位、攻丝、斜切和数量。</p></li><li><b>核对订单与图纸</b><p>在网站查看完整报价，确认图纸后下单生产。</p></li></ol>
       <div className="mkl-contact"><div><div className="mkl-eyebrow">MENGKAILE HOME</div><h2>萌开了家居</h2><p>官方网站</p><a href="https://mengkaile.top">mengkaile.top</a><p>微信 / 19821200413</p></div></div>
       <div className="mkl-contact-channels"><figure><img src="/images/wechat-qr.jpg" alt="萌开了微信联系二维码" /><figcaption><b>微信咨询</b><span>扫码确认方案与图纸</span></figcaption></figure><figure><img src="/images/catalog-editorial/taobao-qr.jpg" alt="萌开了淘宝店二维码" /><figcaption><b>淘宝店</b><span>使用淘宝扫一扫</span></figcaption></figure><figure><img src="/images/catalog-editorial/xiaohongshu-qr.jpg" alt="萌开了家居小红书二维码" /><figcaption><b>小红书</b><span>发现更多家居灵感</span></figcaption></figure></div>
-      <div className="mkl-price-notes"><h3>价格阅读说明</h3><p>本画册以人民币标价，按材料的米、平方米或件计价。除明确标注的配件批量价外，均为标准零售价。运输费用按实际订单计算。</p><p>画册版本 {CATALOG_EDITION}。下载的 HTML、PDF 与 Excel 为当时价格快照；下单前请在网站确认当前价格、账户资格、可选规格和库存。</p><p>品牌与应用图片参考《萌开了家居画册2026》。定制项目以双方确认的尺寸、工艺、图纸和最终订单为准。</p></div>
+      <div className="mkl-price-notes"><h3>价格阅读说明</h3><p>本画册以人民币标价，按材料的米、平方米或件计价。除明确标注的配件批量价外，均为标准零售价。运输费用按实际订单计算。</p><p>画册版本 {CATALOG_EDITION}。HTML 画册和打印保存的 PDF 记录了下载时的价格。下单前请在网站确认当前价格、账户资格、可选规格和库存。</p><p>品牌与应用图片参考《萌开了家居画册2026》。定制项目以双方确认的尺寸、工艺、图纸和最终订单为准。</p></div>
     </Page>
     {member && <ProfilePricePage language={language} membership={membership} user={user} />}
     {member && !vipPlus && <Page number={20} title="VIP · 铝型材专属价格摘要" id="catalog-vip-summary">

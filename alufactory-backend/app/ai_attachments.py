@@ -39,7 +39,8 @@ def office_text(raw, ext):
             blocks.append(name+'\n'+'\n'.join(rows))
         return '\n\n'.join(blocks)
 
-def parse_attachments(values, clean_image):
+def parse_attachments(values, clean_image, *, from_history=False):
+    """Only conversation history loaded by the server may contain old workbooks."""
     if not isinstance(values,list) or len(values)>8: raise ValueError('每条消息最多添加8个附件。')
     saved=[]; images=[]; texts=[]; total=0
     for item in values:
@@ -65,7 +66,8 @@ def parse_attachments(values, clean_image):
                 try: text=raw.decode('utf-8-sig')
                 except UnicodeDecodeError: text=raw.decode('gb18030')
                 if '\x00' in text: raise ValueError('仅支持文本文件。')
-            elif ext in ('.docx','.xlsx'): text=office_text(raw,ext)
+            elif ext == '.docx' or (from_history and ext == '.xlsx'):
+                text=office_text(raw,ext)
             elif ext=='.pdf':
                 import pypdfium2 as pdfium
                 with closing(pdfium.PdfDocument(raw)) as pdf:
@@ -81,7 +83,7 @@ def parse_attachments(values, clean_image):
                         images.append('data:image/jpeg;base64,'+base64.b64encode(out.getvalue()).decode())
                         bitmap.close();page.close()
                     text='\n'.join(pages)
-            else: raise ValueError('支持 PDF、DOCX、XLSX、CSV、TXT；其他格式请先转换。')
+            else: raise ValueError('支持 PDF、DOCX、CSV、TXT，请先转换文件格式。')
         except ValueError: raise
         except Exception: raise ValueError(name+'：无法读取，可能已加密或文件损坏，请转换后重试。')
         if not text.strip() and ext!='.pdf': raise ValueError(name+'：没有可读取文字，请改发截图或PDF。')

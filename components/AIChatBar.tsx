@@ -93,7 +93,7 @@ export default function AIChatBar({ user, onAddToCart, cart=[], language, onLang
       const added:ChatAttachment[]=[];
       for(const file of selected){
         const isImage=['image/jpeg','image/png','image/webp'].includes(file.type);
-        if(!isImage&&!/\.(pdf|docx|xlsx|csv|txt)$/i.test(file.name)) throw new Error(label('支持 JPG/PNG/WebP、PDF、DOCX、XLSX、CSV、TXT','Supported: JPG/PNG/WebP, PDF, DOCX, XLSX, CSV, TXT','対応：JPG/PNG/WebP、PDF、DOCX、XLSX、CSV、TXT'));
+        if(!isImage&&!/\.(pdf|docx|csv|txt)$/i.test(file.name)) throw new Error(label('支持 JPG/PNG/WebP、PDF、DOCX、CSV、TXT','Supported: JPG/PNG/WebP, PDF, DOCX, CSV, TXT','対応：JPG/PNG/WebP、PDF、DOCX、CSV、TXT'));
         if(file.size>(isImage?4:10)*1024*1024) throw new Error(label('图片最大4MB，文件最大10MB','Images up to 4MB; files up to 10MB','画像は4MB、ファイルは10MBまで'));
         const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error(label('附件读取失败','Unable to read attachment','添付を読み込めません')));reader.readAsDataURL(file);});
         added.push({name:file.name,data,kind:isImage?'image':'file'});
@@ -300,14 +300,14 @@ export default function AIChatBar({ user, onAddToCart, cart=[], language, onLang
       {workspace && status?.needs_confirmation && <button type="button" disabled={busy || reading || !!attachment.length} className="ai-image-confirm" onClick={() => { setInput(tr("确认以上识别信息")); inputRef.current?.focus(); }}>{tr("确认识别信息（填入后发送）")}</button>}
       <form onSubmit={send} className="ai-entry-form">
         <input ref={fileRef} type="file" multiple accept="image/jpeg,image/png,image/webp" hidden onChange={e => { void chooseFiles(e.target.files); e.target.value = ''; }} />
-        <input ref={documentRef} type="file" multiple accept=".pdf,.docx,.xlsx,.csv,.txt" hidden onChange={e => { void chooseFiles(e.target.files); e.target.value = ''; }} />
+        <input ref={documentRef} type="file" multiple accept=".pdf,.docx,.csv,.txt" hidden onChange={e => { void chooseFiles(e.target.files); e.target.value = ''; }} />
         {!!attachment.length && <div className="ai-attachments">{attachment.map((a,i)=><div key={i} className="ai-attachment-chip">{a.kind==='image'?<img src={a.data} alt={a.name}/>:<FileText size={24}/>}<span title={a.name}>{a.name}</span><button type="button" disabled={busy||reading} aria-label={label('移除 ','Remove ','削除 ')+a.name} onClick={()=>{setAttachment(previous=>previous.filter((_,n)=>n!==i));setPending(null);}}><X size={16}/></button></div>)}</div>}
         <label htmlFor="ai-design-request" className="sr-only">{tr("描述你的设计或型材需求")}</label>
         <textarea id="ai-design-request" ref={inputRef} enterKeyHint="send" maxLength={2000} rows={2} value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} placeholder={tr("想做点什么？例如：2020 粉色型材，1000mm，两端攻丝…")} />
         <div className="ai-entry-form-footer">
           <div className="ai-upload-control" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setUploadMenu(false);}} onKeyDown={e=>{if(e.key==='Escape')setUploadMenu(false);}}>
             <button type="button" className="ai-upload-plus" disabled={busy||reading} aria-label={label('添加图片或文件','Add images or files','画像・ファイルを追加')} aria-expanded={uploadMenu} aria-haspopup="menu" onClick={()=>setUploadMenu(!uploadMenu)}><Plus size={23}/></button>
-            {uploadMenu&&<div className="ai-upload-menu" role="menu"><button type="button" role="menuitem" disabled={!status?.vision_enabled} onClick={()=>fileRef.current?.click()}><ImagePlus size={18}/>{label('图片','Images','画像')}</button><button type="button" role="menuitem" onClick={()=>documentRef.current?.click()}><FileText size={18}/>{label('文件','Files','ファイル')}</button><small>PDF · DOCX · XLSX · CSV · TXT</small><small>{label("最多8个附件，合计20MB", "Up to 8 attachments, 20MB total", "添付8件・合計20MBまで")}</small></div>}
+            {uploadMenu&&<div className="ai-upload-menu" role="menu"><button type="button" role="menuitem" disabled={!status?.vision_enabled} onClick={()=>fileRef.current?.click()}><ImagePlus size={18}/>{label('图片','Images','画像')}</button><button type="button" role="menuitem" onClick={()=>documentRef.current?.click()}><FileText size={18}/>{label('文件','Files','ファイル')}</button><small>PDF · DOCX · CSV · TXT</small><small>{label("最多8个附件，合计20MB", "Up to 8 attachments, 20MB total", "添付8件・合計20MBまで")}</small></div>}
             {reading&&<span role="status">{label('读取附件…','Reading…','読み込み中…')}</span>}
           </div>
           <div className="ai-entry-actions">

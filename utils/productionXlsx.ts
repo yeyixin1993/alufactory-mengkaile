@@ -75,6 +75,11 @@ export interface ProductionWorkbookData {
     leftDistanceMm: number;
     rightDistanceMm: number;
     diameterMm?: number;
+    depthMm?: number;
+    offsetMm?: number;
+    headDiameterMm?: number;
+    headDepthMm?: number;
+    headType?: 'cone' | 'flat';
     suppressAutoFastener?: boolean;
     holeType: string;
     threadSize: string;
@@ -316,7 +321,8 @@ export const buildProductionXlsx = (production: ProductionWorkbookData) => {
   const holeRows = production.holes.map((hole) => [
     hole.partLine, hole.partId ?? '', hole.model, hole.holeLine, hole.holeId ?? '', hole.jointKey ?? '', hole.entryFace, hole.entryGroove, hole.exitFace, hole.exitGroove,
     hole.physicalGrooveId, hole.leftDistanceMm, hole.rightDistanceMm, hole.diameterMm ?? '', hole.suppressAutoFastener ? '是' : '', hole.holeType, hole.threadSize,
-    hole.fastenerHead ?? '', hole.fastenerLengthMm ?? '', hole.fastenerDirection === 'outward' ? '向外/进入相邻型材' : '向内/穿入本型材', hole.verification,
+    hole.fastenerHead ?? '', hole.fastenerLengthMm ?? '', hole.suppressAutoFastener || hole.holeType === 'custom' ? '' : hole.fastenerDirection === 'outward' ? '向外/进入相邻型材' : '向内/穿入本型材', hole.verification,
+    hole.depthMm ?? '', hole.offsetMm ?? '', hole.headType ?? '', hole.headDiameterMm ?? '', hole.headDepthMm ?? '',
   ]);
   const sheets: SheetDefinition[] = [
     {
@@ -336,9 +342,9 @@ export const buildProductionXlsx = (production: ProductionWorkbookData) => {
     {
       name: '打孔明细',
       title: '萌开了 3D DIY 打孔明细',
-      headers: ['零件序号', '零件ID', '型号', '孔序号', '孔ID', '连接关系ID', '入口面', '入口二维槽位', '出口面', '出口二维槽位', '物理槽ID', '距左端mm', '距右端mm', '孔径mm', '禁止自动配螺丝', '孔类型', '螺纹', '指定螺丝头型', '指定螺丝长度mm', '螺丝进入方向', '客户/工厂核对'],
+      headers: ['零件序号', '零件ID', '型号', '孔序号', '孔ID', '连接关系ID', '入口面', '入口二维槽位', '出口面', '出口二维槽位', '物理槽ID', '距左端mm', '距右端mm', '孔径mm', '禁止自动配螺丝', '孔类型', '螺纹', '指定螺丝头型', '指定螺丝长度mm', '螺丝进入方向', '客户/工厂核对', '孔深mm', '偏心距mm', '沉头形式', '沉头直径mm', '沉头深度mm'],
       rows: holeRows,
-      widths: [11, 25, 14, 10, 25, 28, 10, 15, 10, 15, 12, 13, 13, 12, 18, 14, 10, 16, 17, 22, 42],
+      widths: [11, 25, 14, 10, 25, 28, 10, 15, 10, 15, 12, 13, 13, 12, 18, 14, 10, 16, 17, 22, 42, 14, 14, 14, 14, 14],
     },
   ];
 
@@ -569,6 +575,11 @@ export const parseProductionXlsx = (content: ArrayBuffer): ProductionWorkbookDat
       leftDistanceMm: optionalNumber(record['距左端mm']) || 0,
       rightDistanceMm: optionalNumber(record['距右端mm']) || 0,
       diameterMm: optionalNumber(record['孔径mm']),
+      depthMm: optionalNumber(record['孔深mm']),
+      offsetMm: optionalNumber(record['偏心距mm']),
+      headType: record['沉头形式'] === 'flat' ? 'flat' : record['沉头形式'] === 'cone' ? 'cone' : undefined,
+      headDiameterMm: optionalNumber(record['沉头直径mm']),
+      headDepthMm: optionalNumber(record['沉头深度mm']),
       suppressAutoFastener: record['禁止自动配螺丝'] === '是',
       holeType: record['孔类型'] || 'through',
       threadSize: record['螺纹'] || '',

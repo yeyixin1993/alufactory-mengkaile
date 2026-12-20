@@ -17,7 +17,7 @@ export const profileScrewRequirements = (profiles: { variantId?: string; quantit
     const size = Number((profile.variantId || '2020').slice(0, 2));
     const profileSize = size <= 15 ? '1515' : size <= 20 ? '2020' : size <= 30 ? '3030' : '4040';
     for (const hole of profile.holes || []) {
-      if (hole.suppressAutoFastener) continue;
+      if (hole.suppressAutoFastener || hole.type === 'custom' || hole.depthMm != null) continue;
       const screwHead = hole.fastenerHead || (hole.type === 'countersunk' ? 'socket_cylinder' : hole.type === 'through' ? 'button_socket' : null);
       if (!screwHead) continue;
       const spec = getDiyScrewOrderSpec(profileSize, screwHead, hole.fastenerLengthMm || 35);

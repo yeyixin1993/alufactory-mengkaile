@@ -9,6 +9,7 @@ from app.ai_models import AIFaqRule
 
 SEED_PATH = Path(__file__).with_name('ai_faq_seed.json')
 SEED_RULES = json.loads(SEED_PATH.read_text(encoding='utf-8'))
+OWNER_RULES = json.loads(SEED_PATH.with_name('ai_owner_knowledge.json').read_text(encoding='utf-8'))
 LEGACY_DRAFTS = json.loads(SEED_PATH.with_name('ai_faq_legacy_drafts.json').read_text(encoding='utf-8'))
 
 
@@ -45,7 +46,6 @@ LEGACY_QUOTA_ANSWER = '当前 VIP 一次性赠送 ¥10 AI 额度，VIP+ 一次�
 
 def seed_faq_rules():
     """Insert missing rules; upgrade only untouched legacy policy placeholders."""
-    from app.ai_knowledge_export import OWNER_RULES
     for entry in [*SEED_RULES, *OWNER_RULES]:
         existing = db.session.get(AIFaqRule, entry['id'])
         if existing is not None:

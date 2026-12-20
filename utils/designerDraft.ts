@@ -12,7 +12,10 @@ export const readDesignerDraft = <T>(storage: Pick<Storage, 'getItem'>, key: str
 };
 
 export const writeDesignerDraft = <T>(storage: Pick<Storage, 'setItem' | 'removeItem'>, key: string, items: T[], metadata: Record<string, unknown> = {}) => {
-  if (!items.length) {
+  // A cleared cloud project remains an editable project. Clearing its local
+  // contents must not silently detach it or restore the old cloud contents.
+  const project = metadata.project as {id?:string} | undefined;
+  if (!items.length && !project?.id) {
     storage.removeItem(key);
     return;
   }

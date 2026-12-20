@@ -1,4 +1,5 @@
 import type { buildProductionData } from '../components/DIYDesigner';
+import { describeCustomHole } from './customHole';
 import { getReferenceHardwareBySceneType } from '../data/referenceHardwareCatalog';
 import { getStoolAccessory } from '../data/stoolAccessoryCatalog';
 import { profileSnapshotColorLabel, productSnapshotProcessLabel } from './profileSurfaceSnapshot';
@@ -160,6 +161,11 @@ const holeSignature = (hole: ProductionHole) => ({
   leftDistanceMm: hole.leftDistanceMm,
   rightDistanceMm: hole.rightDistanceMm,
   diameterMm: hole.diameterMm,
+  offsetMm: hole.offsetMm,
+  depthMm: hole.depthMm,
+  headType: hole.headType,
+  headDiameterMm: hole.headDiameterMm,
+  headDepthMm: hole.headDepthMm,
   holeType: hole.holeType,
   threadSize: hole.threadSize,
   suppressAutoFastener: hole.suppressAutoFastener,
@@ -237,10 +243,10 @@ const groupingKey = (part: ProductionPart, holes: ProductionHole[]): string => J
 
 const holeNote = (hole: ProductionHole, language: keyof typeof COPY): string => {
   const t = COPY[language];
-  const kind = hole.holeType === 'through' ? t.through : hole.holeType === 'countersunk' ? t.countersunk : t.threaded;
+  const kind = hole.holeType === 'through' ? t.through : hole.holeType === 'countersunk' ? t.countersunk : hole.holeType === 'custom' ? '' : t.threaded;
   const face = `${hole.entryFace}${t.face}${hole.entryGroove !== '-' ? ` ${hole.entryGroove}${t.groove}` : ''}`;
   const position = Number.isFinite(hole.leftDistanceMm) ? `${t.fromLeft} ${hole.leftDistanceMm} mm` : t.dimensionPending;
-  const diameter = validNumber(hole.diameterMm) ? `Ø${hole.diameterMm} mm` : '';
+  const dimensions = describeCustomHole({ ...hole, side: hole.entryFace, type: hole.holeType }, language);
   const direction = hole.fastenerDirection === 'outward'
     ? (language === 'cn' ? '紧固方向：向外' : language === 'jp' ? '締結方向：外向き' : 'fastener direction: outward')
     : '';
@@ -250,7 +256,7 @@ const holeNote = (hole: ProductionHole, language: keyof typeof COPY): string => 
   const withoutAutoFastener = hole.suppressAutoFastener
     ? (language === 'cn' ? '不自动配螺丝' : language === 'jp' ? 'ねじ自動追加なし' : 'no automatic screw')
     : '';
-  return [face, position, kind, diameter, hole.threadSize || '', direction, seat, withoutAutoFastener].filter(Boolean).join(' · ');
+  return [face, position, kind, dimensions, hole.threadSize || '', direction, seat, withoutAutoFastener].filter(Boolean).join(' · ');
 };
 
 const finishOf = (part: ProductionPart, language: keyof typeof COPY): string => {

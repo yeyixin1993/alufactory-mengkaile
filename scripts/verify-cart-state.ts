@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { ProductType, type CartItem } from '../types';
 import { ensureCartEntryIds, finishCartHydration, prepareCartAdditions, preserveCartEntryMetadata, reconcileCartItems, restoreCartSnapshot } from '../utils/cartState';
+import { cartProjectName, detachOrderProjects, groupCartItems, replaceCartProject } from '../utils/cartProjects';
 
 const row = (id: string, quantity = 2): CartItem => ({
   id, product: { id: 'p2', type: ProductType.PROFILE, name: { cn: '型材', en: 'Profile', jp: '型材' }, description: { cn: '', en: '', jp: '' }, basePrice: 1, imageUrl: '' },
@@ -48,4 +49,35 @@ const legacyHydrated = finishCartHydration([old, row('legacy-2')], [row('legacy-
 assert.equal(legacyHydrated.length, 1, 'Deleting one identical legacy row must not delete both');
 assert.equal(legacyHydrated[0].quantity, 2);
 assert.equal(first.config.length, 500, 'Operations must not mutate input snapshots');
+const projectRows = (id: string, revision: number) => prepareCartAdditions([row('a'), row('b', 4)].map((item, i) => ({
+  ...item,
+  totalPrice: i ? 7.65 : 12.34,
+  config: { ...item.config, designerProjectId: id, designerCloudProjectId: id, designerProjectName: '衣柜', designerProjectRevision: revision, designerSnapshot: 'v' + revision },
+})));
+const alpha = projectRows('alpha', 1);
+const beta = projectRows('beta', 1);
+const mixed = [first, alpha[0], ...beta, second, alpha[1]];
+const groups = groupCartItems(mixed);
+assert.equal(groups.length, 4);
+assert.deepEqual(groups.map(group => group.project), [false, true, true, false]);
+assert.equal(cartProjectName(groups[1], 'cn'), '衣柜');
+assert.equal(groups[1].quantity, 6);
+assert.equal(groups[1].subtotal.toFixed(2), '19.99');
+assert.deepEqual(groups[1].rows, alpha);
+assert.deepEqual(groupCartItems(mixed, true)[0].rows, [first, second]);
+const changed = projectRows('alpha', 2).slice(0, 1);
+const updated = replaceCartProject(mixed, changed);
+assert.deepEqual(updated, [first, ...changed, ...beta, second]);
+assert.deepEqual(replaceCartProject(updated, changed), updated);
+assert.deepEqual(replaceCartProject(mixed, []), mixed);
+assert.deepEqual(restoreCartSnapshot(updated, alpha, updated, false), updated, 'Guest merge must not revive an old project version');
+const slowGet = finishCartHydration([], changed, mixed);
+assert.deepEqual(slowGet, [first, ...beta, second, ...changed]);
+const orderCopy = detachOrderProjects(prepareCartAdditions(mixed));
+assert.equal(orderCopy[1].config.designerProjectId, orderCopy[5].config.designerProjectId);
+assert.notEqual(orderCopy[1].config.designerProjectId, 'alpha');
+assert.equal(orderCopy[1].config.designerCloudProjectId, undefined);
+assert.equal(orderCopy[1].config.designerSnapshot, alpha[0].config.designerSnapshot);
+assert.equal(alpha[0].config.designerCloudProjectId, 'alpha');
+assert.equal(groupCartItems([first, ...alpha.map(item => ({ ...item, config: { designerSnapshot: 'legacy' } }))]).length, 2);
 console.log('Cart state regression passed: 20 refreshes, legacy and login migration, separate additions/timestamps, pending edits/deletion, slow GET, stable identity.');

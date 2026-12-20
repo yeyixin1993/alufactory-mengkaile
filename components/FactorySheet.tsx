@@ -11,6 +11,7 @@ import { TRANSLATIONS, PROFILE_COLORS, getMarineBoardOrderColorName, getColorSwa
 import type { ShippingMethod } from '../constants';
 import ProfileVisualizer from './ProfileVisualizer';
 import { describeHolePassage, getHolePhysicalGrooveIndex } from '../utils/profileMachining';
+import { describeCustomHole, hasHoleDimensions } from '../utils/customHole';
 import { getProfileModelLabel } from '../utils/profileModelLabel';
 import { calculateScrewPlan } from '../utils/screwCalculator';
 import {
@@ -257,6 +258,11 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
         remark = customRemark;
       }
       if (millingSummary) remark = `${millingSummary}；${remark}`;
+      const customCount = Array.isArray(cfg.holes) ? cfg.holes.filter(hole => hole.type === 'custom').length : 0;
+      if (customCount) {
+        const label = { cn: '自定义孔', en: 'Custom hole', jp: 'カスタム穴' }[language];
+        remark = `${label} ×${customCount} · ${remark}`;
+      }
 
       const leftTapCount = Array.isArray(cfg.tapping?.left) ? cfg.tapping.left.filter(Boolean).length : 0;
       const rightTapCount = Array.isArray(cfg.tapping?.right) ? cfg.tapping.right.filter(Boolean).length : 0;
@@ -746,7 +752,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
              holes: Array.isArray(cfg.holes)
                ? cfg.holes.map((hole: any) => ({
                  ...hole,
-                 positionMm: Math.round(Number(hole.positionMm || 0)),
+                 positionMm: hasHoleDimensions(hole) ? Number(hole.positionMm) : Math.round(Number(hole.positionMm || 0)),
                }))
                : [],
            } as ProfileConfig;
@@ -889,16 +895,22 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                                  <td className="p-2 border border-slate-100 font-black">
                                    {describeHolePassage(hole, profileCfg.variantId || '2020', language)}
                                  </td>
-                                 <td className="p-2 border border-slate-100 font-black text-blue-600">{hole.positionMm}</td>
+                                 <td className="p-2 border border-slate-100 font-black text-blue-600">
+                                   {hasHoleDimensions(hole)
+                                     ? <>{language === 'cn' ? '距左端' : language === 'jp' ? '左端' : 'Left'} {hole.positionMm}<br />
+                                         {language === 'cn' ? '距右端' : language === 'jp' ? '右端' : 'Right'} {Number((profileCfg.length - hole.positionMm).toFixed(6))}</>
+                                     : hole.positionMm}
+                                 </td>
                                  <td className="p-2 border border-slate-100">
-                                   {hole.type === 'countersunk'
+                                   {hole.type === 'custom' ? null : hole.type === 'countersunk'
                                      ? t.typeCountersunk
                                      : hole.type === 'threaded'
                                        ? `${t.typeThreaded || '螺纹孔'}${hole.threadSize ? ` (${hole.threadSize})` : ''}`
                                        : t.typeThrough}
+                                   {hasHoleDimensions(hole) && <p className="font-bold" data-testid="factory-hole-dimensions">{describeCustomHole(hole, language)}</p>}
                                  </td>
                                  <td className="p-2 border border-slate-100">
-                                   P{getHolePhysicalGrooveIndex(hole, profileCfg.variantId || '2020') + 1}
+                                   {hole.offsetMm != null ? '—' : 'P' + (getHolePhysicalGrooveIndex(hole, profileCfg.variantId || '2020') + 1)}
                                  </td>
                                </tr>
                              ))}

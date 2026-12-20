@@ -10,6 +10,8 @@ import {
 import { hasImportedConnectionDraft, inspectImportedConnectionDraft } from './importedConnectionDraft';
 import { isSurfaceProcess } from '../data/profileColorProcesses';
 import { getAPillarMillingFaces, getAPillarMillingSpec } from '../data/aPillarMilling';
+import type { DrillHole } from '../types';
+import { customHoleError, hasHoleDimensions, holeFaceDimensions } from './customHole';
 
 /**
  * Read-only structural validation at the editable-model import boundary.
@@ -39,7 +41,7 @@ const ITEM_KINDS = new Set([
   'imported_component',
 ]);
 const HOLE_SIDES = new Set(['A', 'B', 'C', 'D']);
-const HOLE_TYPES = new Set(['through', 'countersunk', 'threaded']);
+const HOLE_TYPES = new Set(['through', 'countersunk', 'threaded', 'custom']);
 const DOOR_MATERIALS = new Set(['aluminum', 'marine', 'pegboard']);
 const DOOR_OVERLAYS = new Set(['full', 'half', 'inset']);
 const DOOR_OPENING_SIDES = new Set(['left', 'right']);
@@ -256,10 +258,16 @@ export const inspectDesignerImportItems = (value: unknown): DesignerImportPrefli
         addIssue('hole_side_invalid', `${prefix}.side`, `${holeLabel}的加工面必须为 A、B、C 或 D，不会自动猜测。`);
       }
       if (typeof hole.type !== 'string' || !HOLE_TYPES.has(hole.type)) {
-        addIssue('hole_type_invalid', `${prefix}.type`, `${holeLabel}的类型必须为 through、countersunk 或 threaded。`);
+        addIssue('hole_type_invalid', `${prefix}.type`, `${holeLabel}的类型必须为 through、countersunk、threaded 或 custom。`);
       }
       if (!isFiniteNumber(hole.positionMm)) {
         addIssue('hole_position_invalid', `${prefix}.positionMm`, `${holeLabel}的孔位必须是有限的毫米数值。`);
+      }
+      const drill = hole as unknown as DrillHole;
+      if (hasHoleDimensions(drill)) {
+        const { span, thickness } = holeFaceDimensions(typeof item.variantId === 'string' ? item.variantId : '', drill.side);
+        const issue = customHoleError(drill, Number(item.length), span, thickness);
+        if (issue) addIssue('hole_dimensions_invalid', prefix, holeLabel + issue);
       }
       for (const field of ['grooveIndex', 'physicalGrooveIndex'] as const) {
         if (hole[field] !== undefined && (!isFiniteNumber(hole[field]) || !Number.isInteger(hole[field]) || hole[field] < 0)) {

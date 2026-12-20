@@ -59,7 +59,7 @@ export interface User {
 
 // Profile Specifics
 export type ProfileSide = 'A' | 'B' | 'C' | 'D';
-export type HoleType = 'through' | 'countersunk' | 'threaded';
+export type HoleType = 'through' | 'countersunk' | 'threaded' | 'custom';
 export type ThreadSize = 'M3' | 'M4' | 'M5' | 'M6' | 'M8';
 export type ScrewHeadType = 'socket_cylinder' | 'button_socket' | 'flat_socket';
 export type ProfileFinish = 'oxidized' | 'electrophoretic' | 'powder';
@@ -88,6 +88,13 @@ export interface DrillHole {
   // Optional physical bore diameter retained by imported/parametric models.
   // Ordinary manually placed holes continue to use the designer default.
   diameterMm?: number;
+  // A blind cut is measured from the entry face. An omitted depth goes through.
+  depthMm?: number;
+  // Physical cross-section coordinate, +Z on A/C, +Y on B/D, in mm from centre.
+  offsetMm?: number;
+  headDiameterMm?: number;
+  headDepthMm?: number;
+  headType?: 'cone' | 'flat';
   // Process/pass-through holes such as linear-shaft passages must remain holes
   // only and must never be interpreted as screw connection points.
   suppressAutoFastener?: boolean;
@@ -176,6 +183,7 @@ export type DesignSourceChannel =
   | 'sketchup_plugin'
   | 'parametric_template'
   | 'maycad_scene'
+  | 'step_assembly'
   | 'production_xlsx'
   | 'designer_json'
   | 'system_order'

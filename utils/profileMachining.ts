@@ -109,6 +109,7 @@ export const getHolePhysicalGrooveIndex = (hole: DrillHole, variantId = '2020') 
 /** Display-row mapping for the asymmetric 6630R section. No exit means
  * the drilled row has no corresponding opposite exterior face. */
 export const getHoleExitSide = (hole: DrillHole, variantId = '2020'): ProfileSide | null => {
+  if (hole.depthMm != null) return null;
   if (variantId !== '6630R') return OPPOSITE_PROFILE_SIDE[hole.side];
   const row = physicalGrooveToDisplay(hole.side, getHolePhysicalGrooveIndex(hole, variantId), getProfileGrooveCount(variantId, hole.side));
   if (hole.side === 'A') return 'C';
@@ -138,6 +139,15 @@ export const grooveOrdinal = (index: number, language: Language) => {
 
 export const describeHolePassage = (hole: DrillHole, variantId: string, language: Language) => {
   const exitSide = getHoleExitSide(hole, variantId);
+  // A signed physical offset overrides the nearest slot, which only exists
+  // to support older controls. Do not direct the factory to that slot.
+  const entry = hole.side + (language === 'en' ? '' : '面');
+  if (hole.depthMm != null) {
+    const groove = hole.offsetMm == null && getProfileGrooveCount(variantId, hole.side) > 1
+      ? ' ' + grooveOrdinal(getHoleDisplayGrooveIndex(hole, hole.side, variantId), language) : '';
+    return entry + groove + ' · ' + { cn: '盲孔', en: 'Blind', jp: '止まり穴' }[language];
+  }
+  if (hole.offsetMm != null && exitSide) return entry + ' → ' + exitSide + (language === 'en' ? '' : '面');
   if (!exitSide) return `${hole.side} ${grooveOrdinal(getHoleDisplayGrooveIndex(hole, hole.side, variantId), language)} → ${language === 'cn' ? '无对面映射' : language === 'jp' ? '対面への反映なし' : 'No opposite-face reflection'}`;
   const entryCount = getProfileGrooveCount(variantId, hole.side);
   const exitCount = getProfileGrooveCount(variantId, exitSide);
