@@ -393,16 +393,21 @@
       "jp": "アップルゴールド"
     },
     "allowedProcesses": [
-      "anodized"
+      "anodized",
+      "water_based"
     ],
     "allowedCutEndsByProcess": {
       "anodized": [
         "natural",
         "colored"
+      ],
+      "water_based": [
+        "colored"
       ]
     },
     "maxLengthMmByProcess": {
-      "anodized": 3150
+      "anodized": 3150,
+      "water_based": 3150
     },
     "mappingStatus": "confirmed",
     "active": true,
@@ -445,15 +450,20 @@
       "jp": "青金"
     },
     "allowedProcesses": [
-      "anodized"
+      "anodized",
+      "water_based"
     ],
     "allowedCutEndsByProcess": {
       "anodized": [
         "colored"
+      ],
+      "water_based": [
+        "colored"
       ]
     },
     "maxLengthMmByProcess": {
-      "anodized": 1500
+      "anodized": 1500,
+      "water_based": 3150
     },
     "mappingStatus": "confirmed",
     "active": true,

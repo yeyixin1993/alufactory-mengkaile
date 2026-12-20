@@ -137,7 +137,7 @@ def quote_material(row, membership, catalog, rounded):
             length = integer('length','轴的长度mm',1,3000) if item.get('lengthPriced') else None
             if not questions:
                 tier = 'natural' if item.get('naturalOnly') or row.get('color') == 'natural' else 'colored'
-                if not item.get('naturalOnly') and qty >= catalog['accessoryBulkThreshold']: tier += 'Bulk'
+                if not item.get('naturalOnly') and (membership == 'vip_plus' or qty >= catalog['accessoryBulkThreshold']): tier += 'Bulk'
                 unit = item['price'][tier]
                 if item.get('lengthPriced'): unit = math.floor(unit*length/1000*100+0.5)/100
     else:

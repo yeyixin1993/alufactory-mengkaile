@@ -48,6 +48,7 @@ export interface ScrewPricingInput {
   colorId?: string;
   /** Purchased units only. Packing spares do not count towards the bulk tier. */
   quantity?: number;
+  membershipLevel?: unknown;
 }
 
 export interface ResolvedScrewPrice {
@@ -101,7 +102,7 @@ export const resolveDesignerScrewPrice = (input: ScrewPricingInput): ResolvedScr
     const exactRow = findScrewAccessoryRow(exactId);
     if (exactRow) {
       return {
-        unitPrice: resolveAccessoryUnitPrice(exactRow, colorMode, input.quantity ?? 1),
+        unitPrice: resolveAccessoryUnitPrice(exactRow, colorMode, input.quantity ?? 1, 0, input.membershipLevel),
         source: 'catalog_exact',
         accessoryDefinitionId: exactRow.defId,
         accessoryRowKey: exactRow.key,
@@ -114,7 +115,7 @@ export const resolveDesignerScrewPrice = (input: ScrewPricingInput): ResolvedScr
   const seriesRow = findScrewAccessoryRow(seriesId);
   if (seriesRow) {
     return {
-      unitPrice: resolveAccessoryUnitPrice(seriesRow, colorMode, input.quantity ?? 1),
+      unitPrice: resolveAccessoryUnitPrice(seriesRow, colorMode, input.quantity ?? 1, 0, input.membershipLevel),
       source: 'catalog_series',
       accessoryDefinitionId: seriesRow.defId,
       accessoryRowKey: seriesRow.key,

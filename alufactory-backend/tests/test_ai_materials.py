@@ -120,9 +120,21 @@ class MaterialQuoteTests(unittest.TestCase):
         self.assertIsNone(q); self.assertIn('3000',reply)
 
     def test_accessory_catalog_prices(self):
-        a=next(a for a in CATALOG['accessories'] if not a.get('lengthPriced') and not a.get('naturalOnly'))
+        from app.ai_order import cart_configuration
+        a=next(a for a in CATALOG['accessories'] if not a.get('lengthPriced') and not a.get('naturalOnly') and a['price']['naturalBulk'] < a['price']['natural'])
         _,q=self.quote('accessory',accessory_key=a['key'],color='natural',quantity=100)
         self.assertEqual(q['subtotal'],round(a['price']['naturalBulk']*100,1))
+        _,q_std=self.quote('accessory',membership='standard',accessory_key=a['key'],color='natural',quantity=1)
+        self.assertEqual(q_std['unit_price'],a['price']['natural'])
+        _,q_vip=self.quote('accessory',membership='vip',accessory_key=a['key'],color='natural',quantity=1)
+        self.assertEqual(q_vip['unit_price'],a['price']['natural'])
+        _,q_vp_nat=self.quote('accessory',membership='vip_plus',accessory_key=a['key'],color='natural',quantity=1)
+        self.assertEqual(q_vp_nat['unit_price'],a['price']['naturalBulk'])
+        _,q_vp_col=self.quote('accessory',membership='vip_plus',accessory_key=a['key'],color='colored',quantity=1)
+        self.assertEqual(q_vp_col['unit_price'],a['price']['coloredBulk'])
+        cart=cart_configuration(dict(product='accessory',accessory_key=a['key'],color='natural',quantity=1),'vip_plus')
+        self.assertEqual(cart['config']['lines'][0]['unitPrice'],a['price']['naturalBulk'])
+        self.assertTrue(cart['config']['lines'][0]['isBulk'])
 
     def test_marine_full_sheet_prices_and_cart_roundtrip(self):
         from app.ai_order import cart_configuration, apply_configuration

@@ -169,7 +169,10 @@ for (const kind of ['aluminum_plate', 'pegboard']) {
 for (const kind of ['marine_board','wood_frame']) {
   assert.equal(api.selectProductSurface(kind,'wood_natural').surfaceProcess,undefined);
   assert.equal(api.selectProductSurface(kind,'cream_white').surfaceProcess,'water_based');
-  assert.equal(api.selectProductSurface(kind,'apple_gold'),null);
+  assert.equal(api.selectProductSurface(kind,'apple_gold').surfaceProcess,'water_based');
+  assert.equal(api.selectProductSurface(kind,'lime_gold').surfaceProcess,'water_based');
+  assert.equal(api.selectProductSurface(kind,'orange'),null);
+  assert.equal(api.selectProductSurface(kind,'anodized_coffee'),null);
 }
 assert.equal(api.selectProductSurface('veneered_frame','black','textured').surfaceProcess,undefined);
 assert(api.canAnodizeAccessorySelection([{code:2,series:'2020'},{code:9,series:'1515'}]));
@@ -193,9 +196,11 @@ assert.equal(api.inspectDesignerSurfaceSelections([{...restoredFrame,originalCar
 
 for (const series of ['1515','2020','3030']) {
   const kind = api.canAnodizeAccessorySelection([{code:9,series,quantity:1}]) ? 'anodizable_accessory' : 'accessory';
-  const value = api.selectProductSurface(kind, 'pink', 'water_based');
-  assert.equal(value?.surfaceProcess, 'water_based');
-  const html = api.renderToStaticMarkup(api.createElement(api.ProductSurfaceSelector, {kind, language:'cn', value, allowUnpainted:false, onChange:()=>{}}));
-  assert.match(html, /<option[^>]*value="pink"[^>]*>丁香粉<\/option>/);
+  for (const [colorId, label] of [['pink', '丁香粉'], ['apple_gold', '金色\\(苹果金\\)'], ['lime_gold', '青金']]) {
+    const value = api.selectProductSurface(kind, colorId, 'water_based');
+    assert.equal(value?.surfaceProcess, 'water_based');
+    const html = api.renderToStaticMarkup(api.createElement(api.ProductSurfaceSelector, {kind, language:'cn', value, allowUnpainted:false, onChange:()=>{}}));
+    assert.match(html, new RegExp(`<option[^>]*value="${colorId}"[^>]*>${label}<\\/option>`));
+  }
 }
-console.log('PASS: pink tee dropdown for 1515, 2020 and 3030.');
+console.log('PASS: pink/apple_gold/lime_gold tee dropdown for 1515, 2020 and 3030.');

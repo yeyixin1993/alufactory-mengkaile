@@ -35,6 +35,10 @@ export const isVipMembership = (value: unknown): boolean => {
   return level === 'vip' || level === 'vip_plus';
 };
 
+export const isVipPlusMembership = (value: unknown): boolean => (
+  normalizeMembershipLevel(value) === 'vip_plus'
+);
+
 export const getAccessoryShippingWeightKg = (
   user: { membershipLevel?: unknown } | null | undefined,
   hasAccessory: boolean,

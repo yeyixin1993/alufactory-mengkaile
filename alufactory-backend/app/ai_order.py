@@ -94,7 +94,8 @@ def cart_configuration(row, membership):
     elif kind=='accessory':
         definition = next(a for a in CATALOG['accessories'] if a['key'] == s['accessory_key'])
         painted = bool(s.get('surfaceProcess')) and not definition.get('naturalOnly')
-        line = {'id': definition['key'], 'catalogKey': definition['key'], 'code': definition['code'], 'name': definition['name']['cn'], 'series': definition['series'], 'quantity': s['quantity'], 'unitPrice': priced['unit_price'], 'subtotal': priced['subtotal'], 'isBulk': False}
+        is_bulk = not definition.get('naturalOnly') and (membership == 'vip_plus' or s['quantity'] >= CATALOG['accessoryBulkThreshold'])
+        line = {'id': definition['key'], 'catalogKey': definition['key'], 'code': definition['code'], 'name': definition['name']['cn'], 'series': definition['series'], 'quantity': s['quantity'], 'unitPrice': priced['unit_price'], 'subtotal': priced['subtotal'], 'isBulk': is_bulk}
         if painted:
             line.update({key: copy.deepcopy(s[key]) for key in ('surfaceProcess', 'surfaceProcessName', 'colorNames', 'colorHex', 'colorImageUrl') if s.get(key) is not None})
             line['colorId'] = s['color']

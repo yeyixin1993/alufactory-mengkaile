@@ -215,12 +215,17 @@ def catalog_price_advice(message, membership="standard"):
             price = item['price']
             unit = '米' if item.get('lengthPriced') else '个'
             label = name + (f" · {item['series']}" if item['series'] != 'universal' else '')
-            line = f"{label}：本色{price['natural']:g}元/{unit}"
+            natural_price = price['naturalBulk'] if membership == 'vip_plus' and not item.get('naturalOnly') else price['natural']
+            colored_price = price['coloredBulk'] if membership == 'vip_plus' and not item.get('naturalOnly') else price['colored']
+            line = f"{label}：本色{natural_price:g}元/{unit}"
             if not item.get('naturalOnly'):
-                line += f"，彩色{price['colored']:g}元/{unit}"
+                line += f"，彩色{colored_price:g}元/{unit}"
             lines.append(line)
         if lines:
-            lines.append(f'{tier}；配件各会员等级同价，以上为零售单价。')
+            if membership == 'vip_plus':
+                lines.append(f'{tier}；VIP+会员配件均按批量价计费，无起订量。')
+            else:
+                lines.append(f"{tier}；以上为零售单价（同一明细满{CATALOG['accessoryBulkThreshold']}件享批量价；VIP+会员配件均按批量价计费，无起订量）。")
     marine_peg = re.search(r'(?:海洋板|BBB)[^和与、，,及]*?洞洞板|洞洞板[^和与、，,及]*?(?:海洋板|BBB)', text, re.I)
     if not accessory_query and re.search(r'海洋板|BBB', text, re.I):
         full = not marine_peg and bool(re.search(r'整张|整板', text))
