@@ -1,4 +1,3 @@
-const AIGuidanceCard = React.lazy(() => import('./AIGuidanceCard'));
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 import {AILanguageContext,aiText} from '../utils/aiLocale';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -8,6 +7,7 @@ import { CartItem, User, Language } from '../types';
 import { ArrowUp, Sparkles, ArrowUpRight, MessageSquare, Plus, ImagePlus, FileText, X, PanelLeft, BookOpen, Box, ShoppingBag, Home, MessageCircle } from 'lucide-react';
 import './AIChatBar.css';
 import { aiVisibility } from '../utils/aiVisibility';
+const AIGuidanceCard = React.lazy(() => import('./AIGuidanceCard'));
 const AIManufacturingReview = React.lazy(() => import('./AIManufacturingReview'));
 const AIQuoteCard = React.lazy(() => import('./AIQuoteCard'));
 const AIOrderConfirmation = React.lazy(() => import('./AIOrderConfirmation'));

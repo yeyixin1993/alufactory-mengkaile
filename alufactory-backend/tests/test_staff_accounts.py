@@ -234,6 +234,32 @@ class StaffAccountsTest(unittest.TestCase):
             self.assertIn(res.status_code, (401, 403), path)
         self.assertEqual(self.client.get(ME, headers=worker).status_code, 200)
 
+    def test_legacy_admin_actions_cannot_replace_or_disable_owner(self):
+        customer = self.client.post('/api/auth/register', json={
+            'username': 'future-admin', 'phone': '13800001001', 'password': PASSWORD,
+        }).get_json()
+        promote = f'/api/admin/users/{customer["user"]["id"]}/promote'
+        self.assertEqual(self.client.post(promote, headers=self.owner).status_code, 409)
+        self.assertEqual(self.client.get(STAFF, headers=self.owner).status_code, 200)
+        with patch.dict(os.environ, {'SUPER_ADMIN_USER_ID': self.owner_id}):
+            self.assertEqual(self.client.post(promote, headers=self.owner).status_code, 200)
+            other = bearer(customer)
+            self.assertEqual(self.client.get('/api/admin/users', headers=other).status_code, 200)
+            target = f'/api/admin/users/{self.owner_id}'
+            profile = f'/api/users/{self.owner_id}'
+            for method, path, data in (
+                ('POST', promote, {}),
+                ('POST', target + '/reset-password', {'new_password': PASSWORD}),
+                ('POST', target + '/deactivate', {}),
+                ('POST', target + '/activate', {}),
+                ('DELETE', target + '/delete', {'admin_password': PASSWORD}),
+                ('PUT', profile, {'is_active': False}),
+            ):
+                res = self.client.open(path, method=method, headers=other, json=data)
+                self.assertEqual(res.status_code, 403, path)
+            self.assertEqual(self.client.put(profile, headers=self.owner, json={'is_active': False}).status_code, 400)
+            self.assertEqual(self.client.get(STAFF, headers=self.owner).status_code, 200)
+
 
 if __name__ == '__main__':
     unittest.main()

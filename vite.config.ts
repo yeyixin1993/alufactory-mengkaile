@@ -9,6 +9,10 @@ export default defineConfig(({ mode, isSsrBuild }) => {
         port: 3000,
         strictPort: true,
         host: '0.0.0.0',
+        fs: {
+          // Never serve the Flask database or raw order PDFs as dev assets.
+          deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/alufactory-backend/instance/**'],
+        },
         proxy: {
           '/admin': {
             target: 'http://127.0.0.1:5001',

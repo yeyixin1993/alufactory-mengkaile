@@ -43,7 +43,8 @@ Do not copy competitor branding, source code, or assets. Competitor products are
   - Storefront `样品购买` (`samples`) and `成品家具与设备树` (`finished-furniture`, including 设备树底座 etc.) are published and link out to Mengkaile's Taobao store (`https://mengkaile.taobao.com`) via an extensible per-item `taobaoUrl` field (defaulting to `https://mengkaile.taobao.com` until refined to individual Taobao item links).
   - The legacy `"保存购物车 / Save Cart"` button in `#/cart` is hidden; logged-in carts continue to sync automatically to the cloud, and guests/users without a saved address can preview shipping fees by province directly in `#/cart`.
   - Accessories added to `#/cart` (from `#/product/accessory`, 3D DIY Designer, MayCAD/STEP/JSON imports, or AI quotes) are never lumped into a single multi-SKU `"铝型材配件 (数量: 1)"` bundle: each distinct accessory SKU/specification is added as its own categorized `CartItem` titled with the specific accessory name & series and carrying its real piece count as `item.quantity` (with legacy multi-SKU bundles automatically split on load). Adjusting an accessory's quantity, color/surface process, or installation kit directly in `#/cart` reprices that specific accessory row independently (including `≥20` piece bulk tiers and `VIP+` bulk pricing).
-  - Product-order WeChat Pay customer self-confirmation (`"我已支付，确认并更新订单状态"`) is intentionally retained for now per owner instruction, while administrator endpoints (`/api/admin/*`, `/api/auth/admin/login`, and all `/admin/*.html` consoles) enforce active-admin authentication (`is_admin && is_active`) with the public `/api/auth/create-test-accounts` endpoint removed.
+  - Product-order WeChat Pay customer self-confirmation (`"我已支付，确认并更新订单状态"`) is intentionally retained for now per owner instruction. Full administrator endpoints require an active administrator (`is_admin && is_active`). The public `/api/auth/create-test-accounts` endpoint remains removed.
+  - **2026-12-21 工单权限**：原后台手机号登录保留，超级管理员在「工单账号」新增、删除员工和重置密码。员工用独立用户名在同一登录页进入「订单发货」，仅可查订单与收货物流信息、修改物流单号、下载本订单已开放的无价工单。修改物流单号不变更支付或发货状态。员工无权访问完整订单、订单 JSON、含价 PDF、用户、库存、统计及其他后台功能。详见 [订单记录生命周期](ORDER_RECORD_LIFECYCLE.md)。
 - The designer must remain usable on mobile. Do not implement desktop-only assumptions that leave the WebGL canvas blank.
 - A special full-screen mode was considered and explicitly deferred. Do not add it unless requested again.
 
@@ -312,6 +313,8 @@ Availability and price must be verified against Mengkaile's authoritative catalo
 - The JSON source must preserve stable IDs, item kind/model, dimensions, color/material, transform, quantity, remark, holes, physical groove mapping, tapping ports, accessories, screw-hole links, and future joint relationships.
 
 ### 13.2 Production files
+
+- **2026-12-21**：无价生产单保留加工、数量、规格及必要备注，隐藏外购件单价与小计、A 柱铣型费、配件价格及套装折扣。原始订单配置和含价单继续保留价格。旧模板可能在外购件和加工备注中显示金额，员工下载前由超级管理员核对放行。不得将含价单或同一客户其他订单的文件用于补缺。
 
 - **Production JSON** is a factory-oriented structured export.
 - Keep the shared production workbook format and existing source attribution for historical records. Production JSON still restores parts and holes. The customer designer no longer imports or exports Excel. Other workbook workflows are unchanged.

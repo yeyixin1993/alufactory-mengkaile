@@ -23,7 +23,6 @@ import {
 import ProductSurfaceSelector from './components/ProductSurfaceSelector';
 import { DraftNumberInput, NumericActionButton } from './components/DraftNumberInput';
 import { frameTypeName } from './utils/framePricing';
-const FrameQuoteEditor = React.lazy(() => import('./components/FrameQuoteEditor'));
 
 import React, { useState, useEffect, useRef } from 'react';
 import AIChatBar from './components/AIChatBar';
@@ -34,6 +33,7 @@ import { TRANSLATIONS, INITIAL_PRODUCTS, PROFILE_COLORS, PROFILE_VARIANTS, PROFI
 import type { ShippingMethod } from './constants';
 import { ApiService } from './services/apiService';
 import { setProfileMaterialPricing } from './data/profileMaterialPricing';
+const FrameQuoteEditor = React.lazy(() => import('./components/FrameQuoteEditor'));
 const ProfileEditor = React.lazy(() => import('./components/ProfileEditor'));
 const BoardQuoteEditor = React.lazy(() => import('./components/BoardQuoteEditor'));
 const AccessoryQuoteEditor = React.lazy(() => import('./components/AccessoryQuoteEditor'));

@@ -5,7 +5,7 @@ from app.models.user import db, User, Cart, CartItem, Order, OrderItem, Profile
 from app.order_utils import build_order_pdf_filename, to_east8_datetime
 from app.product_order_db import sync_order_snapshot, remove_order_snapshot
 from app.order_snapshot import refresh_order_json
-from app.work_orders import is_current_template, set_work_order_release
+from app.work_orders import record_work_order_upload, set_work_order_release
 from app.pegboard_drawings import replace_drawings
 from app.security import get_request_json_secure
 from app.shipping_phone import SHIPPING_PHONE_ERROR, validate_shipping_phone
@@ -390,6 +390,7 @@ def upload_order_pdf(order_id):
             os.makedirs(pdf_dir, exist_ok=True)
             file_suffix = '_no_price.pdf' if no_price_requested else '.pdf'
             pdf_path = os.path.join(pdf_dir, f"{order.id}{file_suffix}")
+            first_upload = not os.path.exists(pdf_path)
             with open(pdf_path, 'wb') as f:
                 f.write(pdf_bytes)
             if no_price_requested:
@@ -405,8 +406,10 @@ def upload_order_pdf(order_id):
                 profile.pdf_path = None
 
         if no_price_requested:
-            publish = profile.pdf_no_price_path and is_current_template(order, pdf_bytes)
-            set_work_order_release(order, pdf_bytes if publish else None)
+            if profile.pdf_no_price_path:
+                record_work_order_upload(order, pdf_bytes, first_upload=first_upload)
+            else:
+                set_work_order_release(order)
         db.session.commit()
         sync_order_snapshot(current_app.instance_path, order, user=order.user, pdf_available=True)
 

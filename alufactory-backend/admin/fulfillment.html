@@ -144,7 +144,9 @@ const statuses = new Map(Array.from(byId('status').options, option => [option.va
 const carriers = new Map(Object.entries({
   express:'普通快递', 'standard express':'普通快递', standard:'德邦快递', deppon:'德邦快递',
   sf:'顺丰快递', 'sf express':'顺丰快递', anneng:'安能物流', 'ane logistics':'安能物流',
-  sf_collect:'到付', 'freight collect':'到付', '到付':'到付'
+  sf_collect:'到付', 'freight collect':'到付', '到付':'到付', '着払い':'到付',
+  '普通快递':'普通快递', '通常配送':'普通快递', '德邦快递':'德邦快递', '德邦速配':'德邦快递',
+  'deppon express':'德邦快递', '顺丰快递':'顺丰快递', '安能物流':'安能物流', 'ane物流':'安能物流'
 }));
 let page = 1, query = '', statusFilter = '', loading = false, verified = false;
 

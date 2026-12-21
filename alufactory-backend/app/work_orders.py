@@ -44,6 +44,15 @@ def review_revision(order, content):
     return f'{order.duplicate_fingerprint}.{pdf_digest(content)}'
 
 
+def record_work_order_upload(order, content, *, first_upload):
+    # A subsequent upload cannot undo an owner's withdrawal or silently swap
+    # the document they reviewed. An exact retry keeps the existing decision.
+    if first_upload and is_current_template(order, content):
+        set_work_order_release(order, content)
+    elif order.work_order_release and order.work_order_release.pdf_digest != pdf_digest(content):
+        set_work_order_release(order)
+
+
 def set_work_order_release(order, content=None):
     release = order.work_order_release
     if content is None or not order.duplicate_fingerprint:

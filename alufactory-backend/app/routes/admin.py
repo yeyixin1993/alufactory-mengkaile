@@ -112,6 +112,11 @@ def admin_required(f):
     return decorated_function
 
 
+def _protected_admin(user):
+    # Legacy user management must not give another admin control of the owner.
+    return user.is_admin and not is_super_admin(db.session.get(User, get_jwt_identity()))
+
+
 @admin_bp.route('/users', methods=['GET'])
 @admin_required
 def get_all_users():
@@ -141,6 +146,8 @@ def activate_user(user_id):
     user = User.query.get(user_id)
     if not user:
         return jsonify({'error': 'User not found'}), 404
+    if _protected_admin(user):
+        return jsonify(error='仅超级管理员可管理后台账号。'), 403
     
     try:
         user.is_active = True
@@ -160,11 +167,13 @@ def activate_user(user_id):
 @admin_required
 def deactivate_user(user_id):
     """Deactivate user account"""
-    if str(user_id) == str(get_jwt_identity()):
-        return jsonify({'error': 'Cannot deactivate current admin account'}), 400
     user = db.session.get(User, user_id)
     if not user:
         return jsonify({'error': 'User not found'}), 404
+    if user.id == get_jwt_identity():
+        return jsonify({'error': 'Cannot deactivate current admin account'}), 400
+    if _protected_admin(user):
+        return jsonify(error='仅超级管理员可管理后台账号。'), 403
     
     try:
         user.is_active = False
@@ -184,6 +193,11 @@ def deactivate_user(user_id):
 @admin_required
 def promote_user(user_id):
     """Promote user to admin"""
+    if not is_super_admin(db.session.get(User, get_jwt_identity())):
+        return jsonify(error='仅超级管理员可授予完整后台权限。'), 403
+    # The implicit single-admin owner would disappear after a second promotion.
+    if not any(os.getenv(key, '').strip() for key in ('SUPER_ADMIN_USER_ID', 'ADMIN_OVERRIDE_PHONE')):
+        return jsonify(error='请先配置 SUPER_ADMIN_USER_ID 或 ADMIN_OVERRIDE_PHONE 以保留超级管理员权限。'), 409
     user = User.query.get(user_id)
     if not user:
         return jsonify({'error': 'User not found'}), 404
@@ -241,6 +255,8 @@ def reset_user_password(user_id):
     user = User.query.get(user_id)
     if not user:
         return jsonify({'error': 'User not found'}), 404
+    if _protected_admin(user):
+        return jsonify(error='仅超级管理员可管理后台账号。'), 403
     
     data = request.get_json()
     new_password = data.get('new_password', '123456')
@@ -316,8 +332,10 @@ def delete_user(user_id):
         return jsonify({'error': 'User not found'}), 404
     
     # Prevent admin from deleting themselves
-    if current_user_id == user_id:
+    if current_user.id == target_user.id:
         return jsonify({'error': 'Cannot delete your own account'}), 400
+    if _protected_admin(target_user):
+        return jsonify(error='仅超级管理员可管理后台账号。'), 403
     
     # Verify admin password
     data = request.get_json()

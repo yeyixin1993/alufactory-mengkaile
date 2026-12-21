@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
+from app.models.fulfillment import is_super_admin
 from app.models.user import db, User, Address, normalize_membership_level
 from app.security import get_request_json_secure
 from app.shipping_phone import SHIPPING_PHONE_ERROR, validate_shipping_phone
@@ -44,9 +45,13 @@ def update_user(user_id):
     user = db.session.get(User, user_id)
     if not user:
         return jsonify({'error': 'User not found'}), 404
+    if user.is_admin and user.id != current_user.id and not is_super_admin(current_user):
+        return jsonify(error='仅超级管理员可管理后台账号。'), 403
     
     try:
         data = get_request_json_secure()
+        if user.is_admin and user.id == current_user.id and data.get('is_active', True) is not True:
+            return jsonify(error='不能停用自己的后台账号。'), 400
         if 'invoice_info' in data:
             data['invoice_info'] = normalize_invoice_info(data['invoice_info'])
     except ValueError as e:

@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from app import create_app
-from app.models.user import db, Order, User
+from app.models.user import db, User
 from app.product_order_db import query_order_snapshots
 
 LIST = '/api/fulfillment/orders'
@@ -143,12 +143,24 @@ class FulfillmentTest(unittest.TestCase):
         self.assertEqual(self.client.delete(self.review, headers=self.owner).status_code, 200)
         self.assertEqual(self.download().status_code, 404)
 
-    def test_new_template_matches_order_and_is_invalidated_on_replacement_or_edit(self):
-        def sheet(number):
-            return f'%PDF-1.4\n/Subject (Mengkaile/no-price-v2/{number})\n%%EOF'.encode()
-        self.upload(sheet('ORDOTHER'))
+    def test_wrong_order_and_reupload_after_withdrawal_require_review(self):
+        self.upload(b'%PDF-1.4\n/Subject (Mengkaile/no-price-v2/ORDOTHER)\n%%EOF')
         self.assertEqual(self.download().status_code, 404)
-        current = sheet(self.number)
+        self.upload(self.sheet())
+        self.assertEqual(self.download().status_code, 404)
+
+    def sheet(self):
+        return f'%PDF-1.4\n/Subject (Mengkaile/no-price-v2/{self.number})\n%%EOF'.encode()
+
+    def test_owner_withdrawal_survives_reupload(self):
+        self.upload(self.sheet())
+        self.assertEqual(self.download().status_code, 200)
+        self.assertEqual(self.client.delete(self.review, headers=self.owner).status_code, 200)
+        self.upload(self.sheet())
+        self.assertEqual(self.download().status_code, 404)
+
+    def test_new_template_matches_order_and_is_invalidated_on_replacement_or_edit(self):
+        current = self.sheet()
         self.upload(current)
         self.assertEqual(self.download().data, current)
         self.file.write_bytes(b'%PDF-1.4\nunknown')
