@@ -35,7 +35,8 @@ const newId=()=>{if(crypto.randomUUID)return crypto.randomUUID();const b=new Uin
 window.addEventListener('error',e=>{const n=el('notice');if(n&&!n.textContent)n.textContent='页面脚本出错：'+e.message;});
 let rules=[],misses=[],editingId=newId(),editingVersion=0,editingMiss=null,saving=false;
 const fields=['category','question','aliases','answer','notes','source'];
-async function request(base,path,data){const token=localStorage.getItem('authToken');if(!token){location.href='/admin/login.html';throw Error('请先登录管理员账号。');}const res=await fetch(base+path,{method:data===undefined?'GET':'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:data===undefined?undefined:JSON.stringify(data)});const result=await res.json();if(!res.ok)throw Error(result.error||'请求失败');return result;}
+function redirectToAdminLogin(){location.replace('/admin/login.html?next='+encodeURIComponent(location.pathname+location.search+location.hash));}
+async function request(base,path,data){const token=localStorage.getItem('authToken');if(!token){redirectToAdminLogin();throw Error('请先登录管理员账号。');}const res=await fetch(base+path,{method:data===undefined?'GET':'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:data===undefined?undefined:JSON.stringify(data)});if(res.status===401||res.status===403){if(res.status===401)localStorage.removeItem('authToken');redirectToAdminLogin();throw Error('需要管理员权限，正在跳转登录…');}const result=await res.json().catch(()=>({}));if(!res.ok)throw Error(result.error||'请求失败');return result;}
 const api=(path,data)=>request('/api/ai/admin/faq',path,data);
 const missApi=(path,data)=>request('/api/ai/admin/knowledge/misses',path,data);
 function notice(message,ok=false){el('notice').textContent=message;el('notice').className=ok?'ok':'';}

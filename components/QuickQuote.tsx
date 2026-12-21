@@ -38,8 +38,9 @@ import { getAPillarMillingSpec, getAPillarMillingSpecs, normalizeAPillarMilling,
 import QuickQuoteProfileDetails from './QuickQuoteProfileDetails';
 import ProfileSectionGuide from './ProfileSectionGuide';
 import ProfileSurfaceSelector, { useColorProcessCatalog } from './ProfileSurfaceSelector';
-import { getSurfaceMaxLength, cutEndForFinish, finishForCutEnd, type SurfaceProcess } from '../data/profileColorProcesses';
+import { getSurfaceMaxLength, cutEndForFinish, finishForCutEnd, selectProfileSurfaceForLength, type SurfaceProcess } from '../data/profileColorProcesses';
 import { useProfileMaterialPricing } from './useProfileMaterialPricing';
+import { getCurrency } from '../utils/currency';
 
 import ProductSurfaceSelector from './ProductSurfaceSelector';
 import { clearProductSurface, getProductSurfaceError, canAnodizeAccessorySelection, type ProductSurfaceKind, type ProductSurfaceSelection } from '../data/productSurfaceProcesses';
@@ -63,6 +64,7 @@ interface ShippingOption {
 
 interface ProfileRow {
   surfaceProcess?: SurfaceProcess;
+  manualProcessLocked?: boolean;
   surfaceProcessName?: string;
   surfaceCutEnd?: 'natural' | 'colored';
   anodizedFinish?: 'matte' | 'gloss';
@@ -124,7 +126,6 @@ const MARINE_SPECS: Record<MarineSpecId, { id: MarineSpecId; name: Record<Langua
 };
 
 const round1 = (n: number) => Number(n.toFixed(1));
-const getCurrency = (lang: Language) => (lang === 'cn' ? '￥' : '$');
 const safeNonNegative = (value: number | null | undefined) => {
   const n = Number(value);
   return Number.isFinite(n) ? Math.max(0, n) : 0;
@@ -268,6 +269,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
   ]);
   const [frameRows, setFrameRows] = useState<FrameRow[]>([createFrameRow()]);
   const [accessoryQtyMap, setAccessoryQtyMap] = useState<Record<string, number>>({});
+  const [invalidAccessoryKeys, setInvalidAccessoryKeys] = useState<Record<string, boolean>>({});
   const [accessoryColorMode, setAccessoryColorMode] = useState<AccessoryColorMode>('natural');
   const [accessorySurface, setAccessorySurface] = useState<ProductSurfaceSelection>({colorId: 'silver'});
   const accessoryColorId = accessorySurface.colorId;
@@ -299,6 +301,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
     }
     if (key === 'accessory') {
       setAccessoryQtyMap({});
+      setInvalidAccessoryKeys({});
     }
   };
 
@@ -341,9 +344,12 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
     return rows.map((row) => {
       const marine = kind === 'marine_board' || row.boardMaterial === 'marine';
       const surfaceKind = marine ? 'marine_board' : row.boardMaterial === 'iron' ? 'iron_board' : kind;
-      const width = Math.max(0, row.width);
-      const height = Math.max(0, row.height);
-      const qty = Math.max(0, row.quantity || 0);
+      const rawW = row.width;
+      const rawH = row.height;
+      const rawQty = row.quantity ?? 0;
+      const width = Number.isFinite(rawW) ? Math.max(0, rawW) : 0;
+      const height = Number.isFinite(rawH) ? Math.max(0, rawH) : 0;
+      const qty = Number.isFinite(rawQty) ? Math.max(0, rawQty) : 0;
       const areaSqm = (width * height) / 1_000_000;
       // Wooden pegboards use the same per-piece minimum as P6, never the metal group minimum.
       const groupArea = marine ? areaSqm : rows.filter(other =>
@@ -361,29 +367,33 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
           + (['natural', 'wood_natural'].includes(row.colorId) ? 0 : MARINE_BOARD_COLORED_SURCHARGE_PER_SQM)
           + (kind === 'pegboard' ? MARINE_PEGBOARD_SURCHARGE_PER_SQM : 0)
         : row.boardMaterial === 'iron' ? (kind === 'pegboard' ? 300 : 250) : (priceMap[row.thickness] || 0);
-      const incomplete = !width || !height || !qty;
-      const surfaceError = incomplete ? null : getProductSurfaceError(surfaceKind, row, {width, height}, processCatalog);
-      const invalidSize = marine
-        ? width <= 0 || height <= 0 || Math.max(width, height) > MARINE_BOARD_MAX_WIDTH_MM || Math.min(width, height) > MARINE_BOARD_MAX_HEIGHT_MM
-        : !validMetalSize(width, height);
-      const pricingUnavailable = incomplete || invalidSize || !!surfaceError || !Number.isInteger(qty)
+      const badWidth = Number.isNaN(rawW) || (rawW !== 0 && (!Number.isFinite(rawW) || (marine ? (rawW < 1 || rawW > MARINE_BOARD_MAX_WIDTH_MM) : (rawW < 101 || rawW > MAX_BOARD_WIDTH_MM))));
+      const badHeight = Number.isNaN(rawH) || (rawH !== 0 && (!Number.isFinite(rawH) || (marine ? (rawH < 1 || rawH > MARINE_BOARD_MAX_WIDTH_MM) : (rawH < 101 || rawH > MAX_BOARD_WIDTH_MM))));
+      const badPair = !badWidth && !badHeight && rawW > 0 && rawH > 0 && (marine
+        ? (Math.max(rawW, rawH) > MARINE_BOARD_MAX_WIDTH_MM || Math.min(rawW, rawH) > MARINE_BOARD_MAX_HEIGHT_MM)
+        : !validMetalSize(rawW, rawH));
+      const invalidSize = badWidth || badHeight || badPair;
+      const invalidQuantity = Number.isNaN(rawQty) || (rawQty !== 0 && (!Number.isFinite(rawQty) || !Number.isInteger(rawQty) || rawQty < 1));
+      const incomplete = !invalidSize && !invalidQuantity && (!rawW || !rawH || !rawQty);
+      const surfaceError = (incomplete || invalidSize || invalidQuantity) ? null : getProductSurfaceError(surfaceKind, row, {width, height}, processCatalog, true, language);
+      const pricingUnavailable = incomplete || invalidSize || invalidQuantity || !!surfaceError
         || !Number.isFinite(width) || !Number.isFinite(height) || !Number.isFinite(unitRate);
       const unitPrice = pricingUnavailable ? 0 : marine
         ? roundMarineUnitPrice(kind === 'marine_board' && row.boardPurchaseMode === 'full_sheet'
           ? MARINE_BOARD_FULL_SHEET_PRICE[specId][row.thickness] : chargedArea * unitRate)
         : round1(chargedArea * unitRate);
-      const subtotal = round1(unitPrice * qty);
-      const minAreaApplied = groupArea > 0 && groupArea < minimum;
-      return { row, areaSqm, chargedArea, unitRate, unitPrice, subtotal, minAreaApplied, invalidSize, surfaceError, incomplete, pricingUnavailable };
+      const subtotal = pricingUnavailable ? 0 : round1(unitPrice * qty);
+      const minAreaApplied = !pricingUnavailable && groupArea > 0 && groupArea < minimum;
+      return { row, areaSqm: pricingUnavailable ? 0 : areaSqm, chargedArea: pricingUnavailable ? 0 : chargedArea, unitRate, unitPrice, subtotal, minAreaApplied, invalidSize, invalidQuantity, surfaceError, incomplete, pricingUnavailable };
     });
   };
 
   const aluPlatePriceMap = isVipPlus ? VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM : ALUMINUM_PLATE_PRICE_PER_SQM;
   const pegboardPriceMap = isVipPlus ? VIP_PLUS_PEGBOARD_PRICE_PER_SQM : PEGBOARD_PRICE_PER_SQM;
 
-  const aluPlateCalculated = useMemo(() => calcBoardRows(aluPlateRows, aluPlatePriceMap, 'aluminum_plate'), [aluPlateRows, aluPlatePriceMap, processCatalog]);
-  const pegboardCalculated = useMemo(() => calcBoardRows(pegboardRows, pegboardPriceMap, 'pegboard'), [pegboardRows, pegboardPriceMap, processCatalog]);
-  const marineBoardCalculated = useMemo(() => calcBoardRows(marineBoardRows, {}, 'marine_board'), [marineBoardRows, processCatalog]);
+  const aluPlateCalculated = useMemo(() => calcBoardRows(aluPlateRows, aluPlatePriceMap, 'aluminum_plate'), [aluPlateRows, aluPlatePriceMap, processCatalog, language]);
+  const pegboardCalculated = useMemo(() => calcBoardRows(pegboardRows, pegboardPriceMap, 'pegboard'), [pegboardRows, pegboardPriceMap, processCatalog, language]);
+  const marineBoardCalculated = useMemo(() => calcBoardRows(marineBoardRows, {}, 'marine_board'), [marineBoardRows, processCatalog, language]);
 
   const marineBoardWeightKg = useMemo(() => {
     return [...marineBoardCalculated, ...pegboardCalculated.filter(x => x.row.boardMaterial === 'marine')].reduce((sum, x) => {
@@ -408,7 +418,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
   // including categories whose shipping weight is not calculated here.
   const hasOtherQuotedItems = pricedProfileRows.some(row => row.quantity > 0 && row.length > 0)
     || [...aluPlateCalculated, ...pegboardCalculated, ...marineBoardCalculated].some(result => !result.pricingUnavailable)
-    || frameRows.some(row => row.quantity > 0 && row.innerWidth >= 15 && row.innerHeight >= 15 && !getProductSurfaceError(frameSurfaceKind(row.frameType), row, {width:row.innerWidth*10,height:row.innerHeight*10}, processCatalog));
+    || frameRows.some(row => row.quantity > 0 && Number.isInteger(row.quantity) && row.innerWidth >= 15 && row.innerHeight >= 15 && !getProductSurfaceError(frameSurfaceKind(row.frameType), row, {width:row.innerWidth*10,height:row.innerHeight*10}, processCatalog));
   const accessoryWeightKg = accessorySummary.totalQuantity > 0 && !hasOtherQuotedItems ? 1 : 0;
 
   const shippingSummary = useMemo(() => {
@@ -454,14 +464,37 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
 
   const frameCalculated = useMemo(() => {
     return frameRows.map((row) => {
-      const qty = Math.max(0, row.quantity || 0);
-      const incomplete = !row.innerWidth || !row.innerHeight || !qty;
-      const surfaceError = incomplete ? null : getProductSurfaceError(frameSurfaceKind(row.frameType), row, {width: row.innerWidth * 10, height: row.innerHeight * 10}, processCatalog);
-      const unitPrice = !surfaceError && row.innerWidth >= 15 && row.innerHeight >= 15 ? calculateFrameUnitPrice(row.innerWidth * 10, row.innerHeight * 10) : 0;
-      const subtotal = round1(unitPrice * qty);
-      return { row, unitPrice, subtotal, surfaceError, incomplete };
+      const rawW = row.innerWidth;
+      const rawH = row.innerHeight;
+      const rawQty = row.quantity ?? 0;
+      const invalidSize = Number.isNaN(rawW) || Number.isNaN(rawH)
+        || (rawW !== 0 && (!Number.isFinite(rawW) || rawW < 15))
+        || (rawH !== 0 && (!Number.isFinite(rawH) || rawH < 15));
+      const invalidQuantity = Number.isNaN(rawQty) || (rawQty !== 0 && (!Number.isFinite(rawQty) || !Number.isInteger(rawQty) || rawQty < 1));
+      const incomplete = !invalidSize && !invalidQuantity && (!rawW || !rawH || !rawQty);
+      const qty = Number.isFinite(rawQty) ? Math.max(0, rawQty) : 0;
+      const surfaceError = (incomplete || invalidSize || invalidQuantity) ? null : getProductSurfaceError(frameSurfaceKind(row.frameType), row, {width: rawW * 10, height: rawH * 10}, processCatalog);
+      const pricingUnavailable = incomplete || invalidSize || invalidQuantity || !!surfaceError;
+      const unitPrice = pricingUnavailable ? 0 : calculateFrameUnitPrice(rawW * 10, rawH * 10);
+      const subtotal = pricingUnavailable ? 0 : round1(unitPrice * qty);
+      return { row, unitPrice, subtotal, surfaceError, incomplete, invalidSize, invalidQuantity, pricingUnavailable };
     });
   }, [frameRows, processCatalog]);
+
+  const hasAnyValidationError = useMemo(() => {
+    return profileRowsCalculated.some((x) => Boolean(x.validationMessage))
+      || [...aluPlateCalculated, ...pegboardCalculated, ...marineBoardCalculated].some(
+        (x) => x.invalidSize || x.invalidQuantity || (Boolean(x.surfaceError) && Boolean(x.row.colorId))
+      )
+      || frameCalculated.some((x) => x.invalidSize || x.invalidQuantity || (Boolean(x.surfaceError) && Boolean(x.row.colorId)))
+      || Object.values(invalidAccessoryKeys).some(Boolean)
+      || Boolean(accessorySurfaceError);
+  }, [profileRowsCalculated, aluPlateCalculated, pegboardCalculated, marineBoardCalculated, frameCalculated, invalidAccessoryKeys, accessorySurfaceError]);
+  const pendingCorrectionText = language === 'cn'
+    ? '待修正尺寸或数量后计价'
+    : language === 'jp'
+      ? '寸法・数量を修正後に見積計算'
+      : 'Correct dimensions or quantity to calculate price';
 
   const accessoryRowsFiltered = useMemo(() => {
     const needle = accessorySearch.trim().toLowerCase();
@@ -794,11 +827,15 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                     type="number"
                     min={1}
                     max={maxEdge}
+                    required={false}
                     key={`width-${row.boardPurchaseMode}`}
                     disabled={row.boardPurchaseMode === 'full_sheet'}
                     publishInvalid
-                    value={row.width}
-                    onChange={(e) => updateBoardRows(setter, row.id, { width: Number(e.target.value) || 0 })}
+                    value={row.width === 0 ? '' : Number.isNaN(row.width) ? '' : row.width}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      updateBoardRows(setter, row.id, { width: e.target.validity.badInput ? NaN : (raw === '' ? 0 : Number(raw)) });
+                    }}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white"
                   />
                 </div>
@@ -808,11 +845,15 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                     type="number"
                     min={1}
                     max={maxEdge}
+                    required={false}
                     key={`height-${row.boardPurchaseMode}`}
                     disabled={row.boardPurchaseMode === 'full_sheet'}
                     publishInvalid
-                    value={row.height}
-                    onChange={(e) => updateBoardRows(setter, row.id, { height: Number(e.target.value) || 0 })}
+                    value={row.height === 0 ? '' : Number.isNaN(row.height) ? '' : row.height}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      updateBoardRows(setter, row.id, { height: e.target.validity.badInput ? NaN : (raw === '' ? 0 : Number(raw)) });
+                    }}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white"
                   />
                 </div>
@@ -856,8 +897,13 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                   <DraftNumberInput
                     type="number"
                     min={0}
-                    value={row.quantity}
-                    onChange={(e) => updateBoardRows(setter, row.id, { quantity: Math.max(0, Number(e.target.value) || 0) })}
+                    required={false}
+                    publishInvalid
+                    value={row.quantity === 0 ? '' : Number.isNaN(row.quantity) ? '' : row.quantity}
+                    onChange={(e) => {
+                      const raw = e.target.value.trim();
+                      updateBoardRows(setter, row.id, { quantity: e.target.validity.badInput ? NaN : (raw === '' ? 0 : Number(raw)) });
+                    }}
                     className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white"
                   />
                 </div>
@@ -871,19 +917,26 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 </div>
               </div>
 
-              {(processCatalog.enabled || row.surfaceProcess) && <ProductSurfaceSelector preferWaterBased kind={row.boardMaterial === 'iron' ? 'iron_board' : showMarineSpecSelector ? 'marine_board' : selectedProduct === 'pegboard' ? 'pegboard' : 'aluminum_plate'} language={language} value={row} disabled={row.boardPurchaseMode === 'full_sheet'} onChange={value => updateBoardRows(setter, row.id, value)} />}
-              {calc.surfaceError && !!row.colorId && <p role="alert" className="text-sm text-red-700">{calc.surfaceError}</p>}
-              {calc.invalidSize && <div className="text-sm font-bold text-red-600">{language === 'cn' ? '尺寸超出板材范围，此项未计入总价，请修正尺寸。' : language === 'jp' ? 'サイズ超過。この項目は合計に含まれません。修正してください。' : 'Size exceeds sheet limits. This row is excluded from the total; correct its dimensions.'}</div>}
+              {(processCatalog.enabled || row.surfaceProcess) && <ProductSurfaceSelector preferWaterBased={Math.max(Number.isFinite(row.width) ? row.width : 0, Number.isFinite(row.height) ? row.height : 0) > 1500} kind={row.boardMaterial === 'iron' ? 'iron_board' : showMarineSpecSelector ? 'marine_board' : selectedProduct === 'pegboard' ? 'pegboard' : 'aluminum_plate'} language={language} value={row} disabled={row.boardPurchaseMode === 'full_sheet'} onChange={value => updateBoardRows(setter, row.id, value)} />}
+              {calc.surfaceError && !!row.colorId && <p role="alert" className="text-sm font-bold text-red-700">{calc.surfaceError}</p>}
+              {calc.invalidSize && <div role="alert" className="text-sm font-bold text-red-600">{language === 'cn' ? '尺寸超出板材允许范围，待修正尺寸后计价。' : language === 'jp' ? 'サイズ超過。この項目は合計に含まれません。修正してください。' : 'Size exceeds sheet limits. Correct dimensions to calculate price.'}</div>}
+              {calc.invalidQuantity && <div role="alert" className="text-sm font-bold text-red-600">{language === 'cn' ? '数量须为大于 0 的整数，待修正数量后计价。' : language === 'jp' ? '数量は1以上の整数を入力してください。' : 'Quantity must be a positive integer.'}</div>}
               <div className="text-sm text-slate-600 flex flex-wrap items-center gap-x-5 gap-y-1">
-                <span>
-                  {t.qq_area}: {calc.areaSqm.toFixed(3)} {t.qq_sqm}
-                </span>
-                <span>
-                  {t.qq_unitPrice}: {currency}{calc.unitPrice.toFixed(1)} {t.qq_eachPiece}
-                </span>
-                <span className="font-black text-blue-600">
-                  {t.qq_subtotal}: {currency}{calc.subtotal.toFixed(1)}
-                </span>
+                {(calc.invalidSize || calc.invalidQuantity || (Boolean(calc.surfaceError) && Boolean(row.colorId))) ? (
+                  <span className="font-black text-red-600">{pendingCorrectionText}</span>
+                ) : (
+                  <>
+                    <span>
+                      {t.qq_area}: {calc.areaSqm.toFixed(3)} {t.qq_sqm}
+                    </span>
+                    <span>
+                      {t.qq_unitPrice}: {currency}{calc.unitPrice.toFixed(1)} {t.qq_eachPiece}
+                    </span>
+                    <span className="font-black text-blue-600">
+                      {t.qq_subtotal}: {currency}{calc.subtotal.toFixed(1)}
+                    </span>
+                  </>
+                )}
                 {showColorSelector && !processCatalog.enabled && (
                   <span>
                     {t.qq_color}: {boardColor.name[language]}
@@ -974,7 +1027,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
             >
               <option value="auto">
                 {t.qq_autoCheapest}
-                {shippingSummary.cheapestMethod && cheapestShippingOption && shippingSummary.totalWeightKg > 0
+                {!hasAnyValidationError && shippingSummary.cheapestMethod && cheapestShippingOption && shippingSummary.totalWeightKg > 0
                   ? ` · ${SHIPPING_METHOD_NAMES[shippingSummary.cheapestMethod][language]} · ${currency}${cheapestShippingOption.fee.toFixed(1)}`
                   : ''}
               </option>
@@ -983,7 +1036,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 return (
                   <option key={method} value={method}>
                     {SHIPPING_METHOD_NAMES[method][language]}
-                    {option && shippingSummary.totalWeightKg > 0 ? ` · ${currency}${option.fee.toFixed(1)}` : ''}
+                    {!hasAnyValidationError && option && shippingSummary.totalWeightKg > 0 ? ` · ${currency}${option.fee.toFixed(1)}` : ''}
                   </option>
                 );
               })}
@@ -1003,7 +1056,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
               const milling = getAPillarMillingSpec(row.model, row.aPillarMilling);
               return (
                 <div key={row.id} className="bg-slate-50 border border-slate-200 rounded-2xl p-4 md:p-5 space-y-4">
-                  {(processCatalog.enabled || processPreview || row.surfaceProcess) && <ProfileSurfaceSelector preferWaterBased language={language} value={{ surfaceProcess: row.surfaceProcess, surfaceProcessName: row.surfaceProcessName, surfaceCutEnd: row.surfaceCutEnd, colorNames: row.colorNames, colorHex: row.colorHex, colorImageUrl: row.colorImageUrl, colorId: row.colorId, finish: finishForCutEnd(row.colorId, row.section), anodizedFinish: row.anodizedFinish }} milled={!!milling} onChange={value => updateProfileRow(row.id, { surfaceProcess: value.surfaceProcess, surfaceProcessName: value.surfaceProcessName, surfaceCutEnd: value.surfaceCutEnd, colorNames: value.colorNames, colorHex: value.colorHex, colorImageUrl: value.colorImageUrl, colorId: value.colorId, section: cutEndForFinish(value.finish), anodizedFinish: value.anodizedFinish })} />}
+                  {(processCatalog.enabled || processPreview || row.surfaceProcess) && <ProfileSurfaceSelector preferWaterBased={(Number.isFinite(row.length) ? row.length : 0) > 1500} language={language} value={{ surfaceProcess: row.surfaceProcess, surfaceProcessName: row.surfaceProcessName, surfaceCutEnd: row.surfaceCutEnd, colorNames: row.colorNames, colorHex: row.colorHex, colorImageUrl: row.colorImageUrl, colorId: row.colorId, finish: finishForCutEnd(row.colorId, row.section), anodizedFinish: row.anodizedFinish, length: Number.isFinite(row.length) ? row.length : 0 }} milled={!!milling} onChange={(value, meta) => updateProfileRow(row.id, { manualProcessLocked: Boolean(meta?.manualProcess), surfaceProcess: value.surfaceProcess, surfaceProcessName: value.surfaceProcessName, surfaceCutEnd: value.surfaceCutEnd, colorNames: value.colorNames, colorHex: value.colorHex, colorImageUrl: value.colorImageUrl, colorId: value.colorId, section: cutEndForFinish(value.finish), anodizedFinish: value.anodizedFinish })} />}
                   <div className="grid grid-cols-2 gap-2 sm:gap-3">
                     <div>
                       <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_model}</label>
@@ -1023,10 +1076,44 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                       <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_length}</label>
                       <DraftNumberInput
                         type="number"
-                        min={1}
+                        min={21}
                         max={getSurfaceMaxLength(row, processCatalog)}
-                        value={row.length === 0 ? '' : row.length}
-                        onChange={(e) => updateProfileRow(row.id, { length: e.target.value === '' ? 0 : row.surfaceProcess ? Math.max(0, Number(e.target.value) || 0) : Math.min(MAX_PROFILE_LENGTH_MM, Number(e.target.value) || 0) })}
+                        required={false}
+                        publishInvalid
+                        value={row.length === 0 ? '' : Number.isNaN(row.length) ? '' : row.length}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          const nextLen = e.target.validity.badInput ? NaN : (raw === '' ? 0 : Number(raw));
+                          const patch: Partial<ProfileRow> = { length: nextLen };
+                          if (!row.manualProcessLocked && row.surfaceProcess && Number.isFinite(nextLen) && nextLen > getSurfaceMaxLength(row, processCatalog)) {
+                            const upgraded = selectProfileSurfaceForLength(
+                              row.colorId,
+                              nextLen,
+                              row.surfaceProcess,
+                              {
+                                surfaceProcess: row.surfaceProcess,
+                                surfaceProcessName: row.surfaceProcessName,
+                                surfaceCutEnd: row.surfaceCutEnd,
+                                colorNames: row.colorNames,
+                                colorHex: row.colorHex,
+                                colorImageUrl: row.colorImageUrl,
+                                colorId: row.colorId,
+                                finish: finishForCutEnd(row.colorId, row.section),
+                                anodizedFinish: row.anodizedFinish,
+                              },
+                              !!milling,
+                              processCatalog,
+                            );
+                            if (upgraded && upgraded.surfaceProcess !== row.surfaceProcess && getSurfaceMaxLength(upgraded, processCatalog) >= nextLen) {
+                              patch.surfaceProcess = upgraded.surfaceProcess;
+                              patch.surfaceProcessName = upgraded.surfaceProcessName;
+                              patch.surfaceCutEnd = upgraded.surfaceCutEnd;
+                              patch.section = cutEndForFinish(upgraded.finish);
+                              patch.anodizedFinish = upgraded.anodizedFinish;
+                            }
+                          }
+                          updateProfileRow(row.id, patch);
+                        }}
                         className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white"
                       />
                     </div>
@@ -1111,8 +1198,13 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                       <DraftNumberInput
                         type="number"
                         min={0}
-                        value={row.tappingCount === 0 ? '' : row.tappingCount}
-                        onChange={(e) => updateProfileRow(row.id, { tappingCount: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0) })}
+                        required={false}
+                        publishInvalid
+                        value={row.tappingCount === 0 ? '' : Number.isNaN(row.tappingCount) ? '' : row.tappingCount}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateProfileRow(row.id, { tappingCount: e.target.validity.badInput ? NaN : (raw === '' ? 0 : Number(raw)) });
+                        }}
                         className="w-full border border-slate-200 rounded-lg px-1.5 py-1.5 text-xs bg-white"
                       />
                     </div>
@@ -1121,8 +1213,13 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                       <DraftNumberInput
                         type="number"
                         min={0}
-                        value={row.throughHoleCount === 0 ? '' : row.throughHoleCount}
-                        onChange={(e) => updateProfileRow(row.id, { throughHoleCount: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0) })}
+                        required={false}
+                        publishInvalid
+                        value={row.throughHoleCount === 0 ? '' : Number.isNaN(row.throughHoleCount) ? '' : row.throughHoleCount}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateProfileRow(row.id, { throughHoleCount: e.target.validity.badInput ? NaN : (raw === '' ? 0 : Number(raw)) });
+                        }}
                         className="w-full border border-slate-200 rounded-lg px-1.5 py-1.5 text-xs bg-white"
                       />
                     </div>
@@ -1131,8 +1228,13 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                       <DraftNumberInput
                         type="number"
                         min={0}
-                        value={row.countersunkHoleCount === 0 ? '' : row.countersunkHoleCount}
-                        onChange={(e) => updateProfileRow(row.id, { countersunkHoleCount: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0) })}
+                        required={false}
+                        publishInvalid
+                        value={row.countersunkHoleCount === 0 ? '' : Number.isNaN(row.countersunkHoleCount) ? '' : row.countersunkHoleCount}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateProfileRow(row.id, { countersunkHoleCount: e.target.validity.badInput ? NaN : (raw === '' ? 0 : Number(raw)) });
+                        }}
                         className="w-full border border-slate-200 rounded-lg px-1.5 py-1.5 text-xs bg-white"
                       />
                     </div>
@@ -1141,8 +1243,13 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                       <DraftNumberInput
                         type="number"
                         min={0}
-                        value={row.threadedHoleCount === 0 ? '' : row.threadedHoleCount}
-                        onChange={(e) => updateProfileRow(row.id, { threadedHoleCount: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0) })}
+                        required={false}
+                        publishInvalid
+                        value={row.threadedHoleCount === 0 ? '' : Number.isNaN(row.threadedHoleCount) ? '' : row.threadedHoleCount}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateProfileRow(row.id, { threadedHoleCount: e.target.validity.badInput ? NaN : (raw === '' ? 0 : Number(raw)) });
+                        }}
                         className="w-full border border-slate-200 rounded-lg px-1.5 py-1.5 text-xs bg-white"
                       />
                     </div>
@@ -1151,8 +1258,13 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                       <DraftNumberInput
                         type="number"
                         min={0}
-                        value={row.miter45CutCount === 0 ? '' : row.miter45CutCount}
-                        onChange={(e) => updateProfileRow(row.id, { miter45CutCount: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0) })}
+                        required={false}
+                        publishInvalid
+                        value={row.miter45CutCount === 0 ? '' : Number.isNaN(row.miter45CutCount) ? '' : row.miter45CutCount}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateProfileRow(row.id, { miter45CutCount: e.target.validity.badInput ? NaN : (raw === '' ? 0 : Number(raw)) });
+                        }}
                         className="w-full border border-slate-200 rounded-lg px-1.5 py-1.5 text-xs bg-white"
                       />
                     </div>
@@ -1164,9 +1276,14 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                       <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_quantity}</label>
                       <DraftNumberInput
                         type="number"
-                        min={0}
-                        value={row.quantity === 0 ? '' : row.quantity}
-                        onChange={(e) => updateProfileRow(row.id, { quantity: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0) })}
+                        min={1}
+                        required={false}
+                        publishInvalid
+                        value={row.quantity === 0 ? '' : Number.isNaN(row.quantity) ? '' : row.quantity}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateProfileRow(row.id, { quantity: e.target.validity.badInput ? NaN : (raw === '' ? 0 : Number(raw)) });
+                        }}
                         className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white"
                       />
                     </div>
@@ -1181,12 +1298,18 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                   </div>
 
                   <div className="text-sm text-slate-600 flex flex-wrap items-center gap-x-5 gap-y-1">
-                    <span>
-                      {t.qq_unitPrice}: {currency}{calc.unitPrice.toFixed(1)} {t.qq_eachPiece}
-                    </span>
-                    <span className="font-black text-blue-600">
-                      {t.qq_subtotal}: {currency}{calc.subtotal.toFixed(1)}
-                    </span>
+                    {calc.validationMessage ? (
+                      <span className="font-black text-red-600">{pendingCorrectionText}</span>
+                    ) : (
+                      <>
+                        <span>
+                          {t.qq_unitPrice}: {currency}{calc.unitPrice.toFixed(1)} {t.qq_eachPiece}
+                        </span>
+                        <span className="font-black text-blue-600">
+                          {t.qq_subtotal}: {currency}{calc.subtotal.toFixed(1)}
+                        </span>
+                      </>
+                    )}
                     <span>
                       {t.qq_color}: {color.name[language]}
                     </span>
@@ -1194,13 +1317,13 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
 
                   <div className="text-xs font-bold text-slate-500">{t.qq_profileMaxLengthNote}</div>
 
-                  {milling && (
+                  {milling && !calc.pricingUnavailable && (
                     <div className="text-xs font-bold text-blue-700">
                       {millingText.fee}: {milling.feePerMeter} {millingText.perMeter} × {row.length / 1000} {t.qq_meter} × {row.quantity} = {currency}{calc.aPillarMillingFee.toFixed(1)}
                     </div>
                   )}
 
-                  {shouldShowDangerFee && (
+                  {shouldShowDangerFee && !calc.pricingUnavailable && (
                     <div className="text-xs font-bold text-amber-700">⚠ {t.dangerFeeSurcharge}</div>
                   )}
                 </div>
@@ -1234,17 +1357,25 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
 
             <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4 text-sm space-y-1">
               <div className="font-bold text-blue-700">{t.qq_profileShippingNote}</div>
-              <div className="text-slate-700">
-                {t.qq_selectedCourier}:{' '}
-                <span className="font-black">
-                  {shippingSummary.method ? SHIPPING_METHOD_NAMES[shippingSummary.method][language] : '-'}
-                </span>
-              </div>
-              {shippingSummary.totalWeightKg > 0 && (
-                <div className="text-slate-700">
-                  {t.qq_estimatedWeight}: <span className="font-black">{shippingSummary.totalWeightKg.toFixed(1)}kg</span>
-                  {shippingSummary.method && <> · {t.qq_shippingFee}: <span className="font-black">{currency}{shippingSummary.fee.toFixed(1)}</span></>}
+              {hasAnyValidationError ? (
+                <div role="alert" className="font-bold text-red-600">
+                  {language === 'cn' ? '⚠ 存在超限或无效输入项，待修正尺寸或数量后重新计算运费与总价。' : language === 'jp' ? '⚠ 範囲外の入力項目があります。修正後に送料と合計を再計算します。' : '⚠ Invalid inputs detected. Correct dimensions or quantity to recalculate shipping and total.'}
                 </div>
+              ) : (
+                <>
+                  <div className="text-slate-700">
+                    {t.qq_selectedCourier}:{' '}
+                    <span className="font-black">
+                      {shippingSummary.method ? SHIPPING_METHOD_NAMES[shippingSummary.method][language] : '-'}
+                    </span>
+                  </div>
+                  {shippingSummary.totalWeightKg > 0 && (
+                    <div className="text-slate-700">
+                      {t.qq_estimatedWeight}: <span className="font-black">{shippingSummary.totalWeightKg.toFixed(1)}kg</span>
+                      {shippingSummary.method && <> · {t.qq_shippingFee}: <span className="font-black">{currency}{shippingSummary.fee.toFixed(1)}</span></>}
+                    </div>
+                  )}
+                </>
               )}
               {!selectedProvince && <div className="text-amber-700 font-bold">{t.qq_selectProvince}</div>}
             </div>
@@ -1266,17 +1397,25 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
         {(selectedProduct === 'marine_board' || (selectedProduct === 'pegboard' && pegboardRows.some(row => row.boardMaterial === 'marine'))) && (
           <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4 text-sm space-y-1">
             <div className="font-bold text-blue-700">{t.qq_profileShippingNote}</div>
-            <div className="text-slate-700">
-              {t.qq_selectedCourier}:{' '}
-              <span className="font-black">
-                {shippingSummary.method ? SHIPPING_METHOD_NAMES[shippingSummary.method][language] : '-'}
-              </span>
-            </div>
-            {shippingSummary.totalWeightKg > 0 && (
-              <div className="text-slate-700">
-                {t.qq_estimatedWeight}: <span className="font-black">{shippingSummary.totalWeightKg.toFixed(1)}kg</span>
-                {shippingSummary.method && <> · {t.qq_shippingFee}: <span className="font-black">{currency}{shippingSummary.fee.toFixed(1)}</span></>}
+            {hasAnyValidationError ? (
+              <div role="alert" className="font-bold text-red-600">
+                {language === 'cn' ? '⚠ 存在超限或无效输入项，待修正尺寸或数量后重新计算运费与总价。' : language === 'jp' ? '⚠ 範囲外の入力項目があります。修正後に送料と合計を再計算します。' : '⚠ Invalid inputs detected. Correct dimensions or quantity to recalculate shipping and total.'}
               </div>
+            ) : (
+              <>
+                <div className="text-slate-700">
+                  {t.qq_selectedCourier}:{' '}
+                  <span className="font-black">
+                    {shippingSummary.method ? SHIPPING_METHOD_NAMES[shippingSummary.method][language] : '-'}
+                  </span>
+                </div>
+                {shippingSummary.totalWeightKg > 0 && (
+                  <div className="text-slate-700">
+                    {t.qq_estimatedWeight}: <span className="font-black">{shippingSummary.totalWeightKg.toFixed(1)}kg</span>
+                    {shippingSummary.method && <> · {t.qq_shippingFee}: <span className="font-black">{currency}{shippingSummary.fee.toFixed(1)}</span></>}
+                  </div>
+                )}
+              </>
             )}
             {!selectedProvince && <div className="text-amber-700 font-bold">{t.qq_selectProvince}</div>}
           </div>
@@ -1307,9 +1446,13 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                       <DraftNumberInput
                         type="number"
                         min={15}
+                        required={false}
                         publishInvalid
-                        value={row.innerWidth}
-                        onChange={(e) => updateFrameRow(row.id, { innerWidth: Number(e.target.value) || 0 })}
+                        value={row.innerWidth === 0 ? '' : Number.isNaN(row.innerWidth) ? '' : row.innerWidth}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateFrameRow(row.id, { innerWidth: e.target.validity.badInput ? NaN : (raw === '' ? 0 : Number(raw)) });
+                        }}
                         className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white"
                       />
                     </div>
@@ -1318,9 +1461,13 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                       <DraftNumberInput
                         type="number"
                         min={15}
+                        required={false}
                         publishInvalid
-                        value={row.innerHeight}
-                        onChange={(e) => updateFrameRow(row.id, { innerHeight: Number(e.target.value) || 0 })}
+                        value={row.innerHeight === 0 ? '' : Number.isNaN(row.innerHeight) ? '' : row.innerHeight}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateFrameRow(row.id, { innerHeight: e.target.validity.badInput ? NaN : (raw === '' ? 0 : Number(raw)) });
+                        }}
                         className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white"
                       />
                     </div>
@@ -1331,9 +1478,14 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                       <label className="block text-xs font-black text-slate-500 mb-1">{t.qq_quantity}</label>
                       <DraftNumberInput
                         type="number"
-                        min={0}
-                        value={row.quantity === 0 ? '' : row.quantity}
-                        onChange={(e) => updateFrameRow(row.id, { quantity: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0) })}
+                        min={1}
+                        required={false}
+                        publishInvalid
+                        value={row.quantity === 0 ? '' : Number.isNaN(row.quantity) ? '' : row.quantity}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          updateFrameRow(row.id, { quantity: e.target.validity.badInput ? NaN : (raw === '' ? 0 : Number(raw)) });
+                        }}
                         className="w-full border border-slate-200 rounded-xl px-3 py-2.5 bg-white"
                       />
                     </div>
@@ -1347,16 +1499,24 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                     </div>
                   </div>
 
-                  {(processCatalog.enabled || row.surfaceProcess || row.frameType === 'alu_wood') && <ProductSurfaceSelector preferWaterBased kind={frameSurfaceKind(row.frameType)} language={language} value={row} onChange={value => updateFrameRow(row.id, value)} />}
-                  {calc.surfaceError && !!row.colorId && <p role="alert" className="text-sm text-red-700">{calc.surfaceError}</p>}
+                  {(processCatalog.enabled || row.surfaceProcess || row.frameType === 'alu_wood') && <ProductSurfaceSelector preferWaterBased={Math.max(Number.isFinite(row.innerWidth) ? row.innerWidth * 10 : 0, Number.isFinite(row.innerHeight) ? row.innerHeight * 10 : 0) > 1500} kind={frameSurfaceKind(row.frameType)} language={language} value={row} onChange={value => updateFrameRow(row.id, value)} />}
+                  {calc.surfaceError && !!row.colorId && <p role="alert" className="text-sm font-bold text-red-700">{calc.surfaceError}</p>}
+                  {calc.invalidSize && <div role="alert" className="text-sm font-bold text-red-600">{language === 'cn' ? '相框宽、高均须至少 15cm，待修正尺寸后计价。' : language === 'jp' ? '幅と高さは15cm以上必要です。修正後に見積計算します。' : 'Frame dimensions must be at least 15cm. Correct dimensions to calculate price.'}</div>}
+                  {calc.invalidQuantity && <div role="alert" className="text-sm font-bold text-red-600">{language === 'cn' ? '数量须为大于 0 的整数，待修正数量后计价。' : language === 'jp' ? '数量は1以上の整数を入力してください。' : 'Quantity must be a positive integer.'}</div>}
                   <div className="text-sm text-slate-600 flex flex-wrap items-center gap-x-5 gap-y-1">
                     <span>{t.qq_priceFormula}</span>
-                    <span>
-                      {t.qq_unitPrice}: {currency}{calc.unitPrice.toFixed(1)} {t.qq_perUnit}
-                    </span>
-                    <span className="font-black text-blue-600">
-                      {t.qq_subtotal}: {currency}{calc.subtotal.toFixed(1)}
-                    </span>
+                    {(calc.invalidSize || calc.invalidQuantity || (Boolean(calc.surfaceError) && Boolean(row.colorId))) ? (
+                      <span className="font-black text-red-600">{pendingCorrectionText}</span>
+                    ) : (
+                      <>
+                        <span>
+                          {t.qq_unitPrice}: {currency}{calc.unitPrice.toFixed(1)} {t.qq_perUnit}
+                        </span>
+                        <span className="font-black text-blue-600">
+                          {t.qq_subtotal}: {currency}{calc.subtotal.toFixed(1)}
+                        </span>
+                      </>
+                    )}
                     <span className="text-green-700 font-bold">{t.qq_freeShipping}</span>
                   </div>
                 </div>
@@ -1499,15 +1659,34 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                           <DraftNumberInput
                             type="number"
                             min={0}
-                            value={qty}
+                            required={false}
+                            publishInvalid
+                            value={qty === 0 && !invalidAccessoryKeys[row.key] ? '' : qty}
                             aria-label={`${row.name[language]} ${getAccessoryRowSeriesLabel(row, language)}`}
-                            onChange={(e) => setAccessoryQtyMap((prev) => setAccessoryQuantity(prev, row.key, Number(e.target.value)))}
-                            className={`w-20 border rounded-lg px-2 py-1 ${qty > 0 ? 'border-blue-400 bg-blue-50' : 'border-slate-200'}`}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              const num = Number(raw);
+                              const bad = e.target.validity.badInput || (raw !== '' && (!Number.isFinite(num) || !Number.isInteger(num) || num < 0));
+                              setInvalidAccessoryKeys((prev) => {
+                                if (!bad && !prev[row.key]) return prev;
+                                const next = { ...prev };
+                                if (bad) next[row.key] = true; else delete next[row.key];
+                                return next;
+                              });
+                              setAccessoryQtyMap((prev) => setAccessoryQuantity(prev, row.key, bad || raw === '' ? 0 : num));
+                            }}
+                            className={`w-20 border rounded-lg px-2 py-1 ${invalidAccessoryKeys[row.key] ? 'border-red-400 bg-red-50' : qty > 0 ? 'border-blue-400 bg-blue-50' : 'border-slate-200'}`}
                           />
                         </td>
                         <td className="p-2 border border-slate-100 font-black text-slate-800 whitespace-nowrap">
-                          {currency}{subtotal.toFixed(1)}
-                          {isBulk ? <span className="text-[10px] text-emerald-600"> (Bulk)</span> : null}
+                          {invalidAccessoryKeys[row.key] ? (
+                            <span className="text-xs text-red-600">{language === 'cn' ? '待修正数量' : 'Invalid'}</span>
+                          ) : (
+                            <>
+                              {currency}{subtotal.toFixed(1)}
+                              {isBulk ? <span className="text-[10px] text-emerald-600"> (Bulk)</span> : null}
+                            </>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1516,20 +1695,33 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
               </table>
             </div>
 
+            {Object.values(invalidAccessoryKeys).some(Boolean) && (
+              <p role="alert" className="text-sm font-bold text-red-600">
+                {language === 'cn' ? '配件数量须为不小于 0 的整数，待修正数量后计价。' : language === 'jp' ? '部品数量は0以上の整数を入力してください。' : 'Accessory quantity must be a non-negative integer.'}
+              </p>
+            )}
             <div className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-slate-700" data-testid="quick-quote-accessory-shipping">
               <p>{t.qq_accessoryWeightNote}</p>
-              <p className="mt-1">
-                {t.qq_estimatedWeight}: <strong>{shippingSummary.totalWeightKg.toFixed(1)}kg</strong>
-                {' · '}{t.qq_shippingFee}: <strong>{shippingSummary.method ? `${currency}${shippingSummary.fee.toFixed(1)}` : '—'}</strong>
-                {shippingSummary.method && ` · ${SHIPPING_METHOD_NAMES[shippingSummary.method][language]}`}
-              </p>
+              {hasAnyValidationError ? (
+                <p role="alert" className="mt-1 font-bold text-red-600">{pendingCorrectionText}</p>
+              ) : (
+                <p className="mt-1">
+                  {t.qq_estimatedWeight}: <strong>{shippingSummary.totalWeightKg.toFixed(1)}kg</strong>
+                  {' · '}{t.qq_shippingFee}: <strong>{shippingSummary.method ? `${currency}${shippingSummary.fee.toFixed(1)}` : '—'}</strong>
+                  {shippingSummary.method && ` · ${SHIPPING_METHOD_NAMES[shippingSummary.method][language]}`}
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="text-sm font-bold text-slate-700">
                 {t.qq_quantity}: <span className="text-slate-900">{accessorySummary.totalQuantity}</span>
               </div>
               <div className="text-lg font-black text-slate-900">
-                {t.qq_itemTotal}: {currency}{accessorySummary.total.toFixed(1)}
+                {Object.values(invalidAccessoryKeys).some(Boolean) || accessorySurfaceError ? (
+                  <span className="text-red-600">{pendingCorrectionText}</span>
+                ) : (
+                  <>{t.qq_itemTotal}: {currency}{accessorySummary.total.toFixed(1)}</>
+                )}
               </div>
             </div>
           </div>
@@ -1552,7 +1744,15 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
       {showSummary && selectedProvince && (
         <div className="mt-6 bg-white border border-slate-100 rounded-3xl shadow-xl p-4 sm:p-6 md:p-8">
           <h3 className="text-xl sm:text-2xl font-black text-slate-900 mb-4">{t.qq_categorySummary}</h3>
-          {categorySummary.categories.length === 0 ? (
+          {hasAnyValidationError ? (
+            <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-bold text-red-700">
+              {language === 'cn'
+                ? '⚠ 待修正尺寸或数量后计价：当前存在超限或无效的输入项，已暂停显示总价与运费，请先按上方红字提示修正。'
+                : language === 'jp'
+                  ? '⚠ 範囲外または無効な入力項目があるため、合計金額と送料の表示を一時停止しています。上部の赤字案内をご確認の上、修正してください。'
+                  : '⚠ Pending correction: one or more rows contain out-of-range or invalid values. Fix the highlighted fields above to view the quote total and shipping.'}
+            </div>
+          ) : categorySummary.categories.length === 0 ? (
             <div className="text-slate-500">{t.qq_noItems}</div>
           ) : (
             <div className="space-y-3">

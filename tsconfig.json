@@ -25,5 +25,13 @@
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
-  }
+  },
+  "exclude": [
+    "node_modules",
+    "dist",
+    ".verify-*",
+    ".catalog-*",
+    ".ai-catalog-export",
+    "alufactory-backend/FRONTEND_SERVICE.ts"
+  ]
 }

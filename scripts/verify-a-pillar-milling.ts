@@ -11,6 +11,10 @@ import {
   normalizeQuickProfileRow,
   type QuickProfileRow,
 } from '../utils/quickQuoteProfile';
+import {
+  getColorProcessCatalog,
+  setColorProcessCatalog,
+} from '../data/profileColorProcesses';
 
 const row = (patch: Partial<QuickProfileRow> = {}): QuickProfileRow => ({
   id: 'a-pillar-regression', model: '2040', colorId: 'natural', section: 'natural',
@@ -88,7 +92,7 @@ for (const patch of [{ quantity: 0 }, { length: 0 }]) {
 }
 
 // Simulate the same merged-row updates used by QuickQuote controls.
-let editing = normalizeQuickProfileRow(row({ model: '3030-N1', aPillarMilling: 'narrow_double', colorId: 'black' }));
+let editing = normalizeQuickProfileRow({ ...row({ model: '3030-N1', aPillarMilling: 'narrow_double', colorId: 'black' }), surfaceProcess: undefined, surfaceCutEnd: undefined });
 assert.equal(editing.section, 'colored');
 editing = normalizeQuickProfileRow({ ...editing, model: '3030-N2' });
 assert.equal(editing.aPillarMilling, 'narrow_double', 'compatible model changes preserve machining');
@@ -112,17 +116,27 @@ for (const color of PROFILE_COLORS) {
   assert.equal(result.unitPrice, color.id === 'natural' ? 35.5 : 46.4, color.id);
 }
 for (const colorId of COLOR_ONLY_COLORED_SECTION_IDS) {
-  assert.equal(normalizeQuickProfileRow(row({ colorId })).section, 'colored', 'catalog color restrictions still apply without milling');
+  assert.equal(normalizeQuickProfileRow({ ...row({ colorId }), surfaceProcess: undefined, surfaceCutEnd: undefined }).section, 'colored', 'catalog color restrictions still apply without milling');
 }
 
-// Existing rows omit this new optional field. Their ordinary pricing and source objects survive.
-for (const [colorId, section, expected] of [['natural', 'natural', 22.5], ['black', 'natural', 24.8], ['black', 'colored', 33.4]] as const) {
-  const source = row({ colorId, section });
-  const snapshot = JSON.stringify(source);
-  const result = calculateQuickProfileRow(source, 0);
-  assert.equal(result.unitPrice, expected);
-  assert.equal(result.aPillarMillingFee, 0);
-  assert.equal(JSON.stringify(source), snapshot, 'normalization must not mutate customer input');
+// Existing rows omit this new optional field. Their ordinary pricing and source objects survive when the process registry is off.
+const activeCatalog = getColorProcessCatalog();
+setColorProcessCatalog({ ...activeCatalog, enabled: false });
+try {
+  for (const [colorId, section, expected] of [['natural', 'natural', 22.5], ['black', 'natural', 24.8], ['black', 'colored', 33.4]] as const) {
+    const source: QuickProfileRow = {
+      id: 'a-pillar-legacy', model: '2040', colorId, section,
+      length: 1000, quantity: 1, tappingCount: 0, throughHoleCount: 0,
+      countersunkHoleCount: 0, threadedHoleCount: 0, miter45CutCount: 0,
+    };
+    const snapshot = JSON.stringify(source);
+    const result = calculateQuickProfileRow(source, 0);
+    assert.equal(result.unitPrice, expected);
+    assert.equal(result.aPillarMillingFee, 0);
+    assert.equal(JSON.stringify(source), snapshot, 'normalization must not mutate customer input');
+  }
+} finally {
+  setColorProcessCatalog(activeCatalog);
 }
 assert.equal(calculateQuickProfileRow(row({ model: '3030', aPillarMilling: 'narrow_double' }), 0).unitPrice, 23.9,
   'unsupported machining never silently incurs a fee');

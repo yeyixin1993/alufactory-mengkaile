@@ -41,8 +41,8 @@ export function CatalogSurfaceGuide({ language, colors }: { language: Language; 
   return <>
     <div className="mkl-surface-heading"><span>COLOR & FINISH GUIDE</span><h2>{t.title}</h2><p>{t.lead}</p></div>
     <div className="mkl-surface-swatches">
-      <figure><img src="/images/catalog-editorial/water-based-swatches.jpg" alt="高定水性漆实物色样" /><figcaption>{language === 'cn' ? '高定水性漆 · 实物色样' : language === 'en' ? 'Custom water-based paint · physical swatches' : '特注水性塗装・実物色見本'}</figcaption></figure>
-      <figure><img src="/images/catalog-editorial/anodizing-swatches.jpg" alt="阳极氧化实物色样" /><figcaption>{language === 'cn' ? '喷砂阳极氧化 · 实物色样' : language === 'en' ? 'Sandblasted anodizing · physical swatches' : 'サンドブラストアルマイト・実物色見本'}</figcaption></figure>
+      <figure><img loading={typeof window === 'undefined' ? undefined : 'lazy'} decoding="async" src="/images/catalog-editorial/water-based-swatches.jpg" alt="高定水性漆实物色样" /><figcaption>{language === 'cn' ? '高定水性漆 · 实物色样' : language === 'en' ? 'Custom water-based paint · physical swatches' : '特注水性塗装・実物色見本'}</figcaption></figure>
+      <figure><img loading={typeof window === 'undefined' ? undefined : 'lazy'} decoding="async" src="/images/catalog-editorial/anodizing-swatches.jpg" alt="阳极氧化实物色样" /><figcaption>{language === 'cn' ? '喷砂阳极氧化 · 实物色样' : language === 'en' ? 'Sandblasted anodizing · physical swatches' : 'サンドブラストアルマイト・実物色見本'}</figcaption></figure>
     </div>
     <div className="mkl-surface-layout">
       <div className="mkl-surface-options">

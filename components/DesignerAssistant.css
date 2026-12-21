@@ -84,13 +84,14 @@
   .designer-toolbar .diy-toolbar-button { min-height:38px; padding:7px 9px; font-size:12px; gap:4px; }
   .designer-toolbar .designer-more { display:inline-flex; }
   .designer-toolbar .designer-json { order:-2; }
+  .designer-toolbar [data-testid=diy-return-home] { order:-4; }
   .designer-toolbar :is(.designer-history,.designer-clear,[data-testid=diy-save]) { order:-3; }
   .designer-toolbar .designer-more { order:-1; }
-  .designer-shell[data-tools=false] .designer-toolbar > :not(.designer-history,.designer-clear,.designer-json,.designer-more,[data-testid=diy-save]) { display:none; }
+  .designer-shell[data-tools=false] .designer-toolbar > :not(.designer-history,.designer-clear,.designer-json,.designer-more,[data-testid=diy-save],[data-testid=diy-return-home]) { display:none; }
   .designer-workspace {
     flex:1; min-height:0; min-width:0; padding:0; gap:0;
     grid-template-columns:minmax(0,1fr);
-    grid-template-rows:minmax(0,1fr) 46px min(43%,440px);
+    grid-template-rows:minmax(0,1fr) 46px min(36%,350px);
   }
   .designer-workspace > main { grid-area:1 / 1; min-height:0; border:0; border-radius:0; container:designer-canvas / size; }
   .designer-workspace [data-testid=diy-assembly-viewport] { height:100%; min-height:0; max-height:none; }

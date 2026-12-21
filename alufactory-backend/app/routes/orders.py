@@ -21,7 +21,9 @@ order_bp = Blueprint('orders', __name__, url_prefix='/api/orders')
 def get_orders():
     """Get orders for current user or all orders if admin"""
     current_user_id = get_jwt_identity()
-    current_user = User.query.get(current_user_id)
+    current_user = db.session.get(User, current_user_id)
+    if not current_user or not current_user.is_active:
+        return jsonify({'error': 'Account is inactive or not found'}), 403
     
     if current_user.is_admin:
         orders = Order.query.all()
@@ -38,9 +40,11 @@ def get_orders():
 def get_order(order_id):
     """Get single order"""
     current_user_id = get_jwt_identity()
-    current_user = User.query.get(current_user_id)
+    current_user = db.session.get(User, current_user_id)
+    if not current_user or not current_user.is_active:
+        return jsonify({'error': 'Account is inactive or not found'}), 403
     
-    order = Order.query.get(order_id)
+    order = db.session.get(Order, order_id)
     if not order:
         return jsonify({'error': 'Order not found'}), 404
     
@@ -145,13 +149,15 @@ def create_order():
 def update_order(order_id):
     """Update order (admin full update; customer can update own pending order draft fields)."""
     current_user_id = get_jwt_identity()
-    current_user = User.query.get(current_user_id)
+    current_user = db.session.get(User, current_user_id)
+    if not current_user or not current_user.is_active:
+        return jsonify({'error': 'Account is inactive or not found'}), 403
 
-    order = Order.query.get(order_id)
+    order = db.session.get(Order, order_id)
     if not order:
         return jsonify({'error': 'Order not found'}), 404
 
-    is_admin = bool(current_user and current_user.is_admin)
+    is_admin = bool(current_user and current_user.is_active and current_user.is_admin)
     is_owner = str(order.user_id) == str(current_user_id)
 
     if not is_admin and not is_owner:
@@ -290,13 +296,15 @@ def update_order(order_id):
 def delete_order(order_id):
     """Delete a pending/cancelled order owned by the customer, or as admin."""
     current_user_id = get_jwt_identity()
-    current_user = User.query.get(current_user_id)
+    current_user = db.session.get(User, current_user_id)
+    if not current_user or not current_user.is_active:
+        return jsonify({'error': 'Account is inactive or not found'}), 403
 
-    order = Order.query.get(order_id)
+    order = db.session.get(Order, order_id)
     if not order:
         return jsonify({'error': 'Order not found'}), 404
 
-    is_admin = bool(current_user and current_user.is_admin)
+    is_admin = bool(current_user and current_user.is_active and current_user.is_admin)
     is_owner = bool(current_user and str(order.user_id) == str(current_user_id))
     if not is_admin and not is_owner:
         return jsonify({'error': 'Unauthorized'}), 403

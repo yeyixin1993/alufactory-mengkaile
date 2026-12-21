@@ -92,4 +92,37 @@ const card = render([regular], false);
 assert.match(card, /M8×45 圆柱头.*订单松绿 · 水性漆/);
 assert.equal(card.match(/原色 · 不上漆/g)?.length, 2);
 assert.doesNotMatch(card, /[￥¥]/);
+
+// Checkout reuses the same sheet for a priced customer copy and a factory copy.
+// Check both structured amounts and commercial text stored in old cart labels.
+const purchased: CartItem = {
+  id: 'purchased', product: { ...accessory, type: ProductType.STOREFRONT_SKU }, quantity: 2, totalPrice: 197.52,
+  config: { type: 'storefront_sku', unitPrice: 98.76, optionLabels: [{ cn: 'M8', en: 'M8', jp: 'M8' }] },
+};
+const milling: CartItem = {
+  ...profile, config: { ...profile.config, variantId: '2047', holes: [], aPillarMilling: { specId: 'narrow_double', face: 'B' },
+    remark: '左侧朝上；单价¥18.77/套' },
+};
+const unconfirmed: CartItem = {
+  id: 'pending', product: accessory, quantity: 1, totalPrice: 0,
+  config: { type: 'profile_accessory', priceStatus: 'pending', totalQuantity: 5, lines: [
+    { id: 'support', quantity: 1, name: '层板托 · 彩色截面彩色 · 12元/米 · 480mm' },
+    { id: 'bolt', quantity: 2, name: '配套螺丝 · 套装五折', kitRole: 'screw' },
+    { id: 'nut', quantity: 2, name: 'M6 Nut · Kit 50%', kitRole: 'nut' },
+  ] },
+};
+const workOrder = [purchased, milling, unconfirmed];
+for (const language of ['cn', 'en', 'jp'] as const) {
+  const customer = render(workOrder, true, language);
+  assert.match(customer, /98\.76.*197\.52/);
+  assert.match(customer, /\+16(?:元\/米|\/m)/);
+  assert.match(customer, /¥0/);
+  const factory = render(workOrder, false, language);
+  assert.doesNotMatch(factory, /[￥¥]|元\/米|\+16\/m|单价|小计|套装五折|Kit 50%|98\.76|197\.52|18\.77|付款方式/);
+  assert.match(factory, /左侧朝上/);
+  assert.match(factory, /factory-a-pillar-summary[^>]*>[^<]*25\s?mm/);
+  assert.match(factory, /M8/);
+  assert.match(factory, /未确认部件|未確認部品|Verify this part/);
+  assert.match(factory, /层板托 · 彩色截面彩色 · 480mm.*配套螺丝.*M6 Nut/);
+}
 console.log('Factory sheet screw purchase, packing, color, kit and hidden-price checks passed.');

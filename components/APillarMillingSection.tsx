@@ -1,15 +1,18 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, ChevronRight, Image as ImageIcon } from 'lucide-react';
-import type { Language } from '../types';
+import type { Language, User } from '../types';
 import { PROFILE_VARIANTS } from '../constants';
 import { A_PILLAR_MILLING_SPECS, getAPillarMillingSpecs } from '../data/aPillarMilling';
+import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
+import { normalizeMembershipLevel } from '../utils/membership';
+import { useProfileMaterialPricing } from './useProfileMaterialPricing';
 
 const COPY = {
   cn: {
     eyebrow: 'A-PILLAR MILLING',
     title: '铝型材铣型 A 柱一体化定制',
-    intro: '选好型材，直接定制 A 柱开槽。三种铣型规格，按实际长度计价，本色与彩色截面彩色可选。',
+    intro: '选好型材，直接定制 A 柱开槽。三种铣型规格，按实际长度计价，可选本色或彩色（截面同色）。',
     fee: '额外铣型加工费',
     perMeter: '/ 米',
     photo: '产品图片待上传',
@@ -56,11 +59,14 @@ const COPY = {
   },
 } satisfies Record<Language, Record<string, string>>;
 
-export default function APillarMillingSection({ language }: { language: Language }) {
+export default function APillarMillingSection({ language, user }: { language: Language; user?: User | null }) {
+  useProfileMaterialPricing();
+  const membership = normalizeMembershipLevel(user?.membershipLevel);
   const text = COPY[language];
-  const exampleProfile = PROFILE_VARIANTS.find(profile => profile.id === '2040')!;
+  const natural2040Rate = getProfilePricePerMeter('2040', 'oxidized', membership);
+  const colored2040Rate = getProfilePricePerMeter('2040', 'powder', membership);
   // Keep the public fee in RMB in every language; these are the owner's RMB rates.
-  const money = (value: number) => `${language === 'cn' ? '¥' : 'RMB '}${value}`;
+  const money = (value: number) => `${language === 'cn' ? '¥' : 'RMB '}${Number(value.toFixed(1))}`;
 
   return (
     <section id="a-pillar-milling" aria-labelledby="a-pillar-milling-title" className="mt-12 scroll-mt-28 rounded-[2rem] border border-blue-100 bg-blue-50/50 p-5 sm:p-8">
@@ -78,6 +84,8 @@ export default function APillarMillingSection({ language }: { language: Language
         {A_PILLAR_MILLING_SPECS.map((spec, index) => {
           const models = PROFILE_VARIANTS.filter(profile => getAPillarMillingSpecs(profile.id).some(option => option.id === spec.id));
           const quoteModel = models[0].id;
+          const modelNaturalTotal = getProfilePricePerMeter(quoteModel, 'oxidized', membership) + spec.feePerMeter;
+          const modelColoredTotal = getProfilePricePerMeter(quoteModel, 'powder', membership) + spec.feePerMeter;
           return (
             <article key={spec.id} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="m-3 mb-0 flex h-40 flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border border-dashed border-slate-200 bg-slate-50 text-slate-400">
@@ -99,6 +107,13 @@ export default function APillarMillingSection({ language }: { language: Language
                 <p className="mt-5 text-xs font-bold text-slate-500">{text.fee}</p>
                 <p className="mt-1 text-3xl font-black tracking-tight text-blue-700">
                   +{money(spec.feePerMeter)} <span className="text-sm font-semibold text-slate-500">{text.perMeter}</span>
+                </p>
+                <p className="mt-2 rounded-lg bg-blue-50/80 px-2.5 py-1.5 text-xs font-bold text-slate-700">
+                  {language === 'cn'
+                    ? `${quoteModel} 含型材：${text.natural} ${money(modelNaturalTotal)} / ${text.colored} ${money(modelColoredTotal)} ${text.perMeter}`
+                    : language === 'jp'
+                      ? `${quoteModel} 形材込：${text.natural} ${money(modelNaturalTotal)} / ${text.colored} ${money(modelColoredTotal)} ${text.perMeter}`
+                      : `${quoteModel} incl. profile: ${text.natural} ${money(modelNaturalTotal)} / ${text.colored} ${money(modelColoredTotal)} ${text.perMeter}`}
                 </p>
                 <div className="mb-5 mt-5">
                   <p className="mb-2 text-xs font-bold text-slate-500">{text.models}</p>
@@ -125,7 +140,7 @@ export default function APillarMillingSection({ language }: { language: Language
         <div className="mt-2 flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:gap-x-6">
           {getAPillarMillingSpecs('2040').map(spec => (
             <p key={spec.id}>
-              {spec.name[language]} · {text.natural} {money(exampleProfile.price.oxidized + spec.feePerMeter)} / {text.colored} {money(exampleProfile.price.powder + spec.feePerMeter)}
+              {spec.name[language]} · {text.natural} {money(natural2040Rate + spec.feePerMeter)} / {text.colored} {money(colored2040Rate + spec.feePerMeter)}
             </p>
           ))}
         </div>
@@ -134,16 +149,29 @@ export default function APillarMillingSection({ language }: { language: Language
   );
 }
 
-export function APillarMillingCard({ language }: { language: Language }) {
+export function APillarMillingCard({ language, user }: { language: Language; user?: User | null }) {
+  useProfileMaterialPricing();
+  const membership = normalizeMembershipLevel(user?.membershipLevel);
   const text = COPY[language];
+  const minFee = Math.min(...A_PILLAR_MILLING_SPECS.map(spec => spec.feePerMeter));
+  const natural2040Start = getProfilePricePerMeter('2040', 'oxidized', membership) + minFee;
+  const colored2040Start = getProfilePricePerMeter('2040', 'powder', membership) + minFee;
+  const money = (value: number) => `${language === 'cn' ? '¥' : 'RMB '}${Number(value.toFixed(1))}`;
   return <div className="flex flex-col bg-white rounded-[2.5rem] overflow-hidden shadow-xl border border-slate-100 hover:shadow-2xl transition-all duration-300 group">
     <div className="h-64 shrink-0 overflow-hidden relative flex flex-col items-center justify-center gap-3 bg-slate-100 text-slate-400">
       <img src="/images/a-pillar-main.jpg" alt={text.title} width={4284} height={5712} loading="lazy" decoding="async" className="h-full w-full object-cover object-[center_70%]" />
-      <div className="absolute top-6 left-6 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest text-slate-800 shadow-xl">A-PILLAR MILLING</div>
+      <div className="absolute top-6 left-6 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest text-slate-800 shadow-xl">{language === 'cn' ? '特色铣型加工' : language === 'jp' ? 'A柱フライス加工' : 'A-PILLAR MILLING'}</div>
     </div>
     <div className="p-8 flex flex-1 flex-col">
       <h3 className="text-2xl font-semibold text-slate-900 mb-3">{text.title}</h3>
-      <p className="text-slate-500 text-sm mb-10 line-clamp-2 leading-relaxed">{text.intro}</p>
+      <p className="text-slate-500 text-sm mb-4 line-clamp-2 leading-relaxed">{text.intro}</p>
+      <div className="mb-6 rounded-2xl border border-blue-100 bg-blue-50/70 px-3.5 py-2.5 text-xs font-bold text-blue-900 leading-relaxed">
+        {language === 'cn'
+          ? `2040 含型材：本色 ${money(natural2040Start)} / 彩色 ${money(colored2040Start)} / 米起（铣槽 +${money(minFee)}/米起）`
+          : language === 'jp'
+            ? `2040 形材込：本色 ${money(natural2040Start)} / カラー ${money(colored2040Start)} / m〜（加工 +${money(minFee)}/m〜）`
+            : `2040 incl. profile: Natural ${money(natural2040Start)} / Colored ${money(colored2040Start)} / m+ (milling +${money(minFee)}/m+)`}
+      </div>
       <Link to="/section/a-pillar-milling" className="mt-auto w-full bg-slate-900 text-white py-5 rounded-3xl font-black flex items-center justify-center gap-3 hover:bg-blue-600 transition-all shadow-xl shadow-slate-900/20 group-hover:-translate-y-1">
         {language === 'cn' ? '进入选购' : language === 'jp' ? '商品を選ぶ' : 'Shop now'} <ChevronRight className="w-5 h-5" />
       </Link>
@@ -151,12 +179,12 @@ export function APillarMillingCard({ language }: { language: Language }) {
   </div>;
 }
 
-export function APillarMillingPage({ language }: { language: Language }) {
+export function APillarMillingPage({ language, user }: { language: Language; user?: User | null }) {
   React.useEffect(() => { window.scrollTo(0, 0); }, []);
   return <div className="mx-auto max-w-7xl px-6 py-10">
     <Link to="/" className="inline-flex items-center gap-2 text-sm font-black text-slate-500 hover:text-slate-900">
       <ArrowLeft className="h-4 w-4" /> {language === 'cn' ? '返回首页' : language === 'jp' ? 'ホームへ' : 'Back to home'}
     </Link>
-    <APillarMillingSection language={language} />
+    <APillarMillingSection language={language} user={user} />
   </div>;
 }

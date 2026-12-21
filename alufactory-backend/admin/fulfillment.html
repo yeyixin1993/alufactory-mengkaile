@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>订单发货 · Alufactory</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0; background:#f5f7fa; color:#1e293b; font:14px/1.6 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+header {background:#1f2937; color:white}
+.wrap {max-width:1360px; padding:0 4%; margin:auto}
+.flex {display:flex; align-items:center; gap:12px; flex-wrap:wrap}
+header .wrap {min-height:60px; padding-block:10px}
+header strong {font-size:20px; margin-right:auto}
+header a {color:#dbeafe}
+#username {overflow-wrap:anywhere}
+h1 {font-size:26px; margin:26px 0 18px}
+h2 {font-size:20px; margin:0 0 8px}
+.muted,small {color:#53647b; font-size:13px}
+.number {font-size:13px; user-select:all}
+input,select,button {font:inherit; color:inherit; border:1px solid #cbd5e1; background:white; border-radius:7px; padding:8px 12px; min-width:0}
+button {cursor:pointer; font-weight:600; color:#234679; white-space:nowrap}
+button:hover:enabled {background:#eef4ff; border-color:#93b4ed}
+button:disabled {opacity:.5; cursor:default}
+button.primary {background:#2256cb; color:white; border-color:#2256cb}
+button.primary:hover:enabled {background:#1d46a5}
+:focus-visible {outline:3px solid #60a5fa; outline-offset:2px}
+#logout {background:transparent; color:white; border-color:#64748b; padding:5px 12px}
+#logout:hover {background:#374151}
+#filters {background:white; border:1px solid #dce3ed; padding:16px; border-radius:12px 12px 0 0}
+#query {flex:1; max-width:440px}
+#count {margin-left:auto}
+table {width:100%; table-layout:fixed; border-spacing:0; text-align:left; background:white; border:1px solid #dce3ed; border-top:0; border-radius:0 0 12px 12px}
+th,td {padding:16px 14px; overflow-wrap:anywhere}
+th {background:#f8fafc; color:#475569; padding-block:10px; font-size:13px}
+td {border-top:1px solid #e5eaf1}
+tbody tr:hover {background:#fbfcff}
+small,.number {display:block; font-variant-numeric:tabular-nums}
+.status {font-size:13px; background:#f1f5f9; color:#475569; border-radius:5px; padding:4px 8px; white-space:nowrap}
+.status[data-status=pending] {background:#fff4d8; color:#904500}
+.status[data-status=confirmed] {background:#dbeafe; color:#1e40af}
+.status[data-status=shipped],.status[data-status=delivered] {background:#dcfce7; color:#146343}
+.edit {margin-top:4px; font-size:13px; padding:4px 10px}
+[role=alert] {color:#ae241b; margin-top:8px; overflow-wrap:anywhere}
+[role=alert]:empty,#message:empty {display:none}
+#message {padding:36px 0; text-align:center}
+nav {justify-content:center; padding:22px 0}
+dialog {color:inherit; width:min(420px, 92%); padding:24px; border:0; border-radius:14px; overflow-wrap:anywhere}
+dialog::backdrop {background:#0f172a73}
+dialog label {display:block; margin-top:18px; font-weight:600}
+dialog input {display:block; width:100%; margin:6px 0}
+dialog .flex {justify-content:flex-end; margin-top:22px}
+[hidden] {display:none!important}
+@media(max-width:940px) {
+  .wrap {padding-inline:14px}
+  h1 {font-size:23px; margin:18px 0 12px}
+  input,select {font-size:16px}
+  #filters {border-radius:10px; gap:8px; padding:12px}
+  #query {flex-basis:100%; max-width:none}
+  #count {flex-basis:100%}
+  table,tbody {display:block; background:none; border:none}
+  thead {position:absolute; height:1px; width:1px; overflow:hidden; clip-path:inset(50%)}
+  tbody tr {display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; background:white; border:1px solid #dce3ed; border-radius:10px; padding:14px; gap:12px; margin-top:12px}
+  td {padding:0; border:none}
+  td:first-child {grid-column:span 2}
+  td:nth-child(3) {grid-column:1/-1; border-block:1px solid #e5eaf1; padding-block:10px}
+  td:nth-child(2),td:last-child {text-align:right}
+  td:last-child {grid-column:span 2}
+  .edit {padding:7px 12px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap flex">
+    <strong>Alufactory</strong>
+    <a id="back" hidden href="/admin/">返回后台</a>
+    <span id="username"></span>
+    <button id="logout">退出登录</button>
+  </div>
+</header>
+<main class="wrap">
+  <h1>订单发货</h1>
+  <form class="flex" id="filters" role="search">
+    <input id="query" type="search" placeholder="订单号、姓名、手机、物流单号" aria-label="搜索订单号、收件人、手机号或物流单号" maxlength="100" autocomplete="off">
+    <select id="status" aria-label="订单状态">
+      <option value="">全部状态</option>
+      <option value="pending">待处理</option>
+      <option value="confirmed">已付款</option>
+      <option value="shipped">已发货</option>
+      <option value="delivered">已送达</option>
+      <option value="cancelled">已取消</option>
+    </select>
+    <button class="primary">查询</button>
+    <button type="button" id="refresh">刷新</button>
+    <span class="muted" id="count" role="status"></span>
+  </form>
+  <table aria-label="发货订单" hidden>
+    <colgroup><col style="width:24%"><col style="width:10%"><col style="width:28%"><col style="width:22%"><col></colgroup>
+    <thead>
+      <tr><th>订单号 / 下单时间</th><th>状态</th><th>收件信息</th><th>物流信息</th><th>生产工单</th></tr>
+    </thead>
+    <tbody id="orders"></tbody>
+  </table>
+  <div id="message" role="status">正在加载订单…</div>
+  <nav class="flex" aria-label="订单分页" hidden>
+    <button id="prev">上一页</button>
+    <span id="page" class="muted"></span>
+    <button id="next">下一页</button>
+  </nav>
+</main>
+<template id="row">
+  <tr>
+    <td><strong class="number"></strong><small></small></td>
+    <td><span class="status"></span></td>
+    <td><strong class="recipient"></strong><small></small></td>
+    <td><div class="shipment"></div><button class="edit"></button><small role="status"></small></td>
+    <td><button class="download primary">下载工单 PDF</button><small role="alert"></small></td>
+  </tr>
+</template>
+<dialog aria-labelledby="editTitle">
+  <form id="editor">
+    <h2 id="editTitle">更新物流单号</h2>
+    <div id="context"></div>
+    <label for="tracking">物流单号</label>
+    <input id="tracking" required maxlength="100" autocomplete="off" spellcheck="false" autofocus>
+    <small>保存后客户可查看新单号。订单状态保持不变。</small>
+    <div role="alert" id="error"></div>
+    <div class="flex">
+      <button id="cancel" type="button">取消</button>
+      <button id="save" class="primary">保存单号</button>
+    </div>
+  </form>
+</dialog>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const dialog = document.querySelector('dialog');
+const token = localStorage.getItem('authToken');
+const headers = {Authorization: 'Bearer ' + token};
+const ordersUrl = '/api/fulfillment/orders';
+const endpoint = order => ordersUrl + '/' + encodeURIComponent(order.id);
+const statuses = new Map(Array.from(byId('status').options, option => [option.value, option.text]));
+const carriers = new Map(Object.entries({
+  express:'普通快递', 'standard express':'普通快递', standard:'德邦快递', deppon:'德邦快递',
+  sf:'顺丰快递', 'sf express':'顺丰快递', anneng:'安能物流', 'ane logistics':'安能物流',
+  sf_collect:'到付', 'freight collect':'到付', '到付':'到付'
+}));
+let page = 1, query = '', statusFilter = '', loading = false, verified = false;
+
+function signOut() {
+  if (localStorage.getItem('authToken') === token) localStorage.removeItem('authToken');
+  location.replace('/admin/login.html');
+}
+byId('logout').onclick = () => {
+  fetch('/api/auth/logout', {method:'POST', headers, keepalive:true}).catch(() => {});
+  signOut();
+};
+window.addEventListener('storage', () => {
+  if (localStorage.getItem('authToken') !== token) signOut();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload();
+});
+
+async function request(url, options = {}) {
+  const response = await fetch(url, {cache:'no-store', ...options, headers:{...headers, ...options.headers}});
+  if ([401, 403].includes(response.status) || (response.status === 422 && url === '/api/auth/me')) {
+    signOut();
+    throw Error('请重新登录。');
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 409) throw Error('物流单号已被其他人更新。请取消并刷新订单，核对后再保存。');
+    throw Error(data.error || '操作失败，请重试。');
+  }
+  return response;
+}
+
+async function download(order, button) {
+  const error = button.nextElementSibling;
+  error.textContent = '';
+  button.disabled = true;
+  button.textContent = '下载中…';
+  try {
+    const response = await request(endpoint(order) + '/pdf');
+    const file = await response.blob();
+    if (!file.type.startsWith('application/pdf') || !file.size) throw Error('工单文件不可用。');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = order.order_number + '_no_price.pdf';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  } catch (e) {
+    error.textContent = e.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = '下载工单 PDF';
+  }
+}
+
+function editTracking(order, row) {
+  const tracking = byId('tracking');
+  const previous = order.tracking_number || '';
+  byId('context').textContent = [order.order_number, order.recipient_name, order.phone].join(' · ');
+  byId('error').textContent = '';
+  tracking.value = previous;
+  byId('editor').onsubmit = async event => {
+    event.preventDefault();
+    const value = tracking.value.trim();
+    if (!value || /[<>\x00-\x1f\x7f]/.test(value)) {
+      byId('error').textContent = '请输入有效的物流单号，不能包含尖括号或控制字符。';
+      return;
+    }
+    if (value === previous) return dialog.close();
+    byId('error').textContent = '';
+    tracking.disabled = byId('save').disabled = byId('cancel').disabled = true;
+    try {
+      const result = await request(endpoint(order) + '/tracking', {
+        method:'PUT', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({tracking_number:value, previous_tracking_number:previous})
+      });
+      const updated = renderRow((await result.json()).order);
+      dialog.close();
+      row.replaceWith(updated);
+      updated.querySelector('.edit').focus({preventScroll:true});
+      updated.querySelector('[role=status]').textContent = '单号已保存';
+    } catch (e) {
+      byId('error').textContent = e.message;
+    } finally {
+      tracking.disabled = byId('save').disabled = byId('cancel').disabled = false;
+    }
+  };
+  dialog.showModal();
+  tracking.select();
+}
+dialog.oncancel = event => { if (byId('save').disabled) event.preventDefault(); };
+byId('cancel').onclick = () => dialog.close();
+
+function renderRow(order) {
+  const row = byId('row').content.firstElementChild.cloneNode(true);
+  const cell = selector => row.querySelector(selector);
+  const number = order.order_number;
+  cell('.number').append(number.slice(0, 17), document.createElement('wbr'), number.slice(17));
+  cell('.number + small').textContent = new Date(order.created_at).toLocaleString('zh-CN',{
+    timeZone:'Asia/Shanghai', dateStyle:'short', timeStyle:'short'
+  });
+  cell('.status').dataset.status = order.status;
+  cell('.status').textContent = statuses.get(order.status) || '未知';
+  cell('.recipient').textContent = [order.recipient_name, order.phone].join('　');
+  cell('.recipient + small').textContent = [order.province, order.address_detail].join(' ');
+  const carrier = carriers.get((order.shipping_method || '').toLowerCase());
+  cell('.shipment').textContent = [carrier, order.tracking_number].filter(Boolean).join(' · ');
+  cell('.edit').textContent = order.tracking_number ? '修改单号' : '填写物流单号';
+  cell('.edit').onclick = () => editTracking(order, row);
+  if (order.pdf_available) cell('.download').onclick = () => download(order, cell('.download'));
+  else cell('.download').replaceWith('暂无工单');
+  return row;
+}
+
+async function load(targetPage) {
+  if (loading) return;
+  loading = true;
+  const controls = Array.from(byId('filters').elements);
+  controls.forEach(control => control.disabled = true);
+  document.querySelector('table').hidden = document.querySelector('nav').hidden = true;
+  byId('message').textContent = '正在加载订单…';
+  byId('count').textContent = '';
+  try {
+    if (!verified) {
+      const {user} = await (await request('/api/auth/me')).json();
+      if (!user?.is_active || (!user.is_admin && user.admin_role !== 'fulfillment')) return signOut();
+      byId('username').textContent = user.username;
+      byId('back').hidden = !user.is_admin || user.admin_role === 'fulfillment';
+      verified = true;
+    }
+    const params = new URLSearchParams({page:targetPage, per_page:20, q:query, status:statusFilter});
+    const data = await (await request(ordersUrl + '?' + params)).json();
+    page = data.page;
+    byId('orders').replaceChildren(...data.orders.map(renderRow));
+    byId('count').textContent = '共 ' + data.total + ' 笔订单';
+    byId('message').textContent = data.orders.length ? '' : '没有符合条件的订单。';
+    document.querySelector('table').hidden = !data.orders.length;
+    document.querySelector('nav').hidden = data.pages <= 1 && page === 1;
+    byId('page').textContent = '第 ' + page + ' / ' + data.pages + ' 页';
+    byId('prev').disabled = page <= 1;
+    byId('next').disabled = page >= data.pages;
+  } catch (e) {
+    byId('message').textContent = '订单加载失败，请刷新重试。' + e.message;
+  } finally {
+    controls.forEach(control => control.disabled = false);
+    loading = false;
+  }
+}
+byId('filters').onsubmit = event => {
+  event.preventDefault();
+  query = byId('query').value.trim();
+  statusFilter = byId('status').value;
+  load(1);
+};
+byId('status').onchange = () => byId('filters').requestSubmit();
+byId('refresh').onclick = () => {
+  if (byId('query').value.trim() !== query) byId('filters').requestSubmit();
+  else load(page);
+};
+byId('prev').onclick = () => { window.scrollTo(0, 0); load(page - 1); };
+byId('next').onclick = () => { window.scrollTo(0, 0); load(page + 1); };
+if (token) load(1);
+else signOut();
+</script>
+</body>
+</html>

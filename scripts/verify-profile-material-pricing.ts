@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { DEFAULT_PROFILE_MATERIAL_PRICING, PROFILE_PRICING_WEIGHTS, calculateProfileMaterialRate, getProfileMaterialPricing, roundAluminumPrice, setProfileMaterialPricing, subscribeProfileMaterialPricing } from '../data/profileMaterialPricing';
 import { getProfileCatalogPricingSnapshot, getProfilePricePerMeter } from '../utils/profileMaterialPricing';
 import { calculateQuickProfileRow } from '../utils/quickQuoteProfile';
+import { selectProfileSurface } from '../data/profileColorProcesses';
 import { calculatePrice } from '../components/DIYDesigner';
 import PrintableCatalog from '../components/PrintableCatalog';
 import { PROFILE_VARIANTS, PROFILE_WEIGHTS } from '../constants';
@@ -42,7 +43,9 @@ unsubscribe();
 for (const membership of ['standard', 'vip', 'vip_plus']) {
   for (const variant of PROFILE_VARIANTS) {
     for (const [colorId, section, finish] of [['natural','natural','oxidized'], ['black','colored','powder']] as const) {
-      const row = { id: 'test', model: variant.id, colorId, section, length: 1000, quantity: 2,
+      const surface = selectProfileSurface(colorId, colorId === 'natural' ? 'anodized' : 'water_based')!;
+      const row = { id: 'test', model: variant.id, colorId, section,
+        surfaceProcess: surface.surfaceProcess, surfaceCutEnd: section, length: 1000, quantity: 2,
         tappingCount: 0, throughHoleCount: 0, countersunkHoleCount: 0, threadedHoleCount: 0, miter45CutCount: 0 };
       const rate = getProfilePricePerMeter(variant.id, finish, membership);
       const quote = calculateQuickProfileRow(row, 0, membership);
@@ -62,9 +65,9 @@ for (const language of ['cn', 'en', 'jp'] as const) {
   const catalog = renderToStaticMarkup(createElement(PrintableCatalog, { language }));
   assert(catalog.includes('¥13.3'), 'exported standard price uses current material formula');
   assert(!catalog.includes('/images/profile_2020.png'), 'price table has no section drawings');
-  assert(catalog.includes('0.431'), 'pricing weight included in catalog');
+  assert(catalog.includes('<td>0.44</td>'), 'pricing weight included in catalog (2-decimal rounded up from 0.431)');
   assert(!catalog.includes('id="catalog-marine-furniture"'), 'marine furniture catalog section hidden');
-  const profilePage = catalog.match(/<section[^>]*id="catalog-profiles"[\s\S]*?<\/section>/)?.[0] || '';
+  const profilePage = catalog.split('id="catalog-profiles"')[1]?.split('id="catalog-color-guide"')[0] || '';
   assert.equal((profilePage.match(/<tr>/g) || []).length, PROFILE_VARIANTS.length + 1, 'one profile table with every catalog model and one header row');
   assert(!profilePage.includes('23000'), 'catalog describes aluminum adjustments without exposing the benchmark');
   if (language === 'cn') {

@@ -16,7 +16,34 @@ export default defineConfig(({ mode, isSsrBuild }) => {
           },
         },
       },
-      plugins: [react()],
+      plugins: [react(), {
+        name: 'preload-direct-route',
+        apply: 'build',
+        transformIndexHtml(_html, { bundle }) {
+          if (!bundle) return [];
+          // Start the requested route in parallel with the app, without executing it early.
+          const routes: Record<string, string[]> = {};
+          for (const chunk of Object.values(bundle)) {
+            if (chunk.type !== 'chunk') continue;
+            const route = chunk.name === 'DIYDesigner' ? 'diy-designer'
+              : chunk.name === 'PrintableCatalog' ? 'catalog' : null;
+            if (route) routes[route] = [chunk.fileName, ...chunk.imports.filter(file => file.endsWith('.js'))];
+          }
+          return [{ tag: 'script', injectTo: 'head' as const, children: `
+            (() => {
+              const route = location.hash.slice(2).split(/[/?]/)[0];
+              const files = ${JSON.stringify(routes)}[route];
+              if (!Array.isArray(files)) return;
+              for (const file of files) {
+                const link = document.createElement('link');
+                link.rel = 'modulepreload';
+                link.crossOrigin = 'anonymous';
+                link.href = '/' + file;
+                document.head.appendChild(link);
+              }
+            })();` }];
+        },
+      }],
       build: {
         // Verification runs (`vite build --ssr scripts/verify-*.ts --outDir .verify-*`)
         // only need the bundled script. Vite would otherwise copy the whole
@@ -27,10 +54,6 @@ export default defineConfig(({ mode, isSsrBuild }) => {
         // hundreds of "new" images to upload. The shipped app build is a normal
         // (non-SSR) build, so it keeps copying `public/` exactly as before.
         copyPublicDir: !isSsrBuild,
-      },
-      define: {
-        'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-        'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY)
       },
       resolve: {
         alias: {

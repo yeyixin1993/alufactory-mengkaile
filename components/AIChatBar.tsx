@@ -1,4 +1,4 @@
-import AIGuidanceCard from './AIGuidanceCard';
+const AIGuidanceCard = React.lazy(() => import('./AIGuidanceCard'));
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 import {AILanguageContext,aiText} from '../utils/aiLocale';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -8,9 +8,9 @@ import { CartItem, User, Language } from '../types';
 import { ArrowUp, Sparkles, ArrowUpRight, MessageSquare, Plus, ImagePlus, FileText, X, PanelLeft, BookOpen, Box, ShoppingBag, Home, MessageCircle } from 'lucide-react';
 import './AIChatBar.css';
 import { aiVisibility } from '../utils/aiVisibility';
-import AIManufacturingReview from './AIManufacturingReview';
-import AIQuoteCard from './AIQuoteCard';
-import AIOrderConfirmation from './AIOrderConfirmation';
+const AIManufacturingReview = React.lazy(() => import('./AIManufacturingReview'));
+const AIQuoteCard = React.lazy(() => import('./AIQuoteCard'));
+const AIOrderConfirmation = React.lazy(() => import('./AIOrderConfirmation'));
 import AIResponseReveal from './AIResponseReveal';
 import { saveChatDraft, takeChatDraft, ChatAttachment } from '../utils/aiChatHandoff';
 import { isVipMembership } from '../utils/membership';
@@ -255,7 +255,9 @@ export default function AIChatBar({ user, onAddToCart, cart=[], language, onLang
     : '';
   // VIP/VIP+ buy with account credit, so the three-free-messages rule does not apply to them;
   // telling a paying member about a guest allowance reads as if they still got three free.
+  const aiUnavailable = !!status && (!status.enabled || (!status.configured && !status.local_answers_available));
   const paidMember = isVipMembership(user?.membershipLevel);
+  if (!workspace && aiUnavailable) return null;
   return <AILanguageContext.Provider value={language}>
     {aiHidden && !home && <div className={`ai-restore-bar ${workspace?'ai-restore-workspace':''}`}><button type="button" className="ai-visibility-button" onClick={()=>aiVisibility.setHidden(false)}><Sparkles size={17}/>{label('显示 AI 顾问','Show AI advisor','AIアドバイザーを表示')}</button>{workspace&&<Link to="/">{label('返回首页','Back to home','ホームへ')}</Link>}</div>}
     <section hidden={aiHidden && !home} className={`ai-entry ${workspace ? 'ai-chat-workspace' : home ? 'ai-entry-home' : 'ai-entry-compact'}`} aria-label={tr("AI 设计与咨询")}>
@@ -279,20 +281,22 @@ export default function AIChatBar({ user, onAddToCart, cart=[], language, onLang
     </header>}
     <div className="ai-entry-card">
       <div className="ai-entry-toolbar">
-        {(home || workspace) ? <select className="ai-language-select" aria-label="Language" value={language} onChange={e=>onLanguageChange(e.target.value as Language)}><option value="cn">中文</option><option value="en">English</option><option value="jp">日本語</option></select> : <button type="button" className="ai-visibility-button" onClick={()=>{aiVisibility.setHidden(true);setSidebar(false);}} title={label('隐藏后全站生效，返回首页自动恢复','Hide across the site; returning home restores it','サイト全体で非表示。ホームに戻ると再表示')}><X size={15}/>{label('隐藏 AI','Hide AI','AIを非表示')}</button>}
+        {workspace ? <select className="ai-language-select" aria-label="Language" value={language} onChange={e=>onLanguageChange(e.target.value as Language)}><option value="cn">中文</option><option value="en">English</option><option value="jp">日本語</option></select> : !home ? <button type="button" className="ai-visibility-button" onClick={()=>{aiVisibility.setHidden(true);setSidebar(false);}} title={label('隐藏后全站生效，返回首页自动恢复','Hide across the site; returning home restores it','サイト全体で非表示。ホームに戻ると再表示')}><X size={15}/>{label('隐藏 AI','Hide AI','AIを非表示')}</button> : null}
         {workspace&&<button className="ai-sidebar-toggle" aria-label={tr("打开咨询导航")} onClick={()=>setSidebar(!sidebar)}><PanelLeft size={20}/></button>}
-        <button className="ai-entry-history" onClick={() => { if (!workspace) setOpen(!open); }} aria-expanded={open}><MessageSquare size={15} /> {home ? tr("咨询记录") : tr("AI 设计顾问")} {!workspace&&(open ? '▴' : '▾')}</button>
-        <div className="ai-entry-account">
+        <button className="ai-entry-history whitespace-nowrap" onClick={() => { if (!workspace) setOpen(!open); }} aria-expanded={open}><MessageSquare size={15} className="shrink-0" /> <span className="truncate">{home ? tr("咨询记录") : tr("AI 设计顾问")}</span> {!workspace&&<span className="shrink-0">{open ? '▴' : '▾'}</span>}</button>
+        {(!aiUnavailable || workspace) && <div className="ai-entry-account">
           {workspace && <button type="button" className="ai-visibility-button" onClick={()=>{aiVisibility.setHidden(true);setSidebar(false);}} title={label('隐藏后全站生效，返回首页自动恢复','Hide across the site; returning home restores it','サイト全体で非表示。ホームに戻ると再表示')}><X size={15}/>{label('隐藏 AI','Hide AI','AIを非表示')}</button>}
           <span aria-live="polite">{quotaText}</span>
           <button className="text-blue-700 underline" onClick={() => setRecharge(!recharge)}>{tr("充值")}</button>
           {user && <button className="underline" onClick={async () => { try { const data = await ApiService.aiRequest('/ledger'); setEntries(data.entries); } catch (e: any) { setError(e.message); } }}>{tr("收支记录")}</button>}
           <button className="underline" onClick={() => refresh().catch(err => setError(err.message))}>{tr("刷新余额")}</button>
-        </div>
+        </div>}
       </div>
       {(open || workspace) && <div id="ai-conversation" className={workspace ? "ai-conversation" : "max-h-80 overflow-y-auto space-y-3 mb-3"} role="log" aria-label={tr("咨询记录")}>
         {!messages.length && <p className="ai-chat-welcome">{tr("想做点什么？可以直接发清单或图片，我们一起确认规格和加工。")}</p>}
+        <React.Suspense fallback={<p role="status">…</p>}>
         {messages.map((message, i) => <div key={i} className={`ai-chat-message ai-chat-message-${message.role} rounded-xl p-3 text-sm whitespace-pre-wrap ${message.role === 'user' ? 'bg-blue-50 ml-8' : 'bg-slate-50 mr-8'}`}><strong>{message.role === 'user' ? tr("你") : tr("AI 顾问")}</strong>{message.image&&<img className="ai-message-image" src={message.image} alt={tr("本条需求附图")}/>}{!!message.attachments?.length&&<div className="ai-attachments">{message.attachments.map((a,n)=>a.kind==='image'?<a key={n} href={a.data} download={a.name}><img className="ai-message-image" src={a.data} alt={a.name}/></a>:<a key={n} className="ai-attachment-chip" href={a.data} download={a.name}><FileText size={20}/><span>{a.name}</span></a>)}</div>}<AIResponseReveal text={[message.quote?message.content.split('\n')[0]:message.content, ...(message.review?.blocking_questions || []).slice(0,2)].filter(Boolean).join('\n\n')} animate={message.role==='assistant' && !!message.request_id && freshReplies.current.has(message.request_id)}>{!!message.guidance?.length&&<AIGuidanceCard cards={message.guidance} language={language} user={user} onAdd={onAddToCart}/ >}{message.quote&&message.request_id&&<AIQuoteCard quote={message.quote} canContinue={i===messages.length-1&&!busy&&(!message.review||!message.review.order_review)} requestId={message.request_id} visitorToken={visitor()} onReview={()=>{if(!busy) void submit('价格可以，请帮我确认打孔、攻丝和配件等下单配置。',null);}}/>}{message.quote?.items?.some((r:any)=>r.spec.product&&r.spec.product!=='profile')&&message.request_id&&<AIOrderConfirmation message={message} active={i===messages.length-1&&!busy} user={user} cart={cart} onAdd={onAddToCart} visitorToken={visitor()} onEdited={result=>setMessages(previous=>previous.map((m,n)=>n===i?{...m,content:result.reply,...result}:m))}/>}{message.review&&message.request_id&&<AIManufacturingReview review={message.review} active={i===messages.length-1&&!busy} requestId={message.request_id} visitorToken={visitor()} onReply={text=>{if(!busy) void submit(text,null);}} user={user} onEdited={result=>setMessages(previous=>previous.map((m,n)=>n===i?{...m,content:result.reply,quote:result.quote,review:result.review}:m))} cart={cart} onAdd={onAddToCart}/>}</AIResponseReveal></div>)}
+        </React.Suspense>
         {busy&&<p className="ai-chat-thinking" role="status">{tr("正在整理你的需求…")}</p>}
         <div ref={endRef}/>
         {!workspace&&<button disabled={busy} className="text-xs underline" onClick={newChat}>{tr("开始新咨询（不重置额度）")}</button>}
@@ -316,14 +320,14 @@ export default function AIChatBar({ user, onAddToCart, cart=[], language, onLang
           </div>
         </div>
       </form>
-      {home && !messages.length && <div className="ai-entry-suggestions" aria-label="试试这些问题">
-        {['报价需要提供什么信息', '截面本色/彩色是什么意思', '能做和图片一样的吗'].map(example => <button key={example} onClick={() => { setInput(example); inputRef.current?.focus(); }}><Plus size={13} />{example}</button>)}
+      {home && !messages.length && !aiUnavailable && <div className="ai-entry-suggestions" aria-label={tr("试试这些问题")}>
+        {['报价需要提供什么信息', '截面本色/彩色是什么意思', '能做和图片一样的吗'].map(example => <button key={example} onClick={() => { const text = tr(example); setInput(text); inputRef.current?.focus(); }}><Plus size={13} />{tr(example)}</button>)}
       </div>}
       <div className="ai-entry-notices">
-      <p className="text-xs text-slate-500 mb-3">{status?.local_unlimited ? label("本地测试不限额度 · DeepSeek API按实际用量收费", "Unlimited local testing · DeepSeek API usage is billed", "ローカルテストは制限なし · API利用料は発生します") : <>{!paidMember && tr("游客每台设备一次性赠送 ¥1 AI 额度；Standard 普通账户一次性赠送 ¥5 AI 额度。")}{tr("登录后使用账户额度，VIP/VIP+ 含赠送额度。")}</>}</p>
-      {lockNotice && <p className="ai-entry-lock mb-3">{lockNotice} <Link to="/login" className="underline">{tr("登录")}</Link></p>}
-      {status && (!status.enabled || (!status.configured && !status.local_answers_available)) && <p className="text-sm text-amber-800 mb-3">AI 咨询暂未开通，您可以先使用<Link to="/quick-quote" className="underline">{tr("快速报价")}</Link>。</p>}
-      {status?.enabled && !status.configured && status.local_answers_available && <p className="text-sm text-slate-600 mb-3">目前可回答已收录的常见问题；智能规格识别暂未开通，估价请使用<Link to="/quick-quote" className="underline">{tr("快速报价")}</Link>。</p>}
+      {!aiUnavailable && <p className="text-xs text-slate-500 mb-3">{status?.local_unlimited ? label("本地测试不限额度 · DeepSeek API按实际用量收费", "Unlimited local testing · DeepSeek API usage is billed", "ローカルテストは制限なし · API利用料は発生します") : <>{!paidMember && tr("游客每台设备一次性赠送 ¥1 AI 额度；Standard 普通账户一次性赠送 ¥5 AI 额度。")}{tr("登录后使用账户额度，VIP/VIP+ 含赠送额度。")}</>}</p>}
+      {lockNotice && !aiUnavailable && <p className="ai-entry-lock mb-3">{lockNotice} <Link to="/login" className="underline">{tr("登录")}</Link></p>}
+      {aiUnavailable && <p className="text-sm text-amber-800 mb-3">{label('AI 咨询暂未开通，您可以先使用', 'AI advisor is currently offline. You can start with ', 'AI相談は現在準備中です。先に')}<Link to="/quick-quote" className="underline">{tr("快速报价")}</Link>{label('。', '.', 'をご利用ください。')}</p>}
+      {status?.enabled && !status.configured && status.local_answers_available && <p className="text-sm text-slate-600 mb-3">{label('目前可回答已收录的常见问题；智能规格识别暂未开通，估价请使用', 'FAQ answers are available; for instant pricing use ', 'よくある質問に回答可能です。見積もりは')}<Link to="/quick-quote" className="underline">{tr("快速报价")}</Link>{label('。', '.', 'をご利用ください。')}</p>}
       </div>
       {error && <p className="text-sm text-red-700 mt-3" role="alert">{error}</p>}
       {recharge && <div data-numeric-scope className="mt-4 border-t pt-4 text-sm space-y-3">
@@ -344,6 +348,6 @@ export default function AIChatBar({ user, onAddToCart, cart=[], language, onLang
       </div>}
       {entries && <div className="mt-4 border-t pt-3 text-xs"><div className="flex items-center justify-between gap-3"><p className="font-bold">{tr("收支记录")}</p><button type="button" className="ai-visibility-button" onClick={() => setEntries(null)}><X size={15}/>{tr("关闭收支记录")}</button></div>{!entries.length && <p>{tr("暂无记录。")}</p>}{entries.map((entry, i) => <p key={i} className="mt-2">{new Date(entry.created_at).toLocaleString()} · {({ grant: tr("赠送"), usage: tr("使用"), trial: tr("试用"), faq: tr("常见问答（免费）"), manual: tr("人工调整"), recharge: tr("充值") } as Record<string, string>)[entry.kind] || entry.kind} · {entry.amount_cny >= 0 ? '+' : ''}¥{money(entry.amount_cny)}</p>)}</div>}
     </div>
-    {home && <div className="ai-entry-shortcuts"><span>也可以直接</span><Link to="/quick-quote">{tr("快速报价")}<ArrowUpRight size={14} /></Link><Link to="/diy-designer">打开 3D 设计器 <ArrowUpRight size={14} /></Link><button onClick={() => document.getElementById('profile-products')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>浏览商品 <ArrowUpRight size={14} /></button></div>}
+    {home && <div className="ai-entry-shortcuts"><span>{label('也可以直接', 'Or jump straight to', 'または直接')}</span><Link to="/quick-quote">{tr("快速报价")}<ArrowUpRight size={14} /></Link><Link to="/diy-designer">{label('打开 3D 设计器', 'Open 3D Designer', '3Dデザイナーを開く')} <ArrowUpRight size={14} /></Link><button onClick={() => document.getElementById('profile-products')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{label('浏览商品', 'Browse Products', '商品一覧へ')} <ArrowUpRight size={14} /></button></div>}
   </section></AILanguageContext.Provider>;
 }

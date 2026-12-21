@@ -223,7 +223,8 @@ const RangeNumberControl: React.FC<{
 const DisplayRackLivePreview: React.FC<{
   parameters: DisplayRack3Parameters;
   layout?: DisplayRack3Layout;
-}> = ({ parameters, layout }) => {
+  language: Language;
+}> = ({ parameters, layout, language }) => {
   const { widthMm, heightMm, depthMm, baseCabinetHeightMm, upperLevels, lowerLevels } = parameters;
   const scale = Math.min(300 / widthMm, 385 / heightMm);
   const drawWidth = widthMm * scale;
@@ -301,7 +302,7 @@ const DisplayRackLivePreview: React.FC<{
         <text x={(rearRight + right) / 2 + 10} y={Math.min(rearTop, top) - 21} textAnchor="middle">D {depthMm}mm</text>
       </g>
       <line x1={left - 8} y1={baseY} x2={right + 8} y2={baseY} stroke="#0f766e" strokeWidth="1.2" strokeDasharray="5 4" />
-      <text x={right + 12} y={baseY + 4} fill="#0f766e" fontSize="10" fontWeight="800">地柜 {baseCabinetHeightMm}mm</text>
+      <text x={right + 12} y={baseY + 4} fill="#0f766e" fontSize="10" fontWeight="800">{language === 'cn' ? '地柜' : language === 'jp' ? '下台' : 'Base'} {baseCabinetHeightMm}mm</text>
     </svg>
   );
 };
@@ -409,7 +410,7 @@ const DisplayRackConfigurator: React.FC<DisplayRackConfiguratorProps> = ({ langu
           <div className="flex items-start gap-4">
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-emerald-300 ring-1 ring-white/15"><SlidersHorizontal className="h-6 w-6" /></span>
             <div>
-              <div className="mb-1 text-[10px] font-black uppercase tracking-[0.2em] text-emerald-300">Verified product template</div>
+              <div className="mb-1 text-[10px] font-black uppercase tracking-[0.2em] text-emerald-300">{language === 'cn' ? '母版验证 · 参数化成品' : language === 'jp' ? '検証済み製品テンプレート' : 'Verified product template'}</div>
               <h3 className="text-2xl font-black">{copy.title}</h3>
               <p className="mt-2 max-w-3xl text-sm font-medium leading-relaxed text-slate-300">{copy.hint}</p>
             </div>
@@ -442,14 +443,14 @@ const DisplayRackConfigurator: React.FC<DisplayRackConfiguratorProps> = ({ langu
             <h4 className="mb-3 text-sm font-black text-slate-900">{copy.colors}</h4>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {processCatalog.enabled || profileSurface.surfaceProcess ? <div className="sm:col-span-2">
-                <ProfileSurfaceSelector language={language} value={profileSurface} onChange={setProfileSurface} />
+                <ProfileSurfaceSelector language={language} title={copy.profileColor} value={profileSurface} onChange={setProfileSurface} />
               </div> : <label className="rounded-2xl border border-slate-200 bg-white p-3 text-[11px] font-black text-slate-700 shadow-sm">
                 <span className="mb-2 block">{copy.profileColor}</span>
                 <select value={profileColorId} onChange={(event) => setProfileSurface({ colorId: event.target.value, finish: event.target.value === 'natural' ? 'oxidized' : 'powder' })} className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-900 outline-none focus:border-blue-500">
                   {PROFILE_COLORS.map((color) => <option key={color.id} value={color.id}>{color.name[language]}</option>)}
                 </select>
               </label>}
-              {processCatalog.enabled ? <ProductSurfaceSelector kind="marine_board" language={language} value={marineSurface} onChange={setMarineSurface} /> : <label className="rounded-2xl border border-slate-200 bg-white p-3 text-[11px] font-black text-slate-700 shadow-sm">
+              {processCatalog.enabled ? <div className="sm:col-span-2"><ProductSurfaceSelector kind="marine_board" language={language} title={copy.marineBoardColor} value={marineSurface} onChange={setMarineSurface} /></div> : <label className="rounded-2xl border border-slate-200 bg-white p-3 text-[11px] font-black text-slate-700 shadow-sm">
                 <span className="mb-2 block">{copy.marineBoardColor}</span>
                 <select value={marineBoardColorId} onChange={(event) => setMarineBoardColorId(event.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-900 outline-none focus:border-blue-500">
                   {MARINE_BOARD_COLORS.map((color) => (
@@ -522,7 +523,7 @@ const DisplayRackConfigurator: React.FC<DisplayRackConfiguratorProps> = ({ langu
               <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[9px] font-black text-emerald-800">3.0</span>
             </div>
             <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <DisplayRackLivePreview parameters={parameters} layout={validation.layout} />
+              <DisplayRackLivePreview parameters={parameters} layout={validation.layout} language={language} />
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2">
               {([

@@ -268,30 +268,41 @@ for (const old of [...sidePanel, ...shelves]) {
 assert.deepEqual(syncAutoShelves(moved), moved);
 assert.equal(syncAutoShelves(moved.filter(i => i.id !== sidePanel[1].id)).length, moved.length - 1);
 
-// The 2 mm installation seam between the two modules cannot accommodate a
-// projecting overlay. Check real scene bounds, including existing horizontal boards.
+// The two outside runs of the L meet at a shared post. The elbow is internal,
+// and neither the main opening nor the rotated opening may become a side panel.
 for (const frame of ['2020', '2040_2020', '2047_2020', '3030'] as const) for (const side of ['left', 'right'] as const) {
   const thickness = frame === '3030' ? 18 : 12;
   const corner = planCornerWardrobe({ ...CORNER_DEFAULTS, frame, side, shelfTops: [1100] });
   assert.ok(corner.payload);
   const parts: ShelfSceneItem[] = corner.payload.items;
   const solids = parts.filter(i => i.kind === 'marine_board' || i.kind === 'profile');
+  const { length, depth, mainDepth } = CORNER_DEFAULTS;
+  const join = mainDepth - depth / 2;
+  const outside = (side === 'right' ? 1 : -1) * length / 2;
+  const elbowPosts = solids.filter(item => {
+    if (item.kind !== 'profile') return false;
+    const bounds = box(item);
+    return bounds.max.y - bounds.min.y > 2000 && bounds.min.x <= outside + 1e-5 && bounds.max.x >= outside - 1e-5
+      && bounds.min.z <= join + 1e-5 && bounds.max.z >= join - 1e-5;
+  });
+  assert.equal(elbowPosts.length, 1, `${frame}/${side}: a single outside elbow post`);
+  const post = elbowPosts[0];
   const fronts = new Set(parts.filter(item => item.wardrobeFrontSetbackMm === 0).map(item => item.id));
   const installed: Record<ShelfMode, ShelfSceneItem[]> = { full: [], inset: [] };
   for (const mode of ['inset', 'full'] as const) {
     const panels = detectSideFrames(parts, undefined, mode);
-    assert.equal(panels.length, mode === 'full' ? 5 : 10, `${frame}/${side}: reserve the front and rotated door openings`);
+    const rows = mode === 'full' ? 1 : 2;
+    assert.equal(panels.length, 4 * rows, `${frame}/${side}: only exterior faces can be panelled`);
     assert.ok(fronts.size > 0 && panels.every(panel => panel.profileIds.every(id => !fronts.has(id))));
+    const rear = panels.filter(f => f.side === 'back');
+    assert.equal(rear.length, rows);
+    assert.ok(rear.every(f => Math.abs(f.topY - depth / 2) < 1e-5), 'no back panel inside the elbow');
     const outer = panels.filter(f => f.side === side);
-    assert.equal(outer.length, mode === 'full' ? 2 : 4, 'main and return runs remain separate');
+    assert.equal(outer.length, 2 * rows);
+    assert.ok(outer.every(f => f.profileIds.includes(post.id)), `${frame}/${side}: both runs use the same post`);
+    assert.ok(panels.filter(f => f.side !== 'back').every(f => Math.abs(f.topY - length / 2) < 1e-5),
+      'the rotated front remains open');
     for (const panel of panels) {
-      assert.equal(new Set(panel.profileIds.map(host => host.endsWith('-return'))).size, 1, 'no cross-corner panel');
-      const onSeam = panel.profileIds[0].endsWith('-return') && panel.side === 'back';
-      if (mode === 'full' && onSeam) {
-        assert.equal(getShelfPlan(panel, { mode, thickness }).error, 'obstructed');
-        assert.equal(buildShelfAssembly(panel, { mode, thickness, id }).items.length, 0);
-        continue;
-      }
       if (mode === 'full' && panel.side === 'back') {
         const plan = getShelfPlan(panel, { mode, thickness });
         assert.deepEqual([plan.width, plan.height, plan.error], [1540, 2280, 'board_size']);

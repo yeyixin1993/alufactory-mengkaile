@@ -14,13 +14,13 @@ user_bp = Blueprint('users', __name__, url_prefix='/api/users')
 def get_user(user_id):
     """Get user details"""
     current_user_id = get_jwt_identity()
-    current_user = User.query.get(current_user_id)
+    current_user = db.session.get(User, current_user_id)
     
     # Check if user is admin or viewing their own profile
-    if not current_user or (current_user_id != user_id and not current_user.is_admin):
+    if not current_user or not current_user.is_active or (current_user_id != user_id and not current_user.is_admin):
         return jsonify({'error': 'Unauthorized'}), 403
     
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     if not user:
         return jsonify({'error': 'User not found'}), 404
     
@@ -35,13 +35,13 @@ def get_user(user_id):
 def update_user(user_id):
     """Update user profile"""
     current_user_id = get_jwt_identity()
-    current_user = User.query.get(current_user_id)
+    current_user = db.session.get(User, current_user_id)
     
     # Check permissions
-    if not current_user or (current_user_id != user_id and not current_user.is_admin):
+    if not current_user or not current_user.is_active or (current_user_id != user_id and not current_user.is_admin):
         return jsonify({'error': 'Unauthorized'}), 403
     
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     if not user:
         return jsonify({'error': 'User not found'}), 404
     
@@ -53,6 +53,11 @@ def update_user(user_id):
         return jsonify({'error': str(e)}), 400
     
     try:
+        if 'username' in data and isinstance(data['username'], str) and data['username'].strip():
+            next_username = data['username'].strip()
+            if next_username != user.username and User.query.filter_by(username=next_username).first():
+                return jsonify({'error': 'Username already exists'}), 409
+            user.username = next_username
         if 'full_name' in data:
             user.full_name = data['full_name']
         if 'email' in data:
@@ -84,12 +89,12 @@ def update_user(user_id):
 def get_user_addresses(user_id):
     """Get user addresses"""
     current_user_id = get_jwt_identity()
-    current_user = User.query.get(current_user_id)
+    current_user = db.session.get(User, current_user_id)
     
-    if current_user_id != user_id and not current_user.is_admin:
+    if not current_user or not current_user.is_active or (current_user_id != user_id and not current_user.is_admin):
         return jsonify({'error': 'Unauthorized'}), 403
     
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     if not user:
         return jsonify({'error': 'User not found'}), 404
     

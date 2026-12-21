@@ -102,7 +102,7 @@ def _processes(text):
 def is_surface_selection(message):
     """A process selection in an active BOM is not a request for the process menu."""
     return bool(_processes(message) and not re.search(
-        r'[?？]|吗|么|是否|能否|可以|能不能|支持|哪些|什么|怎么|如何|区别|导电|绝缘|优点|好处|优缺点|耐磨|褪色|色差|多少钱|价格|单价|费用|每米|一米', message))
+        r'[?？]|吗|么|是否|能否|可以|能不能|支持|哪些|什么|怎么|如何|区别|导电|绝缘|优点|好处|优缺点|耐磨|褪色|色差|多少|最长|多长|几米|限长|价格|单价|费用|每米|一米', message))
 
 
 def normalize_process_id(value):

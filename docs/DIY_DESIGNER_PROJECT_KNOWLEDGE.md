@@ -1,6 +1,6 @@
 # Mengkaile 3D DIY Designer — Project Knowledge
 
-Last consolidated: 2026-08-12
+Last consolidated: 2026-12-21
 
 This document is the durable product and engineering memory for the Mengkaile 3D DIY designer. It consolidates the decisions made during the initial implementation and subsequent user-testing iterations. It is intentionally more specific than a conventional roadmap because many details affect whether customer intent can be manufactured correctly.
 
@@ -8,7 +8,7 @@ This document is the durable product and engineering memory for the Mengkaile 3D
 
 ### AI consultation entry (2026-10-03; local first phase, disabled pending setup)
 
-The owner approved text-first AI consultation through a top-of-page chat bar, followed by image-assisted designer generation and then PDF/payment/product-order integration. VIP receives a one-time RMB 5 allowance; VIP+ receives a one-time RMB 50 allowance, with no recurring reset. Upgrade grants bring the cumulative gift to RMB 50 rather than gifting it repeatedly. Guests and ordinary registered users receive three user messages; replies to clarification questions count. Frontend shows remaining messages or balance. New password registrations MUST remain VIP until the owner changes that policy; no registration membership change was made.
+The owner approved text-first AI consultation through a top-of-page chat bar, followed by image-assisted designer generation and then PDF/payment/product-order integration. Current one-time AI allowances are: guest device RMB 1 (`trial_limit = 10`), `standard` registered user RMB 5, `vip` RMB 10, and `vip_plus` RMB 50, with no recurring reset. Upgrade grants top up the cumulative gift to the higher tier rather than gifting it repeatedly. Replies to clarification questions count. Frontend shows remaining messages or balance when AI consultation is active, and hides the AI chat panel altogether on non-workspace storefront pages when AI consultation is disabled or unconfigured without local FAQ. **2026-12-21 owner confirmation:** new password registrations default to `standard` (formerly VIP; retained at `standard`).
 
 Recharge RMB 100 credits RMB 100. Usage deducts provider metered cost × 1.10, with precision below one fen. Per owner instruction the customer interface does not separately show the 10% service markup. Backend controls can enable/disable AI globally or for a customer, adjust balances/trial limits and change the markup, with operator/reason audit records. Alipay credits only after verified asynchronous payment notification (matching merchant, order, amount and transaction; duplicate-safe). WeChat displays the existing collection QR and requires the administrator to verify receipt and manually add credit. A customer declaration of payment never grants credit.
 
@@ -39,6 +39,10 @@ Do not copy competitor branding, source code, or assets. Competitor products are
 - The designer should open in a new browser window/tab from its dedicated entry rather than replacing an active shopping workflow.
 - The regular homepage banner must retain the original history content. Do not put “3D DIY” back into that banner.
 - Desktop and mobile headers retain the original logo, brand text, history, language, login, and cart controls.
+- **2026-12-21 storefront & checkout updates (owner confirmed):**
+  - Storefront `样品购买` (`samples`) and `成品家具与设备树` (`finished-furniture`, including 设备树底座 etc.) are published and link out to Mengkaile's Taobao store (`https://mengkaile.taobao.com`) via an extensible per-item `taobaoUrl` field (defaulting to `https://mengkaile.taobao.com` until refined to individual Taobao item links).
+  - The legacy `"保存购物车 / Save Cart"` button in `#/cart` is hidden; logged-in carts continue to sync automatically to the cloud, and guests/users without a saved address can preview shipping fees by province directly in `#/cart`.
+  - Product-order WeChat Pay customer self-confirmation (`"我已支付，确认并更新订单状态"`) is intentionally retained for now per owner instruction, while administrator endpoints (`/api/admin/*`, `/api/auth/admin/login`, and all `/admin/*.html` consoles) enforce active-admin authentication (`is_admin && is_active`) with the public `/api/auth/create-test-accounts` endpoint removed.
 - The designer must remain usable on mobile. Do not implement desktop-only assumptions that leave the WebGL canvas blank.
 - A special full-screen mode was considered and explicitly deferred. Do not add it unless requested again.
 
@@ -68,7 +72,7 @@ Do not copy competitor branding, source code, or assets. Competitor products are
 - Right-dragging the part body moves only the view, never the part. A right click without a drag retains the rotate/delete context menu.
 - The former XY/XZ/YZ free-drag work-plane control is removed because free body dragging is no longer part of the interaction model.
 - Starting an axis drag opens the numeric movement control for exact distance entry. Numeric movement/length controls must close after Apply or Cancel and must never follow the cursor indefinitely.
-- Profiles have black end handles at both ends for lengthening/shortening. Left-drag either handle, show the current length during the gesture, and keep an exact-length editor available as soon as the direction gesture starts. Releasing the handle focuses and selects that value so the customer can type the complete target length directly and press Enter/Apply. Length fields keep empty and partially typed text as an editing draft; they must not coerce an empty draft to the 21mm minimum on each keystroke. Validate only on Enter, Apply, or blur. Values outside 21–3000mm remain editable and show a localized correction message instead of silently clamping or becoming an uneditable `21` prefix.
+- Profiles have black end handles at both ends for lengthening/shortening. Left-drag either handle, show the current length during the gesture, and keep an exact-length editor available as soon as the direction gesture starts. Releasing the handle focuses and selects that value so the customer can type the complete target length directly and press Enter/Apply. Length fields keep empty and partially typed text as an editing draft; they must not coerce an empty draft to the 21mm minimum on each keystroke. Validate only on Enter, Apply, or blur. Values outside 21–3150mm (or the active color/process max length) remain editable and show a localized correction message instead of silently clamping or becoming an uneditable `21` prefix.
 - Right-click context actions include the three 90-degree rotations and Delete.
 - Because customers may not discover the context menu, selecting an unlocked item also exposes the three colored 90-degree rotation controls directly over the scene. Keep a visible scene hint that left-drag on the canvas or part body orbits, left-drag on an axis arrow moves, and right-click offers rotation/delete.
 - The persistent scene-control hint uses a high-contrast opaque dark card rather than translucent white text over the grid. Camera controls are separated into three compact chips (left-drag orbit, right-drag pan, wheel zoom), with selected-part movement and right-click actions on a distinct second line. It must remain legible over light profiles, the grid, and translucent assemblies without occupying the central working area.
@@ -144,7 +148,7 @@ These correspond to the common module-aligned connection states seen in MayCAD/J
 
 ## 9. Color and material rules
 
-- The designer uses Mengkaile's existing color pattern. The separate **表面处理 / surface treatment** choice is intentionally omitted for now and may return later.
+- Storefront configurators, Quick Quote, and the 3D designer share the static seed-backed color × surface-process catalog (`alufactory-backend/app/profile_colors_seed.json`, `data/profileColorProcesses.ts`, `data/productSurfaceProcesses.ts`), exposing compatible processes (`喷砂阳极氧化`, `喷砂高定水性漆`, `喷涂砂纹`), matte/gloss anodized finishes where applicable, and allowed cut-end tiers (`截面本色` vs `截面同色`).
 - `银白 / Silver White` is the light natural aluminum appearance.
 - `亮银色 / Bright Silver` is slightly darker with a stronger bright/reflective feel.
 - Bright Silver uses the same price tier as other decorative colors. Only Silver White uses the natural-price tier.
@@ -169,7 +173,7 @@ These correspond to the common module-aligned connection states seen in MayCAD/J
 - 仅 `2040`、`2040-N1-20`、`2040-N1-40`、`3030-N1`（3030N1）、`3030-N2`（3030N2）、`2047` 支持。2040 三型号支持窄面单排、加宽单排；2047 支持窄面单排和窄面双排；3030-N1 / N2 三种都支持。2026-11-13 业主更正参考图第一支为 **2047 窄双排**，并确认“加宽双排”为原加宽单排的笔误；此决定替代之前“2047 仅窄单”的限制。普通 3030 及其他型号不自动纳入。
 - 窄面单排：3 × 14mm，额外 **13 元/米**；窄面双排：3 × 14mm、间隔 5mm，额外 **16 元/米**；加宽单排：8 × 14mm，额外 **23 元/米**。这是每米加工单价，不是每根固定加工费。
 - 报价公式为 **（现有型材每米单价 + A 柱铣型每米单价）× 长度（米）× 数量**。型材继续按现有会员价，A 柱费率不另减会员优惠；既有其他加工、短料危险费及运费规则保持适用。数值沿用快速报价每根四舍五入到一位小数再乘数量的规则。
-- 详情页明确加工费不含材料，可作为来料加工或仅核算额外铣型成本的参考：加工每米单价 × 总长度（米）。例如普通价 2040 本色 27 元/米、彩色截面彩色 38 元/米，窄单合计 40 / 51 元/米，加宽单排合计 50 / 61 元/米。
+- 详情页明确加工费不含材料，可作为来料加工或仅核算额外铣型成本的参考：加工每米单价 × 总长度（米）。首页 A 柱卡片、`/section/a-pillar-milling` 规格卡与底部 2040 示例全部通过 `useProfileMaterialPricing()` + `getProfilePricePerMeter(..., membership)` 与 `#/quick-quote` 实时联动（例如当前基准铝价下标准档 2040 窄单合计 ¥35.5 / ¥46.4 每米，加宽单排合计 ¥45.5 / ¥56.4 每米，随铝价及当前登录会员档同步变化，不再使用静态旧常数）。
 - 选中 A 柱铣型后仅允许本色或彩色截面彩色；彩色的“截面本色”保留但灰显禁用，并自动切换为截面彩色。本色保持本色。切换型号须清除不适配的铣型规格，恢复普通型材的截面可用性。默认不铣型，不改变普通报价。
 - 2026-11-13 业主确认纵向孔中心距 **25mm**，孔间净距 **11mm**，两端不足完整孔则不加工。未指定首孔端距，采用整毫米孔中心的居中阵列，两端剩余量最多相差 1mm；长度改变后重排完整孔，横向双列净距 5mm、中心偏移 ±4mm。
 - 设计器和 P2 共用 A 柱规格/开槽面选择，`aPillarMilling: { specId, face }` 独立于普通 `holes`，不触发钻孔收费或自动配螺丝。默认普通2040/2047取宽面B中央桥，2040-N1-20、3030-N1/N2取封闭A面，2040-N1-40取封闭D面；允许切换相应封面或宽面，二维图与工厂数据沿用A/B/C/D。保存JSON、购物车、订单配置、生产JSON/Excel均保留规格和面，生产单显示25mm孔距、总孔数与首末中心位置；不同规格/面不能错误合并。导入不支持的规格/面应报错，不得偷偷换面或删除加工。
@@ -892,7 +896,7 @@ End caps are 4mm thick. All profiles are sandblasted by default, including natur
 ### 2026-11-27–28 — 动态型材米价、开票与目录
 - 按更新后的《萌开了铝型材价格计算261127.xlsx》计价米重，不改变原有含包装的运费估重。1515改为0.206、1515-N1为0.222、1515-N2为0.239、2047为1.077 kg/m；2020对边两面封与相邻两面封同价，均使用0.483。现售25型号均有计价米重；Excel额外角铝暂不加入目录。
 - 采用长江A00铝锭最近5个交易日每日均价的平均数，向上取到500元/吨的倍数（22960→23000，23460→23500，23501→24000）。米价为（取整后铝价+加工常数）÷1000×（1+损耗率）×米重，再向上取到0.1元。普通、VIP、VIP+分别有银色/彩色截面本色/彩色截面彩色3个常数，共9个；默认普通6000/9000/20000，VIP4000/7000/15000，VIP+2000/6000/9000，损耗6%。不再叠加旧会员每米减2/4元。
-- 后台“铝型材价格设置”保存常数、损耗和自动/手动模式，手动价始终优先。稳定公开来源目前只提供当日日报，故后台累计同一来源的每日观测，未凑齐5个交易日前明确显示收集进度并保留上次均价或手动备用价；初始备用22960是业主提供单日价，不能声称为已联网核验5日均价。失败、过旧或冲突数据不得覆盖有效价格。无可靠节假日日历时，漏掉工作日报价保守重启收集。生产部署需定时调用刷新命令，公开价格请求亦按小时缓存触发检查。
+- 后台“铝型材价格设置”保存常数、损耗和自动/手动模式，手动价始终优先（2026-12-21 业主说明：线上生产环境当前在后台手动软锁定为 `22960` 元/吨，即计价取整 `23000` 元/吨；代码完整保留按铝价动态调整与后台切换自动/手动的能力）。稳定公开来源目前只提供当日日报，故后台累计同一来源的每日观测，未凑齐5个交易日前明确显示收集进度并保留上次均价或手动备用价；初始备用22960是业主提供单日价，不能声称为已联网核验5日均价。失败、过旧或冲突数据不得覆盖有效价格。无可靠节假日日历时，漏掉工作日报价保守重启收集。生产部署需定时调用刷新命令，公开价格请求亦按小时缓存触发检查。
 - 型材编辑器、快速报价、设计器、在线目录与AI报价共用公式；离线目录为生成时快照。历史购物车与订单价格保留，新配置按当前价格计算。
 - 购物车螺丝/服务区域增加不开票（默认）、普票+1%、增票+10%。基数包括商品、加工、螺丝、贴标签与预付运费；超长费已包含在运费，不重复加。开票费四舍五入到分，单列并计入总额，服务器重算费率/费用。账户地址下方保存可选抬头、税号、邮箱，空信息不阻止选择开票。订单保存信息快照，后续改账户资料不追改历史订单。带价PDF展示开票费和信息，不带价工厂副本不展示开票账务信息。
 - 目录型材改成单页列表：型号、喷砂氧化银白、彩色截面本色、彩色截面同色、壁厚、米重；去除该表截面图，说明仅“价格根据铝价调整”，不展示基准铝价数值。隐藏海洋板家具展示页，海洋板材料价格页保留。保留全部实体产品JPG。
@@ -948,7 +952,7 @@ End caps are 4mm thick. All profiles are sandblasted by default, including natur
 
 ## 2026-12-05 板材名称与尺寸统一
 
-材质界面显示“镀锌板／铝板”，历史兼容字段 iron/aluminum 保留。镀锌板厚度仅显示1mm，其他厚度隐藏。金属板商品页复用洞洞板尺寸规则和错误提示：宽高均101–2400mm，短边≤1200mm、长边≤2400mm，允许横竖摆放。
+材质界面显示“镀锌板／铝板”，历史兼容字段 iron/aluminum 保留。镀锌板厚度仅显示1mm，其他厚度隐藏。金属板与洞洞板统一执行 1500 × 3000 mm 单张上限（宽高均 ≥ 101 mm，短边 ≤ 1500 mm、长边 ≤ 3000 mm，允许横竖摆放），并通过 `getMetalSheetLimits` 与所选颜色/阳极氧化槽上限取交集（如受限彩色氧化显示 `1500 × 1500 mm`，银白氧化或水性漆显示 `1500 × 3000 mm`，不再出现型材 3150 mm 提示）。
 
 ## 2026-12-05 金属门
 
@@ -1051,3 +1055,9 @@ Changing a profile color, including batch selection, chooses a permitted process
 2026-12-19 金色(苹果金)（`apple_gold`）与青金（`lime_gold`）补充支持喷砂高定水性漆（彩色截面，最长3150mm），保留原有阳极氧化规则；9号三通1515、2020、3030及其他仅水性漆品类均可选这两个颜色的水性漆。银白、橙色、咖啡仍仅支持阳极氧化（无水性漆）。
 
 2026-12-19 VIP+ 会员购买配件（配件页、快速报价、3D 设计器及配套安装件、AI 报价/下单）均直接按批量价（`naturalBulk` / `coloredBulk`）计费，无起订量限制；普通与 VIP 会员维持同一明细满 20 件享批量价的规则。
+
+### 2026-12-21 — 全站体验收敛与计价一致性规则
+- 快速报价（`#/quick-quote`）：所有尺寸、数量与加工孔数输入框启用 `publishInvalid` 实时透传；一旦存在超限、负数、非整数或无效输入，当前行立即显示中文红字提示并置为「待修正尺寸或数量后计价」，顶部快递下拉、运费预览与底部汇总同步隐藏旧总价与旧运费。对未显式携带 `surfaceProcess` 的历史或编程调用数据，通过 `resolveCompatibleLegacySurface` 自动推导兼容工艺，与 `validateSurfaceSelection` 历史兼容语义一致。
+- 参数化家具（`#/product/p7` 舒法特柜、`#/product/p8` 八百库直排及 L 型转角）：配置页内置实时正面结构立面 SVG 示意图、与 3D 设计器同源的组件及配件预估总价、省份到手运费试算，并将型材与连接工艺长文收纳进可折叠详情手风琴。
+- 手机端 3D 设计器：顶部工具栏常驻「回到主页」按钮（不再藏入「更多」），压缩底部抽屉默认占比以留出充足 3D 画布高度。
+- 多语言与货币：全站人民币报价在 `cn` / `en` / `jp` 统一使用 `￥` / `¥` 人民币符号，严禁将未做汇率换算的人民币金额标为 `$`。

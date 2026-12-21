@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工单账号 · Alufactory 管理后台</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; color: #1e293b; background: #f5f7fa; font: 15px/1.6 system-ui, sans-serif }
+main, nav { width: min(1056px, 92%); margin: auto }
+header { background: #1f2937; color: white }
+nav, .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px }
+nav { min-height: 60px; padding: 10px 0 }
+nav strong { font-size: 20px }
+nav a { color: #dbeafe }
+main { padding: 32px 0 }
+a { color: #1d4ed8; text-decoration: none }
+a:hover { text-decoration: underline }
+h1, h2, p { margin: 0 }
+h1 { font-size: 28px }
+h2 { font-size: 19px }
+p, small, th { color: #536174 }
+small, th { font-size: 13px }
+button, input { border: 1px solid #cbd5e1; border-radius: 7px; font: inherit; color: inherit; background: #fff; padding: 8px 14px }
+button { cursor: pointer; font-size: 14px; font-weight: 600 }
+button:hover:enabled { background: #f1f5f9 }
+button:disabled { opacity: .6; cursor: wait }
+.primary { color: white; border-color: #2256cb; background: #2256cb }
+.primary:hover:enabled { background: #1d46a5 }
+.danger { color: #b91c1c }
+.danger:hover:enabled { background: #fef2f2 }
+:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px }
+.panel, dialog { background: white; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 2px 5px #1e293b08; overflow-wrap: anywhere }
+.panel { margin-top: 24px; overflow: hidden }
+.panel .bar { padding: 18px 22px }
+#count { margin-left: 8px; font-weight: 400 }
+#empty { text-align: center; padding: 36px 18px; border-top: 1px solid #e2e8f0 }
+#empty p { margin: 6px 0 18px; font-size: 14px }
+table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums }
+th, td { padding: 14px 22px; text-align: left; border-top: 1px solid #e2e8f0 }
+th, tr:hover { background: #f8fafc }
+td:first-child { font-weight: 600; max-width: 240px }
+td:last-child, th:last-child { text-align: right }
+td button { padding: 6px 10px }
+td button + button { margin-left: 8px }
+#status { margin-top: 14px; color: #166534 }
+.error, #status.error { color: #b91c1c }
+dialog { width: min(450px, 94%); padding: 24px; color: inherit }
+dialog::backdrop { background: #0f172a80 }
+dialog p { font-size: 14px; margin-top: 6px }
+dialog .bar { margin-top: 22px; justify-content: flex-end }
+label { display: block; margin: 16px 0 5px; font-weight: 600 }
+input { width: 100%; font-size: 16px; min-width: 0 }
+.field { display: flex; gap: 8px }
+.field button { flex-shrink: 0 }
+.credential { margin-top: 16px; padding: 12px; background: #f1f5f9; border-radius: 8px }
+.credential code { display: block; font-size: 15px; user-select: all; white-space: pre-wrap; margin-bottom: 8px }
+@media (max-width: 760px) {
+  main { padding: 20px 0 }
+  .panel .bar, dialog { padding: 16px }
+  h1 { font-size: 24px }
+  table:not([hidden]), tbody, td { display: block }
+  thead { position: absolute; clip-path: inset(100%); width: 1px; height: 1px; overflow: hidden }
+  tr { display: grid; gap: 6px; padding: 16px; border-top: 1px solid #e2e8f0 }
+  td { padding: 0; border: 0 }
+  td:first-child { max-width: none; font-size: 16px }
+  td[data-label]::before { content: attr(data-label); display: inline-block; width: 74px; color: #536174 }
+  td:last-child { display: flex; margin-top: 6px }
+  td button { flex: 1; padding: 9px }
+}
+</style>
+</head>
+<body>
+<header><nav><strong>Alufactory</strong><a href="/admin/">← 返回管理后台</a></nav></header>
+<main>
+  <div class="bar">
+    <h1>工单账号</h1>
+    <a href="/admin/fulfillment.html">查看员工工作台 →</a>
+  </div>
+  <p>员工只能查看无价格订单、更新物流单号和下载无价格工单 PDF。</p>
+  <section class="panel" id="panel" hidden>
+    <div class="bar">
+      <h2>员工列表<small id="count"></small></h2>
+      <button class="primary" id="add" aria-haspopup="dialog">新增账号</button>
+    </div>
+    <div id="empty" hidden>
+      <strong>还没有工单账号</strong>
+      <p>可一次创建两个账号，每个账号都有独立的随机密码。请及时复制，密码仅显示一次。</p>
+      <button id="initialize" class="primary" aria-haspopup="dialog">一键创建两个账号</button>
+    </div>
+    <table id="list" hidden aria-label="工单账号列表">
+      <thead><tr><th>用户名</th><th>创建时间</th><th>最近登录</th><th>操作</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+  <p id="status" role="status">正在加载工单账号…</p>
+  <button id="retry" hidden>重新加载</button>
+</main>
+<dialog id="editor" aria-labelledby="editorTitle">
+  <form id="form">
+    <h2 id="editorTitle"></h2>
+    <p id="warning"></p>
+    <div id="nameField">
+      <label for="username">用户名</label>
+      <input id="username" autocomplete="off" required minlength="3" maxlength="40" pattern="[A-Za-z][A-Za-z0-9._\-]{2,39}" aria-describedby="nameHelp" autocapitalize="none" spellcheck="false">
+      <small id="nameHelp">3–40 位，以英文字母开头，可用字母、数字、点、下划线和短横线，不区分大小写。</small>
+    </div>
+    <div id="passwordField">
+      <label for="password">新密码</label>
+      <div class="field">
+        <input id="password" type="password" autocomplete="new-password" required minlength="12" maxlength="128" aria-describedby="passwordHelp">
+        <button type="button" id="generate">随机生成</button>
+      </div>
+      <small id="passwordHelp">12–128 位，首尾不能有空格。保存后可复制一次。</small>
+    </div>
+    <p id="error" class="error" role="alert"></p>
+    <div class="bar">
+      <button type="button" id="cancel">取消</button>
+      <button type="submit" id="submit"></button>
+    </div>
+  </form>
+</dialog>
+<dialog id="result" aria-labelledby="resultTitle">
+  <h2 id="resultTitle">账号已保存</h2>
+  <p>密码只显示这一次。请分别复制给对应员工，关闭后如有遗失需重置密码。</p>
+  <div id="credentials"></div>
+  <p id="copyStatus" role="status"></p>
+  <div class="bar"><button id="done" class="primary">已保存，关闭</button></div>
+</dialog>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const token = localStorage.getItem('authToken');
+const base = '/api/admin/staff';
+const editor = el('editor');
+const result = el('result');
+const username = el('username');
+const password = el('password');
+const timestamp = value => value ? new Date(value).toLocaleString('zh-CN', {
+  timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'short'
+}) : '尚未登录';
+
+function login() {
+  location.replace('/admin/login.html?next=/admin/staff.html');
+}
+
+async function api(url, method = 'GET', body) {
+  const headers = { Authorization: 'Bearer ' + token };
+  if (body) headers['Content-Type'] = 'application/json';
+  const response = await fetch(url, { method, headers, body: JSON.stringify(body), cache: 'no-store' });
+  if (response.status === 401 || (url === '/api/auth/me' && [403, 422].includes(response.status))) {
+    login();
+    throw Error('请重新登录。');
+  }
+  if (response.status === 403) {
+    location.replace('/admin/');
+    throw Error('仅超级管理员可管理工单账号。');
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw Error(data?.error || '请求失败，请刷新页面核对账号状态。');
+  return data;
+}
+
+function render(accounts) {
+  el('count').textContent = accounts.length + ' 个账号';
+  el('empty').hidden = accounts.length > 0;
+  el('list').hidden = accounts.length === 0;
+  el('rows').replaceChildren();
+  for (const account of accounts) {
+    const row = el('rows').insertRow();
+    row.insertCell().textContent = account.username;
+    for (const [label, value] of [['创建时间', account.created_at], ['最近登录', account.last_login]]) {
+      const cell = row.insertCell();
+      cell.dataset.label = label;
+      cell.textContent = timestamp(value);
+    }
+    const actions = row.insertCell();
+    for (const [mode, label] of [['reset', '重置密码'], ['delete', '删除']]) {
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.setAttribute('aria-haspopup', 'dialog');
+      if (mode === 'delete') button.className = 'danger';
+      button.onclick = () => openEditor(mode, account);
+      actions.append(button);
+    }
+  }
+}
+
+async function refresh(message = '') {
+  try {
+    const { accounts } = await api(base);
+    render(accounts);
+    el('panel').hidden = false;
+    el('retry').hidden = true;
+    el('status').className = '';
+    el('status').textContent = message;
+  } catch (error) {
+    el('panel').hidden = true;
+    el('status').className = 'error';
+    el('status').textContent = message + ' ' + error.message;
+    el('retry').hidden = false;
+  }
+}
+
+function showCredentials(accounts) {
+  el('copyStatus').textContent = '';
+  const loginUrl = location.origin + '/admin/login.html';
+  for (const account of accounts) {
+    const section = document.createElement('div');
+    section.className = 'credential';
+    const text = document.createElement('code');
+    text.textContent = loginUrl + '\n用户名：' + account.username + '\n密码：' + account.password;
+    const button = document.createElement('button');
+    button.textContent = '复制登录信息';
+    button.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(text.textContent);
+        el('copyStatus').textContent = '已复制 ' + account.username + ' 的登录信息。';
+      } catch {
+        window.getSelection().selectAllChildren(text);
+        el('copyStatus').textContent = '浏览器不支持自动复制，请手动复制选中的内容。';
+      }
+    };
+    section.append(text, button);
+    el('credentials').append(section);
+  }
+  result.showModal();
+}
+
+function setBusy(value) {
+  for (const button of document.querySelectorAll('main button, #editor button')) button.disabled = value;
+  password.readOnly = username.readOnly = value;
+}
+
+function openEditor(mode, account) {
+  const creating = mode === 'create';
+  const deleting = mode === 'delete';
+  const action = creating ? '新增账号' : deleting ? '删除账号' : '重置密码';
+  el('editorTitle').textContent = creating ? action : action + ' · ' + account.username;
+  el('warning').textContent = creating ? '' : deleting
+    ? '删除后该员工将立即退出，无法再登录。此操作不可撤销。'
+    : '重置后原密码和已登录的会话立即失效。';
+  el('error').textContent = '';
+  el('nameField').hidden = username.disabled = !creating;
+  el('passwordField').hidden = password.disabled = deleting;
+  el('submit').textContent = creating ? '创建账号' : deleting ? '确认删除' : '确认重置';
+  el('submit').className = deleting ? 'danger' : 'primary';
+  el('form').onsubmit = async event => {
+    event.preventDefault();
+    if (el('submit').disabled) return;
+    if (!deleting && password.value !== password.value.trim()) {
+      el('error').textContent = '密码首尾不能有空格。';
+      password.focus();
+      return;
+    }
+    const name = creating ? username.value.toLowerCase() : account.username;
+    const secret = password.value;
+    const url = creating ? base : base + '/' + encodeURIComponent(account.id);
+    setBusy(true);
+    try {
+      if (deleting) await api(url, 'DELETE');
+      else if (creating) await api(url, 'POST', { username: name, password: secret });
+      else await api(url + '/reset-password', 'POST', { password: secret });
+      editor.close();
+      if (!deleting) showCredentials([{ username: name, password: secret }]);
+      await refresh(action + '成功。');
+    } catch (error) {
+      el('error').textContent = error.message;
+    } finally {
+      setBusy(false);
+    }
+  };
+  editor.showModal();
+  (creating ? username : deleting ? el('cancel') : password).focus();
+}
+
+el('initialize').onclick = async () => {
+  setBusy(true);
+  try {
+    const { accounts } = await api(base + '/initialize', 'POST');
+    showCredentials(accounts);
+    await refresh('已创建两个工单账号。');
+  } catch (error) {
+    el('status').className = 'error';
+    el('status').textContent = error.message;
+    el('retry').hidden = false;
+  } finally {
+    setBusy(false);
+  }
+};
+el('generate').onclick = () => {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+  password.value = Array.from(bytes, b => alphabet[b % alphabet.length]).join('');
+  password.focus();
+};
+el('add').onclick = () => openEditor('create');
+el('retry').onclick = () => location.reload();
+el('cancel').onclick = () => editor.close();
+editor.oncancel = event => { if (el('submit').disabled) event.preventDefault(); };
+editor.onclose = () => el('form').reset();
+el('done').onclick = () => result.close();
+result.onclose = () => el('credentials').replaceChildren();
+window.addEventListener('storage', event => {
+  if (event.key === 'authToken' || event.key === null) location.reload();
+});
+window.addEventListener('pagehide', () => {
+  el('credentials').replaceChildren();
+  el('form').reset();
+});
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+
+async function start() {
+  if (!token) return login();
+  try {
+    const { user } = await api('/api/auth/me');
+    if (user.admin_role === 'fulfillment') return location.replace('/admin/fulfillment.html');
+    if (!user.is_admin || user.is_active === false) return login();
+    if (user.admin_role !== 'super_admin') return location.replace('/admin/');
+    await refresh();
+  } catch (error) {
+    el('status').className = 'error';
+    el('status').textContent = error.message;
+    el('retry').hidden = false;
+  }
+}
+start();
+</script>
+</body>
+</html>

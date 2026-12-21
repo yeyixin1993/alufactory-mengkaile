@@ -1,4 +1,4 @@
-import { calculateInvoice, invoiceLabel } from '../utils/invoice';
+import { calculateInvoice, invoiceLabel, normalizeInvoiceType } from '../utils/invoice';
 import type { InvoiceType, InvoiceInfo } from '../types';
 import { frameTypeName } from '../utils/framePricing';
 import { cartPegboardSpec, isMarineBoardItem, isPegboardDoor, isPegboardPart, marineBoardShippingWeightKg, pegboardMaterialLabel, pegMountLabel } from '../utils/cartBoards';
@@ -29,6 +29,7 @@ import { expandFinishedFurnitureCartItems } from '../utils/finishedFurnitureCart
 import { ACCESSORY_CODE_IMAGE_MAP, ACCESSORY_ROWS } from '../data/accessoryCatalog';
 import { describeAPillarMilling, getAPillarMillingLayout } from '../data/aPillarMilling';
 import { profileSnapshotColorLabel, profileSnapshotFinishLabel, productSnapshotProcessLabel } from '../utils/profileSurfaceSnapshot';
+import { getCurrency } from '../utils/currency';
 
 interface FactorySheetProps {
   cart: CartItem[];
@@ -51,7 +52,17 @@ interface FactorySheetProps {
 }
 
 const naturalOnlyAccessories = new Set(ACCESSORY_ROWS.filter(row => row.naturalOnly).map(row => row.key));
-const getCurrency = (lang: Language) => lang === 'cn' ? '￥' : '$';
+
+// Some saved designer labels and remarks include shelf-support rates or kit
+// discounts alongside the actual specification. Keep the dimensions and finish.
+function sheetText(value: string, showPrice: boolean): string {
+  if (showPrice) return value;
+  return String(value ?? '')
+    .replace(/\s*·\s*(?:已含配发，不另收费|套装五折|Kit 50%|Included)$/i, '')
+    .replace(/(?:\s*·\s*|[，；])?(?:暂定单价|单价)?(?:[¥￥$]|CNY|RMB)\s*\d+(?:,\d{3})*(?:\.\d+)?(?:\/(?:米|套|件|个|支|kit|セット|m))?/gi, '')
+    .replace(/(?:\s*·\s*|[，；])?(?:暂定单价|单价)?\d+(?:\.\d+)?\s*元(?!件)(?:\/(?:米|套|件|个|支|m))?/gi, '')
+    .trim();
+}
 
 /** Profiles that only accept end tapping (no drilling) as their processing state. */
 const TAP_ONLY_VARIANTS = new Set(['2040', '3060', '3060-N1-60', '2040-N1-20', '2040-N1-40', '2047', '2060', '20100', '4080']);
@@ -231,7 +242,8 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
       // This ensures a profile with tapping is stored separately from one without
       // Legacy designer cart entries appended scene coordinates to this field.
       // Printed documents keep only customer/manufacturing remarks.
-      const customRemark = String(cfg.remark || '')
+      const includeFee = showPrice && !item.config.hideComponentPrice;
+      const customRemark = sheetText(String(cfg.remark || ''), includeFee)
         .split(/[；\n]+/)
         .map((part) => part.trim())
         .filter((part) => {
@@ -247,7 +259,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
 
       // 6. Create Remark
       const hasMiter = hasMiterLeft || hasMiterRight;
-      const millingSummary = describeAPillarMilling(cfg.variantId || '', cfg.length, cfg.aPillarMilling, language);
+      const millingSummary = describeAPillarMilling(cfg.variantId || '', cfg.length, cfg.aPillarMilling, language, includeFee);
       const needsProcessingRemark = processingState === 'drill' || hasMiter || Boolean(cfg.aPillarMilling);
       let remark = '无额外加工';
       if (needsProcessingRemark && customRemark) {
@@ -294,7 +306,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
     });
 
     return Array.from(map.values());
-  }, [productionCart, language, t]);
+  }, [productionCart, language, showPrice]);
 
   // Use passed address or fallback to default user address
   const activeAddress = address || user?.addresses.find(a => a.isDefault) || user?.addresses[0];
@@ -507,8 +519,9 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
     shippingLabel = SHIPPING_METHOD_NAMES.sf_collect[language];
   }
 
+  const normalizedInvoice = normalizeInvoiceType(invoiceType);
   const beforeInvoice = baseTotal + shippingFee + screwPlan.totalFee + labelFee;
-  const invoiceFee = passedInvoiceFee ?? calculateInvoice(beforeInvoice, invoiceType).invoiceFee;
+  const invoiceFee = passedInvoiceFee ?? calculateInvoice(beforeInvoice, normalizedInvoice).invoiceFee;
   const finalTotal = Math.round((beforeInvoice + invoiceFee) * 100) / 100;
 
   //const shipRate = activeAddress ? (SHIPPING_RATES[activeAddress.province] || { first: 15, next: 0 }) : { first: 0, next: 0 };
@@ -599,18 +612,18 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
       )}
 
       <div data-pdf-block className="bg-slate-50 p-4 rounded border border-slate-200">
-        <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-2">{t.profileSummary || 'Profiles Summary'}</h4>
+        <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-2">{t.profileSummary || (language === 'cn' ? '型材汇总清单' : language === 'jp' ? 'プロファイル集計' : 'Profiles Summary')}</h4>
         <div className="overflow-visible">
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr className="bg-white/50 text-left text-xs">
-                <th className="p-2 border border-slate-200">长度 (mm)</th>
-                <th className="p-2 border border-slate-200">型材型号</th>
-                <th className="p-2 border border-slate-200">颜色</th>
-                <th className="p-2 border border-slate-200">表面处理</th>
-                <th className="p-2 border border-slate-200">攻丝</th>
-                <th className="p-2 border border-slate-200">数量</th>
-                <th className="p-2 border border-slate-200">备注</th>
+                <th className="p-2 border border-slate-200">{language === 'cn' ? '长度 (mm)' : language === 'jp' ? '長さ (mm)' : 'Length (mm)'}</th>
+                <th className="p-2 border border-slate-200">{language === 'cn' ? '型材型号' : language === 'jp' ? '型番' : 'Model'}</th>
+                <th className="p-2 border border-slate-200">{language === 'cn' ? '颜色' : language === 'jp' ? '色' : 'Color'}</th>
+                <th className="p-2 border border-slate-200">{language === 'cn' ? '表面处理' : language === 'jp' ? '表面・断面' : 'Finish / Ends'}</th>
+                <th className="p-2 border border-slate-200">{language === 'cn' ? '攻丝' : language === 'jp' ? 'タップ' : 'Tapping'}</th>
+                <th className="p-2 border border-slate-200">{language === 'cn' ? '数量' : language === 'jp' ? '数量' : 'Qty'}</th>
+                <th className="p-2 border border-slate-200">{language === 'cn' ? '备注' : language === 'jp' ? '備考' : 'Remark'}</th>
               </tr>
             </thead>
             <tbody>
@@ -634,7 +647,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                   <td className="p-2 border border-slate-100"></td>
                   <td className="p-2 border border-slate-100"></td>
                   <td className="p-2 border border-slate-100"></td>
-                  <td className="p-2 border border-slate-100 font-bold underline text-left">合计</td>
+                  <td className="p-2 border border-slate-100 font-bold underline text-left">{language === 'cn' ? '合计' : language === 'jp' ? '合計' : 'Total'}</td>
                   <td className="p-2 border border-slate-100 font-bold underline text-right">
                     {profileSummary.reduce((sum, r) => sum + r.quantity, 0)}
                   </td>
@@ -661,11 +674,12 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
           </div>
           <div className="p-4">
             {packingScrews > 0 && <div className="mb-3 text-[10px] font-bold text-cyan-700">
+              {showAnyDiyScrewPrice && { cn: '按购买数量计价。', jp: '購入数で計算します。', en: 'Only ordered quantities are charged. ' }[language]}
               {language === 'cn'
-                ? '按购买数量计价。预估配发按实际配孔数计算，每种规格另含 2 颗备用，同规格不同颜色共用备用数量。'
+                ? '预估配发按实际配孔数计算，每种规格另含 2 颗备用，同规格不同颜色共用备用数量。'
                 : language === 'jp'
-                  ? '購入数で計算します。出荷見込は穴数に同規格の予備 2 本を加えた数です。色違いでも予備は同規格で合計 2 本です。'
-                  : 'Only ordered quantities are charged. Packing estimates include 2 spares per specification, shared across colors.'}
+                  ? '出荷見込は穴数に同規格の予備 2 本を加えた数です。色違いでも予備は同規格で合計 2 本です。'
+                  : 'Packing estimates include 2 spares per specification, shared across colors.'}
             </div>}
             <table className="w-full border-collapse text-left text-xs">
               <thead>
@@ -772,7 +786,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                      label={String(idx + 1)}
                      fontSize={String(idx + 1).length > 1 ? 17 : 20}
                    />
-                   <span className="font-black text-xl tracking-tight">{item.product.name[language]}</span>
+                   <span className="font-black text-xl tracking-tight">{sheetText(item.product.name[language], showComponentPrice)}</span>
                 </div>
                 <div className="flex items-center gap-6">
                   <div className="bg-white/20 px-3 py-1 rounded font-bold uppercase text-xs">{t.quantity}: {isAccessory ? Number(cfg?.totalQuantity || item.quantity) : item.quantity}</div>
@@ -795,7 +809,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                        </div>
                        {profileCfg.aPillarMilling && (
                          <p className="mt-3 text-xs font-bold leading-relaxed text-blue-800" data-testid="factory-a-pillar-summary">
-                           {describeAPillarMilling(profileCfg.variantId || '', profileCfg.length, profileCfg.aPillarMilling, language)}
+                           {describeAPillarMilling(profileCfg.variantId || '', profileCfg.length, profileCfg.aPillarMilling, language, showComponentPrice)}
                          </p>
                        )}
                     </div>
@@ -938,10 +952,10 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                           {language === 'cn' ? '外购件（不加工）' : language === 'jp' ? '外注品（加工なし）' : 'Purchased item (no machining)'}
                         </h4>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-                          <div><span className="text-slate-400">{language === 'cn' ? '规格' : language === 'jp' ? '仕様' : 'Option'}:</span> <span className="font-black">{specText}</span></div>
-                          <div><span className="text-slate-400">{language === 'cn' ? '单价' : language === 'jp' ? '単価' : 'Unit'}:</span> <span className="font-black">{currency}{unitPrice.toFixed(2)}</span></div>
+                          <div><span className="text-slate-400">{language === 'cn' ? '规格' : language === 'jp' ? '仕様' : 'Option'}:</span> <span className="font-black">{sheetText(specText, showComponentPrice)}</span></div>
+                          {showComponentPrice && <div><span className="text-slate-400">{language === 'cn' ? '单价' : language === 'jp' ? '単価' : 'Unit'}:</span> <span className="font-black">{currency}{unitPrice.toFixed(2)}</span></div>}
                           <div><span className="text-slate-400">{language === 'cn' ? '数量' : language === 'jp' ? '数量' : 'Qty'}:</span> <span className="font-black">{item.quantity}</span></div>
-                          <div><span className="text-slate-400">{language === 'cn' ? '小计' : language === 'jp' ? '小計' : 'Subtotal'}:</span> <span className="font-black">{currency}{item.totalPrice.toFixed(2)}</span></div>
+                          {showComponentPrice && <div><span className="text-slate-400">{language === 'cn' ? '小计' : language === 'jp' ? '小計' : 'Subtotal'}:</span> <span className="font-black">{currency}{item.totalPrice.toFixed(2)}</span></div>}
                         </div>
                       </div>
                     );
@@ -969,7 +983,9 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                     return (
                       <>
                         {pendingSource && <p className="text-xs font-bold text-amber-800">
-                          {language === 'cn' ? '未识别/未定价部件：保留在生产清单中，暂按 ¥0 计价，规格及价格待核实。' : language === 'jp' ? '未確認部品：製造明細に記載し、暫定価格は ¥0。仕様・価格は要確認。' : 'Unidentified/unpriced parts are included at ¥0 pending specification and price confirmation.'}
+                          {showComponentPrice
+                            ? { cn: '未识别/未定价部件：保留在生产清单中，暂按 ¥0 计价，规格及价格待核实。', jp: '未確認部品：製造明細に記載し、暫定価格は ¥0。仕様・価格は要確認。', en: 'Unidentified/unpriced parts are included at ¥0 pending specification and price confirmation.' }[language]
+                            : { cn: '未确认部件，请在生产前核实规格。', jp: '未確認部品です。製造前に仕様をご確認ください。', en: 'Verify this part’s specifications before production.' }[language]}
                         </p>}
                         <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
                           <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest border-b border-slate-200 pb-2 mb-3">{t.specs}</h4>
@@ -1015,7 +1031,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                                 const code = String(line?.code || '');
                                 const imageKey = String(line?.imageKey || line?.id || code || '');
                                 const imgSrc = ACCESSORY_CODE_IMAGE_MAP[imageKey] || ACCESSORY_CODE_IMAGE_MAP[code] || '';
-                                const lineName = line?.name || `#${code || lineIdx + 1}`;
+                                const lineName = sheetText(line?.name, showComponentPrice) || `#${code || lineIdx + 1}`;
                                 // Unmarked kit hardware and natural-only SKUs do not inherit the main part's coating.
                                 const unpainted = naturalOnlyAccessories.has(line.catalogKey || line.id)
                                   || (line.kitRole && !line.surfaceProcess) || line.colorId === 'natural';
@@ -1099,7 +1115,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                     {Array.from(new Set<string>([cfg.remark, ...(Array.isArray(cfg.remarks) ? cfg.remarks : [])]
                       .filter((note): note is string => typeof note === 'string' && !!note.trim()).map(note => note.trim())))
                       .map(note => <div key={note} className="mt-2 whitespace-pre-wrap break-words text-xs font-bold text-slate-800">
-                        {language === 'cn' ? '备注' : language === 'jp' ? '備考' : 'Note'}：{note}
+                        {language === 'cn' ? '备注' : language === 'jp' ? '備考' : 'Note'}：{sheetText(note, showComponentPrice)}
                       </div>)}
                     {cfg.openingSide && (
                       <div className="mt-3 text-xs font-bold text-slate-700">
@@ -1173,9 +1189,9 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                  <span className="font-bold text-slate-800">{currency}{labelFee.toFixed(1)}</span>
                </div>
              )}
-             {invoiceType !== 'none' && (
+             {normalizedInvoice !== 'none' && (
                <div className="text-xs text-slate-500 space-y-1">
-                 <div className="flex justify-between"><span>{invoiceLabel(invoiceType, language)}:</span><span className="font-bold text-slate-800">{currency}{invoiceFee.toFixed(2)}</span></div>
+                 <div className="flex justify-between"><span>{invoiceLabel(normalizedInvoice, language)}:</span><span className="font-bold text-slate-800">{currency}{invoiceFee.toFixed(2)}</span></div>
                  {invoiceInfo?.title && <div>抬头：{invoiceInfo.title}</div>}
                  {invoiceInfo?.tax_number && <div>税号：{invoiceInfo.tax_number}</div>}
                  {invoiceInfo?.email && <div>邮箱：{invoiceInfo.email}</div>}

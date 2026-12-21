@@ -1,8 +1,10 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
-import '@fontsource-variable/noto-sans-sc';
-import '@fontsource-variable/noto-sans-jp';
+// Load Simplified Chinese webfont on desktop; Japanese webfont loads on demand when language === 'jp'.
+if (!window.matchMedia('(max-width: 768px), (pointer: coarse)').matches) {
+  void import('@fontsource-variable/noto-sans-sc');
+}
 import './index.css';
 import './components/DesignerAssistant.css';
 

@@ -30,8 +30,7 @@ interface BoardQuoteEditorProps {
 }
 
 import { ENABLED_METAL_BOARD_THICKNESSES, PEGBOARD_PRICE_PER_SQM, ALUMINUM_PLATE_PRICE_PER_SQM, VIP_PLUS_PEGBOARD_PRICE_PER_SQM, VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM, MARINE_BOARD_FULL_SHEET_PRICE, roundMarineUnitPrice, MARINE_BOARD_SPEC_PRICE_PER_SQM, MARINE_BOARD_COLORED_SURCHARGE_PER_SQM, MARINE_PEGBOARD_SURCHARGE_PER_SQM, MIN_BOARD_CHARGE_AREA_SQM, MAX_BOARD_WIDTH_MM, MAX_BOARD_HEIGHT_MM, MARINE_BOARD_MAX_WIDTH_MM, MARINE_BOARD_MAX_HEIGHT_MM, MAX_DOOR_HEIGHT_MM, MAX_DOOR_WIDTH_MM, DOOR_HINGE_UNIT_PRICE } from '../data/boardPricing';
-
-const getCurrency = (lang: Language) => (lang === 'cn' ? '￥' : '$');
+import { getCurrency } from '../utils/currency';
 
 const UI_TEXT: Record<Language, {
   openingSide: string;
@@ -287,7 +286,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
     }
   }, [isPegboard, hasRangeError, boardMaterial, thickness, width, height, pegHoles]);
   const surfaceError = useSurfaceSelector
-    ? getProductSurfaceError(surfaceKind, surface, { width: rawWidth, height: rawHeight }, surfaceCatalog)
+    ? getProductSurfaceError(surfaceKind, surface, { width: rawWidth, height: rawHeight }, surfaceCatalog, true, language)
     : null;
 
   const calc = useMemo(() => {
@@ -544,7 +543,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
         )}
 
         {useSurfaceSelector ? <div className="md:col-span-2">
-          <ProductSurfaceSelector kind={surfaceKind} language={language} value={surface} disabled={fullSheet}
+          <ProductSurfaceSelector preferWaterBased={Math.max(rawWidth, rawHeight) > 1500} kind={surfaceKind} language={language} value={surface} disabled={fullSheet}
             onChange={value => { setSurface(value); setSwatchImgError(false); }} />
         </div> : <div>
           <label className="block text-xs font-black text-slate-400 uppercase mb-2">{t.qq_color || '颜色'}</label>
@@ -754,7 +753,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
             {language === 'cn' ? '默认孔型：宜家孔（竖向长圆孔）。' : language === 'jp' ? '標準穴：IKEA穴（縦長穴）。' : 'Default hole pattern: IKEA vertical slots.'}
           </div>
         )}
-        {isPegboard && !isMarinePegboard && <div className="text-xs font-bold text-slate-600">{ui.pegboardLimit}</div>}
+        {isPegboard && !isMarinePegboard && !(useSurfaceSelector && surfaceKind === 'pegboard' && surface.surfaceProcess) && <div className="text-xs font-bold text-slate-600">{ui.pegboardLimit}</div>}
         {(isPegboard || isDoor) && <div className="text-xs font-bold text-slate-500">{ui.diagramNotice}</div>}
         {(isPegboard || isDoor) && <div className="text-xs font-bold text-slate-500">{ui.wechatNotice}</div>}
         {isDoor && (

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ChevronRight, ClipboardCheck, Copy, Info, Package } from 'lucide-react';
+import { ArrowLeft, ChevronRight, ClipboardCheck, Copy, ExternalLink, Info, Package } from 'lucide-react';
 import type { CartItem, Language, Product } from '../types';
 import { ProductType } from '../types';
 import {
@@ -9,6 +9,7 @@ import {
   storefrontPriceLabel,
   storefrontUnitLabel,
   STOREFRONT_SECTIONS,
+  TAOBAO_STORE_URL,
   type StorefrontItem,
   type StorefrontSection,
 } from '../data/storefrontSections';
@@ -218,7 +219,17 @@ const PurchasePanel: React.FC<{
         </div>
       ))}
 
-      {item.purchase === 'cart' ? (
+      {item.purchase === 'taobao' ? (
+        <a
+          href={item.taobaoUrl || TAOBAO_STORE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-2 rounded-2xl bg-orange-600 px-5 py-3 text-sm font-black text-white shadow-lg shadow-orange-600/20 transition hover:bg-orange-500"
+        >
+          {language === 'cn' ? '前往淘宝选购' : language === 'jp' ? '淘宝ショップで購入' : 'Buy on Taobao'}
+          <ExternalLink className="h-4 w-4" />
+        </a>
+      ) : item.purchase === 'cart' ? (
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center rounded-xl border border-slate-200 bg-white">
             <button type="button" className="px-3 py-2 text-sm font-black text-slate-500 hover:text-slate-900" onClick={() => setQuantity(q => Math.max(1, q - 1))}>−</button>
@@ -255,14 +266,25 @@ export const StorefrontSectionCards: React.FC<{ language: Language }> = ({ langu
       <div className="h-64 shrink-0 overflow-hidden relative bg-slate-100">
         {section.coverImage ? <img src={section.coverImage} alt={section.title[language]} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-1000" /> : <Package className="absolute inset-0 m-auto h-12 w-12 text-slate-300" />}
         <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
-        <div className="absolute top-6 left-6 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest text-slate-800 shadow-xl">{section.id === 'pegboard-accessories' ? 'PEGBOARD ACCESSORIES' : section.eyebrow[language]}</div>
+        <div className="absolute top-6 left-6 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest text-slate-800 shadow-xl">{section.eyebrow[language]}</div>
       </div>
       <div className="p-8 flex flex-1 flex-col">
         <h3 className="text-2xl font-semibold text-slate-900 mb-3">{section.title[language]}</h3>
         <p className="text-slate-500 text-sm mb-10 line-clamp-2 leading-relaxed">{section.description[language]}</p>
-        <Link to={`/section/${section.id}`} className="mt-auto w-full bg-slate-900 text-white py-5 rounded-3xl font-black flex items-center justify-center gap-3 hover:bg-blue-600 transition-all shadow-xl shadow-slate-900/20 group-hover:-translate-y-1">
-          {language === 'cn' ? '进入选购' : language === 'jp' ? '商品を選ぶ' : 'Shop now'} <ChevronRight className="w-5 h-5" />
-        </Link>
+        {section.directExternalUrl ? (
+          <a
+            href={section.directExternalUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-auto w-full bg-slate-900 text-white py-5 rounded-3xl font-black flex items-center justify-center gap-3 hover:bg-orange-600 transition-all shadow-xl shadow-slate-900/20 group-hover:-translate-y-1"
+          >
+            {language === 'cn' ? '前往淘宝选购' : language === 'jp' ? '淘宝ショップへ' : 'Shop on Taobao'} <ExternalLink className="w-5 h-5" />
+          </a>
+        ) : (
+          <Link to={`/section/${section.id}`} className="mt-auto w-full bg-slate-900 text-white py-5 rounded-3xl font-black flex items-center justify-center gap-3 hover:bg-blue-600 transition-all shadow-xl shadow-slate-900/20 group-hover:-translate-y-1">
+            {language === 'cn' ? '进入选购' : language === 'jp' ? '商品を選ぶ' : 'Shop now'} <ChevronRight className="w-5 h-5" />
+          </Link>
+        )}
       </div>
     </div>
   ))}
@@ -295,8 +317,19 @@ export const StorefrontSectionPage: React.FC<{
         <div className="text-[10px] font-black uppercase tracking-[0.28em] text-white/60">{section.eyebrow[language]}</div>
         <h1 className="mt-2 text-3xl font-black tracking-tight">{section.title[language]}</h1>
         <p className="mt-3 max-w-3xl text-sm font-medium leading-relaxed text-white/80">{section.description[language]}</p>
-        <div className="mt-4 text-xs font-bold text-white/60">
-          {section.items.length} {language === 'cn' ? '款' : language === 'jp' ? '点' : 'items'}
+        <div className="mt-4 flex flex-wrap items-center gap-4 text-xs font-bold text-white/60">
+          <span>{section.items.length} {language === 'cn' ? '款' : language === 'jp' ? '点' : 'items'}</span>
+          {section.taobaoUrl && (
+            <a
+              href={section.taobaoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5 text-xs font-black text-white transition hover:bg-white/25"
+            >
+              {language === 'cn' ? '打开萌开了淘宝店铺' : language === 'jp' ? '公式淘宝ショップを開く' : 'Open Mengkaile Taobao Store'}
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
         </div>
       </div>
 
@@ -385,6 +418,19 @@ const PurchasePanelWithPreset: React.FC<{
   const [quantity, setQuantity] = useState(presetQty);
   const unitPrice = resolveUnitPrice(item, selection);
 
+  if (item.purchase === 'taobao') {
+    return (
+      <a
+        href={item.taobaoUrl || TAOBAO_STORE_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-2 rounded-2xl bg-orange-600 px-5 py-3 text-sm font-black text-white shadow-lg shadow-orange-600/20 transition hover:bg-orange-500"
+      >
+        {language === 'cn' ? '前往淘宝选购' : language === 'jp' ? '淘宝ショップで購入' : 'Buy on Taobao'}
+        <ExternalLink className="h-4 w-4" />
+      </a>
+    );
+  }
   if (item.purchase === 'quote') {
     return <QuotePanel item={item} selection={selection} language={language} />;
   }

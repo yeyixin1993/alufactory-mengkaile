@@ -1,4 +1,6 @@
+import json
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, Response, current_app, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
@@ -45,6 +47,61 @@ def _mark_order_paid(order: Order, method: str, transaction_no: str = ''):
     order.status = 'confirmed'
     order.paid_at = datetime.utcnow()
     order.updated_at = datetime.utcnow()
+
+
+def _verify_alipay_order_payload(payload: dict, order: Order) -> bool:
+    """Verify callback app_id, optional seller_id, trade_no, and order total_amount."""
+    settings = get_payment_settings()
+    merchant = settings.get('alipay', {}) or {}
+
+    expected_app_id = str(merchant.get('app_id') or '').strip()
+    callback_app_id = str(payload.get('app_id') or '').strip()
+    if expected_app_id and callback_app_id != expected_app_id:
+        current_app.logger.warning(
+            'Alipay callback app_id mismatch for order %s: got %r, expected %r',
+            order.order_number or order.id,
+            callback_app_id,
+            expected_app_id,
+        )
+        return False
+
+    expected_seller_id = str(merchant.get('seller_id') or '').strip()
+    callback_seller_id = str(payload.get('seller_id') or '').strip()
+    if expected_seller_id and callback_seller_id and callback_seller_id != expected_seller_id:
+        current_app.logger.warning(
+            'Alipay callback seller_id mismatch for order %s: got %r, expected %r',
+            order.order_number or order.id,
+            callback_seller_id,
+            expected_seller_id,
+        )
+        return False
+
+    trade_no = str(payload.get('trade_no') or '').strip()
+    if not trade_no:
+        current_app.logger.warning(
+            'Alipay callback missing trade_no for order %s',
+            order.order_number or order.id,
+        )
+        return False
+
+    raw_total = str(payload.get('total_amount') or '').strip()
+    try:
+        callback_amount = Decimal(raw_total)
+        if not callback_amount.is_finite():
+            return False
+        expected_amount = Decimal(f"{round(float(order.total_amount or 0), 2):.2f}")
+        if callback_amount.quantize(Decimal('0.01')) != expected_amount:
+            current_app.logger.warning(
+                'Alipay callback total_amount mismatch for order %s: got %s, expected %s',
+                order.order_number or order.id,
+                raw_total,
+                expected_amount,
+            )
+            return False
+    except (InvalidOperation, TypeError, ValueError):
+        return False
+
+    return True
 
 
 @payment_bp.route('/config', methods=['GET'])
@@ -165,10 +222,6 @@ def alipay_notify():
     if not verified:
         return Response('failure', mimetype='text/plain')
 
-    trade_status = str(data.get('trade_status') or '')
-    if trade_status not in ('TRADE_SUCCESS', 'TRADE_FINISHED'):
-        return Response('success', mimetype='text/plain')
-
     out_trade_no = str(data.get('out_trade_no') or '').strip()
     trade_no = str(data.get('trade_no') or '').strip()
     if not out_trade_no:
@@ -178,10 +231,21 @@ def alipay_notify():
     if not order:
         return Response('failure', mimetype='text/plain')
 
+    if not _verify_alipay_order_payload(data, order):
+        return Response('failure', mimetype='text/plain')
+
+    trade_status = str(data.get('trade_status') or '')
+    if trade_status not in ('TRADE_SUCCESS', 'TRADE_FINISHED'):
+        return Response('success', mimetype='text/plain')
+
+    if _is_paid_status(order.status):
+        if order.payment_transaction_no and order.payment_transaction_no != trade_no:
+            return Response('failure', mimetype='text/plain')
+        return Response('success', mimetype='text/plain')
+
     try:
-        if not _is_paid_status(order.status):
-            _mark_order_paid(order, method='alipay', transaction_no=trade_no)
-            db.session.commit()
+        _mark_order_paid(order, method='alipay', transaction_no=trade_no)
+        db.session.commit()
         return Response('success', mimetype='text/plain')
     except Exception:
         db.session.rollback()
@@ -198,13 +262,17 @@ def alipay_return():
 
     alipay_client, client_error = _build_alipay_client()
     verified = False
-    if alipay_client and sign:
+    if alipay_client and sign and out_trade_no:
         try:
             verified = alipay_client.verify(args, sign)
         except Exception:
             verified = False
 
-    if not verified:
+    order = (
+        (Order.query.filter_by(order_number=out_trade_no).first() or Order.query.get(out_trade_no))
+        if out_trade_no else None
+    )
+    if not verified or not order or not _verify_alipay_order_payload(args, order):
         html = """
         <html><body style='font-family:Arial;padding:24px;'>
         <h3>Payment verification failed</h3>
@@ -213,16 +281,18 @@ def alipay_return():
         """
         return Response(html, mimetype='text/html')
 
-    order = Order.query.filter_by(order_number=out_trade_no).first() or Order.query.get(out_trade_no)
-    if order and not _is_paid_status(order.status):
+    trade_no = str(args.get('trade_no') or '').strip()
+    if not _is_paid_status(order.status):
         try:
-            _mark_order_paid(order, method='alipay', transaction_no=str(args.get('trade_no') or '').strip())
+            _mark_order_paid(order, method='alipay', transaction_no=trade_no)
             db.session.commit()
         except Exception:
             db.session.rollback()
 
     settings = get_payment_settings()
     redirect_target = settings.get('payment_success_redirect') or '/#/history'
+    safe_out_trade_no = json.dumps(out_trade_no)
+    safe_redirect_target = json.dumps(redirect_target)
     html = f"""
     <html>
       <body style='font-family:Arial;padding:24px;'>
@@ -231,10 +301,10 @@ def alipay_return():
         <script>
           try {{
             if (window.opener && !window.opener.closed) {{
-              window.opener.postMessage({{ type: 'ALIPAY_RETURN', outTradeNo: '{out_trade_no}' }}, '*');
+              window.opener.postMessage({{ type: 'ALIPAY_RETURN', outTradeNo: {safe_out_trade_no} }}, window.location.origin);
             }}
           }} catch (e) {{}}
-          setTimeout(function() {{ window.location.href = '{redirect_target}'; }}, 800);
+          setTimeout(function() {{ window.location.href = {safe_redirect_target}; }}, 800);
         </script>
       </body>
     </html>

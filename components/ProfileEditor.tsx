@@ -7,7 +7,7 @@ import {aiText} from '../utils/aiLocale';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import ProfileSurfaceSelector, { useColorProcessCatalog } from './ProfileSurfaceSelector';
-import { validateSurfaceSelection, getSurfaceMaxLength, type SurfaceProcess } from '../data/profileColorProcesses';
+import { validateSurfaceSelection, getSurfaceMaxLength, selectProfileSurfaceForLength, type SurfaceProcess } from '../data/profileColorProcesses';
 import { DrillHole, ProfileConfig, ProfileSide, TappingConfig, Language, HoleType, ProfileFinish, CartItem, Product, MiterCutConfig, MiterCutDirection, MiterCutSide, User, ThreadSize } from '../types';
 import { TRANSLATIONS, PROFILE_VARIANTS, PROFILE_COLORS, COLOR_ONLY_COLORED_SECTION_IDS, getColorSwatchPhotoSrc } from '../constants';
 import { profileSnapshotColorLabel, profileSnapshotFinishLabel } from '../utils/profileSurfaceSnapshot';
@@ -23,6 +23,7 @@ import { ApiService } from '../services/apiService';
 import { SHOW_STOREFRONT_INVENTORY } from '../utils/storefrontFeatures';
 import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
 import { useProfileMaterialPricing } from './useProfileMaterialPricing';
+import { getCurrency } from '../utils/currency';
 
 interface ProfileEditorProps {
   onSaveConfiguration?: (item: CartItem) => void;
@@ -38,8 +39,6 @@ interface ProfileEditorProps {
   draftProfiles: CartItem[];
   setDraftProfiles: React.Dispatch<React.SetStateAction<CartItem[]>>;
 }
-
-const getCurrency = (lang: Language) => lang === 'cn' ? '￥' : '$';
 
 const PRICE_HOLE_THROUGH = PROFILE_MACHINING_RATES.through_hole_count;
 const PRICE_HOLE_COUNTERSUNK = PROFILE_MACHINING_RATES.countersunk_count;
@@ -83,6 +82,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   const [colorHex, setColorHex] = useState(initialConfig?.colorHex);
   const [colorImageUrl, setColorImageUrl] = useState(initialConfig?.colorImageUrl);
   const [anodizedFinish, setAnodizedFinish] = useState<'matte' | 'gloss' | undefined>(initialConfig?.anodizedFinish);
+  const [manualProcessLocked, setManualProcessLocked] = useState(false);
 
   const [variantId, setVariantId] = useState<string>(initialConfig?.variantId || '2020');
   const [finish, setFinish] = useState<ProfileFinish>(initialConfig?.finish || 'oxidized');
@@ -386,14 +386,20 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
         <div className="flex justify-between items-center mb-6">
           <h3 className="text-2xl font-black text-slate-800 flex items-center gap-3">
             <Settings2 className="w-6 h-6 text-blue-600" />
-            {onSaveConfiguration ? tr("编辑型材加工") : initialItem ? 'Update Configuration' : (editingId ? 'Edit Item' : t.configure)}
+            {onSaveConfiguration
+              ? tr("编辑型材加工")
+              : initialItem
+                ? (language === 'cn' ? '更新配置' : language === 'jp' ? '構成を更新' : 'Update Configuration')
+                : (editingId
+                    ? (language === 'cn' ? '编辑清单项' : language === 'jp' ? '項目を編集' : 'Edit Item')
+                    : t.configure)}
           </h3>
           {(editingId || initialItem) && (
             <button onClick={() => { if(onCancelConfiguration){onCancelConfiguration();return;} setEditingId(null); if (initialItem) navigate(returnCartPath); }} className="text-sm text-red-500 hover:text-red-700 font-bold flex items-center gap-1"><X className="w-4 h-4" /> {t.cancelEdit}</button>
           )}
         </div>
 
-        {(processCatalog.enabled || processPreview || surfaceProcess) && <div className="mb-6"><ProfileSurfaceSelector language={language} value={{ surfaceProcess, surfaceProcessName, surfaceCutEnd, colorNames, colorHex, colorImageUrl, colorId, finish: effectiveFinish, anodizedFinish }} milled={!!effectiveAPillar} onChange={value => { setSurfaceProcess(value.surfaceProcess); setSurfaceCutEnd(value.surfaceCutEnd); setSurfaceProcessName(value.surfaceProcessName); setColorNames(value.colorNames); setColorHex(value.colorHex); setColorImageUrl(value.colorImageUrl); setColorId(value.colorId); setFinish(value.finish); setAnodizedFinish(value.anodizedFinish); }} /></div>}
+        {(processCatalog.enabled || processPreview || surfaceProcess) && <div className="mb-6"><ProfileSurfaceSelector language={language} preferWaterBased={length > 1500} value={{ surfaceProcess, surfaceProcessName, surfaceCutEnd, colorNames, colorHex, colorImageUrl, colorId, finish: effectiveFinish, anodizedFinish, length }} milled={!!effectiveAPillar} onChange={(value, meta) => { setManualProcessLocked(Boolean(meta?.manualProcess)); setSurfaceProcess(value.surfaceProcess); setSurfaceCutEnd(value.surfaceCutEnd); setSurfaceProcessName(value.surfaceProcessName); setColorNames(value.colorNames); setColorHex(value.colorHex); setColorImageUrl(value.colorImageUrl); setColorId(value.colorId); setFinish(value.finish); setAnodizedFinish(value.anodizedFinish); }} /></div>}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
           <div>
             <label className="block text-xs font-black text-slate-400 uppercase mb-2">{t.model}</label>
@@ -455,8 +461,39 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
         <div className="mb-8">
             <label className="block text-xs font-black text-slate-400 uppercase mb-2">{t.length} </label>
             <div className="relative">
-              <DraftNumberInput type="number" min={MIN_PROFILE_LENGTH_MM + 1} max={selectedColor.maxLength} value={length} onChange={(e) => setLength(surfaceProcess ? Math.max(0, parseFloat(e.target.value) || 0) : Math.min(MAX_PROFILE_LENGTH_MM, Math.max(0, parseFloat(e.target.value))))} className={`w-full border rounded-xl px-4 py-3 outline-none font-black text-xl ${isTooLong || isTooShort ? 'border-red-300 text-red-600 bg-red-50' : isDangerous ? 'border-amber-300 text-amber-700 bg-amber-50' : 'border-slate-200 bg-slate-50'}`} />
-              <div className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-black">MM</div>
+              <DraftNumberInput
+                type="number"
+                min={MIN_PROFILE_LENGTH_MM + 1}
+                max={selectedColor.maxLength}
+                publishInvalid
+                value={length}
+                onChange={(e) => {
+                  const parsed = parseFloat(e.target.value);
+                  const nextLen = surfaceProcess
+                    ? Math.max(0, Number.isFinite(parsed) ? parsed : 0)
+                    : Math.min(MAX_PROFILE_LENGTH_MM, Math.max(0, Number.isFinite(parsed) ? parsed : 0));
+                  setLength(nextLen);
+                  if (!manualProcessLocked && surfaceProcess && nextLen > getSurfaceMaxLength({ colorId, surfaceProcess }, processCatalog)) {
+                    const upgraded = selectProfileSurfaceForLength(
+                      colorId,
+                      nextLen,
+                      surfaceProcess,
+                      { surfaceProcess, surfaceProcessName, surfaceCutEnd, colorNames, colorHex, colorImageUrl, colorId, finish: effectiveFinish, anodizedFinish },
+                      !!effectiveAPillar,
+                      processCatalog,
+                    );
+                    if (upgraded && upgraded.surfaceProcess !== surfaceProcess && getSurfaceMaxLength(upgraded, processCatalog) >= nextLen) {
+                      setSurfaceProcess(upgraded.surfaceProcess);
+                      setSurfaceCutEnd(upgraded.surfaceCutEnd);
+                      setSurfaceProcessName(upgraded.surfaceProcessName);
+                      setFinish(upgraded.finish);
+                      setAnodizedFinish(upgraded.anodizedFinish);
+                    }
+                  }
+                }}
+                className={`w-full border rounded-xl pl-4 pr-14 py-3 outline-none font-black text-xl [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${isTooLong || isTooShort ? 'border-red-300 text-red-600 bg-red-50' : isDangerous ? 'border-amber-300 text-amber-700 bg-amber-50' : 'border-slate-200 bg-slate-50'}`}
+              />
+              <div className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-black">MM</div>
             </div>
             {isTooShort && <div className="text-red-600 text-xs mt-2 font-black">{t.minLengthDangerous} (&gt;{MIN_PROFILE_LENGTH_MM}mm)</div>}
             {isDangerous && <div className="text-amber-600 text-xs mt-2 font-black flex items-center gap-1">⚠️ {t.dangerFeeSurcharge}</div>}
@@ -557,7 +594,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
               </div>
               {newHoleType === 'threaded' && (
                 <div className="col-span-1">
-                  <label className="block text-[10px] font-black text-slate-400 uppercase mb-1">螺纹规格</label>
+                  <label className="block text-[10px] font-black text-slate-400 uppercase mb-1">{language === 'cn' ? '螺纹规格' : language === 'jp' ? 'ねじサイズ' : 'Thread size'}</label>
                   <select value={threadSize} onChange={e => setThreadSize(e.target.value as ThreadSize)} className="w-full border rounded-xl px-3 py-2 text-sm bg-white font-black">
                     {threadSizeOptions.map((size) => (
                       <option key={size} value={size}>{size}</option>

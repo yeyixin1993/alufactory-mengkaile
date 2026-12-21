@@ -3,11 +3,11 @@ import type { Language } from '../types';
 import { useColorProcessCatalog } from './ProfileSurfaceSelector';
 import { allowedProcessCutEnds, finishForCutEnd, SURFACE_PROCESSES, anodizedFinishesFor, type AnodizedFinish } from '../data/profileColorProcesses';
 import { getAnodizedFinishPhotoSrc, getProfileColorPhotoSrc } from '../constants';
-import { availableProductSurfaceColors, getProductSurfaceMaxDimension, isUnpaintedProductColor, productSurfaceProcesses, productSurfaceProcessName, selectProductSurface, type ProductSurfaceKind, type ProductSurfaceSelection } from '../data/productSurfaceProcesses';
+import { availableProductSurfaceColors, getMetalSheetLimits, getProductSurfaceMaxDimension, isUnpaintedProductColor, productSurfaceProcesses, productSurfaceProcessName, selectProductSurface, type ProductSurfaceKind, type ProductSurfaceSelection } from '../data/productSurfaceProcesses';
 
-export default function ProductSurfaceSelector({ kind, language, value, onChange, disabled = false, allowUnpainted = true, initializeLegacy = true, preferWaterBased = false }: {
+export default function ProductSurfaceSelector({ kind, language, value, onChange, disabled = false, allowUnpainted = true, initializeLegacy = true, preferWaterBased = false, title }: {
   kind: ProductSurfaceKind; language: Language; value: ProductSurfaceSelection; onChange: (value: ProductSurfaceSelection) => void;
-  disabled?: boolean; allowUnpainted?: boolean; initializeLegacy?: boolean; preferWaterBased?: boolean;
+  disabled?: boolean; allowUnpainted?: boolean; initializeLegacy?: boolean; preferWaterBased?: boolean; title?: string;
 }) {
   const { catalog, error } = useColorProcessCatalog();
   const label = (cn: string, en: string, jp: string) => language === 'cn' ? cn : language === 'en' ? en : jp;
@@ -15,7 +15,8 @@ export default function ProductSurfaceSelector({ kind, language, value, onChange
   const natural = isUnpaintedProductColor(kind, value.colorId);
   const color = colors.find(c => c.id === value.colorId) || (natural && allowUnpainted ? colors.find(c => isUnpaintedProductColor(kind, c.id)) : undefined);
   const processes = productSurfaceProcesses(kind).filter(process => color?.allowedProcesses.includes(process)).sort((a, b) => preferWaterBased ? ['water_based', 'anodized', 'textured'].indexOf(a) - ['water_based', 'anodized', 'textured'].indexOf(b) : 0);
-  const limit = getProductSurfaceMaxDimension(kind, value, catalog);
+  const sheet = getMetalSheetLimits(kind, value, catalog);
+  const limit = sheet ? undefined : getProductSurfaceMaxDimension(kind, value, catalog);
   const ends = kind === 'aluminum_frame' && value.surfaceProcess ? allowedProcessCutEnds(value.surfaceProcess, value.colorId, false, catalog) : [];
   const finishes = value.surfaceProcess === 'anodized' ? anodizedFinishesFor(value.colorId, catalog) : [];
   const currentFinish: AnodizedFinish = value.anodizedFinish || (finishes.includes('matte') ? 'matte' : finishes[0]);
@@ -31,7 +32,7 @@ export default function ProductSurfaceSelector({ kind, language, value, onChange
   }, [kind, disabled, initializeLegacy, catalog, value.colorId, value.surfaceProcess]);
   if (kind === 'veneered_frame') return <p className="text-sm text-slate-500">{label('包木皮不提供上色工艺，木皮颜色将单独提供。', 'Veneered frames have no coating option; veneer choices will be provided separately.', '木皮仕上げには着色処理を設けません。木皮の色は別途ご案内します。')}</p>;
   return <fieldset data-testid="product-surface-selector" data-surface-kind={kind} disabled={disabled} className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm">
-    <legend className="px-1 font-bold text-slate-900">{label('颜色与上色工艺', 'Color and surface process', '色・表面処理')}</legend>
+    <legend className="px-1 font-bold text-slate-900">{title || label('颜色与上色工艺', 'Color and surface process', '色・表面処理')}</legend>
     <label className="block font-bold">{label('颜色', 'Color', '色')}<select aria-label="商品颜色" value={color?.id || value.colorId} disabled={!catalog.enabled} onChange={e => pick(e.target.value)} className="mt-1 block w-full rounded-lg border bg-white p-2 font-normal">
       {!color && <option value={value.colorId}>{value.colorNames?.[language] || value.colorNames?.cn || value.colorId || label('请选择颜色', 'Choose a color', '色を選択')}</option>}
       {colors.map(c => <option key={c.id} value={c.id}>{c.name[language] || c.name.cn}</option>)}
@@ -50,7 +51,11 @@ export default function ProductSurfaceSelector({ kind, language, value, onChange
       {!ends.includes(value.surfaceCutEnd!) && <option value={value.surfaceCutEnd || ''}>{label('请选择可用截面', 'Choose cut ends', '断面を選択')}</option>}
       {ends.map(end => <option key={end} value={end}>{end === 'natural' ? label('截面本色', 'Natural ends', '素地断面') : label('截面彩色', 'Colored ends', '同色断面')}</option>)}
     </select></label>}
-    {!natural && value.surfaceProcess && limit !== undefined && <p className="text-xs text-slate-600">{label('此颜色与工艺：任意一边最长', 'Maximum for either dimension:', 'この色と処理の各辺の最大長：')} {limit} mm</p>}
+    {sheet && value.surfaceProcess && <p className="text-xs text-slate-600">
+      {label('此颜色与工艺的单板上限', 'Maximum sheet size for this finish', 'この色・処理の最大板サイズ')} {sheet.short} × {sheet.long} mm
+      {sheet.short !== sheet.long && label('（可横竖放置）', ' (either orientation)', '（回転可）')}
+    </p>}
+    {!natural && !sheet && value.surfaceProcess && limit !== undefined && <p className="text-xs text-slate-600">{label('此颜色与工艺：任意一边最长', 'Maximum for either dimension:', 'この色と処理の各辺の最大長：')} {limit} mm</p>}
     {catalog.enabled && !!value.colorId && (!color || (!natural && (!processes.length || (value.surfaceProcess && !processes.includes(value.surfaceProcess))))) && <p role="alert" className="text-xs text-red-700">{label('当前颜色与工艺不适用于此类商品，请重新选择。', 'This color/process is unavailable for this product. Please choose again.', 'この商品では選択できない色・処理です。再選択してください。')}</p>}
     {error && <p role="status" className="text-xs text-amber-800">{error}</p>}
   </fieldset>;

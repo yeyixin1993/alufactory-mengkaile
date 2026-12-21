@@ -11,9 +11,9 @@ export interface ColorProcessCatalog { enabled: boolean; processes: SurfaceProce
 export interface SurfaceSelection { surfaceProcess?: SurfaceProcess; surfaceProcessName?: string; surfaceCutEnd?: CutEnd; anodizedFinish?: AnodizedFinish; length?: number; colorId: string; colorNames?: Names; colorHex?: string; colorImageUrl?: string; finish: ProfileFinish; }
 
 export const SURFACE_PROCESSES: SurfaceProcessDefinition[] = [
-  { id: 'anodized', name: { cn: '喷砂阳极氧化', en: 'Sandblasted anodizing', jp: 'サンドブラスト・アルマイト' }, description: { cn: '喷砂阳极氧化', en: 'Sandblasted anodizing', jp: 'サンドブラスト・アルマイト' }, allowedCutEnds: ['natural', 'colored'], defaultCutEnd: 'natural' },
-  { id: 'water_based', name: { cn: '喷砂高定水性漆', en: 'Sandblasted custom water-based paint', jp: 'サンドブラスト・水性塗装' }, description: { cn: '喷砂高定水性漆', en: 'Sandblasted custom water-based paint', jp: 'サンドブラスト・水性塗装' }, allowedCutEnds: ['colored'], defaultCutEnd: 'colored' },
-  { id: 'textured', name: { cn: '喷涂砂纹', en: 'Textured powder coating', jp: '砂目粉体塗装' }, description: { cn: '喷涂砂纹', en: 'Textured powder coating', jp: '砂目粉体塗装' }, allowedCutEnds: ['natural'], defaultCutEnd: 'natural' },
+  { id: 'anodized', name: { cn: '喷砂阳极氧化', en: 'Sandblasted anodizing', jp: 'サンドブラスト・アルマイト' }, description: { cn: '金属哑光/亮光质感，耐磨性好', en: 'Metallic matte/gloss finish, wear-resistant', jp: '金属質感・優れた耐摩耗性' }, allowedCutEnds: ['natural', 'colored'], defaultCutEnd: 'natural' },
+  { id: 'water_based', name: { cn: '喷砂高定水性漆', en: 'Sandblasted custom water-based paint', jp: 'サンドブラスト・水性塗装' }, description: { cn: '色彩饱和稳定，截面同色，最长3150mm', en: 'Rich consistent color, colored ends, up to 3150mm', jp: '発色安定・同色断面・最長3150mm' }, allowedCutEnds: ['colored'], defaultCutEnd: 'colored' },
+  { id: 'textured', name: { cn: '喷涂砂纹', en: 'Textured powder coating', jp: '砂目粉体塗装' }, description: { cn: '细密砂纹表面，仅支持截面本色', en: 'Fine textured surface, natural cut ends only', jp: '砂目仕上げ・素地断面のみ' }, allowedCutEnds: ['natural'], defaultCutEnd: 'natural' },
 ];
 let catalog: ColorProcessCatalog = { enabled: true, processes: SURFACE_PROCESSES, colors: colorSeeds.map(color => ({ ...color, active: true })) as SurfaceColor[], legacyColors: [], retiredColors: [] };
 const listeners = new Set<() => void>();
@@ -64,6 +64,33 @@ export function selectProfileSurface(colorId: string, preferredProcess?: Surface
     : undefined;
   return { colorId, surfaceProcess: process.id, surfaceProcessName: definition.name.cn, surfaceCutEnd: end, anodizedFinish,
     finish: finishForCutEnd(colorId, end), colorNames: color.name, colorHex: color.hex, colorImageUrl: color.imageUrl };
+}
+
+export function selectProfileSurfaceForLength(
+  colorId: string,
+  lengthMm: number | undefined,
+  preferredProcess?: SurfaceProcess,
+  previous?: SurfaceSelection,
+  milled = false,
+  source = catalog,
+): SurfaceSelection | null {
+  if (!source.enabled) return null;
+  const color = availableSurfaceColors(source).find(candidate => candidate.id === colorId);
+  if (!color) return null;
+  const processes = SURFACE_PROCESSES.filter(
+    process => color.allowedProcesses.includes(process.id) && allowedProcessCutEnds(process.id, colorId, milled, source).length,
+  );
+  if (!processes.length) return null;
+  const validLength = typeof lengthMm === 'number' && Number.isFinite(lengthMm) && lengthMm > 0 ? lengthMm : 0;
+  const fitting = validLength > 0
+    ? processes.filter(p => getSurfaceMaxLength({ colorId, surfaceProcess: p.id }, source) >= validLength)
+    : processes;
+  const pool = fitting.length ? fitting : processes;
+  const chosen =
+    pool.find(p => p.id === preferredProcess)
+    || (validLength > 1500 ? pool.find(p => p.id === 'water_based') : undefined)
+    || pool[0];
+  return selectProfileSurface(colorId, chosen.id, previous, milled, source);
 }
 export function allowedProcessCutEnds(process: SurfaceProcess, colorId: string, milled = false, source = catalog): CutEnd[] {
   const definition = SURFACE_PROCESSES.find(p => p.id === process);

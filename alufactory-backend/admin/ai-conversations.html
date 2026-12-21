@@ -48,10 +48,16 @@
 const el = id => document.getElementById(id);
 const STATUS = {pending:'处理中', completed:'已完成', invalid:'未识别', failed:'失败', reconcile:'待人工核对', closed:'已关闭'};
 let page = 1, pages = 0;
+function redirectToAdminLogin(){ location.replace('/admin/login.html?next=' + encodeURIComponent(location.pathname + location.search + location.hash)); }
 async function api(path){
   const token = localStorage.getItem('authToken');
-  if(!token){ location.href = '/admin/login.html'; throw Error('请先登录管理员账号。'); }
+  if(!token){ redirectToAdminLogin(); throw Error('请先登录管理员账号。'); }
   const response = await fetch('/api/ai' + path, {headers:{Authorization:'Bearer ' + token}});
+  if(response.status === 401 || response.status === 403){
+    if(response.status === 401) localStorage.removeItem('authToken');
+    redirectToAdminLogin();
+    throw Error('需要管理员权限，正在跳转登录…');
+  }
   const result = await response.json().catch(()=>({}));
   if(!response.ok) throw Error(result.error || '请求失败');
   return result;

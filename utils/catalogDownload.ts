@@ -9,6 +9,7 @@ export async function downloadCatalogHtml(css: string, language: Language = 'cn'
   const images = Array.from(pages.querySelectorAll('img'));
   const embedded = new Map<string, Promise<string>>();
   await Promise.all(images.map(async img => {
+    img.removeAttribute('loading');
     const src = img.src;
     if (!embedded.has(src)) embedded.set(src, (async () => {
       const response = await fetch(src);

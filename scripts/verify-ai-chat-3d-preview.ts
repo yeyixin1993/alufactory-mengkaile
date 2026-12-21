@@ -25,7 +25,7 @@ const config: ProfileConfig = {
   ],
   variantId: '2040',
   colorId: 'natural',
-  finish: 'natural',
+  finish: 'oxidized',
 };
 
 const countMeshes = (object: import('three').Object3D) => {
@@ -53,8 +53,8 @@ assert(
 // The chat's `透视` toggle reruns the same builder with transparentProfile = true.
 const transparent = createChatProfilePreview(config, true);
 assert(countMeshes(transparent) > 0, 'transparent preview must contain rendered geometry');
-const opaqueBody = opaque.children.find((child) => (child as { isMesh?: boolean }).isMesh) as { material: { transparent: boolean } };
-const transparentBody = transparent.children.find((child) => (child as { isMesh?: boolean }).isMesh) as { material: { transparent: boolean } };
+const opaqueBody = opaque.children.find((child) => (child as { isMesh?: boolean }).isMesh) as unknown as { material: { transparent: boolean } };
+const transparentBody = transparent.children.find((child) => (child as { isMesh?: boolean }).isMesh) as unknown as { material: { transparent: boolean } };
 assert.equal(opaqueBody.material.transparent, false, 'opaque preview body must stay opaque');
 assert.equal(transparentBody.material.transparent, true, '透视 preview body must become transparent');
 

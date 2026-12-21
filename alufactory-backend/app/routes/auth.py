@@ -1,6 +1,7 @@
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, g, request, jsonify
 from flask_jwt_extended import create_access_token, jwt_required, get_jwt_identity
-from datetime import datetime
+from datetime import datetime, timedelta
+from app.models.fulfillment import FulfillmentAccount, STAFF_PREFIX, STAFF_USERNAME, is_super_admin
 from app.models.user import db, User, Address
 from app.security import get_public_encryption_material, get_request_json_secure
 import uuid
@@ -8,6 +9,36 @@ import os
 import hmac
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/api/auth')
+
+
+def _session_user(user):
+    data = user.to_dict()
+    if user.is_admin:
+        data['admin_role'] = 'super_admin' if is_super_admin(user) else 'admin'
+    return data
+
+
+def _staff_login(data):
+    username = data.get('username')
+    password = data.get('password')
+    if (not isinstance(username, str) or not STAFF_USERNAME.fullmatch(username.strip())
+            or not isinstance(password, str) or not 12 <= len(password) <= 128):
+        return jsonify(error='用户名或密码错误。'), 401
+    account = FulfillmentAccount.query.filter_by(username=username.strip().lower()).first()
+    if account is None or not account.check_password(password):
+        return jsonify(error='用户名或密码错误。'), 401
+    # Use the session version whose password was verified, even if the owner
+    # concurrently resets the password during this login.
+    token = create_access_token(
+        identity=STAFF_PREFIX + account.id,
+        additional_claims={'staff_version': account.session_version},
+        expires_delta=timedelta(hours=12),
+    )
+    account.last_login = datetime.utcnow()
+    db.session.commit()
+    response = jsonify(user=account.session_user(), access_token=token)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 def _is_override_admin_login(user, phone, password):
@@ -97,17 +128,11 @@ def register():
         return jsonify({'error': str(e)}), 500
 
 
-@auth_bp.route('/login', methods=['POST'])
-def login():
-    """Login user"""
-    try:
-        data = get_request_json_secure()
-    except ValueError as e:
-        return jsonify({'error': str(e)}), 400
-    
+def _authenticate_credentials(data):
+    """Shared credential verification for user and admin login endpoints."""
     if not data or not data.get('phone') or not data.get('password'):
-        return jsonify({'error': 'Missing phone or password'}), 400
-    
+        return None, (jsonify({'error': 'Missing phone or password'}), 400)
+
     phone = data.get('phone')
     password = data.get('password')
     user = User.query.filter_by(phone=phone).first()
@@ -122,25 +147,73 @@ def login():
         password_ok = True
 
     if not user or not password_ok:
-        return jsonify({'error': 'Invalid phone or password'}), 401
-    
+        return None, (jsonify({'error': 'Invalid phone or password'}), 401)
+
     if not user.is_active:
-        return jsonify({'error': 'Account is inactive'}), 403
-    
+        return None, (jsonify({'error': 'Account is inactive'}), 403)
+
+    return user, None
+
+
+@auth_bp.route('/login', methods=['POST'])
+def login():
+    """Login user"""
     try:
-        # Update last login
+        data = get_request_json_secure()
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+
+    user, err = _authenticate_credentials(data)
+    if err:
+        return err
+
+    try:
         user.last_login = datetime.utcnow()
         db.session.commit()
-        
-        # Create access token
+
         access_token = create_access_token(identity=user.id)
-        
+
         return jsonify({
             'message': 'Login successful',
             'user': user.to_dict(),
             'access_token': access_token
         }), 200
-    
+
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 500
+
+
+@auth_bp.route('/admin/login', methods=['POST'])
+def admin_login():
+    """Full admins use a phone. Fulfillment accounts use a separate username."""
+    try:
+        data = get_request_json_secure()
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+
+    if 'username' in data:
+        if 'phone' in data:
+            return jsonify(error='请使用手机号或工单用户名登录。'), 400
+        return _staff_login(data)
+    user, err = _authenticate_credentials(data)
+    if err:
+        return err
+
+    if not user.is_admin:
+        return jsonify({'error': 'Admin access required'}), 403
+
+    try:
+        user.last_login = datetime.utcnow()
+        db.session.commit()
+
+        access_token = create_access_token(identity=user.id)
+
+        return jsonify({
+            'message': 'Admin login successful',
+            'user': _session_user(user),
+            'access_token': access_token
+        }), 200
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
@@ -150,14 +223,18 @@ def login():
 @jwt_required()
 def get_current_user():
     """Get current user info"""
+    if g.get('staff'):
+        return jsonify(user=g.staff.session_user())
     user_id = get_jwt_identity()
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     
     if not user:
         return jsonify({'error': 'User not found'}), 404
+    if not user.is_active:
+        return jsonify({'error': 'Account is inactive'}), 403
     
     return jsonify({
-        'user': user.to_dict(),
+        'user': _session_user(user),
         'addresses': [addr.to_dict() for addr in user.addresses]
     }), 200
 
@@ -174,10 +251,16 @@ def change_password():
     
     if not data or not data.get('old_password') or not data.get('new_password'):
         return jsonify({'error': 'Missing old_password or new_password'}), 400
+
+    new_password = str(data.get('new_password') or '')
+    if len(new_password.strip()) < 6:
+        return jsonify({'error': 'New password must be at least 6 characters'}), 400
     
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     if not user:
         return jsonify({'error': 'User not found'}), 404
+    if not user.is_active:
+        return jsonify({'error': 'Account is inactive'}), 403
     
     if not user.check_password(data['old_password']):
         return jsonify({'error': 'Old password is incorrect'}), 401
@@ -195,75 +278,7 @@ def change_password():
 @auth_bp.route('/logout', methods=['POST'])
 @jwt_required()
 def logout():
-    """Logout user (client-side token removal)"""
-    return jsonify({'message': 'Logout successful'}), 200
-
-
-@auth_bp.route('/create-test-accounts', methods=['POST'])
-def create_test_accounts():
-    """Create test accounts - DEVELOPMENT ONLY"""
-    try:
-        test_accounts = [
-            {
-                'username': 'testuser',
-                'phone': '19821200413',
-                'password': '123456',
-                'full_name': 'Test User',
-                'is_admin': False
-            },
-            {
-                'username': 'admin',
-                'phone': '13916813579',
-                'password': 'ye931229',
-                'full_name': 'Administrator',
-                'is_admin': True
-            }
-        ]
-        
-        created_users = []
-        
-        for account in test_accounts:
-            # Check if user already exists
-            existing = User.query.filter_by(phone=account['phone']).first()
-            if existing:
-                created_users.append({
-                    'phone': account['phone'],
-                    'message': 'User already exists',
-                    'id': existing.id
-                })
-                continue
-            
-            # Create new user
-            user = User(
-                username=account['username'],
-                phone=account['phone'],
-                email=f"{account['username']}@test.com",
-                full_name=account['full_name'],
-                membership_level='standard',
-                is_admin=account['is_admin'],
-                is_active=True
-            )
-            user.set_password(account['password'])
-            
-            db.session.add(user)
-        
+    if g.get('staff'):
+        g.staff.revoke_sessions()
         db.session.commit()
-        
-        # Fetch all created/existing users
-        for account in test_accounts:
-            user = User.query.filter_by(phone=account['phone']).first()
-            created_users.append({
-                'phone': account['phone'],
-                'username': account['username'],
-                'id': user.id,
-                'is_admin': user.is_admin
-            })
-        
-        return jsonify({
-            'message': 'Test accounts created/verified',
-            'users': created_users
-        }), 201
-    
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'error': str(e)}), 500
+    return jsonify({'message': 'Logout successful'}), 200

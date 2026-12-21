@@ -14,24 +14,24 @@ import { readCachedArray, writeCachedArray, removeCachedArray, acceptCachedArray
 import { scaleAccessoryKitConfig } from './utils/accessoryKit';
 import { DraftNumberInput, NumericActionButton } from './components/DraftNumberInput';
 import { frameTypeName } from './utils/framePricing';
-import FrameQuoteEditor from './components/FrameQuoteEditor';
+const FrameQuoteEditor = React.lazy(() => import('./components/FrameQuoteEditor'));
 
 import React, { useState, useEffect, useRef } from 'react';
 import AIChatBar from './components/AIChatBar';
 import { HashRouter, Routes, Route, Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ShoppingCart, User as UserIcon, LogOut, Menu, X, Globe, Home, Package, History, Settings, FileDown, Eye, Truck, MapPin, Plus, Trash2, Edit2, CheckCircle, ArrowLeft, Lock, Save, UserCheck, Key, Info, Pencil, ChevronRight, Download, ExternalLink, BookOpen } from 'lucide-react';
 import { Language, User, CartItem, Product, ProductType, ProfileConfig, Order, ProfileSide, DrillHole, Address, ProfileVariant, ColorDef } from './types';
-import { TRANSLATIONS, INITIAL_PRODUCTS, PROFILE_COLORS, PROFILE_VARIANTS, PROFILE_WEIGHTS, billableShippingKg, SHIPPING_RATES, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, SHIPPING_RATES_AN, SHIPPING_METHOD_NAMES, getMarineBoardOrderColorName } from './constants';
+import { TRANSLATIONS, INITIAL_PRODUCTS, PROFILE_COLORS, PROFILE_VARIANTS, PROFILE_WEIGHTS, billableShippingKg, SHIPPING_RATES, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, SHIPPING_RATES_AN, SHIPPING_METHOD_NAMES, getMarineBoardOrderColorName, getColorSwatchPhotoSrc } from './constants';
 import type { ShippingMethod } from './constants';
 import { ApiService } from './services/apiService';
 import { setProfileMaterialPricing } from './data/profileMaterialPricing';
-import ProfileEditor from './components/ProfileEditor';
-import BoardQuoteEditor from './components/BoardQuoteEditor';
-import AccessoryQuoteEditor from './components/AccessoryQuoteEditor';
-import FurnitureConfigurator from './components/FurnitureConfigurator';
+const ProfileEditor = React.lazy(() => import('./components/ProfileEditor'));
+const BoardQuoteEditor = React.lazy(() => import('./components/BoardQuoteEditor'));
+const AccessoryQuoteEditor = React.lazy(() => import('./components/AccessoryQuoteEditor'));
+const FurnitureConfigurator = React.lazy(() => import('./components/FurnitureConfigurator'));
 import ProfileVisualizer from './components/ProfileVisualizer';
 import { openFactorySheetPreview } from './components/FactorySheetPreview';
-import FactorySheet from './components/FactorySheet';
+const FactorySheet = React.lazy(() => import('./components/FactorySheet'));
 import ExportOverlay from './components/ExportOverlay';
 import { buildOrderPdfFilename, formatEast8Date, formatEast8DateTime } from './utils/orderFormatting';
 import { getAccessoryShippingWeightKg, normalizeMembershipLevel } from './utils/membership';
@@ -70,13 +70,21 @@ import {
 import { findStorefrontItem } from './data/storefrontSections';
 import { APillarMillingCard, APillarMillingPage } from './components/APillarMillingSection';
 import { describeAPillarMilling } from './data/aPillarMilling';
+import { getCurrency } from './utils/currency';
 
-const COLOR_SWATCH_IMAGE_URLS = [
-  ...PROFILE_COLORS.map((color) => `/images/color_${color.id}.png`),
-  '/images/color_wood_natural.svg',
-];
-
-const getCurrency = (lang: Language) => lang === 'cn' ? '￥' : '$';
+const PRODUCT_TYPE_BADGES: Record<ProductType, Record<Language, string>> = {
+  [ProductType.PROFILE]: { cn: '铝型材定制', en: 'Aluminum Profile', jp: 'アルミ形材' },
+  [ProductType.PEGBOARD]: { cn: '洞洞板定制', en: 'Custom Pegboard', jp: 'ペグボード' },
+  [ProductType.CABINET_DOOR]: { cn: '金属柜门', en: 'Cabinet Door', jp: '金属扉' },
+  [ProductType.FRAME]: { cn: '相框定制', en: 'Custom Frame', jp: 'フレーム' },
+  [ProductType.ALUMINUM_PLATE]: { cn: '金属平板', en: 'Metal Plate', jp: '金属プレート' },
+  [ProductType.MARINE_BOARD]: { cn: '进口海洋板', en: 'Marine Board', jp: 'マリンボード' },
+  [ProductType.CALLIGRAPHY_CABINET]: { cn: '参数化成品', en: 'Parametric Cabinet', jp: 'パラメトリック家具' },
+  [ProductType.WARDROBE]: { cn: '参数化成品', en: 'Parametric Wardrobe', jp: 'パラメトリック収納' },
+  [ProductType.DISPLAY_RACK_3_0]: { cn: '参数化成品', en: 'Parametric Rack', jp: 'パラメトリック展示棚' },
+  [ProductType.ACCESSORY]: { cn: '型材配件', en: 'Profile Hardware', jp: '専用パーツ' },
+  [ProductType.STOREFRONT_SKU]: { cn: '精选商品', en: 'Featured Item', jp: 'セレクト商品' },
+};
 
 const CART_CACHE_PREFIX = 'mengkaile_cart_cache_v1';
 const DRAFT_CACHE_PREFIX = 'mengkaile_profile_draft_cache_v1';
@@ -150,7 +158,19 @@ const Auth: React.FC<{ language: Language, onLogin: (user: User) => void }> = ({
       const redirectTo = new URLSearchParams(location.search).get('redirect') || '/';
       navigate(redirectTo);
     } catch (err: any) {
-      setError(notice(language, 'failed'));
+      const status = err?.status;
+      const rawMsg = String(err?.message || '').toLowerCase();
+      if (status === 401 || rawMsg.includes('invalid phone or password')) {
+        setError(language === 'cn' ? '手机号或密码错误，请重新核对。' : language === 'jp' ? '電話番号またはパスワードが正しくありません。' : 'Incorrect phone number or password.');
+      } else if (status === 409) {
+        setError(rawMsg.includes('phone')
+          ? (language === 'cn' ? '该手机号已注册，请直接登录。' : language === 'jp' ? 'この電話番号は登録済みです。ログインしてください。' : 'This phone number is already registered.')
+          : (language === 'cn' ? '该用户名已被占用，请更换其他名称。' : language === 'jp' ? 'このユーザー名は既に使用されています。' : 'This username is already taken.'));
+      } else if (status === 403) {
+        setError(language === 'cn' ? '当前账号已停用，请联系客服。' : language === 'jp' ? 'このアカウントは無効です。' : 'This account is inactive.');
+      } else {
+        setError(notice(language, 'failed'));
+      }
     }
   };
 
@@ -161,7 +181,7 @@ const Auth: React.FC<{ language: Language, onLogin: (user: User) => void }> = ({
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="block text-xs font-bold text-slate-400 uppercase mb-1">{t.phone}</label>
-          <input type="text" value={phone} onChange={e => setPhone(e.target.value)} className="w-full border rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500" required />
+          <input type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} className="w-full border rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500" required />
         </div>
         {isRegister && (
           <div>
@@ -172,12 +192,17 @@ const Auth: React.FC<{ language: Language, onLogin: (user: User) => void }> = ({
         <div>
           <label className="block text-xs font-bold text-slate-400 uppercase mb-1">{t.password}</label>
           <input type="password" value={password} onChange={e => setPassword(e.target.value)} className="w-full border rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500" required />
+          {!isRegister && (
+            <p className="mt-2 text-xs text-slate-400">
+              {language === 'cn' ? '忘记密码？请联系微信客服 19821200413 核实手机号重置。' : language === 'jp' ? 'パスワードをお忘れの場合は WeChat (19821200413) までご連絡ください。' : 'Forgot password? Contact WeChat support 19821200413 to reset.'}
+            </p>
+          )}
         </div>
         <button type="submit" className="w-full bg-slate-900 text-white py-4 rounded-xl font-black hover:bg-slate-800 transition-all shadow-xl shadow-slate-900/10">
           {isRegister ? t.register : t.login}
         </button>
       </form>
-      <button onClick={() => setIsRegister(!isRegister)} className="w-full mt-6 text-sm text-blue-600 font-bold hover:underline">
+      <button onClick={() => { setIsRegister(!isRegister); setError(''); }} className="w-full mt-6 text-sm text-blue-600 font-bold hover:underline">
         {isRegister ? t.alreadyRegistered : t.newCustomer}
       </button>
     </div>
@@ -185,9 +210,63 @@ const Auth: React.FC<{ language: Language, onLogin: (user: User) => void }> = ({
 };
 
 // --- Profile & History Page ---
-const RouteHashSync: React.FC<{ onChange: (hash: string) => void }> = ({ onChange }) => {
+const RouteHashSync: React.FC<{ onChange: (hash: string) => void; language: Language }> = ({ onChange, language }) => {
   const location = useLocation();
-  useEffect(() => onChange(`#${location.pathname}${location.search}`), [location.pathname, location.search, onChange]);
+  useEffect(() => {
+    onChange(`#${location.pathname}${location.search}`);
+    window.scrollTo(0, 0);
+  }, [location.pathname, location.search, onChange]);
+  useEffect(() => {
+    document.documentElement.lang = language === 'cn' ? 'zh-CN' : language === 'jp' ? 'ja' : 'en';
+    if (language === 'jp' && !window.matchMedia('(max-width: 768px), (pointer: coarse)').matches) {
+      void import('@fontsource-variable/noto-sans-jp');
+    }
+    const brand = language === 'cn' ? '萌开了家居' : language === 'jp' ? '萌开了家居 (Mengkaile)' : 'Mengkaile';
+    const path = location.pathname;
+    const productId = path.startsWith('/product/') ? path.slice('/product/'.length) : '';
+    const matchedProduct = productId
+      ? (INITIAL_PRODUCTS.find(p => p.id === productId) || (productId === ACCESSORY_PRODUCT.id ? ACCESSORY_PRODUCT : undefined))
+      : undefined;
+    let pageTitle = brand;
+    if (matchedProduct) {
+      pageTitle = `${matchedProduct.name[language]} · ${brand}`;
+    } else if (path === '/') {
+      pageTitle = language === 'cn'
+        ? '萌开了家居 · 源头铝型材、洞洞板与模块化家居定制工厂'
+        : language === 'jp'
+          ? '萌开了家居 · アルミ形材・ペグボード・モジュール家具カスタム工場直販'
+          : 'Mengkaile · Custom Aluminum Profiles, Pegboards & Modular Furniture';
+    } else if (path === '/quick-quote') {
+      pageTitle = `${TRANSLATIONS[language].quickQuote} · ${brand}`;
+    } else if (path === '/catalog') {
+      pageTitle = language === 'cn' ? `2026 产品与价格画册 · ${brand}` : `2026 Product & Price Catalog · ${brand}`;
+    } else if (path === '/diy-designer') {
+      pageTitle = language === 'cn' ? `3D DIY 设计器 · ${brand}` : `3D DIY Designer · ${brand}`;
+    } else if (path === '/pegboard-cad') {
+      pageTitle = language === 'cn' ? `洞洞板加工出图 · ${brand}` : `Pegboard CAD Drawings · ${brand}`;
+    } else if (path === '/cart') {
+      pageTitle = `${TRANSLATIONS[language].cart} · ${brand}`;
+    } else if (path === '/history') {
+      pageTitle = `${TRANSLATIONS[language].history} · ${brand}`;
+    } else if (path === '/login') {
+      pageTitle = `${TRANSLATIONS[language].login} · ${brand}`;
+    } else if (path === '/section/a-pillar-milling') {
+      pageTitle = language === 'cn' ? `铝型材铣型 A 柱定制 · ${brand}` : `A-Pillar Milling · ${brand}`;
+    }
+    document.title = pageTitle;
+    let meta = document.querySelector('meta[name="description"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.setAttribute('name', 'description');
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute(
+      'content',
+      language === 'cn'
+        ? '萌开了家居源头工厂直营：1515–4080全系彩色铝型材按毫米切割打孔攻丝、金属/海洋板洞洞板、八百库与3.0展示架3D在线定制、实时透明算价直发车间。'
+        : 'Mengkaile factory-direct custom aluminum profiles, anodized & water-based colors, pegboards, marine boards, and 3D parametric modular furniture.',
+    );
+  }, [location.pathname, language]);
   return null;
 };
 
@@ -212,6 +291,7 @@ const UserProfile: React.FC<{
   const t = TRANSLATIONS[language];
   const [orders, setOrders] = useState<Order[]>([]);
   const [isEditingAddress, setIsEditingAddress] = useState<Address | null | 'new'>(null);
+  const [oldPass, setOldPass] = useState('');
   const [newPass, setNewPass] = useState('');
   const [isGenerating, setIsGenerating] = useState<string | null>(null);
   const adminPrintRef = useRef<HTMLDivElement>(null);
@@ -273,8 +353,27 @@ const UserProfile: React.FC<{
   };
 
   const updatePass = () => {
-    if (!newPass) return;
-    ApiService.changePassword('', newPass).then(() => { alert(notice(language, 'passwordSaved')); setNewPass(''); }).catch(() => alert(notice(language, 'failed')));
+    if (!oldPass || !newPass) {
+      alert(language === 'cn' ? '请同时填写当前密码与新密码。' : language === 'jp' ? '現在のパスワードと新しいパスワードを入力してください。' : 'Please enter both your current password and new password.');
+      return;
+    }
+    if (newPass.trim().length < 6) {
+      alert(language === 'cn' ? '新密码长度至少为 6 位。' : language === 'jp' ? '新しいパスワードは6文字以上で入力してください。' : 'New password must be at least 6 characters.');
+      return;
+    }
+    ApiService.changePassword(oldPass, newPass)
+      .then(() => {
+        alert(notice(language, 'passwordSaved'));
+        setOldPass('');
+        setNewPass('');
+      })
+      .catch((err: any) => {
+        if (err?.status === 401) {
+          alert(language === 'cn' ? '当前密码输入不正确，请重试。' : language === 'jp' ? '現在のパスワードが正しくありません。' : 'Current password is incorrect.');
+        } else {
+          alert(err?.message || notice(language, 'failed'));
+        }
+      });
   };
 
   const getOrderTotal = (order: Order) => {
@@ -338,9 +437,12 @@ const UserProfile: React.FC<{
       </div>
 
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <h2 className="text-4xl font-black text-slate-900">{user.name}'s Dashboard</h2>
-        <div className="flex gap-2 bg-slate-100 p-2 rounded-2xl w-full sm:w-auto">
-           <input type="password" placeholder={t.newPassword} value={newPass} onChange={e => setNewPass(e.target.value)} className="bg-transparent border-none outline-none px-3 text-sm flex-1 sm:w-32 text-slate-700" />
+        <h2 className="text-4xl font-black text-slate-900">
+          {language === 'cn' ? `${user.name} 的个人中心` : language === 'jp' ? `${user.name} のマイページ` : `${user.name}'s Dashboard`}
+        </h2>
+        <div className="flex flex-wrap gap-2 bg-slate-100 p-2 rounded-2xl w-full sm:w-auto">
+           <input type="password" placeholder={language === 'cn' ? '当前密码' : language === 'jp' ? '現在のパスワード' : 'Current password'} value={oldPass} onChange={e => setOldPass(e.target.value)} className="bg-white rounded-xl border border-slate-200 outline-none px-3 py-1.5 text-sm flex-1 sm:w-32 text-slate-700" />
+           <input type="password" placeholder={t.newPassword} value={newPass} onChange={e => setNewPass(e.target.value)} className="bg-white rounded-xl border border-slate-200 outline-none px-3 py-1.5 text-sm flex-1 sm:w-32 text-slate-700" />
            <button onClick={updatePass} className="bg-slate-900 text-white px-4 py-1.5 rounded-xl text-xs font-black shadow-sm">{t.update}</button>
         </div>
       </div>
@@ -367,7 +469,7 @@ const UserProfile: React.FC<{
                  {user.addresses.length === 0 && <p className="text-slate-400 text-sm italic py-4">{t.noAddress}</p>}
               </div>
            </div>
-           <InvoiceInfoForm user={user} language={language} onSaved={setUser} />
+            <div id="invoice-section"><InvoiceInfoForm user={user} language={language} onSaved={setUser} /></div>
         </div>
 
         <div className="lg:col-span-2 space-y-6">
@@ -475,7 +577,7 @@ const UserProfile: React.FC<{
                                  <div className="text-slate-500">{o.address.province} {o.address.detail}</div>
                                </>
                              ) : (
-                               <div className="text-slate-400 italic">No address provided</div>
+                               <div className="text-slate-400 italic">{language === 'cn' ? '未填写收货地址' : language === 'jp' ? '配送先未登録' : 'No address provided'}</div>
                              )}
                            </div>
                         </div>
@@ -502,7 +604,7 @@ const UserProfile: React.FC<{
 };
 
 // --- Catalog Component ---
-const Catalog: React.FC<{ language: Language }> = ({ language }) => {
+const Catalog: React.FC<{ language: Language; user?: User | null }> = ({ language, user }) => {
   const t = TRANSLATIONS[language];
   const accessoryProduct = ACCESSORY_PRODUCT;
   return (
@@ -522,7 +624,7 @@ const Catalog: React.FC<{ language: Language }> = ({ language }) => {
               <div>
                 <div className="text-[10px] font-black uppercase tracking-[0.28em] text-emerald-300">Product &amp; Price Catalog 2026</div>
                 <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-                  {language === 'cn' ? '浏览 2026 产品与价格画册' : language === 'jp' ? '2026 製品・価格カタログを見る' : 'Browse the 2026 Product &amp; Price Catalog'}
+                  {language === 'cn' ? '浏览 2026 产品与价格画册' : language === 'jp' ? '2026 製品・価格カタログを見る' : 'Browse the 2026 Product & Price Catalog'}
                 </h2>
                 <p className="mt-2 max-w-2xl text-sm font-medium leading-relaxed text-slate-300">
                   {language === 'cn'
@@ -580,7 +682,7 @@ const Catalog: React.FC<{ language: Language }> = ({ language }) => {
             <div className="h-64 shrink-0 overflow-hidden relative">
               <img src={product.imageUrl || undefined} alt={product.name[language]} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-1000" />
               <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
-              <div className="absolute top-6 left-6 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest text-slate-800 shadow-xl">{product.type}</div>
+              <div className="absolute top-6 left-6 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest text-slate-800 shadow-xl">{PRODUCT_TYPE_BADGES[product.type]?.[language] || product.type}</div>
             </div>
             <div className="p-8 flex flex-1 flex-col">
               <h3 className="text-2xl font-semibold text-slate-900 mb-3">{product.name[language]}</h3>
@@ -596,7 +698,7 @@ const Catalog: React.FC<{ language: Language }> = ({ language }) => {
           <div className="h-64 shrink-0 overflow-hidden relative">
             <img src={accessoryProduct.imageUrl} alt={accessoryProduct.name[language]} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-1000" />
             <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
-            <div className="absolute top-6 left-6 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest text-slate-800 shadow-xl">ACCESSORY</div>
+            <div className="absolute top-6 left-6 bg-white/95 backdrop-blur px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest text-slate-800 shadow-xl">{PRODUCT_TYPE_BADGES[ProductType.ACCESSORY][language]}</div>
           </div>
           <div className="p-8 flex flex-1 flex-col">
             <h3 className="text-2xl font-semibold text-slate-900 mb-3">{accessoryProduct.name[language]}</h3>
@@ -606,7 +708,7 @@ const Catalog: React.FC<{ language: Language }> = ({ language }) => {
             </Link>
           </div>
         </div>
-        <APillarMillingCard language={language} />
+        <APillarMillingCard language={language} user={user} />
         <StorefrontSectionCards language={language} />
       </div>
 
@@ -1108,10 +1210,13 @@ const Cart: React.FC<{
     }
   };
 
-  // Calculate all 3 shipping fees
+  const [estimateProvince, setEstimateProvince] = useState('上海');
+  const effectiveShippingProvince = selectedAddress?.province || estimateProvince;
+
+  // Calculate all shipping fees (from selected address or guest province preview)
   const shippingOptions = React.useMemo(() => {
-    if (!selectedAddress) return { express: { fee: 0, overlength: 0 }, standard: { fee: 0, overlength: 0 }, sf: { fee: 0, overlength: 0 }, anneng: { fee: 0, overlength: 0 }, sf_collect: { fee: 0, overlength: 0 }, cheapest: 'express' as ShippingMethod };
-    const province = selectedAddress.province;
+    if (!effectiveShippingProvince) return { express: { fee: 0, overlength: 0 }, standard: { fee: 0, overlength: 0 }, sf: { fee: 0, overlength: 0 }, anneng: { fee: 0, overlength: 0 }, sf_collect: { fee: 0, overlength: 0 }, cheapest: 'express' as ShippingMethod };
+    const province = effectiveShippingProvince;
     const exp = calcShippingForMethod('express', province);
     const std = calcShippingForMethod('standard', province);
     const sf = calcShippingForMethod('sf', province);
@@ -1119,7 +1224,7 @@ const Cart: React.FC<{
     const sfc = calcShippingForMethod('sf_collect', province);
     const cheapest: ShippingMethod = exp.fee <= std.fee && exp.fee <= sf.fee && exp.fee <= an.fee ? 'express' : std.fee <= sf.fee && std.fee <= an.fee ? 'standard' : sf.fee <= an.fee ? 'sf' : 'anneng';
     return { express: exp, standard: std, sf, anneng: an, sf_collect: sfc, cheapest };
-  }, [selectedAddress, totalWeightKg, hasOverlength]);
+  }, [effectiveShippingProvince, totalWeightKg, hasOverlength]);
 
   const activeCourier: ShippingMethod = selectedCourier === 'auto' ? shippingOptions.cheapest : selectedCourier;
   const activeShipping = shippingOptions[activeCourier];
@@ -1484,7 +1589,7 @@ const Cart: React.FC<{
                    </div>
                  </div>
                ))}
-               {addresses.length === 0 && <p className="text-slate-400 italic text-sm text-center py-6 bg-slate-50 rounded-3xl">{t.noAddress}{t.addNewAddress}</p>}
+               {addresses.length === 0 && <p className="text-slate-400 italic text-sm text-center py-6 bg-slate-50 rounded-3xl">{t.noAddress}{language === 'cn' ? '，' : '. '}{t.addNewAddress}</p>}
              </div>
           </div>
 
@@ -1608,7 +1713,7 @@ const Cart: React.FC<{
                             ? (selectedAccessoryColorName || (language === 'cn' ? '彩色' : language === 'jp' ? 'カラー' : 'Colored'))
                             : (cfg?.colorMode || '-');
                         const showAccessorySwatch = rawColorMode === 'colored' && !!cfg?.colorId;
-                        const accessorySwatchSrc = showAccessorySwatch ? cfg.colorImageUrl || `/images/color_${cfg.colorId}.png` : '';
+                        const accessorySwatchSrc = showAccessorySwatch ? cfg.colorImageUrl || getColorSwatchPhotoSrc(String(cfg.colorId), cfg.anodizedFinish) : '';
                         const totalQty = Number(cfg?.totalQuantity || 0);
                         const accessoryUnitTotal = Number(cfg?.unitTotal || item.totalPrice || 0);
                         const detailSummary = selectedLines
@@ -1761,7 +1866,7 @@ const Cart: React.FC<{
                         const swatchSrc = showSwatch
                           ? cfg.colorImageUrl || (String(cfg.colorId) === 'wood_natural' || (marineBoard && String(cfg.colorId) === 'natural')
                             ? '/images/color_wood_natural.svg'
-                            : `/images/color_${cfg.colorId}.png`)
+                            : getColorSwatchPhotoSrc(String(cfg.colorId), cfg.anodizedFinish))
                           : '';
                         return showSwatch ? (
                           <div className="mb-4 rounded-2xl border border-slate-200 bg-slate-50 p-3">
@@ -1841,10 +1946,33 @@ const Cart: React.FC<{
 
         <div className="space-y-6">
           <div className="bg-slate-900 text-white p-10 rounded-[3rem] sticky top-24 shadow-2xl border border-slate-800">
-            <h3 className="text-2xl font-black mb-10 border-b border-slate-800 pb-6 flex items-center gap-3"><ShoppingCart className="w-6 h-6 text-blue-500"/> Order Summary</h3>
+            <h3 className="text-2xl font-black mb-3 border-b border-slate-800 pb-6 flex items-center gap-3"><ShoppingCart className="w-6 h-6 text-blue-500"/> {language === 'cn' ? '订单汇总' : language === 'jp' ? '注文概要' : 'Order Summary'}</h3>
+            {user && (
+              <p className="mb-7 text-xs font-bold text-emerald-400">
+                {language === 'cn' ? '✓ 购物车已自动云端保存' : language === 'jp' ? '✓ カートはクラウドに自動保存されています' : '✓ Cart is automatically saved to your account'}
+              </p>
+            )}
+            {!user && <div className="mb-7" />}
             <div className="space-y-6 mb-8">
-              <div className="flex justify-between text-slate-400 font-bold"><span>Subtotal</span><span className="text-white font-black text-lg">{currency}{baseTotal.toFixed(1)}</span></div>
+              <div className="flex justify-between text-slate-400 font-bold"><span>{language === 'cn' ? '材料小计' : language === 'jp' ? '商品小計' : 'Subtotal'}</span><span className="text-white font-black text-lg">{currency}{baseTotal.toFixed(1)}</span></div>
               
+              {/* Guest / No-Address Province Shipping Estimator */}
+              {!selectedAddress && (
+                <div>
+                  <label className="block text-slate-400 font-bold mb-2 text-xs">
+                    {language === 'cn' ? '配送省份（免登录试算运费）' : language === 'jp' ? '配送先の省（送料試算）' : 'Destination Province (Shipping Estimate)'}
+                  </label>
+                  <select
+                    value={estimateProvince}
+                    onChange={e => setEstimateProvince(e.target.value)}
+                    className="w-full bg-slate-800 text-white border border-slate-700 rounded-2xl px-4 py-3 text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                  >
+                    <option value="">{t.selectProvince}</option>
+                    {Object.keys(SHIPPING_RATES).sort().map(p => <option key={p} value={p}>{p}</option>)}
+                  </select>
+                </div>
+              )}
+
               {/* Courier Selector */}
               <div>
                 <div className="flex justify-between items-center text-slate-400 font-bold mb-3">
@@ -1882,26 +2010,32 @@ const Cart: React.FC<{
                   />
                   <span>
                     {hasDiyScrewCartRows
-                      ? `3D设计器已选螺丝 ${diyScrewPurchaseCount} 颗`
-                      : '需要配304螺丝（沉头孔=圆柱头；通孔=半圆头螺丝+弹性配件）'}
+                      ? (language === 'cn' ? `3D设计器已选螺丝 ${diyScrewPurchaseCount} 颗` : language === 'jp' ? `3Dデザイナー選択ねじ ${diyScrewPurchaseCount} 本` : `3D Designer screws selected: ${diyScrewPurchaseCount}`)
+                      : (language === 'cn' ? '需要配304螺丝（沉头孔=圆柱头；通孔=半圆头螺丝+弹性配件）' : language === 'jp' ? '304ステンレスねじを追加（皿穴＝円筒頭、貫通穴＝丸頭＋バネナット）' : 'Add 304 stainless screws (countersunk = socket cap; through = button head + spring nut)')}
                   </span>
                 </label>
                 {hasDiyScrewCartRows ? (
                   <div className="text-[11px] text-slate-400 leading-relaxed">
-                    螺丝已按规格和颜色计入配件价格。{diyScrewPackingCount > 0 && `按孔位预计配发 ${diyScrewPackingCount} 颗，含每种规格 2 颗备用，不另收费。`}
+                    {language === 'cn'
+                      ? `螺丝已按规格和颜色计入配件价格。${diyScrewPackingCount > 0 ? `按孔位预计配发 ${diyScrewPackingCount} 颗，含每种规格 2 颗备用，不另收费。` : ''}`
+                      : language === 'jp'
+                        ? `ねじは仕様と色に応じて部品価格に含まれています。${diyScrewPackingCount > 0 ? `穴数に基づき予備各2本を含む計 ${diyScrewPackingCount} 本を同梱予定。` : ''}`
+                        : `Screws are priced in hardware by spec and color.${diyScrewPackingCount > 0 ? ` Est. ${diyScrewPackingCount} pcs packed (incl. 2 spares per spec) at no extra fee.` : ''}`}
                   </div>
                 ) : include304Screws && (
                   <>
                     <div className="flex justify-between text-slate-300 text-sm">
-                      <span>304螺丝及弹性配件费（总孔数 × ¥0.5）</span>
+                      <span>{language === 'cn' ? '304螺丝及弹性配件费（总孔数 × ¥0.5）' : language === 'jp' ? '304ねじ・バネ部品代（総穴数 × ¥0.5）' : '304 screws & spring nuts (total holes × ¥0.5)'}</span>
                       <span className="font-black text-white">{currency}{screwFee.toFixed(1)}</span>
                     </div>
                     <div className="text-[11px] text-slate-400 leading-relaxed">
                       {screwPlan.models.length > 0
                         ? screwPlan.models
-                            .map((m) => `${m.model}: 总孔${m.totalHoles}（沉头${m.countersunkHoles}，通孔${m.throughHoles}），配件${m.recommendedScrewCount}`)
+                            .map((m) => language === 'cn'
+                              ? `${m.model}: 总孔${m.totalHoles}（沉头${m.countersunkHoles}，通孔${m.throughHoles}），配件${m.recommendedScrewCount}`
+                              : `${m.model}: ${m.totalHoles} holes (${m.countersunkHoles} CSK, ${m.throughHoles} thru), ${m.recommendedScrewCount} pcs`)
                             .join('；')
-                        : '当前购物车没有可统计孔位的型材打孔项'}
+                        : (language === 'cn' ? '当前购物车没有可统计孔位的型材打孔项' : language === 'jp' ? '穴加工のあるプロファイル項目はありません' : 'No drilled profile items in cart')}
                     </div>
                   </>
                 )}
@@ -1914,11 +2048,11 @@ const Cart: React.FC<{
                     onChange={(e) => setIncludeLabelService(e.target.checked)}
                     className="w-4 h-4 mt-0.5 rounded border-slate-500 text-blue-500 focus:ring-blue-500"
                   />
-                  <span>需要贴标签服务（¥1/根型材）</span>
+                  <span>{language === 'cn' ? '需要贴标签服务（¥1/根型材）' : language === 'jp' ? 'ラベル貼付サービス（¥1 / 本）' : 'Profile labeling service (¥1 / piece)'}</span>
                 </label>
                 {includeLabelService && (
                   <div className="flex justify-between text-slate-300 text-sm">
-                    <span>贴标签服务费（{labelProfileCount} 根 × ¥1）</span>
+                    <span>{language === 'cn' ? `贴标签服务费（${labelProfileCount} 根 × ¥1）` : language === 'jp' ? `ラベル貼付料金（${labelProfileCount} 本 × ¥1）` : `Labeling fee (${labelProfileCount} pcs × ¥1)`}</span>
                     <span className="font-black text-white">{currency}{labelFee.toFixed(1)}</span>
                   </div>
                 )}
@@ -1930,14 +2064,21 @@ const Cart: React.FC<{
                 </select>
                 {invoiceType !== 'none' && <>
                   <div className="flex justify-between text-sm text-slate-300"><span>{language === 'cn' ? '开票加收（含运费）' : language === 'jp' ? '発票加算（送料を含む）' : 'Invoice surcharge (incl. freight)'}</span><span className="font-bold text-white">{currency}{invoiceFee.toFixed(2)}</span></div>
-                  <p className="text-xs text-slate-400">{invoiceInfo?.title || (language === 'cn' ? '开票信息可稍后补充，不影响下单。' : language === 'jp' ? '発票情報は後から追加できます。' : 'Invoice details may be provided later.')} <Link to="/history" className="text-blue-300 underline">{language === 'cn' ? '管理开票信息' : language === 'jp' ? '発票情報を編集' : 'Manage invoice details'}</Link></p>
+                  <p className="text-xs text-slate-400">
+                    {invoiceInfo?.title || (language === 'cn' ? '开票信息可稍后补充，不影响下单。' : language === 'jp' ? '発票情報は後から追加できます。' : 'Invoice details may be provided later.')}{' '}
+                    <Link to={user ? '/history' : '/login?redirect=/cart'} className="text-blue-300 underline">
+                      {user
+                        ? (language === 'cn' ? '管理开票信息' : language === 'jp' ? '発票情報を編集' : 'Manage invoice details')
+                        : (language === 'cn' ? '登录后填写开票抬头' : language === 'jp' ? 'ログインして発票情報を登録' : 'Sign in to add invoice details')}
+                    </Link>
+                  </p>
                 </>}
                 {invoiceLoadError && <p role="alert" className="text-rose-300 text-xs">{invoiceLoadError}</p>}
               </div>
               {overlengthFee > 0 && (
                 <div className="flex justify-between text-amber-400 font-bold text-sm">
                   <span>{t.overlengthNote}</span>
-                  <span className="font-black">(含)</span>
+                  <span className="font-black">{language === 'cn' ? '(含)' : language === 'jp' ? '(込)' : '(incl.)'}</span>
                 </div>
               )}
               <div className="text-xs text-slate-500 font-bold">{t.totalWeight}: {totalWeightKg.toFixed(2)} kg</div>
@@ -1947,28 +2088,6 @@ const Cart: React.FC<{
               <span>{currency}{finalTotal.toFixed(2)}</span>
             </div>
             <div className="space-y-3">
-              <NumericActionButton
-                onClick={() => handleSaveCart()}
-                disabled={isExporting || isSavingCart || invoiceLoading || !!invoiceLoadError}
-                className="w-full bg-slate-700 py-4 rounded-3xl font-black hover:bg-slate-600 transition-all shadow-xl disabled:bg-slate-800 disabled:text-slate-500 uppercase tracking-widest text-sm flex items-center justify-center gap-2"
-              >
-                {isSavingCart ? (
-                  <div className="w-5 h-5 border-4 border-white/30 border-t-white rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <Save className="w-5 h-5" />
-                    {t.saveCart}
-                  </>
-                )}
-              </NumericActionButton>
-
-              {saveCartStatus === 'saved' && (
-                <p className="text-xs text-emerald-300 font-bold">{t.cartSaved}</p>
-              )}
-              {saveCartStatus === 'error' && (
-                <p className="text-xs text-rose-300 font-bold">{t.cartSaveFailed}</p>
-              )}
-
               <NumericActionButton onClick={() => handleCheckout()} disabled={isExporting || isSavingCart || invoiceLoading || !!invoiceLoadError} className="w-full bg-blue-600 py-6 rounded-3xl font-black hover:bg-blue-500 transition-all shadow-2xl shadow-blue-600/30 disabled:bg-slate-800 disabled:text-slate-600 uppercase tracking-widest text-lg flex items-center justify-center gap-3">
                 {isExporting ? <div className="w-6 h-6 border-4 border-white/30 border-t-white rounded-full animate-spin" /> : <><Download className="w-6 h-6" /> {t.checkout}</>}
               </NumericActionButton>
@@ -2314,7 +2433,7 @@ const ProductDetail: React.FC<{
              <h2 className="text-3xl font-black text-slate-900 mb-4">{product.name[language]}</h2>
              <p className="text-slate-500 text-sm leading-relaxed mb-8">{product.description[language]}</p>
              <div className="flex items-center gap-2 text-blue-600 font-black text-xs uppercase bg-blue-50 px-3 py-1.5 rounded-full w-fit">
-               <Package className="w-4 h-4" /> {product.type}
+               <Package className="w-4 h-4" /> {PRODUCT_TYPE_BADGES[product.type]?.[language] || product.type}
              </div>
            </div>
         </div>
@@ -2370,6 +2489,7 @@ const ProductDetail: React.FC<{
             <FurnitureConfigurator
               language={language}
               type={product.type}
+              user={user}
               initialCorner={new URLSearchParams(location.search).get('layout') === 'corner'}
             />
           ) : (
@@ -2464,18 +2584,6 @@ const App: React.FC = () => {
     return () => window.removeEventListener('storage', syncTabCart);
   }, [user?.id]);
 
-
-  useEffect(() => {
-    if (!currentHash.startsWith('#/product/')) return;
-
-    const preload = () => preloadImages(COLOR_SWATCH_IMAGE_URLS);
-    if ('requestIdleCallback' in window) {
-      const idleId = window.requestIdleCallback(preload, { timeout: 1500 });
-      return () => window.cancelIdleCallback(idleId);
-    }
-    const timeoutId = window.setTimeout(preload, 250);
-    return () => window.clearTimeout(timeoutId);
-  }, [currentHash]);
 
   useEffect(() => {
     const handleHashChange = () => setCurrentHash(window.location.hash);
@@ -2725,7 +2833,7 @@ const App: React.FC = () => {
 
   return (
     <HashRouter>
-      <RouteHashSync onChange={setCurrentHash} />
+      <RouteHashSync onChange={setCurrentHash} language={language} />
       <div className={`min-h-screen font-sans text-slate-900 selection:bg-blue-100 selection:text-blue-900 ${isPreviewRoute || isDesignerRoute || isAIChatRoute ? '' : 'bg-slate-50 pb-20'}`}>
         {cartSyncError && <div role="alert" className="print:hidden bg-amber-50 p-3 text-sm text-amber-900">
           {cartSyncError === 'read'
@@ -2767,8 +2875,16 @@ const App: React.FC = () => {
           <div className="max-w-7xl mx-auto px-2 sm:px-6 min-h-[72px] sm:h-24 flex items-center gap-2 sm:gap-6">
             <Link to="/" className="flex min-w-0 shrink items-center gap-2 sm:gap-5 group">
               <div className="w-9 h-9 sm:w-14 sm:h-14 shrink-0 bg-slate-900 rounded-xl sm:rounded-[1.25rem] flex items-center justify-center text-white font-black text-xl sm:text-3xl shadow-2xl shadow-slate-900/20 group-hover:scale-105 group-hover:bg-blue-600 transition-all duration-500">M</div>
-              <div className="flex min-w-0 flex-col items-start gap-1 lg:flex-row lg:items-center lg:gap-2">
-                <span className="block max-w-[82px] font-black text-[10px] leading-tight sm:max-w-none sm:text-2xl sm:leading-normal tracking-tight">{t.title}</span>
+              <div className="flex min-w-0 flex-col items-start gap-0.5 lg:flex-row lg:items-center lg:gap-2">
+                {language === 'cn' ? (
+                  <span className="block font-black leading-tight sm:text-2xl sm:leading-normal tracking-tight">
+                    <span className="whitespace-nowrap text-xs sm:text-2xl">萌开了家居</span>
+                    <span className="hidden sm:inline"> 源头工厂直供</span>
+                    <span className="block sm:hidden whitespace-nowrap text-[9px] font-bold text-slate-500">源头工厂直供</span>
+                  </span>
+                ) : (
+                  <span className="block whitespace-nowrap font-black text-[11px] leading-tight sm:text-2xl sm:leading-normal tracking-tight">{t.title}</span>
+                )}
                 {user && (
                   <span
                     className={`inline-flex shrink-0 whitespace-nowrap items-center px-1.5 py-0.5 lg:px-2.5 lg:py-1 rounded-full text-[10px] sm:text-xs font-black tracking-wider border shadow-sm ${
@@ -2817,9 +2933,10 @@ const App: React.FC = () => {
         </nav>}
 
         {!isPreviewRoute && !isDesignerRoute && <AIChatBar language={language} onLanguageChange={setLanguage} key={user?.id || 'guest'} user={user} cart={cart} onAddToCart={addConfirmedAIItems} />}
+        <React.Suspense fallback={<div role="status" className="p-12 text-center">{language === 'cn' ? '加载中…' : language === 'jp' ? '読み込み中…' : 'Loading…'}</div>}>
         <Routes>
           <Route path="/ai-chat" element={null} />
-          <Route path="/" element={<div id="product-catalog" className="scroll-mt-28"><Catalog language={language} /></div>} />
+          <Route path="/" element={<div id="product-catalog" className="scroll-mt-28"><Catalog language={language} user={user} /></div>} />
           <Route path="/catalog" element={<React.Suspense fallback={<div className="p-12 text-center">正在加载画册…</div>}><PrintableCatalog user={user} language={language} /></React.Suspense>} />
           <Route path="/color-process-preview" element={<React.Suspense fallback={<div className="p-12">正在加载试验预览…</div>}><ColorProcessPreview language={language} /></React.Suspense>} />
           <Route path="/pegboard-cad" element={<React.Suspense fallback={<div className="p-12">正在加载洞洞板图纸…</div>}><PegboardCad language={language} /></React.Suspense>} />
@@ -2841,8 +2958,17 @@ const App: React.FC = () => {
             </React.Suspense>
           )} />
           <Route path="/login" element={<Auth language={language} onLogin={(u) => { setUser(u); }} />} />
-          <Route path="/history" element={user ? <UserProfile user={user} language={language} setUser={setUser} onEditOrder={onEditOrder} onGoToPayment={onGoToPayment} /> : <div className="p-40 text-center flex flex-col items-center"><UserIcon className="w-20 h-20 text-slate-100 mb-6"/><p className="font-black text-slate-300 text-2xl">Please login to view your orders</p></div>} />
-          <Route path="/section/a-pillar-milling" element={<APillarMillingPage language={language} />} />
+          <Route path="/history" element={user ? <UserProfile user={user} language={language} setUser={setUser} onEditOrder={onEditOrder} onGoToPayment={onGoToPayment} /> : (
+            <div className="max-w-md mx-auto my-24 p-10 bg-white rounded-3xl shadow-xl border border-slate-100 text-center flex flex-col items-center">
+              <UserIcon className="w-16 h-16 text-slate-200 mb-5"/>
+              <p className="font-black text-slate-800 text-xl mb-2">{language === 'cn' ? '登录后查看订单与账户信息' : language === 'jp' ? '注文履歴を確認するにはログインしてください' : 'Please sign in to view your orders'}</p>
+              <p className="text-sm text-slate-500 mb-6">{language === 'cn' ? '可下载历史生产单 PDF、管理收货地址与开票抬头。' : language === 'jp' ? '生産明細PDFのダウンロードや配送先・発票情報の管理が可能です。' : 'Download production PDFs and manage shipping addresses and invoice details.'}</p>
+              <Link to="/login?redirect=/history" className="inline-flex items-center gap-2 bg-slate-900 text-white px-8 py-3.5 rounded-2xl font-black hover:bg-blue-600 transition-all shadow-lg">
+                {t.login} <ChevronRight className="w-4 h-4" />
+              </Link>
+            </div>
+          )} />
+          <Route path="/section/a-pillar-milling" element={<APillarMillingPage language={language} user={user} />} />
           <Route path="/section/:sectionId" element={<StorefrontSectionPage language={language} onAddToCart={(item) => addCartItems([item])} />} />
           <Route path="/product/:id" element={<ProductDetail language={language} user={user} onAddToCart={(item) => addCartItems([item])} onAddBatchToCart={addCartItems} onUpdateCartItem={updateCartItem} draftProfiles={draftProfiles} setDraftProfiles={setDraftProfiles} />} />
           <Route path="/cart" element={<Cart cart={cart} language={language} setCart={updateCart} user={user} updateUser={setUser}
@@ -2855,6 +2981,7 @@ const App: React.FC = () => {
             </React.Suspense>
           )} />
         </Routes>
+        </React.Suspense>
       </div>
     </HashRouter>
   );

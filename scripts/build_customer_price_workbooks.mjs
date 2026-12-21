@@ -6,7 +6,7 @@ import { Workbook, SpreadsheetFile } from '@oai/artifact-tool';
 const root = process.env.CATALOG_REPO || process.cwd();
 const out = path.join(root, 'outputs/catalog-2026');
 const qa = '/private/tmp/mengkaile-workbooks';
-const { profiles, pricing, accessories, boards: b } = JSON.parse(await fs.readFile(path.join(root, '.catalog-export/prices.json'), 'utf8'));
+const { profiles, pricing, accessories, boards: b, aPillarMilling = [] } = JSON.parse(await fs.readFile(path.join(root, '.catalog-export/prices.json'), 'utf8'));
 const original = JSON.parse(await fs.readFile('/private/tmp/mengkaile-source-workbooks.json', 'utf8'));
 const ink='#173D38', muted='#53645F', pale='#F0F4EB', font='Arial';
 const priceFormat='"¥"#,##0.00"  "';
@@ -38,7 +38,7 @@ for(const [label,map] of [['铝板',b.ALUMINUM_PLATE_PRICE_PER_SQM],['铝合金�
 for(const [id,label] of [['marine_bbb_plain','BBB 素板原色'],['marine_bbb_uv_film','BBB 两面UV清漆+覆膜原色']])for(const t of b.MARINE_BOARD_THICKNESSES)standard.push([label,t,'所有账户',b.MARINE_BOARD_SPEC_PRICE_PER_SQM[id][t],'元 / ㎡','上色、打孔各另加100元 / ㎡']);
 const st=table(boardBook,'板材零售价','板材零售价格',['产品','厚度 mm','适用账户','单价','计价单位','选购说明'],standard,[37,12,18,15,15,30],[3]);
 st.getRange(`B6:C${standard.length + 5}`).format.horizontalAlignment='center';
-notes(st,standard.length + 8,['每块最低计费 0.2㎡。单块金额 = ROUND(MAX(宽×高÷1000000, 0.2)×单价, 1)，再乘数量。','宽、高单位为 mm。5mm 海洋板基材暂按相应 12mm 单价的 5/12 计，上色及打孔另计。','铝板与铝洞洞板可选 2mm 和 5mm。','价格取自网站商品目录。','原表有关切割损耗、税运、开孔及起订量的说明保留在历史参考页，下单前请确认。']);
+notes(st,standard.length + 8,[`每块最低计费 ${b.MIN_BOARD_CHARGE_AREA_SQM}㎡。单块金额 = ROUND(MAX(宽×高÷1000000, ${b.MIN_BOARD_CHARGE_AREA_SQM})×单价, 1)，再乘数量。`,'宽、高单位为 mm。5mm 海洋板基材暂按相应 12mm 单价的 5/12 计，上色及打孔另计。','铝板与铝洞洞板可选 2mm 和 5mm。','价格取自网站商品目录。','原表有关切割损耗、税运、开孔及起订量的说明保留在历史参考页，下单前请确认。']);
 const vipRows=[];for(const [label,map] of [['铝板',b.VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM],['铝合金洞洞板',b.VIP_PLUS_PEGBOARD_PRICE_PER_SQM]])for(const t of [1,2,3,4,5])vipRows.push([label,t,'VIP+',map[t],'元 / ㎡','需网站VIP+账户资格']);
 const vs=table(boardBook,'板材VIP+','板材 VIP+ 价格',['产品','厚度 mm','账户','单价','计价单位','选购说明'],vipRows,[28,12,14,16,15,38],[3]);
 vs.getRange('B6:C15').format.horizontalAlignment='center';
@@ -52,9 +52,16 @@ const profileBook=Workbook.create();
 const retail=table(profileBook,'型材零售价','铝型材零售价格',['型号','壁厚 mm','米重 kg/m','氧化银白','彩色截面本色','彩色截面同色'],profiles.map(p=>[p.name,p.wallThickness,p.pricingWeightKgPerM,p.price.oxidized,p.price.electrophoretic,p.price.powder]),[31,14,16,19,22,22],[3,4,5]);
 retail.getRange('B6:B30').format.numberFormat='0.0';
 retail.getRange('C6:C30').format.numberFormat='0.000';
-notes(retail,33,['单位：元 / 米。材料金额 = 长度mm÷1000×米价；定制长度大于20mm，最长3000mm。','长度≤100mm每根加收5元危险加工费。打孔、攻丝、斜切等加工另计，税运下单确认。','N1/N2/N3/N4分别为一/二/三/四面封边；N2对边指相对两面封边。','通孔1元 / 孔；沉头、螺纹、口哨孔1.8元 / 孔；攻丝1.5元 / 端部孔口；斜切1元 / 端。','来源：https://mengkaile.top/#/product/p2；线上版本核对日期 2026-09-08。']);
+const p2040 = profiles.find(p => p.id === '2040');
+const aPillarSummary = aPillarMilling.length
+  ? aPillarMilling.map(s => `${s.name.cn} +${s.feePerMeter}元/米`).join('；')
+  : '窄面单排 +13元/米；窄面双排 +16元/米；加宽单排 +23元/米';
+const aPillar2040Example = p2040
+  ? `（如2040窄面单排：银白 ${(p2040.price.oxidized + 13).toFixed(1)} 元/米、彩色截面同色 ${(p2040.price.powder + 13).toFixed(1)} 元/米）`
+  : '';
+notes(retail,33,['单位：元 / 米。价格根据铝价调整；材料金额 = 长度mm÷1000×米价；定制长度大于20mm，最长3150mm（部分彩色喷砂阳极氧化限1500mm，高定水性漆/喷涂砂纹及银白等可达3150mm）。','长度≤100mm每根加收5元危险加工费。打孔、攻丝、斜切等加工另计，税运下单确认。','N1/N2/N3/N4分别为一/二/三/四面封边；N2对边指相对两面封边。',`通孔1元 / 孔；沉头、螺纹、口哨孔1.8元 / 孔；攻丝1.5元 / 端部孔口；斜切1元 / 端。A柱铣型：${aPillarSummary}${aPillar2040Example}。`,'来源：https://mengkaile.top/#/product/p2；下单以当前网站实时报价为准。']);
 const member=table(profileBook,'型材会员价','铝型材会员价格',['型号','VIP银白','VIP彩色截面本色','VIP彩色截面同色','VIP+银白','VIP+彩色截面本色','VIP+彩色截面同色'],profiles.map(p=>[p.name,...['vip','vip_plus'].flatMap(tier=>['oxidized','electrophoretic','powder'].map(finish=>p.memberPrices[tier][finish]))]),[30,15,22,22,15,23,23],[1,2,3,4,5,6]);
-notes(member,33,['单位：元 / 米；本表为导出时的会员价快照。',`材料基准铝价 ${pricing.roundedPrice} 元/吨；损耗率 ${pricing.lossRate*100}%。`,`来源：https://mengkaile.top/#/product/p2；行情截至 ${pricing.marketAsOf || '当前保存的价格基准'}。`,'按会员档位加价常数及计价米重计算；下单以当前网站报价为准。']);
+notes(member,33,['单位：元 / 米；本表为导出时的会员价快照。','价格根据铝价调整；按会员档位计价，下单以当前网站实时报价为准。',`来源：https://mengkaile.top/#/product/p2；快照日期 ${pricing.marketAsOf || '当前生效价格基准'}。`,'A柱铣型加工费按每米固定费率另计，不叠加会员折扣。']);
 const ar=[];for(const size of ['1515','2020','3030','4040'])for(const a of accessories)if(a.prices[size]){const p=a.prices[size];ar.push([size,a.name.cn.replace(' only','（不含螺丝）'),p.natural,p.colored,p.naturalBulk,p.coloredBulk,a.note||'']);}
 const as=table(profileBook,'配件价格','铝型材配件价格',['适配型材','配件名称','银白','彩色','银白≥20件','彩色≥20件','配套说明'],ar,[13,52,13,13,16,16,30],[2,3,4,5]);
 notes(as,40,['单位：元 / 件。批量门槛为同一配件明细≥20件；不同明细数量不合并。','1号配螺丝，5号配顶丝，2号不含螺丝。端盖2020/3030所有颜色同价。','来源：https://mengkaile.top/#/product/accessory；线上版本核对日期 2026-09-08。']);

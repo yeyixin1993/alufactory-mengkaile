@@ -61,9 +61,9 @@ const resolveApiBaseUrl = () => {
       return normalizeBaseUrl(runtimeUrl.trim());
     }
 
-    // Local dev fallback: if frontend runs on Vite (localhost:3000), call Flask backend directly.
+    // Local dev fallback: if frontend runs on Vite (localhost:3000), call Flask backend directly on port 5001.
     if (isBrowserLocalhost()) {
-      return 'http://localhost:5000/api';
+      return 'http://127.0.0.1:5001/api';
     }
 
     if (window.location?.origin) {
@@ -238,7 +238,10 @@ class ApiServiceClass {
     }
 
     if (!response.ok) {
-      if (response.status === 401 && requestToken && this.authToken === requestToken
+      const isPasswordMismatch =
+        endpoint === '/auth/change-password' &&
+        String(responsePayload?.error || '').toLowerCase().includes('old password');
+      if (response.status === 401 && !isPasswordMismatch && requestToken && this.authToken === requestToken
           && localStorage.getItem('authToken') === requestToken) {
         // Token expired
         localStorage.removeItem('authToken');
@@ -383,18 +386,19 @@ class ApiServiceClass {
     const data = await this.request('PUT', `/users/${user.id}`, {
       username: user.name,
     });
+    const payload = data.user || data;
     return {
-      id: data.id,
-      phone: data.phone || user.phone,
-      name: data.username,
+      id: payload.id || user.id,
+      phone: payload.phone || user.phone,
+      name: payload.username || user.name,
       password: '',
       role: 'customer' as const,
       membershipLevel: this.extractMembershipLevel({
-        membership_level: data.membership_level,
+        membership_level: payload.membership_level,
         membershipLevel: user.membershipLevel,
       }),
-      addresses: data.addresses || [],
-      invoiceInfo: data.invoice_info || user.invoiceInfo,
+      addresses: payload.addresses || user.addresses || [],
+      invoiceInfo: payload.invoice_info || user.invoiceInfo,
     };
   }
 

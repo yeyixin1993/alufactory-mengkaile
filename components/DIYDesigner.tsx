@@ -7845,7 +7845,9 @@ const ThreeAssembly: React.FC<{
       setRenderError(renderErrorLabel);
       return;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // Limit the initial WebGL framebuffer on high-density phones.
+    const mobileCanvas = window.matchMedia('(max-width: 768px) and (pointer: coarse)').matches;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobileCanvas ? 1.5 : 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -13773,7 +13775,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             </NumericActionButton>
             {projects.dialog}
             <span className="sr-only" role="status">{draftSavedAt && !draftError ? `${language === 'cn' ? '已自动保存到此浏览器' : language === 'jp' ? 'ブラウザに保存済み' : 'Saved in this browser'} ${draftSavedAt}` : ''}</span>
-            <button type="button" data-testid="diy-return-home" onClick={returnHome} className="diy-toolbar-button gap-2"><Home className="h-4 w-4" />{t.backHome}</button>
+            <button type="button" data-testid="diy-return-home" onClick={returnHome} aria-label={t.backHome} title={t.backHome} className="diy-toolbar-button gap-2"><Home className="h-4 w-4" /><span className="hidden sm:inline">{t.backHome}</span></button>
             <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-[10px] font-black text-slate-500">
               <span className="hidden sm:inline">{t.language}</span>
               <select

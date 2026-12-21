@@ -1,3 +1,4 @@
+import { BOARD_PRODUCT_RULES } from './boardProductRules';
 import type { Language, ProfileFinish } from '../types';
 import { allowedProcessCutEnds, finishForCutEnd, getColorProcessCatalog, getSurfaceMaxLength, SURFACE_PROCESSES, anodizedFinishesFor, defaultAnodizedFinish, type ColorProcessCatalog, type CutEnd, type SurfaceColor, type SurfaceProcess, type AnodizedFinish } from './profileColorProcesses';
 
@@ -81,13 +82,23 @@ export function selectProductSurface(kind: ProductSurfaceKind, colorId: string, 
     colorNames: color.name, colorHex: color.hex, colorImageUrl: color.imageUrl };
 }
 
-export function getProductSurfaceMaxDimension(kind: ProductSurfaceKind, selection: ProductSurfaceSelection, source = getColorProcessCatalog()): number | undefined {
-  if (kind === 'aluminum_frame') return getSurfaceMaxLength(selection, source);
-  if (selection.surfaceProcess === 'anodized' && ['aluminum_plate', 'pegboard', 'anodizable_accessory'].includes(kind)) return getSurfaceMaxLength(selection, source);
-  return undefined; // Existing material dimensions still apply; do not invent wood/paint stock limits.
+export function getMetalSheetLimits(kind: ProductSurfaceKind, selection: ProductSurfaceSelection, source = getColorProcessCatalog()) {
+  if (kind !== 'pegboard' && kind !== 'aluminum_plate' && kind !== 'iron_board') return undefined;
+  const { pegboard, aluminumPlate } = BOARD_PRODUCT_RULES;
+  const short = kind === 'aluminum_plate' ? aluminumPlate.maxHeightMm : pegboard.maxShortSideMm;
+  const long = kind === 'aluminum_plate' ? aluminumPlate.maxWidthMm : pegboard.maxLongSideMm;
+  const cap = kind === 'iron_board' ? long : getSurfaceMaxLength(selection, source);
+  return { short: Math.min(short, cap), long: Math.min(long, cap) };
 }
 
-export function getProductSurfaceError(kind: ProductSurfaceKind, selection: ProductSurfaceSelection, dimensions: SurfaceDimensions = {}, source: ColorProcessCatalog = getColorProcessCatalog(), requireSelection = true): string | null {
+export function getProductSurfaceMaxDimension(kind: ProductSurfaceKind, selection: ProductSurfaceSelection, source = getColorProcessCatalog()): number | undefined {
+  if (kind === 'aluminum_frame' || (kind === 'anodizable_accessory' && selection.surfaceProcess === 'anodized')) {
+    return getSurfaceMaxLength(selection, source);
+  }
+  return getMetalSheetLimits(kind, selection, source)?.long;
+}
+
+export function getProductSurfaceError(kind: ProductSurfaceKind, selection: ProductSurfaceSelection, dimensions: SurfaceDimensions = {}, source: ColorProcessCatalog = getColorProcessCatalog(), requireSelection = true, language: Language = 'cn'): string | null {
   const tagged = selection.surfaceProcess !== undefined || selection.surfaceCutEnd !== undefined;
   if (kind === 'veneered_frame') return tagged ? '包木皮相框不提供上色工艺，请清除原工艺后保存。' : null;
   if (!source.enabled) return tagged ? '上色工艺目录当前不可用，请稍后重试。' : null;
@@ -101,6 +112,17 @@ export function getProductSurfaceError(kind: ProductSurfaceKind, selection: Prod
     if (!selection.surfaceCutEnd || !allowedProcessCutEnds(process, color.id, false, source).includes(selection.surfaceCutEnd)) return '此铝框颜色与工艺不支持所选截面处理。';
     if (selection.finish !== finishForCutEnd(color.id, selection.surfaceCutEnd)) return '铝框截面选项与保存的计价档不一致。';
   } else if (selection.surfaceCutEnd !== undefined) return '此类商品不使用型材截面选项，请重新选择工艺。';
+  const sheet = getMetalSheetLimits(kind, selection, source);
+  if (sheet) {
+    const { width = 0, height = 0 } = dimensions;
+    if (Math.max(width, height) > sheet.long || Math.min(width, height) > sheet.short) {
+      const size = `${sheet.short} × ${sheet.long} mm`;
+      return { cn: `此颜色与工艺的单板上限为 ${size}，请调整尺寸。`,
+        en: `Maximum sheet size for this finish is ${size}. Please adjust the dimensions.`,
+        jp: `この色・処理の最大板サイズは ${size} です。寸法を調整してください。` }[language];
+    }
+    return null;
+  }
   const max = getProductSurfaceMaxDimension(kind, selection, source);
   if (max !== undefined && Object.values(dimensions).some(value => value !== undefined && Number.isFinite(value) && value > max)) {
     return `${color.name.cn} · ${productSurfaceProcessName(kind, process, 'cn', source)}：任意一边不得超过 ${max}mm，请调整尺寸或选择其他工艺。`;

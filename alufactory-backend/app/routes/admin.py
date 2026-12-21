@@ -90,19 +90,23 @@ def _monthly_revenue_and_color_usage(orders):
         ],
     )
 
+from functools import wraps
+
 def admin_required(f):
-    """Decorator to check if user is admin"""
+    """Decorator to check if user is an active administrator"""
+    @wraps(f)
     @jwt_required()
     def decorated_function(*args, **kwargs):
         current_user_id = get_jwt_identity()
-        current_user = User.query.get(current_user_id)
+        current_user = db.session.get(User, current_user_id)
         
-        if not current_user or not current_user.is_admin:
+        if not current_user or not current_user.is_active:
+            return jsonify({'error': 'Account is inactive or not found'}), 403
+        if not current_user.is_admin:
             return jsonify({'error': 'Admin access required'}), 403
         
         return f(*args, **kwargs)
     
-    decorated_function.__name__ = f.__name__
     return decorated_function
 
 
@@ -154,7 +158,9 @@ def activate_user(user_id):
 @admin_required
 def deactivate_user(user_id):
     """Deactivate user account"""
-    user = User.query.get(user_id)
+    if str(user_id) == str(get_jwt_identity()):
+        return jsonify({'error': 'Cannot deactivate current admin account'}), 400
+    user = db.session.get(User, user_id)
     if not user:
         return jsonify({'error': 'User not found'}), 404
     

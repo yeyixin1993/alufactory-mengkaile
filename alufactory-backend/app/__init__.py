@@ -23,7 +23,47 @@ from app.profile_inventory import seed_profile_inventory
 from app.accessory_inventory import seed_accessory_inventory
 from app.invoice import ensure_invoice_schema
 from app.profile_pricing import ProfilePricing, refresh_market
+import json
 import os
+import secrets
+
+_INSECURE_DEFAULT_SECRETS = {
+    'your-secret-key-change-in-production',
+    'jwt-secret-key-change-in-production',
+    'your-super-secret-key-change-this-in-production',
+    'your-jwt-secret-key-change-this-in-production',
+}
+
+
+def _load_or_create_instance_secrets(instance_path: str) -> dict:
+    """Persist strong fallback secrets in instance/ across workers if .env is absent."""
+    os.makedirs(instance_path, exist_ok=True)
+    secrets_path = os.path.join(instance_path, '.production_secrets.json')
+    if not os.path.exists(secrets_path):
+        tmp_path = f'{secrets_path}.{os.getpid()}.tmp'
+        payload = {
+            'SECRET_KEY': secrets.token_urlsafe(32),
+            'JWT_SECRET_KEY': secrets.token_urlsafe(32),
+        }
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+                json.dump(payload, fh)
+                fh.flush()
+                os.fsync(fh.fileno())
+            try:
+                os.link(tmp_path, secrets_path)
+            except FileExistsError:
+                pass
+        finally:
+            if os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+    with open(secrets_path, 'r', encoding='utf-8') as fh:
+        return json.load(fh)
+
 
 def create_app(config_name='development', instance_path=None):
     """Application factory"""
@@ -35,6 +75,41 @@ def create_app(config_name='development', instance_path=None):
     
     # Load configuration
     app.config.from_object(config[config_name])
+    if config_name != 'testing':
+        raw_secret = os.environ.get('SECRET_KEY')
+        raw_jwt_secret = os.environ.get('JWT_SECRET_KEY')
+        raw_db_url = os.environ.get('DATABASE_URL')
+        if raw_secret is not None:
+            app.config['SECRET_KEY'] = raw_secret
+        if raw_jwt_secret is not None:
+            app.config['JWT_SECRET_KEY'] = raw_jwt_secret
+        if raw_db_url:
+            app.config['SQLALCHEMY_DATABASE_URI'] = raw_db_url
+
+    if config_name == 'production':
+        env_secret = os.environ.get('SECRET_KEY')
+        env_jwt_secret = os.environ.get('JWT_SECRET_KEY')
+        if (env_secret in _INSECURE_DEFAULT_SECRETS
+                or env_jwt_secret in _INSECURE_DEFAULT_SECRETS):
+            raise RuntimeError('Production deployment requires explicit non-default SECRET_KEY and JWT_SECRET_KEY.')
+        if not env_secret or not env_jwt_secret:
+            persisted = _load_or_create_instance_secrets(app.instance_path)
+            if not env_secret:
+                app.config['SECRET_KEY'] = persisted['SECRET_KEY']
+            if not env_jwt_secret:
+                app.config['JWT_SECRET_KEY'] = persisted['JWT_SECRET_KEY']
+            app.logger.warning(
+                'SECRET_KEY / JWT_SECRET_KEY not set in environment; using persisted keys in %s/.production_secrets.json',
+                app.instance_path,
+            )
+        if not app.config.get('SQLALCHEMY_DATABASE_URI'):
+            os.makedirs(app.instance_path, exist_ok=True)
+            fallback_db = os.path.join(app.instance_path, 'alufactory.db')
+            app.config['SQLALCHEMY_DATABASE_URI'] = f'sqlite:///{fallback_db}'
+            app.logger.warning(
+                'DATABASE_URL not set in environment; falling back to sqlite:///%s',
+                fallback_db,
+            )
     app.config['PROFILE_COLOR_PROCESSES_ENABLED'] = True
     
     # Initialize extensions

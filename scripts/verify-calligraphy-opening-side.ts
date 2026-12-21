@@ -40,8 +40,8 @@ assert(getCalligraphyInnerDepthMm('short') === CALLIGRAPHY_BASKET_DEPTH_MM, 'sho
 
 // 3. Column limits and bound mode follow the selected bay width.
 assert(getCalligraphyColumnLimit('short') === 9, 'short opening must still allow nine bays');
-assert(getCalligraphyColumnLimit('long') === 6, 'long opening must allow six bays inside 3000mm');
-assert(getCalligraphyCabinetDimensions(99, 5, 'long').columns === 6, 'long opening columns were not clamped');
+assert(getCalligraphyColumnLimit('long') === 7, 'long opening must allow seven bays inside 3150mm');
+assert(getCalligraphyCabinetDimensions(99, 5, 'long').columns === 7, 'long opening columns were not clamped');
 assert(getCalligraphyGridForBounds(980, 755, 'short').columns === 3, 'short bound-mode columns regressed');
 assert(getCalligraphyGridForBounds(1340, 755, 'long').columns === 3, 'long bound-mode columns regressed');
 assert(getCalligraphyGridForBounds(980, 755, 'long').columns === 2, 'same 980mm limit must hold fewer long bays');

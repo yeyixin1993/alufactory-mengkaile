@@ -120,14 +120,16 @@ export function getAPillarMillingLayout(model: string, length: number, input?: A
   };
 }
 
-export function describeAPillarMilling(model: string, length: number, input: APillarMillingConfig | undefined, language: Language = 'cn'): string {
+export function describeAPillarMilling(model: string, length: number, input: APillarMillingConfig | undefined, language: Language = 'cn', includeFee = true): string {
   const layout = getAPillarMillingLayout(model, length, input);
   if (!layout) return '';
   const { spec, face, centersMm, columnOffsetsMm } = layout;
   const count = centersMm.length * columnOffsetsMm.length;
   const first = centersMm[0] ?? 0;
   const last = centersMm.at(-1) ?? 0;
-  if (language === 'en') return `A-pillar ${spec.name.en} (${spec.dimensions.en}), face ${face}, pitch 25 mm, ${count} slots; centres from start ${first}–${last} mm; +${spec.feePerMeter}/m`;
-  if (language === 'jp') return `A柱 ${spec.name.jp}（${spec.dimensions.jp}）、${face}面、ピッチ25mm、${count}穴；始点から穴中心${first}〜${last}mm；+${spec.feePerMeter}/m`;
-  return `A柱${spec.name.cn}（${spec.dimensions.cn}），${face}面，孔距25mm，共${count}孔；首/末孔中心距起点${first}/${last}mm；+${spec.feePerMeter}元/米`;
+  const fee = !includeFee ? '' : language === 'en' ? `; +${spec.feePerMeter}/m`
+    : language === 'jp' ? `；+${spec.feePerMeter}/m` : `；+${spec.feePerMeter}元/米`;
+  if (language === 'en') return `A-pillar ${spec.name.en} (${spec.dimensions.en}), face ${face}, pitch 25 mm, ${count} slots; centres from start ${first}–${last} mm${fee}`;
+  if (language === 'jp') return `A柱 ${spec.name.jp}（${spec.dimensions.jp}）、${face}面、ピッチ25mm、${count}穴；始点から穴中心${first}〜${last}mm${fee}`;
+  return `A柱${spec.name.cn}（${spec.dimensions.cn}），${face}面，孔距25mm，共${count}孔；首/末孔中心距起点${first}/${last}mm${fee}`;
 }

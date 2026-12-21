@@ -151,7 +151,14 @@ assert.equal(api.selectProfileSurface('red', 'textured').surfaceProcess, 'anodiz
 assert.equal(api.selectProfileSurface('red', 'textured').surfaceCutEnd, 'colored');
 assert.equal(api.selectProfileSurface('silver').surfaceCutEnd, 'natural');
 assert.equal(api.selectProfileSurface('pink').surfaceProcess, 'anodized');
-assert(api.calculateQuickProfileRow(row).pricingUnavailable, 'A new enabled-catalog quote requires an explicit valid process');
+assert.equal(api.selectProfileSurfaceForLength('pink', 2000, 'anodized')?.surfaceProcess, 'water_based', 'Over-1500mm dual-process colors auto-prefer water-based paint');
+assert.equal(api.selectProfileSurfaceForLength('silver', 2000, 'anodized')?.surfaceProcess, 'anodized', '3150mm-capable anodizing colors retain anodizing above 1500mm');
+const overAnodizedMarkup = api.renderToStaticMarkup(api.createElement(api.ProfileSurfaceSelector, { language: 'cn', value: { ...scene, colorId: 'pink', surfaceProcess: 'anodized', length: 2000 }, onChange() {} }));
+assert(overAnodizedMarkup.includes('切换为喷砂高定水性漆'), 'Over-1500mm anodized state offers one-click water-based switch');
+const autoWaterMarkup = api.renderToStaticMarkup(api.createElement(api.ProfileSurfaceSelector, { language: 'cn', value: { ...scene, colorId: 'pink', surfaceProcess: 'water_based', length: 2000 }, onChange() {} }));
+assert(autoWaterMarkup.includes('超过喷砂阳极氧化上限（1500 mm）'), 'Water-based state above 1500mm explains why anodizing was bypassed');
+assert(!api.calculateQuickProfileRow(row).pricingUnavailable, 'Historical/omitted surfaceProcess rows resolve a compatible default process');
+assert(api.calculateQuickProfileRow({ ...row, colorId: 'pending_unmapped_color' }).pricingUnavailable, 'Unmapped omitted-process colors remain unquotable');
 assert(selectorMarkup.includes('whitespace-normal'));
 api.setColorProcessCatalog({ ...catalog, enabled: false });
 assert(!api.validateSurfaceSelection(scene), 'Disabled registry blocks new explicit process configurations');
@@ -160,6 +167,20 @@ console.log('PASS: shared sales matrix, length boundaries, quote consistency, dr
 api.setColorProcessCatalog(catalog);
 for (const kind of ['aluminum_plate', 'pegboard']) {
   const red = api.selectProductSurface(kind, 'red', 'anodized');
+  for (const [id, process, long] of [['natural','anodized',3000], ['red','anodized',1500], ['red','water_based',3000]]) {
+    const value = api.selectProductSurface(kind, id, process);
+    assert.equal(api.getProductSurfaceMaxDimension(kind, value), long);
+    for (const language of ['cn','en','jp']) {
+      const html = api.renderToStaticMarkup(api.createElement(api.ProductSurfaceSelector, {kind, language, value, onChange:()=>{}}));
+      assert(html.includes(`1500 × ${long} mm`));
+      assert(!html.includes('3150'));
+    }
+    for (const [width,height] of [[1500,long],[long,1500]]) {
+      assert.equal(api.getProductSurfaceError(kind,value,{width,height}),null);
+      assert(api.getProductSurfaceError(kind,value,{width:width+1,height}));
+      assert(api.getProductSurfaceError(kind,value,{width,height:height+1}));
+    }
+  }
   assert.equal(api.getProductSurfaceError(kind, red, {width:1500,height:1000}), null);
   assert(api.getProductSurfaceError(kind, red, {width:1501,height:1000}));
   assert(api.getProductSurfaceError(kind, red, {width:1000,height:1501}));

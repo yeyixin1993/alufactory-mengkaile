@@ -1,7 +1,7 @@
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
-import React, { useMemo, useState } from 'react';
-import { Box, Grid3X3, Ruler, Sparkles } from 'lucide-react';
-import { Language, ProductType } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Box, ChevronDown, Grid3X3, Ruler, Sparkles, Truck } from 'lucide-react';
+import { Language, ProductType, User } from '../types';
 import {
   buildCalligraphyCabinetTemplate,
   buildWardrobeTemplate,
@@ -23,15 +23,24 @@ import {
   WardrobeBaseOption,
   WardrobeEdgeOption,
 } from '../utils/parametricFurniture';
+import { DESIGNER_SHIPPING_PROVINCES, estimateDesignerShipping } from '../utils/designerLandedEstimate';
+import { SHIPPING_METHOD_NAMES } from '../constants';
+import { useProfileMaterialPricing } from './useProfileMaterialPricing';
 import DisplayRackConfigurator from './DisplayRackConfigurator';
 
 const CornerWardrobeConfigurator = React.lazy(() => import('./CornerWardrobeConfigurator'));
+
+type DesignerPricingModule = {
+  completeParametricFurnitureTemplate: (payload: ParametricTemplatePayload) => { items: any[] };
+  calculatePrice: (item: any, user?: User | null) => number;
+};
 
 interface FurnitureConfiguratorProps {
   initialCorner?: boolean;
   initialAdvice?: {length?:number;width?:number;height?:number;wheels?:boolean};
   language: Language;
   type: ProductType.CALLIGRAPHY_CABINET | ProductType.WARDROBE | ProductType.DISPLAY_RACK_3_0;
+  user?: User | null;
 }
 
 const COPY = {
@@ -128,13 +137,152 @@ const openTemplateInDesigner = (payload: ParametricTemplatePayload) => {
   window.open(url, '_blank', 'noopener,noreferrer');
 };
 
+const CabinetElevationPreview: React.FC<{
+  isCalligraphy: boolean;
+  lengthMm: number;
+  depthMm: number;
+  heightMm: number;
+  columns: number;
+  layers: number;
+  baseOption?: WardrobeBaseOption;
+  frameLabel?: string;
+  language: Language;
+}> = ({ isCalligraphy, lengthMm, depthMm, heightMm, columns, layers, baseOption = 'none', frameLabel, language }) => {
+  const safeL = Math.max(200, lengthMm);
+  const safeH = Math.max(200, heightMm);
+  const maxW = 250;
+  const maxH = 152;
+  const scale = Math.min(maxW / safeL, maxH / safeH);
+  const w = Math.max(48, safeL * scale);
+  const h = Math.max(44, safeH * scale);
+  const x0 = (330 - w) / 2;
+  const y0 = 26 + (maxH - h) / 2;
+  const postW = Math.max(2.5, Math.min(5, (frameLabel?.includes('3030') ? 30 : 20) * scale));
+  const bayW = (w - postW * (columns + 1)) / Math.max(1, columns);
+  const innerH = Math.max(10, h - postW * 2);
+
+  return (
+    <svg
+      viewBox="0 0 330 212"
+      className="mx-auto w-full max-w-sm"
+      role="img"
+      data-testid="furniture-elevation-preview"
+      aria-label={`${lengthMm} × ${depthMm} × ${heightMm} mm`}
+    >
+      {/* Dimension lines */}
+      <g fill="none" stroke="#94a3b8" strokeWidth="1">
+        <path d={`M${x0} ${y0 - 6}v-6 M${x0} ${y0 - 9}h${w} M${x0 + w} ${y0 - 6}v-6`} />
+        <path d={`M${x0 + w + 6} ${y0}h6 M${x0 + w + 9} ${y0}v${h} M${x0 + w + 6} ${y0 + h}h6`} />
+      </g>
+      <g fontSize="10.5" fontWeight="700" textAnchor="middle" fill="#475569">
+        <text x={x0 + w / 2} y={y0 - 13}>{lengthMm} mm</text>
+        <text transform={`translate(${x0 + w + 21} ${y0 + h / 2}) rotate(90)`}>{heightMm} mm</text>
+      </g>
+
+      {/* Top marine board cap for Calligraphy cabinet */}
+      {isCalligraphy && (
+        <rect x={x0 - 1} y={y0 - 3.5} width={w + 2} height={3.5} rx={1} fill="#d97706" opacity="0.85" />
+      )}
+
+      {/* Cabinet interior backdrop */}
+      <rect x={x0} y={y0} width={w} height={h} rx={2} fill="#f8fafc" stroke="#334155" strokeWidth={postW} />
+
+      {/* Top & bottom inset boards for Wardrobe */}
+      {!isCalligraphy && (
+        <>
+          <rect x={x0 + postW / 2} y={y0 + postW / 2} width={w - postW} height={2.5} fill="#cbd5e1" />
+          <rect x={x0 + postW / 2} y={y0 + h - postW / 2 - 2.5} width={w - postW} height={2.5} fill="#cbd5e1" />
+        </>
+      )}
+
+      {/* Column divider posts */}
+      {Array.from({ length: Math.max(0, columns - 1) }, (_, idx) => {
+        const px = x0 + postW + (idx + 1) * bayW + idx * postW + postW / 2;
+        return <line key={`col-${idx}`} x1={px} y1={y0} x2={px} y2={y0 + h} stroke="#475569" strokeWidth={postW * 0.85} />;
+      })}
+
+      {/* Horizontal shelves / basket levels */}
+      {Array.from({ length: Math.max(0, layers) }, (_, layerIdx) => {
+        const ratio = (layerIdx + 1) / (layers + 1);
+        const sy = y0 + h - postW - innerH * ratio;
+        return (
+          <g key={`lvl-${layerIdx}`}>
+            <line x1={x0 + postW / 2} y1={sy} x2={x0 + w - postW / 2} y2={sy} stroke={isCalligraphy ? '#3b82f6' : '#64748b'} strokeWidth={isCalligraphy ? 1.6 : 2.2} />
+            {isCalligraphy && bayW > 10 && Array.from({ length: columns }, (_, cIdx) => {
+              const bx = x0 + postW * (cIdx + 1) + bayW * cIdx + 2;
+              const bw = Math.max(4, bayW - 4);
+              const bh = Math.min(12, Math.max(4, (innerH / (layers + 1)) * 0.62));
+              return (
+                <rect
+                  key={`basket-${layerIdx}-${cIdx}`}
+                  x={bx}
+                  y={sy - bh - 0.8}
+                  width={bw}
+                  height={bh}
+                  rx={1.5}
+                  fill="#dbeafe"
+                  stroke="#60a5fa"
+                  strokeWidth="0.9"
+                />
+              );
+            })}
+          </g>
+        );
+      })}
+
+      {/* Base casters or adjustable feet */}
+      {!isCalligraphy && baseOption === 'caster' && (
+        <g fill="#334155">
+          <circle cx={x0 + 8} cy={y0 + h + 5.5} r={3.8} />
+          <circle cx={x0 + w - 8} cy={y0 + h + 5.5} r={3.8} />
+        </g>
+      )}
+      {!isCalligraphy && baseOption === 'foot' && (
+        <g stroke="#475569" strokeWidth="2">
+          {Array.from({ length: columns + 1 }, (_, idx) => {
+            const fx = idx === 0 ? x0 + 4 : idx === columns ? x0 + w - 4 : x0 + postW + idx * bayW + (idx - 0.5) * postW;
+            return <path key={`foot-${idx}`} d={`M${fx} ${y0 + h}v5 M${fx - 3.5} ${y0 + h + 5}h7`} />;
+          })}
+        </g>
+      )}
+
+      {/* Footer caption */}
+      <text x="165" y="204" fontSize="10" fontWeight="700" textAnchor="middle" fill="#64748b">
+        {language === 'cn'
+          ? `正面结构示意 · 进深 ${depthMm} mm · ${columns} 列${isCalligraphy ? ` × ${layers} 层篓位` : ` · ${layers} 层中间层板`}`
+          : language === 'jp'
+            ? `正面構造図 · 奥行 ${depthMm} mm · ${columns} 列 × ${layers} 段`
+            : `Front elevation · Depth ${depthMm} mm · ${columns} col × ${layers} levels`}
+      </text>
+    </svg>
+  );
+};
+
 const StandardFurnitureConfigurator: React.FC<{
   language: Language;
   type: ProductType.CALLIGRAPHY_CABINET | ProductType.WARDROBE;
   initialCorner?: boolean;
   initialAdvice?: FurnitureConfiguratorProps["initialAdvice"];
-}> = ({ language, type, initialAdvice, initialCorner }) => {
+  user?: User | null;
+}> = ({ language, type, initialAdvice, initialCorner, user }) => {
   const copy = COPY[language];
+  const profilePricing = useProfileMaterialPricing();
+  const [pricingMod, setPricingMod] = useState<DesignerPricingModule | null>(null);
+  const [estimateProvince, setEstimateProvince] = useState('上海');
+  useEffect(() => {
+    let active = true;
+    import('./DIYDesigner')
+      .then((mod) => {
+        if (active) {
+          setPricingMod({
+            completeParametricFurnitureTemplate: mod.completeParametricFurnitureTemplate,
+            calculatePrice: mod.calculatePrice,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
   const isCalligraphy = type === ProductType.CALLIGRAPHY_CABINET;
   const [layout, setLayout] = useState<'straight' | 'corner'>(initialCorner ? 'corner' : 'straight');
   const corner = !isCalligraphy && layout === 'corner';
@@ -184,7 +332,18 @@ const StandardFurnitureConfigurator: React.FC<{
   );
 
   const wardrobeDetails = wardrobeFrame === '2020'
-    ? { profiles: '全2020立柱和横梁，12mm内嵌层板；不提供封边、轮子或杯脚。', machining: '在2040+2020基础上改为2020立柱。顶底前后横梁上下通孔连接立柱端面攻丝，侧向沉头孔从柜体外侧连接深度梁端面攻丝；取消深度梁向立柱的重复孔位。中间层板框沿用1号角码，可调节层高。' }
+    ? {
+      profiles: {
+        cn: '全2020立柱和横梁，12mm内嵌层板；不提供封边、轮子或杯脚。',
+        en: 'All-2020 posts and rails with inset 12mm shelf boards; sealed faces, casters, and feet are unavailable.',
+        jp: '全て2020支柱・横材と12mm内嵌棚板。溝なし封鎖面・キャスター・調整脚は選択できません。',
+      }[language],
+      machining: {
+        cn: '在2040+2020基础上改为2020立柱。顶底前后横梁上下通孔连接立柱端面攻丝，侧向沉头孔从柜体外侧连接深度梁端面攻丝；取消深度梁向立柱的重复孔位。中间层板框沿用1号角码，可调节层高。',
+        en: 'Replaces 2040 posts with 2020 posts. Top/bottom front and rear rails join tapped post ends via vertical through-holes and tapped depth rails via side countersunk holes. Intermediate shelf frames use No.1 brackets for adjustable shelf heights.',
+        jp: '2040支柱を2020支柱に変更。上下の前後横材は上下貫通穴で支柱端面タップに接続し、側面皿穴で奥行材端面タップに接続します。中間棚枠は1号ブラケットで高さ調整可能です。',
+      }[language],
+    }
     : wardrobeFrame === '2040_2020'
     ? { profiles: copy.wardrobeProfiles, machining: wardrobeEdge === 'sealed' ? { cn: '中间层默认齐平，仅安装大弯柜门后前横梁内退20mm，使用1号角码接立柱内侧槽；12mm内嵌层板同步缩短20mm，层板托随板调整，预留大弯柜门空间。顶底框和后横梁保持原位。', en: 'Intermediate front rails are flush by default and recess 20mm only after inset doors are installed, with No.1 brackets on the inner post grooves. Inset 12mm boards shorten by 20mm and their supports follow. Top/bottom frames and rear rails stay unchanged for inset-door clearance.', jp: '中間前横材は標準で面一。インセット扉を取り付けた場合のみ20mm後退し、柱の内側溝に1号ブラケットで接続。12mm棚板と棚受けも調整し、インセット扉の空間を確保します。上下枠と後横材は変更しません。' }[language] : copy.wardrobeMachining }
     : wardrobeFrame === '2047_2020'
@@ -197,8 +356,75 @@ const StandardFurnitureConfigurator: React.FC<{
         machining: { cn: '顶底框不打孔，用立面1号角码连接，避开内嵌板；中间层按层高打孔攻丝。沿用展示架的连接规则：同一节点优先打孔攻丝，螺丝路径冲突处使用角码，避免两颗螺丝相撞。', en: 'Top and bottom frames use vertical-plane No.1 brackets without drilling, leaving inset boards clear; intermediate holes follow shelf heights. Drill-and-tap joints use corner brackets where screw paths would collide, following the rack connection rules.', jp: '上下枠は穴加工せず、縦面の1号ブラケットで接続。中間段は棚高さに合わせて穴あけ・タップ加工。同一節点でねじが干渉する接続には展示棚と同じブラケットを使用します。' }[language],
       };
 
+  const currentPayload = useMemo(() => {
+    if (corner) return null;
+    try {
+      return isCalligraphy
+        ? buildCalligraphyCabinetTemplate(
+          calligraphyDimensions.columns,
+          calligraphyDimensions.layers,
+          openingSide,
+        )
+        : buildWardrobeTemplate(
+          wardrobeLength,
+          wardrobeWidth,
+          wardrobeHeight,
+          effectiveWardrobeLayers,
+          effectiveWardrobeColumns,
+          wardrobeFrame,
+          wardrobeBase,
+          wardrobeEdge,
+        );
+    } catch {
+      return null;
+    }
+  }, [
+    corner,
+    isCalligraphy,
+    calligraphyDimensions.columns,
+    calligraphyDimensions.layers,
+    openingSide,
+    wardrobeLength,
+    wardrobeWidth,
+    wardrobeHeight,
+    effectiveWardrobeLayers,
+    effectiveWardrobeColumns,
+    wardrobeFrame,
+    wardrobeBase,
+    wardrobeEdge,
+  ]);
+
+  const estimatePayloadTotal = useMemo(() => {
+    if (!pricingMod) return null;
+    return (payload: ParametricTemplatePayload): number | null => {
+      try {
+        const completed = pricingMod.completeParametricFurnitureTemplate(payload);
+        const total = completed.items.reduce((sum, item) => sum + pricingMod.calculatePrice(item, user), 0);
+        return Number(total.toFixed(1));
+      } catch {
+        return null;
+      }
+    };
+  }, [pricingMod, user, profilePricing]);
+
+  const liveEstimate = useMemo(() => {
+    if (!currentPayload || !pricingMod) return null;
+    try {
+      const completed = pricingMod.completeParametricFurnitureTemplate(currentPayload);
+      const subtotal = Number(
+        completed.items.reduce((sum, item) => sum + pricingMod.calculatePrice(item, user), 0).toFixed(1),
+      );
+      const shipping = estimateProvince
+        ? estimateDesignerShipping(completed.items, subtotal, estimateProvince, user)
+        : null;
+      return { subtotal, shipping, partCount: completed.items.length };
+    } catch {
+      return null;
+    }
+  }, [currentPayload, pricingMod, user, profilePricing, estimateProvince]);
+
   const generate = () => {
-    const payload = isCalligraphy
+    const payload = currentPayload || (isCalligraphy
       ? buildCalligraphyCabinetTemplate(
         calligraphyDimensions.columns,
         calligraphyDimensions.layers,
@@ -213,7 +439,7 @@ const StandardFurnitureConfigurator: React.FC<{
         wardrobeFrame,
         wardrobeBase,
         wardrobeEdge,
-      );
+      ));
     openTemplateInDesigner(payload);
   };
 
@@ -244,7 +470,7 @@ const StandardFurnitureConfigurator: React.FC<{
       </div>}
 
       {corner ? <React.Suspense fallback={<div aria-busy="true" className="h-60 animate-pulse rounded-2xl bg-slate-50" />}>
-        <CornerWardrobeConfigurator language={language} onGenerate={openTemplateInDesigner} />
+        <CornerWardrobeConfigurator language={language} onGenerate={openTemplateInDesigner} estimatePayload={estimatePayloadTotal || undefined} />
       </React.Suspense> : <>
       {isCalligraphy ? (
         <>
@@ -295,13 +521,17 @@ const StandardFurnitureConfigurator: React.FC<{
           <label className="block">
             <span className="mb-2 block text-xs font-black text-slate-500">{language === 'cn' ? '框架方案' : language === 'jp' ? 'フレーム構成' : 'Frame option'}</span>
             <select data-testid="wardrobe-frame-option" value={wardrobeFrame} onChange={(event) => setWardrobeFrame(event.target.value as WardrobeFrameOption)} className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 font-black text-slate-800">
-              <option value="2020">全2020 · 12mm层板 · 建议高度≤1500mm</option>
+              <option value="2020">{language === 'cn' ? '全2020 · 12mm层板 · 建议高度≤1500mm' : language === 'jp' ? '全2020 · 12mm棚板 · 推奨高さ≤1500mm' : 'All 2020 · 12mm shelves · Recommended ≤1500mm H'}</option>
               <option value="2040_2020">2040 + 2020 · {language === 'cn' ? '12mm层板' : language === 'jp' ? '12mm棚板' : '12mm shelves'}</option>
               <option value="2047_2020">2047 + 2020 · {language === 'cn' ? '前后封边 / 12mm层板' : language === 'jp' ? '前後溝なし / 12mm棚板' : 'Sealed front & rear / 12mm shelves'}</option>
               <option value="3030">3030 · {language === 'cn' ? '18mm层板' : language === 'jp' ? '18mm棚板' : '18mm shelves'}</option>
             </select>
           </label>
-          {wardrobeFrame === '2020' && <div role="alert" className="rounded-2xl border-2 border-red-500 bg-red-50 p-4 text-base font-black text-red-800">全2020方案强烈建议高度不超过1500mm。{wardrobeHeight > 1500 ? '当前高度已超过建议值，建议改用2040+2020或其他加强方案。' : '较高柜体建议选择2040+2020或其他加强方案。'}</div>}
+          {wardrobeFrame === '2020' && <div role="alert" className="rounded-2xl border-2 border-red-500 bg-red-50 p-4 text-base font-black text-red-800">{language === 'cn'
+            ? `全2020方案强烈建议高度不超过1500mm。${wardrobeHeight > 1500 ? '当前高度已超过建议值，建议改用2040+2020或其他加强方案。' : '较高柜体建议选择2040+2020或其他加强方案。'}`
+            : language === 'jp'
+              ? `全2020構成は高さ1500mm以下を強く推奨します。${wardrobeHeight > 1500 ? '現在の高さは推奨値を超えています。2040+2020等の補強構成をご検討ください。' : '背の高い棚には2040+2020等の補強構成をおすすめします。'}`
+              : `All-2020 frames are strongly recommended up to 1500mm tall. ${wardrobeHeight > 1500 ? 'Current height exceeds 1500mm; consider 2040+2020 or 3030 posts.' : 'For taller units, choose 2040+2020 or 3030 posts.'}`}</div>}
           {wardrobeFrame !== '2020' && <>
           <label className="block">
             <span className="mb-2 block text-xs font-black text-slate-500">{language === 'cn' ? '前后封边' : language === 'jp' ? '前後の溝なし面' : 'Front/rear sealed faces'}</span>
@@ -340,10 +570,90 @@ const StandardFurnitureConfigurator: React.FC<{
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><div className="flex items-center gap-2 text-xs font-black text-slate-800"><Ruler className="h-4 w-4 text-blue-600" />{copy.profileSummary}</div><p className="mt-2 text-xs font-medium leading-relaxed text-slate-500">{isCalligraphy ? calligraphyProfilesCopy : wardrobeDetails.profiles}</p></div>
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><div className="flex items-center gap-2 text-xs font-black text-slate-800"><Sparkles className="h-4 w-4 text-amber-500" />{copy.machiningSummary}</div><p className="mt-2 text-xs font-medium leading-relaxed text-slate-500">{isCalligraphy ? copy.calligraphyMachining : wardrobeDetails.machining}</p></div>
+      {/* Live Elevation Preview + Real-Time Price & Shipping Estimator */}
+      <div data-testid="furniture-live-preview-card" className="grid grid-cols-1 gap-4 rounded-3xl border border-blue-100 bg-gradient-to-br from-slate-50 via-white to-blue-50/50 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="flex flex-col justify-center rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm">
+          <CabinetElevationPreview
+            isCalligraphy={isCalligraphy}
+            lengthMm={isCalligraphy ? calligraphyDimensions.lengthMm : wardrobeLength}
+            depthMm={isCalligraphy ? calligraphyDimensions.depthMm : wardrobeWidth}
+            heightMm={isCalligraphy ? calligraphyDimensions.heightMm : wardrobeHeight}
+            columns={isCalligraphy ? calligraphyDimensions.columns : effectiveWardrobeColumns}
+            layers={isCalligraphy ? calligraphyDimensions.layers : effectiveWardrobeLayers}
+            baseOption={isCalligraphy ? 'none' : wardrobeBase}
+            frameLabel={isCalligraphy ? '2020' : wardrobeFrame}
+            language={language}
+          />
+        </div>
+        <div className="flex flex-col justify-between rounded-2xl border border-blue-100 bg-white p-4 shadow-sm space-y-3">
+          <div>
+            <div className="text-[11px] font-black uppercase tracking-wider text-blue-600">
+              {language === 'cn' ? '实时材料与配件预估价（本色基准）' : language === 'jp' ? 'リアルタイム概算価格（標準シルバー基準）' : 'Live Parts & Hardware Estimate (Natural Finish)'}
+            </div>
+            <div data-testid="furniture-estimated-subtotal" className="mt-1.5 flex flex-wrap items-baseline gap-2">
+              {liveEstimate ? (
+                <>
+                  <span className="text-3xl font-black tracking-tight text-slate-900">¥{liveEstimate.subtotal.toFixed(1)}</span>
+                  <span className="text-xs font-bold text-slate-500">
+                    {language === 'cn'
+                      ? (isCalligraphy ? '含2020框架、海洋板顶板、层板托及连接件（不含宜家塑料篓）' : '含全套铝型材、内嵌层板、层板托及连接紧固件（柜门可在3D设计器一键加装）')
+                      : language === 'jp'
+                        ? (isCalligraphy ? '形材・天板・棚受け・金具込み（バスケット別売）' : '形材・内嵌棚板・棚受け・接続金具込み（扉は3D画面で追加可）')
+                        : (isCalligraphy ? 'Includes profiles, top board, supports & fasteners (baskets excluded)' : 'Includes profiles, inset shelves, supports & fasteners (doors optional in 3D)')}
+                  </span>
+                </>
+              ) : (
+                <span className="text-sm font-bold text-slate-400">
+                  {language === 'cn' ? '正在计算实时组件报价…' : language === 'jp' ? '概算価格を計算中…' : 'Calculating live estimate…'}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-bold text-slate-600">
+                <Truck className="h-3.5 w-3.5 text-blue-600" />
+                {language === 'cn' ? '试算配送省份运费' : language === 'jp' ? '配送先の送料試算' : 'Shipping estimate'}
+              </span>
+              <select
+                aria-label={language === 'cn' ? '试算配送省份运费' : 'Shipping province'}
+                value={estimateProvince}
+                onChange={(e) => setEstimateProvince(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-black text-slate-800 outline-none focus:border-blue-500"
+              >
+                {DESIGNER_SHIPPING_PROVINCES.map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+            </div>
+            {liveEstimate?.shipping && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2 text-slate-700">
+                <span>
+                  {SHIPPING_METHOD_NAMES[liveEstimate.shipping.cheapest][language]} · {liveEstimate.shipping.totalWeightKg.toFixed(1)}kg · +{language === 'cn' ? '¥' : '¥'}{liveEstimate.shipping.fee.toFixed(1)}
+                </span>
+                <span className="font-black text-blue-700">
+                  {language === 'cn' ? `预计到手 ¥${liveEstimate.shipping.landed.toFixed(1)}` : language === 'jp' ? `送料込概算 ¥${liveEstimate.shipping.landed.toFixed(1)}` : `Est. landed ¥${liveEstimate.shipping.landed.toFixed(1)}`}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
+
+      <details className="group rounded-2xl border border-slate-200 bg-slate-50 p-4">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-black text-slate-700">
+          <span className="inline-flex items-center gap-2">
+            <Ruler className="h-4 w-4 text-blue-600" />
+            {language === 'cn' ? '查看详细型材结构与加工连接说明' : language === 'jp' ? 'プロファイル構造と加工・接続仕様を表示' : 'View detailed profile & connection specifications'}
+          </span>
+          <ChevronDown className="h-4 w-4 text-slate-400 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="rounded-xl border border-slate-200 bg-white p-3.5"><div className="flex items-center gap-2 text-xs font-black text-slate-800"><Ruler className="h-4 w-4 text-blue-600" />{copy.profileSummary}</div><p className="mt-2 text-xs font-medium leading-relaxed text-slate-500">{isCalligraphy ? calligraphyProfilesCopy : wardrobeDetails.profiles}</p></div>
+          <div className="rounded-xl border border-slate-200 bg-white p-3.5"><div className="flex items-center gap-2 text-xs font-black text-slate-800"><Sparkles className="h-4 w-4 text-amber-500" />{copy.machiningSummary}</div><p className="mt-2 text-xs font-medium leading-relaxed text-slate-500">{isCalligraphy ? copy.calligraphyMachining : wardrobeDetails.machining}</p></div>
+        </div>
+      </details>
 
       {isCalligraphy && <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-bold leading-relaxed text-amber-800">{copy.supportPricing}</p>}
 
@@ -356,10 +666,10 @@ const StandardFurnitureConfigurator: React.FC<{
   );
 };
 
-const FurnitureConfigurator: React.FC<FurnitureConfiguratorProps> = ({ language, type, initialAdvice, initialCorner }) => (
+const FurnitureConfigurator: React.FC<FurnitureConfiguratorProps> = ({ language, type, initialAdvice, initialCorner, user }) => (
   type === ProductType.DISPLAY_RACK_3_0
     ? <DisplayRackConfigurator language={language} />
-    : <StandardFurnitureConfigurator language={language} type={type} initialAdvice={initialAdvice} initialCorner={initialCorner} />
+    : <StandardFurnitureConfigurator language={language} type={type} initialAdvice={initialAdvice} initialCorner={initialCorner} user={user} />
 );
 
 export default FurnitureConfigurator;

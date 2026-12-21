@@ -521,6 +521,22 @@ const messages:Record<string,[string,string]>={
   "购物车暂不可用": [
     "Cart unavailable",
     "カートを利用できません"
+  ],
+  "试试这些问题": [
+    "Suggested questions",
+    "質問例"
+  ],
+  "报价需要提供什么信息": [
+    "What details do you need for a quote?",
+    "見積もりにはどの情報が必要ですか？"
+  ],
+  "截面本色/彩色是什么意思": [
+    "What are natural vs. colored cut ends?",
+    "断面本色と断面同色の違いは？"
+  ],
+  "能做和图片一样的吗": [
+    "Can you build from a reference photo?",
+    "写真と同じものを作れますか？"
   ]
 };
 export function aiText(language:Language,text:string){return language==='cn'?text:(messages[text]?.[language==='en'?0:1]||text);}

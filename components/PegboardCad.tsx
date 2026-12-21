@@ -175,7 +175,8 @@ export default function PegboardCad({ language }: { language: Language }) {
   return <main data-numeric-scope className="min-h-screen bg-slate-100 text-slate-800">
     <header className="sticky top-0 z-10 border-b border-slate-200 bg-white lg:static">
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-3 px-4 py-4 md:px-8">
-        <a href={fromProduct ? `#/product/p1?material=${material}` : marine ? '#/product/p6' : '#/product/p1'} aria-label={t('返回商品', 'Product', '商品')} className="rounded-lg border p-2 hover:bg-slate-50"><ArrowLeft size={18}/></a>
+        <a href={fromProduct ? `#/product/p1?material=${material}` : marine ? '#/product/p6' : '#/product/p1'} aria-label={t('返回商品', 'Back to product', '商品へ戻る')} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"><ArrowLeft size={16}/><span>{t('返回商品', 'Back to product', '商品へ戻る')}</span></a>
+        <a href="#/" className="rounded-lg border px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">{t('首页', 'Home', 'ホーム')}</a>
         <h1 className="text-xl font-black">{t('洞洞板出图', 'Pegboard drawings', 'ペグボード図面')}</h1>
         <button disabled={!!busy} className="ml-auto text-xs font-semibold text-blue-700 hover:underline md:ml-4" onClick={() => {
           patch({ ...editorSpec('aluminum'), pattern: 'square' });

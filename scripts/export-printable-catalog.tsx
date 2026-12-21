@@ -9,6 +9,7 @@ import type { Language } from '../types';
 import { catalogLocale, catalogText } from '../utils/catalogLocalization';
 import * as boardPricing from '../data/boardPricing';
 import { STOREFRONT_SECTIONS } from '../data/storefrontSections';
+import { A_PILLAR_MILLING_SPECS } from '../data/aPillarMilling';
 import { getProfileCatalogPricingSnapshot } from '../utils/profileMaterialPricing';
 import { setProfileMaterialPricing } from '../data/profileMaterialPricing';
 
@@ -52,6 +53,7 @@ await writeFile(path.join(root, '.catalog-export/prices.json'), JSON.stringify({
   ...getProfileCatalogPricingSnapshot(),
   accessories: ACCESSORY_DEFINITIONS,
   boards: boardPricing,
+  aPillarMilling: A_PILLAR_MILLING_SPECS,
   // 网站自营三板块（洞洞板配件 / 成品家具 / 样品购买）。
   // 网店主数据（eshop）读这个键来把「网店有、网站缺」的缺口标成已补。
   storefrontSections: STOREFRONT_SECTIONS,

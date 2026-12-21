@@ -138,15 +138,28 @@
             
             <button type="submit" class="login-btn" id="loginBtn">登录</button>
         </form>
-        
-        <div class="info-text">
-            <p>测试账户:</p>
-            <p>电话: a common phone number<br>密码: a common all lowercase one</p>
-        </div>
     </div>
     
     <script>
         const API_BASE = `${window.location.origin}/api`;
+        const params = new URLSearchParams(window.location.search);
+        const rawNext = params.get('next') || '';
+        const nextUrl = rawNext.startsWith('/admin/') && !rawNext.startsWith('/admin/login.html') ? rawNext : 'index.html';
+
+        (async function checkExistingAdminSession() {
+            const existingToken = localStorage.getItem('authToken');
+            if (!existingToken) return;
+            try {
+                const res = await fetch(`${API_BASE}/auth/me`, {
+                    headers: { 'Authorization': `Bearer ${existingToken}` }
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (data?.user?.is_admin && data?.user?.is_active !== false) {
+                    window.location.replace(nextUrl);
+                }
+            } catch (_) {}
+        })();
         
         async function handleLogin(event) {
             event.preventDefault();
@@ -161,7 +174,7 @@
             loginBtn.textContent = '登录中...';
             
             try {
-                const response = await fetch(`${API_BASE}/auth/login`, {
+                const response = await fetch(`${API_BASE}/auth/admin/login`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
@@ -172,17 +185,15 @@
                 const data = await response.json();
                 
                 if (!response.ok) {
-                    throw new Error(data.error || '登录失败');
+                    throw new Error(data.error === 'Admin access required' ? '仅管理员可访问后台系统' : (data.error || '登录失败'));
                 }
                 
-                // Check if admin
-                if (!data.user.is_admin) {
-                    throw new Error('仅管理员可访问此页面');
+                if (!data.user || !data.user.is_admin) {
+                    throw new Error('仅管理员可访问后台系统');
                 }
                 
-                // Save token and redirect
                 localStorage.setItem('authToken', data.access_token);
-                window.location.href = 'index.html';
+                window.location.replace(nextUrl);
             } catch (error) {
                 errorMessage.textContent = error.message;
                 errorMessage.style.display = 'block';

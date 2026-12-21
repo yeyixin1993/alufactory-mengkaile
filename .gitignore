@@ -32,6 +32,7 @@ dist-ssr
 .env
 *.pyc
 alufactory-backend/instance/alufactory.db
+alufactory-backend/.venv-local
 alufactory-backend/.venv-local/
 *.pyc
 alufactory-backend/app/__pycache__/__init__.cpython-310.pyc
@@ -65,11 +66,17 @@ outputs/stool-import-fix-20260930/
 # Generated AI catalog exporter bundle
 .ai-catalog-export/
 
-# Server and local environment secrets; only examples may be committed.
+# Server and local environment secrets; only examples and public relative API configs may be committed.
 .env
 .env.*
 !.env.example
 !.env.*.example
+!.env.development
+!.env.production
+alufactory-backend/.env
+alufactory-backend/.env.*
+!alufactory-backend/.env.example
+!alufactory-backend/.env.*.example
 
 # Local backend test virtualenv; rebuild with python3.11 -m venv + requirements + pytest.
 alufactory-backend/.venv-tests/

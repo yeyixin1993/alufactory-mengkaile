@@ -44,9 +44,11 @@ def get_user_profiles():
 def get_profile(profile_id):
     """Get profile details"""
     current_user_id = get_jwt_identity()
-    current_user = User.query.get(current_user_id)
+    current_user = db.session.get(User, current_user_id)
+    if not current_user or not current_user.is_active:
+        return jsonify({'error': 'Unauthorized'}), 403
     
-    profile = Profile.query.get(profile_id)
+    profile = db.session.get(Profile, profile_id)
     if not profile:
         return jsonify({'error': 'Profile not found'}), 404
     

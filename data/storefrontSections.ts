@@ -16,6 +16,9 @@ import type { Language } from '../types';
 
 export type StorefrontSectionId = 'pegboard-accessories' | 'finished-furniture' | 'samples';
 
+/** 默认淘宝店铺首页地址；后续细化单品链接时直接替换对应条目的 taobaoUrl 即可 */
+export const TAOBAO_STORE_URL = 'https://mengkaile.taobao.com';
+
 export type LocalizedText = Record<Language, string>;
 
 export interface StorefrontOptionValue {
@@ -48,7 +51,9 @@ export interface StorefrontItem {
   priceTo?: number;
   priceSource: 'website' | 'shop';
   needsReview?: boolean;
-  purchase: 'cart' | 'quote';
+  purchase: 'cart' | 'quote' | 'taobao';
+  /** 淘宝商品页或店铺跳转链接（purchase === 'taobao' 时优先跳转此地址，未填回退到 TAOBAO_STORE_URL） */
+  taobaoUrl?: string;
   options?: StorefrontOption[];
   /** 估算发货重量，工厂单/运费要用；固定件按单件，套装按整套 */
   shippingWeightKg: number;
@@ -64,6 +69,10 @@ export interface StorefrontSection {
   /** 首页卡片用的代表图，空则用板块色块 */
   coverImage: string;
   accent: 'emerald' | 'amber' | 'blue';
+  /** 若设置，首页板块卡片主按钮直接新窗口跳转该外链（如样品购买先直跳淘宝店铺） */
+  directExternalUrl?: string;
+  /** 板块级淘宝店铺入口链接 */
+  taobaoUrl?: string;
   items: StorefrontItem[];
 }
 
@@ -240,7 +249,8 @@ const FURNITURE_ITEMS: StorefrontItem[] = [
     price: 29,
     priceSource: 'shop',
     needsReview: true,
-    purchase: 'cart',
+    purchase: 'taobao',
+    taobaoUrl: TAOBAO_STORE_URL,
     options: [COLOR_OPTION()],
     shippingWeightKg: 0.25,
     shopEvidence: [{ platform: '淘宝', price: '¥29' }],
@@ -265,7 +275,8 @@ const FURNITURE_ITEMS: StorefrontItem[] = [
     price: 549,
     priceSource: 'shop',
     needsReview: true,
-    purchase: 'cart',
+    purchase: 'taobao',
+    taobaoUrl: TAOBAO_STORE_URL,
     options: [COLOR_OPTION()],
     shippingWeightKg: 2.2,
     shopEvidence: [{ platform: '小红书', price: '¥549' }],
@@ -290,7 +301,8 @@ const FURNITURE_ITEMS: StorefrontItem[] = [
     price: 1099,
     priceSource: 'shop',
     needsReview: true,
-    purchase: 'cart',
+    purchase: 'taobao',
+    taobaoUrl: TAOBAO_STORE_URL,
     options: [COLOR_OPTION()],
     shippingWeightKg: 12,
     shopEvidence: [{ platform: '小红书', price: '¥1099' }],
@@ -317,7 +329,8 @@ const FURNITURE_ITEMS: StorefrontItem[] = [
     priceFrom: 60,
     priceTo: 919,
     priceSource: 'shop',
-    purchase: 'quote',
+    purchase: 'taobao',
+    taobaoUrl: TAOBAO_STORE_URL,
     shippingWeightKg: 6,
     shopEvidence: [
       { platform: '淘宝', price: '¥60' },
@@ -344,7 +357,8 @@ const FURNITURE_ITEMS: StorefrontItem[] = [
     priceFrom: 1600,
     priceTo: 1980,
     priceSource: 'shop',
-    purchase: 'quote',
+    purchase: 'taobao',
+    taobaoUrl: TAOBAO_STORE_URL,
     shippingWeightKg: 30,
     shopEvidence: [{ platform: '小红书', price: '¥1600–1980' }],
     note: {
@@ -368,7 +382,8 @@ const FURNITURE_ITEMS: StorefrontItem[] = [
     priceFrom: 1098,
     priceTo: 1998,
     priceSource: 'shop',
-    purchase: 'quote',
+    purchase: 'taobao',
+    taobaoUrl: TAOBAO_STORE_URL,
     shippingWeightKg: 22,
     shopEvidence: [{ platform: '小红书', price: '¥1098–1998' }],
     note: {
@@ -395,7 +410,8 @@ const SAMPLE_ITEMS: StorefrontItem[] = [
     price: 35,
     priceSource: 'shop',
     needsReview: true,
-    purchase: 'cart',
+    purchase: 'taobao',
+    taobaoUrl: TAOBAO_STORE_URL,
     shippingWeightKg: 0.4,
     shopEvidence: [
       { platform: '淘宝', price: '¥35' },
@@ -422,7 +438,8 @@ const SAMPLE_ITEMS: StorefrontItem[] = [
     price: 6,
     priceSource: 'shop',
     needsReview: true,
-    purchase: 'cart',
+    purchase: 'taobao',
+    taobaoUrl: TAOBAO_STORE_URL,
     shippingWeightKg: 0.06,
     options: [
       {
@@ -451,7 +468,8 @@ const SAMPLE_ITEMS: StorefrontItem[] = [
     price: 10,
     priceSource: 'shop',
     needsReview: true,
-    purchase: 'cart',
+    purchase: 'taobao',
+    taobaoUrl: TAOBAO_STORE_URL,
     shippingWeightKg: 0.12,
     shopEvidence: [{ platform: '小红书', price: '¥10–70' }],
   },
@@ -470,7 +488,8 @@ const SAMPLE_ITEMS: StorefrontItem[] = [
     price: 10,
     priceSource: 'shop',
     needsReview: true,
-    purchase: 'cart',
+    purchase: 'taobao',
+    taobaoUrl: TAOBAO_STORE_URL,
     shippingWeightKg: 0.2,
     shopEvidence: [{ platform: '淘宝', price: '¥10' }, { platform: '小红书', price: '¥10–140' }],
   },
@@ -489,7 +508,8 @@ const SAMPLE_ITEMS: StorefrontItem[] = [
     price: 10,
     priceSource: 'shop',
     needsReview: true,
-    purchase: 'cart',
+    purchase: 'taobao',
+    taobaoUrl: TAOBAO_STORE_URL,
     shippingWeightKg: 0.2,
     shopEvidence: [{ platform: '淘宝', price: '¥10' }, { platform: '小红书', price: '¥10–170' }],
   },
@@ -507,7 +527,8 @@ const SAMPLE_ITEMS: StorefrontItem[] = [
     unit: 'pc',
     price: 49,
     priceSource: 'website',
-    purchase: 'cart',
+    purchase: 'taobao',
+    taobaoUrl: TAOBAO_STORE_URL,
     shippingWeightKg: 0.8,
     shopEvidence: [{ platform: '小红书', price: '¥155–200（正板）' }],
   },
@@ -525,7 +546,8 @@ const SAMPLE_ITEMS: StorefrontItem[] = [
     unit: 'set',
     price: 59,
     priceSource: 'website',
-    purchase: 'cart',
+    purchase: 'taobao',
+    taobaoUrl: TAOBAO_STORE_URL,
     shippingWeightKg: 2.2,
   },
 ];
@@ -534,7 +556,7 @@ const ALL_STOREFRONT_SECTIONS: StorefrontSection[] = [
   {
     id: 'pegboard-accessories',
     title: { cn: '洞洞板配件', en: 'Pegboard Accessories', jp: 'ペグボード用アクセサリー' },
-    eyebrow: { cn: 'Pegboard Ecosystem', en: 'Pegboard Ecosystem', jp: 'ペグボードエコシステム' },
+    eyebrow: { cn: '洞洞板生态配件', en: 'Pegboard Ecosystem', jp: 'ペグボードエコシステム' },
     description: {
       cn: '挂杆、挂钩、托盘与自锁件，按使用需求选购适配的洞洞板配件。',
       en: 'Rods, hooks, trays and self-locking fittings for your pegboard setup.',
@@ -546,35 +568,37 @@ const ALL_STOREFRONT_SECTIONS: StorefrontSection[] = [
   },
   {
     id: 'finished-furniture',
-    title: { cn: '成品家具', en: 'Finished Furniture', jp: '完成家具' },
-    eyebrow: { cn: 'Ready-to-use', en: 'Ready-to-use', jp: '完成品' },
+    title: { cn: '成品家具与设备树', en: 'Finished Goods & Device Tree', jp: '完成家具・デバイスツリー' },
+    eyebrow: { cn: '成品现货 / 淘宝选购', en: 'Ready-to-use', jp: '完成品' },
     description: {
-      cn: '铝型材成品：设备树底座、台灯、护理台推车、床架、收纳柜。固定价可直接下单，按尺寸做的走报价。',
-      en: 'Aluminum finished goods: device-tree base, lamp, care cart, bed frame, storage cabinet. Fixed prices order directly; sized builds are quoted.',
-      jp: 'アルミ完成品：デバイスツリーベース、ランプ、ケアワゴン、ベッド、収納庫。固定価格は直接注文、寸法品は見積。',
+      cn: '铝型材成品：姚老板设备树底座、台灯、护理台推车、床架、收纳柜。支持直接跳转淘宝官方店铺选购。',
+      en: 'Aluminum finished goods: device-tree base, lamp, care cart, bed frame, storage cabinet. Order directly via our Taobao shop.',
+      jp: 'アルミ完成品：デバイスツリーベース、ランプ、ケアワゴン、ベッド、収納庫。公式淘宝ショップから注文できます。',
     },
     coverImage: '',
     accent: 'amber',
+    taobaoUrl: TAOBAO_STORE_URL,
     items: FURNITURE_ITEMS,
   },
   {
     id: 'samples',
     title: { cn: '样品购买', en: 'Sample Packs', jp: 'サンプル購入' },
-    eyebrow: { cn: 'See before you order', en: 'See before you order', jp: '注文前に確認' },
+    eyebrow: { cn: '色板样段 / 淘宝直达', en: 'See before you order', jp: '注文前に確認' },
     description: {
-      cn: '色板、样段、样板。先寄样再签单，比事后扯色差便宜得多。',
-      en: 'Swatches, profile offcuts and plate samples. Ship first, sign later — cheaper than arguing about color.',
-      jp: '色見本・端材・板サンプル。先に送ってから受注。色違いの揉め事より安い。',
+      cn: '17 色阳极氧化与高定漆色板、2020/3030 型材样段、海洋板样板。点击直接前往淘宝店铺选购寄样。',
+      en: 'Swatches, profile offcuts and plate samples. Order sample packs directly from our Taobao store.',
+      jp: '色見本・端材・板サンプル。公式淘宝ショップからサンプルを注文できます。',
     },
-    coverImage: '',
+    coverImage: '/images/accessories/color-aluminum-01.jpg',
     accent: 'blue',
+    directExternalUrl: TAOBAO_STORE_URL,
+    taobaoUrl: TAOBAO_STORE_URL,
     items: SAMPLE_ITEMS,
   },
 ];
 
-// Temporarily unpublished pending owner review of products and prices.
-// Keep the source catalog intact; all public listings and direct lookups use this filter.
-const HIDDEN_STOREFRONT_SECTIONS = new Set<StorefrontSectionId>(['finished-furniture', 'samples']);
+// All three storefront sections are now published (samples & finished-furniture route to Taobao).
+const HIDDEN_STOREFRONT_SECTIONS = new Set<StorefrontSectionId>([]);
 export const STOREFRONT_SECTIONS = ALL_STOREFRONT_SECTIONS.filter(
   section => !HIDDEN_STOREFRONT_SECTIONS.has(section.id),
 );
@@ -587,13 +611,13 @@ export const findStorefrontSection = (id: string | undefined) =>
 export const findStorefrontItem = (id: string | undefined) =>
   STOREFRONT_ITEMS.find(item => item.id === id);
 
-/** 价格展示：区间价显示起价，固定价显示单价 */
+/** 价格展示：区间价显示起价，固定价显示单价（统一人民币 ¥） */
 export const storefrontPriceLabel = (item: StorefrontItem, language: Language) => {
-  const currency = language === 'cn' ? '¥' : '$';
-  if (item.purchase === 'quote') {
-    if (item.priceFrom != null && item.priceTo != null) {
-      return `${currency}${item.priceFrom}–${item.priceTo}`;
-    }
+  const currency = '¥';
+  if (item.priceFrom != null && item.priceTo != null) {
+    return `${currency}${item.priceFrom}–${item.priceTo}`;
+  }
+  if (item.purchase === 'quote' && item.price == null) {
     return language === 'cn' ? '询价' : language === 'jp' ? '見積' : 'Quote';
   }
   return `${currency}${Number(item.price ?? 0)}`;

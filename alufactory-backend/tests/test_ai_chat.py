@@ -203,7 +203,7 @@ class AIChatTest(unittest.TestCase):
         self.assertEqual(result['unit_price'],20.4)  # 17.4/m colored VIP + 3 tapping
         self.assertEqual(result['subtotal'],40.8)
         self.assertGreater(result['shipping_fee'],0)
-        self.assertIsNone(quote_profile({**SPEC,'length':3001},'vip')[1])
+        self.assertIsNone(quote_profile({**SPEC,'length':3151},'vip')[1])
         self.assertIsNotNone(quote_profile({**SPEC,'unsupported':True},'vip')[1])
 
     @patch('app.routes.ai_chat.provider_extract')

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "typecheck": "tsc --noEmit",
     "setup:local": "python3 -m venv alufactory-backend/.venv-local && alufactory-backend/.venv-local/bin/python -m pip install -r alufactory-backend/requirements.txt",
     "dev:local": "node scripts/dev-local.mjs",
     "test:pegboard": "vite build --ssr scripts/verify-pegboard-cad.ts --outDir .verify-pegboard-cad --emptyOutDir && node .verify-pegboard-cad/verify-pegboard-cad.js && vite build --ssr scripts/verify-pegboard-geometry.ts --outDir .verify-pegboard-geometry --emptyOutDir && node .verify-pegboard-geometry/verify-pegboard-geometry.js && vite build --ssr scripts/verify-pegboard-collada.ts --outDir .verify-pegboard-collada --emptyOutDir && node .verify-pegboard-collada/verify-pegboard-collada.js",

@@ -24,7 +24,7 @@ const round1 = n => Math.round(n * 10) / 10;
 const calcShippingOptionsByProvince = evaluate('calcShippingOptionsByProvince', { ...module.exports, round1 });
 const useMemo = fn => fn();
 const boardScope = {
-  ...module.exports, useMemo, round1, processCatalog: {}, getProductSurfaceError: () => null,
+  ...module.exports, useMemo, round1, language: 'cn', processCatalog: {}, getProductSurfaceError: () => null,
   frameSurfaceKind: evaluate('frameSurfaceKind', {}),
 };
 const calcBoardRows = evaluate('calcBoardRows', boardScope);
