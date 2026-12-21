@@ -52,12 +52,12 @@ export const kitLinesTotal = (lines: KitLine[]) => roundKitMoney(lines.reduce((s
 
 /** Kit lines store actual packed counts, so cart quantity changes must scale the whole group. */
 export function scaleAccessoryKitConfig(config: any, multiplier: number) {
-  if (!Array.isArray(config?.lines) || !config.lines.some((line: any) => line.kitRole)) return config;
+  if (!Array.isArray(config?.lines) || (!config.lines.some((line: any) => line.kitRole) && config?.type !== 'profile_accessory')) return config;
   return { ...config,
-    quantities: Object.fromEntries(Object.entries(config.quantities || {}).map(([key, value]) => [key, Number(value) * multiplier])),
-    totalQuantity: Number(config.totalQuantity || 0) * multiplier,
+    quantities: Object.fromEntries(Object.entries(config.quantities || {}).map(([key, value]) => [key, Math.round(Number(value) * multiplier)])),
+    totalQuantity: Math.round(Number(config.totalQuantity || 0) * multiplier),
     unitTotal: roundKitMoney(Number(config.unitTotal || 0) * multiplier),
-    lines: config.lines.map((line: any) => ({ ...line, quantity: line.quantity * multiplier, subtotal: roundKitMoney(line.subtotal * multiplier) })),
+    lines: config.lines.map((line: any) => ({ ...line, quantity: Math.round(line.quantity * multiplier), subtotal: roundKitMoney(line.subtotal * multiplier) })),
   };
 }
 

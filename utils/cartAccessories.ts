@@ -176,8 +176,14 @@ const mergeAccessoryRows = (existing: CartItem, incoming: CartItem): CartItem =>
     incomingConfig.remark,
   ].map((value) => String(value || '').trim()).filter(Boolean))];
 
+  const nextMainQty = nextLines.reduce(
+    (sum: number, line: any) => (line?.kitRole ? sum : sum + Math.max(0, Number(line?.quantity || 0))),
+    0,
+  ) || Math.max(1, Number(existing.quantity || 1) + Number(incoming.quantity || 1));
+
   return {
     ...existing,
+    quantity: nextMainQty,
     totalPrice: Number((Number(existing.totalPrice || 0) + Number(incoming.totalPrice || 0)).toFixed(2)),
     config: {
       ...existingConfig,
@@ -237,9 +243,13 @@ export const groupDiyScrewCartItems = (cart: CartItem[]): CartItem[] => {
 
     if (existingIndex === undefined) {
       const linkedScrewRefs = getScrewReferences(config);
+      const initialMainQty = itemLines.reduce(
+        (sum: number, line: any) => (line?.kitRole ? sum : sum + Math.max(0, Number(line?.quantity || 0))),
+        0,
+      ) || Math.max(1, Number(item.quantity || 1));
       result.push({
         ...item,
-        quantity: 1,
+        quantity: initialMainQty,
         config: {
           ...config,
           lines: itemLines.map((line: any) => ({ ...line })),
@@ -273,8 +283,14 @@ export const groupDiyScrewCartItems = (cart: CartItem[]): CartItem[] => {
       nextQuantities[id] = Number(nextQuantities[id] || 0) + Number(quantity || 0);
     });
 
+    const mergedScrewQty = nextLines.reduce(
+      (sum: number, line: any) => (line?.kitRole ? sum : sum + Math.max(0, Number(line?.quantity || 0))),
+      0,
+    ) || Math.max(1, Number(existing.quantity || 1) + Number(item.quantity || 1));
+
     result[existingIndex] = {
       ...existing,
+      quantity: mergedScrewQty,
       totalPrice: Number((Number(existing.totalPrice || 0) + Number(item.totalPrice || 0)).toFixed(2)),
       config: {
         ...existingConfig,
@@ -317,9 +333,14 @@ export const groupDiyAccessoryCartItems = (cart: CartItem[]): CartItem[] => {
     const existingIndex = groupedIndex.get(key);
     const config = (item.config || {}) as any;
     if (existingIndex === undefined) {
+      const itemLines = Array.isArray(config.lines) ? config.lines : [];
+      const initialMainQty = itemLines.reduce(
+        (sum: number, line: any) => (line?.kitRole ? sum : sum + Math.max(0, Number(line?.quantity || 0))),
+        0,
+      ) || Math.max(1, Number(item.quantity || 1));
       result.push({
         ...item,
-        quantity: 1,
+        quantity: initialMainQty,
         config: {
           ...config,
           lines: (config.lines || []).map((line: any) => ({ ...line })),

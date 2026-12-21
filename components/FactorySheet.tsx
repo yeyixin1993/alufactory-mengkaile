@@ -4,6 +4,7 @@ import { frameTypeName } from '../utils/framePricing';
 import { cartPegboardSpec, isMarineBoardItem, isPegboardDoor, isPegboardPart, marineBoardShippingWeightKg, pegboardMaterialLabel, pegMountLabel } from '../utils/cartBoards';
 import CartBoardDiagram, { pegboardHoleLabel } from './CartBoardDiagram';
 import { withIncludedAccessoryPacking } from '../utils/accessoryKit';
+import { getAccessoryCartDisplayTitle, getAccessoryMainLines } from '../utils/accessoryCart';
 
 import React from 'react';
 import { CartItem, User, ProductType, ProfileConfig, Language, ProfileSide, Address } from '../types';
@@ -529,7 +530,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
   //const finalTotal = baseTotal + shippingFee;
 
   return (
-    <div id={id} className="factory-sheet bg-white p-10 font-sans antialiased leading-normal text-slate-900 w-[210mm] mx-auto shadow-none box-border border border-slate-100 flex flex-col gap-6">
+    <div id={id} data-work-order={showPrice ? undefined : orderRef} className="factory-sheet bg-white p-10 font-sans antialiased leading-normal text-slate-900 w-[210mm] mx-auto shadow-none box-border border border-slate-100 flex flex-col gap-6">
       {/* Header */}
       <div data-pdf-block className="border-b-4 border-slate-900 pb-6 flex justify-between items-end">
         <div className="flex-1">
@@ -786,10 +787,10 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                      label={String(idx + 1)}
                      fontSize={String(idx + 1).length > 1 ? 17 : 20}
                    />
-                   <span className="font-black text-xl tracking-tight">{sheetText(item.product.name[language], showComponentPrice)}</span>
+                   <span className="font-black text-xl tracking-tight">{sheetText(isAccessory ? getAccessoryCartDisplayTitle(item, language) : item.product.name[language], showComponentPrice)}</span>
                 </div>
                 <div className="flex items-center gap-6">
-                  <div className="bg-white/20 px-3 py-1 rounded font-bold uppercase text-xs">{t.quantity}: {isAccessory ? Number(cfg?.totalQuantity || item.quantity) : item.quantity}</div>
+                  <div className="bg-white/20 px-3 py-1 rounded font-bold uppercase text-xs">{t.quantity}: {isAccessory ? (getAccessoryMainLines(cfg).reduce((sum: number, l: any) => sum + Number(l?.quantity || 0), 0) || Number(cfg?.totalQuantity || item.quantity)) : item.quantity}</div>
                   {showComponentPrice && <div className="font-black text-xl">{currency}{item.totalPrice.toFixed(isAccessory ? 2 : 1)}</div>}
                 </div>
              </div>

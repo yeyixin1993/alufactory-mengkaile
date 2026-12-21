@@ -342,6 +342,7 @@ class ApiServiceClass {
     try {
       const data = await this.request('GET', '/auth/me');
       const user = data.user || data;
+      if (user.admin_role === 'fulfillment') return null;
       return {
         id: user.id,
         phone: user.phone,
@@ -511,10 +512,10 @@ class ApiServiceClass {
     const payload = {
       items: (items || []).map((item) => {
         const quantity = Math.max(1, Number(item.quantity) || 1);
-        const unitPriceFromConfig = Number(item?.config?.unitPrice);
+        const unitPriceFromConfig = item.product?.type === ProductType.ACCESSORY ? NaN : Number(item?.config?.unitPrice);
         const unitPrice = Number.isFinite(unitPriceFromConfig) && unitPriceFromConfig > 0
           ? unitPriceFromConfig
-          : Number((item.totalPrice / quantity).toFixed(4));
+          : Number((item.totalPrice / quantity).toFixed(6));
         const productName = item.product?.name?.cn || item.product?.name?.en || item.product?.name?.jp || item.product?.id || 'Unknown Product';
 
         return {

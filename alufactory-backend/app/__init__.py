@@ -8,6 +8,9 @@ from app.routes.users import user_bp
 from app.routes.cart import cart_bp
 from app.routes.orders import order_bp
 from app.routes.admin import admin_bp
+from app.models.fulfillment import restrict_staff_tokens
+from app.routes.staff import staff_bp
+from app.routes.fulfillment import fulfillment_bp
 from app.routes.profiles import profile_bp
 from app.routes.accessories import accessory_bp
 from app.routes.payments import payment_bp
@@ -127,7 +130,7 @@ def create_app(config_name='development', instance_path=None):
              "max_age": 3600
          }})
     
-    JWTManager(app)
+    restrict_staff_tokens(JWTManager(app))
 
     @app.cli.command('refresh-profile-pricing')
     def refresh_profile_pricing_command():
@@ -147,6 +150,8 @@ def create_app(config_name='development', instance_path=None):
     app.register_blueprint(cart_bp)
     app.register_blueprint(order_bp)
     app.register_blueprint(admin_bp)
+    app.register_blueprint(staff_bp)
+    app.register_blueprint(fulfillment_bp)
     app.register_blueprint(profile_bp)
     app.register_blueprint(accessory_bp)
     app.register_blueprint(payment_bp)

@@ -1944,7 +1944,7 @@ const stoolSupportFastenerCartItems = (
   return [{
     id: makeId(),
     product: accessoryProduct,
-    quantity: 1,
+    quantity,
     totalPrice: line.subtotal,
     config: {
       type: 'profile_accessory',
@@ -13506,7 +13506,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       return {
         id: makeId(),
         product: accessoryProduct,
-        quantity: 1,
+        quantity: Math.max(1, Math.round(item.quantity || 1)),
         config: {
           type: 'profile_accessory',
           profileSize: compatibleProfileSize,

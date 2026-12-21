@@ -5,6 +5,7 @@ from app.models.user import db, User, Cart, CartItem, Order, OrderItem, Profile
 from app.order_utils import build_order_pdf_filename, to_east8_datetime
 from app.product_order_db import sync_order_snapshot, remove_order_snapshot
 from app.order_snapshot import refresh_order_json
+from app.work_orders import is_current_template, set_work_order_release
 from app.pegboard_drawings import replace_drawings
 from app.security import get_request_json_secure
 from app.shipping_phone import SHIPPING_PHONE_ERROR, validate_shipping_phone
@@ -334,6 +335,8 @@ def upload_order_pdf(order_id):
     """Upload order PDF (stores to instance/order_pdfs and associates with user profile)"""
     current_user_id = get_jwt_identity()
     current_user = User.query.get(current_user_id)
+    if not current_user or not current_user.is_active:
+        return jsonify({'error': 'Unauthorized'}), 403
 
     order = Order.query.get(order_id)
     if not order:
@@ -401,6 +404,9 @@ def upload_order_pdf(order_id):
             else:
                 profile.pdf_path = None
 
+        if no_price_requested:
+            publish = profile.pdf_no_price_path and is_current_template(order, pdf_bytes)
+            set_work_order_release(order, pdf_bytes if publish else None)
         db.session.commit()
         sync_order_snapshot(current_app.instance_path, order, user=order.user, pdf_available=True)
 

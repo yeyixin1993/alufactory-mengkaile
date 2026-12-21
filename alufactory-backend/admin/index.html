@@ -336,6 +336,11 @@
         .hidden {
             display: none;
         }
+
+        #workOrderReview { margin: auto; width: min(940px, 96vw); padding: 20px; border: none; border-radius: 12px; }
+        #workOrderReview::backdrop { background: #0f172a88; }
+        #workOrderReview iframe { width: 100%; height: 65vh; border: 0; margin: 12px 0; }
+        #workOrderReview p { margin-top: 8px; color: #475569; }
         
         .pagination {
             display: flex;
@@ -369,6 +374,8 @@
             <nav>
                 <div class="nav-item active" onclick="switchTab('dashboard')">📊 仪表板</div>
                 <div class="nav-item" onclick="switchTab('users')">👥 用户管理</div>
+                <a class="nav-item hidden" id="staffNav" href="/admin/staff.html">🔑 工单账号</a>
+                <a class="nav-item" href="/admin/fulfillment.html">🚚 订单发货</a>
                 <a class="nav-item" href="/admin/designer-projects.html">📐 设计项目</a>
                 <div class="nav-item" onclick="switchTab('profile_inventory')">📏 型材库存</div>
                 <a class="nav-item" href="/admin/profile-pricing.html">铝型材价格设置</a>
@@ -437,7 +444,7 @@
                         <div id="monthlyRevenueChart">暂无有效订单</div>
                     </div>
                     <div class="analytics-card">
-                        <h3>彩色型材 Top 5（米）</h3>
+                        <h3>彩色型材 Top 10（米）</h3>
                         <div id="topColorsChart">暂无彩色型材订单</div>
                     </div>
                     <div class="analytics-card">
@@ -666,6 +673,17 @@
     </div>
 
     <!-- Order JSON Modal -->
+    <dialog id="workOrderReview" aria-labelledby="reviewTitle">
+        <h3 id="reviewTitle">审核工单</h3>
+        <p>请逐页核对订单号、加工内容和收货信息。确认没有价格、运费或其他金额后再开放给员工。</p>
+        <iframe title="待审核工单"></iframe>
+        <div>
+            <button class="btn btn-primary" id="approveWorkOrder">确认无价，开放下载</button>
+            <button class="btn" onclick="document.getElementById('workOrderReview').close()">取消</button>
+            <a target="_blank" rel="noopener">单独打开 PDF</a>
+        </div>
+    </dialog>
+
     <div id="orderJsonModal" class="modal">
         <div class="modal-content" style="max-width: 900px;">
             <div class="modal-header">订单 JSON</div>
@@ -842,7 +860,11 @@
         }
         
         // Initialize
-        document.addEventListener('DOMContentLoaded', function() {
+        window.addEventListener('storage', event => {
+            if (event.key === 'authToken' || event.key === null) location.reload();
+        });
+        window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+        document.addEventListener('DOMContentLoaded', async function() {
             if (!authToken) {
                 window.location.href = 'login.html';
                 return;
@@ -871,8 +893,7 @@
             // Initialize: close all modals
             closeAllModals();
             
-            getCurrentUser();
-            loadDashboard();
+            if (await getCurrentUser()) loadDashboard();
         });
         
         // Get current user
@@ -886,13 +907,19 @@
                 
                 const data = await response.json();
                 currentUser = data.user;
-                
+                if (currentUser.admin_role === 'fulfillment') {
+                    location.replace('/admin/fulfillment.html');
+                    return false;
+                }
                 if (!currentUser.is_admin) {
                     alert('仅管理员可访问此页面');
                     logout();
+                    return false;
                 }
-                
-                document.getElementById('userInfo').textContent = `欢迎, ${currentUser.username}`;
+                const owner = currentUser.admin_role === 'super_admin';
+                document.getElementById('staffNav').classList.toggle('hidden', !owner);
+                document.getElementById('userInfo').textContent = (owner ? '超级管理员 · ' : '管理员 · ') + currentUser.username;
+                return true;
             } catch (error) {
                 console.error(error);
                 logout();
@@ -1569,16 +1596,11 @@
                         const profileDate = order.created_at ? new Date(order.created_at).toLocaleDateString('zh-CN') : '-';
                         const profileOrderId = order.id || sourceOrderId;
                         const pdfUrlProfile = profileOrderId ? `${API_BASE}/admin/orders/${profileOrderId}/pdf` : '';
-                                const pdfNoPriceUrlProfile = profileOrderId ? `${API_BASE}/admin/orders/${profileOrderId}/pdf?without_price=1` : '';
-                        const pdfFilenameProfile = (order.order_number || profileOrderId || 'order') + '.pdf';
-                                const pdfNoPriceFilenameProfile = (order.order_number || profileOrderId || 'order') + '_no_price.pdf';
-                                const hasNoPricePdf = !!(order.pdf?.no_price_available && order.pdf?.no_price_url);
-                                const pdfLinkProfile = order.pdf?.available && order.pdf?.url
-                                     ? `<button class="btn btn-success" style="padding: 6px 8px;" onclick="openOrderPdf('${pdfUrlProfile}', '${pdfFilenameProfile}', false)">打开</button>
-                                         ${hasNoPricePdf
-                                                ? `<button class="btn btn-primary" style="padding: 6px 8px;" onclick="openOrderPdf('${pdfNoPriceUrlProfile}', '${pdfNoPriceFilenameProfile}', false)">打开不含价</button>`
-                                                : `<button class="btn" style="padding: 6px 8px; background:#e5e7eb; color:#9ca3af; cursor:not-allowed;" disabled>不含价未生成</button>`}`
-                            : `<button class="btn" style="padding: 6px 8px; background:#e5e7eb; color:#9ca3af; cursor:not-allowed;" disabled>PDF未生成</button>`;
+                        const pdfLinkProfile = (order.pdf?.available
+                            ? `<button class="btn btn-success" onclick="openOrderPdf('${pdfUrlProfile}')">打开含价</button>` : '')
+                            + (order.pdf?.no_price_available
+                                ? `<button class="btn btn-primary" onclick="openOrderPdf('${pdfUrlProfile}?without_price=1')">打开不含价</button>`
+                                : '<small>无价工单未生成</small>');
 
                         const duplicateBadge = order.is_duplicate
                             ? `<div class="duplicate-badge">⚠ 相同JSON × ${Number(order.duplicate_count || 0)}</div>`
@@ -1590,24 +1612,31 @@
 
                         row.innerHTML = `
                             <td>${order.order_number || profileOrderId || '-'}${duplicateBadge}</td>
-                            <td>${userNameProfile}</td>
-                            <td>${userPhoneProfile}</td>
-                            <td>${customerPhoneProfile}</td>
-                            <td>${order.recipient_name || '-'}</td>
-                            <td>${addressInfoProfile}</td>
-                            <td>${shippingMethodTextProfile}</td>
+                            <td>${escapeHtml(userNameProfile)}</td>
+                            <td>${escapeHtml(userPhoneProfile)}</td>
+                            <td>${escapeHtml(customerPhoneProfile)}</td>
+                            <td>${escapeHtml(order.recipient_name || '-')}</td>
+                            <td>${escapeHtml(addressInfoProfile)}</td>
+                            <td>${escapeHtml(shippingMethodTextProfile)}</td>
                             <td>¥${profileFeeProfile.toFixed(2)}</td>
                             <td>¥${shippingFeeProfile.toFixed(2)}</td>
                             <td>¥${totalAmountProfile.toFixed(2)}${order.invoice_type && order.invoice_type !== 'none' ? `<div style="font-size:12px;color:#64748b;">${escapeHtml(invoiceSummary(order))}</div>` : ''}</td>
                             <td><span class="status-badge status-${order.status}">${getStatusText(order.status)}</span></td>
                             <td>${profileDate}</td>
-                            <td>${pdfLinkProfile}${pegboardDrawingLinks(order)}</td>
+                            <td class="order-pdfs">${pdfLinkProfile}${pegboardDrawingLinks(order)}</td>
                             <td>
                                 <button class="btn btn-warning" onclick="showOrderJson('${profileOrderId}')">查看JSON</button>
                                 <button class="btn btn-primary" onclick="editOrder('${profileOrderId}')">编辑</button>
                                 ${deleteOrderButton}
                             </td>
                         `;
+                        if (currentUser?.admin_role === 'super_admin' && order.pdf?.no_price_available) {
+                            const manage = document.createElement('button');
+                            manage.className = 'btn';
+                            manage.textContent = order.pdf.staff_available ? '撤回员工下载' : '审核工单';
+                            manage.onclick = () => manageWorkOrder(order, manage);
+                            row.querySelector('.order-pdfs').append(manage);
+                        }
                         return;
                     }
 
@@ -2259,6 +2288,51 @@
             const status = document.getElementById('orderFilter').value;
             currentOrderStatusFilter = status;
             loadOrders(1, status, currentOrderCategory);
+        }
+
+        async function manageWorkOrder(order, button) {
+            const url = API_BASE + '/admin/orders/' + encodeURIComponent(order.id) + '/work-order';
+            const dialog = document.getElementById('workOrderReview');
+            const approve = document.getElementById('approveWorkOrder');
+            const headers = { Authorization: 'Bearer ' + authToken, 'Content-Type': 'application/json' };
+            async function save(method, revision) {
+                approve.disabled = true;
+                try {
+                    const res = await fetch(url, { method, headers, body: JSON.stringify({revision}) });
+                    const result = await res.json();
+                    if (!res.ok) throw Error(result.error || '无法更新工单权限。');
+                    order.pdf.staff_available = result.staff_available;
+                    button.textContent = result.staff_available ? '撤回员工下载' : '审核工单';
+                    dialog.close();
+                } catch (error) {
+                    alert(error.message);
+                } finally {
+                    approve.disabled = false;
+                }
+            }
+            if (order.pdf.staff_available) {
+                if (confirm('撤回后，员工不能再下载该工单。确定撤回吗？')) await save('DELETE');
+                return;
+            }
+            button.disabled = true;
+            try {
+                const response = await fetch(url, {headers, cache: 'no-store'});
+                const revision = response.headers.get('ETag')?.replace(/^"|"$/g, '');
+                if (!response.ok || !revision) throw Error('无法加载工单，请刷新后重试。');
+                const pdf = URL.createObjectURL(await response.blob());
+                dialog.querySelector('h3').textContent = '审核工单 · ' + order.order_number;
+                dialog.querySelector('iframe').src = dialog.querySelector('a').href = pdf;
+                approve.onclick = () => save('PUT', revision);
+                dialog.onclose = () => {
+                    dialog.querySelector('iframe').removeAttribute('src');
+                    URL.revokeObjectURL(pdf);
+                };
+                dialog.showModal();
+            } catch (error) {
+                alert(error.message);
+            } finally {
+                button.disabled = false;
+            }
         }
 
         async function openOrderPdf(url, filename, download = false) {

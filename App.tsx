@@ -11,7 +11,16 @@ import CartBoardDiagram, { pegboardHoleLabel } from './components/CartBoardDiagr
 import { useDeleteConfirmation } from './components/useDeleteConfirmation';
 import { prepareCartAdditions, reconcileCartItems, restoreCartSnapshot, finishCartHydration, preserveCartEntryMetadata } from './utils/cartState';
 import { readCachedArray, writeCachedArray, removeCachedArray, acceptCachedArray } from './utils/cartCache';
-import { scaleAccessoryKitConfig } from './utils/accessoryKit';
+import { scaleAccessoryKitConfig, getAccessoryKit } from './utils/accessoryKit';
+import {
+  getAccessoryCartDisplayTitle,
+  getAccessoryMainLines,
+  getAccessorySurfaceKindForRow,
+  normalizeAccessoryCartItems,
+  repriceAccessoryCartItem,
+  resolveAccessoryCatalogRow,
+} from './utils/accessoryCart';
+import ProductSurfaceSelector from './components/ProductSurfaceSelector';
 import { DraftNumberInput, NumericActionButton } from './components/DraftNumberInput';
 import { frameTypeName } from './utils/framePricing';
 const FrameQuoteEditor = React.lazy(() => import('./components/FrameQuoteEditor'));
@@ -1454,6 +1463,9 @@ const Cart: React.FC<{
     setCart(cart.map(item => {
       if (item.id === itemId) {
         const qty = Math.max(1, newQty);
+        if (item.product.type === ProductType.ACCESSORY) {
+          return repriceAccessoryCartItem(item, qty, language, user?.membershipLevel);
+        }
         const unitPrice = item.config?.unitPrice || (item.totalPrice / item.quantity);
         return {
           ...item,
@@ -1464,6 +1476,17 @@ const Cart: React.FC<{
       }
       return item;
     }));
+  };
+
+  const updateAccessoryItemOptions = (
+    itemId: string,
+    options: Parameters<typeof repriceAccessoryCartItem>[4],
+  ) => {
+    setCart(cart.map(item => (
+      item.id === itemId
+        ? repriceAccessoryCartItem(item, item.quantity, language, user?.membershipLevel, options)
+        : item
+    )));
   };
 
   if (cart.length === 0) return (
@@ -1603,12 +1626,20 @@ const Cart: React.FC<{
               const designSource = normalizeDesignSourceInfo((item.config as any)?.designSource);
               const isFinishedFurniture = isFinishedFurnitureCartItem(item);
               const finishedFurnitureParameters = getFinishedFurnitureParameterRows(item, language);
+              const displayTitle = item.product.type === ProductType.ACCESSORY
+                ? getAccessoryCartDisplayTitle(item, language)
+                : item.product.name[language];
 
               return (
                 <div key={item.id} className={group.project ? 'rounded-2xl border border-slate-200 p-3 sm:p-5' : 'bg-white p-8 rounded-[2.5rem] shadow-2xl border border-slate-100 flex flex-col group hover:border-blue-200 transition-all'}>
                   <div className="flex flex-wrap justify-between items-start">
                     <div className="min-w-0 flex-1">
-                      <h4 className={group.project ? 'font-black text-slate-800 text-base mb-1' : 'font-black text-slate-800 text-2xl mb-1'}>{item.product.name[language]}</h4>
+                      {item.product.type === ProductType.ACCESSORY && displayTitle !== item.product.name[language] && (
+                        <div className="mb-1 inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-black text-slate-600">
+                          {PRODUCT_TYPE_BADGES[ProductType.ACCESSORY][language]}
+                        </div>
+                      )}
+                      <h4 className={group.project ? 'font-black text-slate-800 text-base mb-1' : 'font-black text-slate-800 text-2xl mb-1'}>{displayTitle}</h4>
                       {!group.project && <div className="mb-2 text-xs text-slate-500" data-testid="cart-added-at">
                         {language === 'cn' ? '加入时间（北京时间）' : language === 'jp' ? '追加日時（UTC+8）' : 'Added (UTC+8)'}：
                         {item.config?.cartAddedAt && Number.isFinite(Date.parse(item.config.cartAddedAt))
@@ -1640,7 +1671,7 @@ const Cart: React.FC<{
                         <button onClick={() => navigate('/diy-designer', { state: { designerCartRows: [item] } })} className="bg-indigo-50 text-indigo-700 px-4 py-2 rounded-xl text-xs font-black">{language === 'cn' ? '在设计器里查看' : language === 'jp' ? 'デザイナーで開く' : 'Open in designer'}</button>
                         <button onClick={() => navigate(`/product/${item.product.id}`, { state: { editItem: item, returnCartSearch: location.search } })} className="bg-blue-50 text-blue-600 px-4 py-2 rounded-xl text-xs font-black hover:bg-blue-600 hover:text-white transition-all flex items-center gap-2"><Pencil className="w-4 h-4"/>{t.edit}</button>
                         <button onClick={async () => {
-                          const name = item.product.name[language];
+                          const name = displayTitle;
                           const addedAt = item.config?.cartAddedAt;
                           const time = addedAt && Number.isFinite(Date.parse(addedAt)) ? `\n${formatEast8DateTime(addedAt)} (UTC+8)` : '';
                           const message = language === 'cn'
@@ -1704,22 +1735,31 @@ const Cart: React.FC<{
                         const cfg: any = item.config || {};
                         const lines = Array.isArray(cfg?.lines) ? cfg.lines : [];
                         const selectedLines = lines.filter((line: any) => Number(line?.quantity || 0) > 0);
+                        const mainLines = getAccessoryMainLines(cfg);
+                        const primaryLine = mainLines[0];
+                        const kitLines = selectedLines.filter((line: any) => line?.kitRole);
+                        const catalogRow = mainLines.length <= 1 ? resolveAccessoryCatalogRow(cfg, primaryLine) : undefined;
+                        const canInlineEdit = !group.project && Boolean(
+                          catalogRow && !catalogRow.designerInternalOnly && !cfg?.importedSourcePart && !cfg?.hideComponentPrice,
+                        );
+                        const hasKitSupport = Boolean(catalogRow && getAccessoryKit(catalogRow.defId, catalogRow.series));
+                        const kitChecked = catalogRow
+                          ? (cfg?.kitEnabled?.[catalogRow.key] !== false && cfg?.installationKit !== false)
+                          : false;
                         const sizeText = cfg?.profileSize || cfg?.size || cfg?.variantId || '-';
                         const rawColorMode = String(cfg?.colorMode || '').toLowerCase();
                         const selectedAccessoryColorName = cfg?.colorNames?.[language] || (cfg?.colorId ? PROFILE_COLORS.find(c => c.id === cfg.colorId)?.name?.[language] : '') || cfg?.colorName;
-                        const colorModeText = rawColorMode === 'natural'
-                          ? (language === 'cn' ? '银白' : language === 'jp' ? 'シルバーホワイト' : 'Silver White')
+                        const colorModeText = (catalogRow?.naturalOnly || rawColorMode === 'natural' || cfg?.colorId === 'natural')
+                          ? (language === 'cn' ? '银白（本色）' : language === 'jp' ? 'シルバーホワイト（素地）' : 'Silver White (Natural)')
                           : rawColorMode === 'colored'
                             ? (selectedAccessoryColorName || (language === 'cn' ? '彩色' : language === 'jp' ? 'カラー' : 'Colored'))
                             : (cfg?.colorMode || '-');
-                        const showAccessorySwatch = rawColorMode === 'colored' && !!cfg?.colorId;
+                        const showAccessorySwatch = !catalogRow?.naturalOnly && rawColorMode === 'colored' && !!cfg?.colorId && cfg?.colorId !== 'natural';
                         const accessorySwatchSrc = showAccessorySwatch ? cfg.colorImageUrl || getColorSwatchPhotoSrc(String(cfg.colorId), cfg.anodizedFinish) : '';
-                        const totalQty = Number(cfg?.totalQuantity || 0);
+                        const mainQty = mainLines.reduce((sum: number, l: any) => sum + Number(l?.quantity || 0), 0) || item.quantity;
+                        const kitQty = kitLines.reduce((sum: number, l: any) => sum + Number(l?.quantity || 0), 0);
                         const accessoryUnitTotal = Number(cfg?.unitTotal || item.totalPrice || 0);
-                        const detailSummary = selectedLines
-                          .slice(0, 3)
-                          .map((line: any) => `${line?.name || `#${line?.code || '-'}`}×${Number(line?.quantity || 0)}`)
-                          .join('；') || '-';
+                        const primaryUnitPrice = primaryLine ? Number(primaryLine.unitPrice || 0) : Number((accessoryUnitTotal / Math.max(1, mainQty)).toFixed(2));
                         const accessoryImageByCode: Record<string, string> = {
                           '1': '/images/accessory/1.jpg',
                           '2': '/images/accessory/2.jpg',
@@ -1732,6 +1772,7 @@ const Cart: React.FC<{
                           '9': '/images/accessory/9.jpg',
                           '10': '/images/accessory/10.jpg',
                           '10_1515_m4x6_cap': '/images/accessory/10_1515_m4x6_cap.jpg',
+                          '10_1515_m4x10_cs': '/images/accessory/10_1515_m4x10_cs.jpg',
                           '10_1515_m4x12_cap': '/images/accessory/10_1515_m4x12_cap.jpg',
                           '10_1515_m4_tnut': '/images/accessory/10_1515_m4_tnut.jpg',
                           '10_2020_m5x14_cap': '/images/accessory/10_2020_m5x14_cap.jpg',
@@ -1749,9 +1790,84 @@ const Cart: React.FC<{
                             <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs font-bold mb-4">
                               <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">{language === 'cn' ? '适配型号' : language === 'jp' ? '適合型番' : 'Fit Model'}: {sizeText}</span>
                               <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">{language === 'cn' ? '颜色' : language === 'jp' ? '色' : 'Color'}: {colorModeText}</span>
-                              <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">{language === 'cn' ? '明细' : language === 'jp' ? '明細' : 'Summary'}: {detailSummary}</span>
-                              <span className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700">{language === 'cn' ? '总数量' : language === 'jp' ? '総数量' : 'Total Qty'}: {totalQty}</span>
+                              <span className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700">
+                                {language === 'cn' ? '配件单价' : language === 'jp' ? '単価' : 'Unit'}: {currency}{primaryUnitPrice.toFixed(2)}
+                                {primaryLine?.isBulk ? (language === 'cn' ? '（批量价）' : ' (Bulk)') : ''}
+                              </span>
+                              <span className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700">
+                                {language === 'cn'
+                                  ? `配件 ${mainQty} 件${kitQty > 0 ? `（另配螺丝螺母 ${kitQty} 件）` : ''}`
+                                  : language === 'jp'
+                                    ? `部品 ${mainQty} 個${kitQty > 0 ? `（取付金具 ${kitQty} 個）` : ''}`
+                                    : `${mainQty} pcs${kitQty > 0 ? ` (+${kitQty} kit parts)` : ''}`}
+                              </span>
                             </div>
+
+                            {canInlineEdit && catalogRow && (
+                              <div className="mb-4 space-y-3">
+                                {catalogRow.naturalOnly || cfg?.colorModeFixed === 'natural' ? (
+                                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600">
+                                    {language === 'cn' ? '颜色说明：该配件为原色专供规格，不支持额外上色。' : language === 'jp' ? '原色専用部品のため着色はできません。' : 'Natural finish only for this hardware SKU.'}
+                                  </div>
+                                ) : (
+                                  <ProductSurfaceSelector
+                                    kind={getAccessorySurfaceKindForRow(catalogRow)}
+                                    language={language}
+                                    initializeLegacy={false}
+                                    allowUnpainted={true}
+                                    title={language === 'cn' ? '在此直接切换颜色与工艺' : language === 'jp' ? '色・表面処理を変更' : 'Change color & surface finish'}
+                                    value={{
+                                      colorId: showAccessorySwatch ? String(cfg.colorId) : 'natural',
+                                      surfaceProcess: showAccessorySwatch ? cfg.surfaceProcess : undefined,
+                                      surfaceProcessName: showAccessorySwatch ? cfg.surfaceProcessName : undefined,
+                                      colorNames: showAccessorySwatch ? cfg.colorNames : undefined,
+                                      colorHex: showAccessorySwatch ? cfg.colorHex : undefined,
+                                      colorImageUrl: showAccessorySwatch ? cfg.colorImageUrl : undefined,
+                                      anodizedFinish: showAccessorySwatch ? cfg.anodizedFinish : undefined,
+                                    }}
+                                    onChange={(nextSurface) =>
+                                      updateAccessoryItemOptions(item.id, {
+                                        colorMode: nextSurface.colorId && nextSurface.colorId !== 'natural' ? 'colored' : 'natural',
+                                        surface: nextSurface,
+                                      })
+                                    }
+                                  />
+                                )}
+                                <div className="flex flex-wrap items-center gap-4">
+                                  {hasKitSupport && (
+                                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700">
+                                      <input
+                                        type="checkbox"
+                                        checked={kitChecked}
+                                        onChange={(e) => updateAccessoryItemOptions(item.id, { kitEnabled: e.target.checked })}
+                                        className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                                      />
+                                      <span>
+                                        {language === 'cn'
+                                          ? (['1', '3'].includes(catalogRow.defId) ? '附带原装螺丝螺母（已含配发，不另收费）' : '配齐安装螺丝螺母（套装 5 折）')
+                                          : language === 'jp'
+                                            ? '取付ねじ・ナットを同梱する'
+                                            : 'Include mounting screws & T-nuts'}
+                                      </span>
+                                    </label>
+                                  )}
+                                  {catalogRow.lengthPriced && (
+                                    <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700">
+                                      <span>{language === 'cn' ? '光轴长度' : language === 'jp' ? 'シャフト長' : 'Shaft length'}:</span>
+                                      <DraftNumberInput
+                                        type="number"
+                                        min={1}
+                                        max={3000}
+                                        value={Number(cfg.shaftLengthMm) || 500}
+                                        onChange={(e) => updateAccessoryItemOptions(item.id, { shaftLengthMm: Math.max(1, Math.min(3000, Math.round(Number(e.target.value) || 500))) })}
+                                        className="w-20 rounded border border-slate-300 bg-white px-2 py-1 text-center font-black"
+                                      />
+                                      <span>mm</span>
+                                    </label>
+                                  )}
+                                </div>
+                              </div>
+                            )}
 
                             {showAccessorySwatch && (
                               <div className="mb-4 rounded-2xl border border-slate-200 bg-slate-50 p-3">
@@ -2393,10 +2509,11 @@ const ProductDetail: React.FC<{
   user: User | null,
   onAddToCart: (item: CartItem) => void,
   onAddBatchToCart: (items: CartItem[]) => void,
+  onReplaceCartItemWithBatch?: (oldId: string, items: CartItem[]) => void,
   onUpdateCartItem: (item: CartItem) => void,
   draftProfiles: CartItem[],
   setDraftProfiles: React.Dispatch<React.SetStateAction<CartItem[]>>
-}> = ({ language, user, onAddToCart, onAddBatchToCart, onUpdateCartItem, draftProfiles, setDraftProfiles }) => {
+}> = ({ language, user, onAddToCart, onAddBatchToCart, onReplaceCartItemWithBatch, onUpdateCartItem, draftProfiles, setDraftProfiles }) => {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -2471,6 +2588,8 @@ const ProductDetail: React.FC<{
               initialItem={editItem}
               returnCartPath={returnCartPath}
               onAddToCart={onAddToCart}
+              onAddBatchToCart={onAddBatchToCart}
+              onReplaceItemWithBatch={onReplaceCartItemWithBatch}
               onUpdateItem={onUpdateCartItem}
             />
           ) : product.type === ProductType.STOREFRONT_SKU ? (
@@ -2542,7 +2661,7 @@ const App: React.FC = () => {
     window.addEventListener('cart-cache-unavailable', warn);
     return () => window.removeEventListener('cart-cache-unavailable', warn);
   }, []);
-  const [cart, setCart] = useState<CartItem[]>(() => readCachedArray<CartItem>(getCacheKey(CART_CACHE_PREFIX)));
+  const [cart, setCart] = useState<CartItem[]>(() => normalizeAccessoryCartItems(readCachedArray<CartItem>(getCacheKey(CART_CACHE_PREFIX))));
   const [draftProfiles, setDraftProfiles] = useState<CartItem[]>(() => readCachedArray<CartItem>(getCacheKey(DRAFT_CACHE_PREFIX)));
   const [user, setUser] = useState<User | null>(null);
   const [checkingDesignerOwner, setCheckingDesignerOwner] = useState(() => ApiService.isAuthenticated());
@@ -2577,7 +2696,7 @@ const App: React.FC = () => {
         setCartSyncError(previous => previous === 'write' ? null : previous);
         skipNextCartPersistRef.current = true;
         skipNextServerSyncRef.current = true;
-        setCart(next);
+        setCart(normalizeAccessoryCartItems(next));
       } catch { /* Retain the current cart if another tab writes invalid data. */ }
     };
     window.addEventListener('storage', syncTabCart);
@@ -2610,9 +2729,9 @@ const App: React.FC = () => {
         const localCart = readCachedArray<CartItem>(userCartKey);
         const guestCart = readCachedArray<CartItem>(guestCartKey);
         // These are saved snapshots of the same cart, not fresh purchase actions.
-        const mergedLocalCart = reconcileCartItems(
+        const mergedLocalCart = normalizeAccessoryCartItems(reconcileCartItems(
           localCart, guestCart,
-        );
+        ));
         const mergedDrafts = reconcileCartItems(
           readCachedArray<CartItem>(userDraftKey), readCachedArray<CartItem>(guestDraftKey),
         );
@@ -2630,7 +2749,7 @@ const App: React.FC = () => {
           if (cancelled || activeCartScopeRef.current !== scopeUserId) return;
           const restored = restoreCartSnapshot(plan.local, plan.guest, remoteCart.items, plan.pending);
           cartDirtyRef.current = true;
-          setCart(current => finishCartHydration(plan.baseline, current, restored));
+          setCart(current => normalizeAccessoryCartItems(finishCartHydration(plan.baseline, current, restored)));
           removeCachedArray(guestCartKey);
           setReadyCartScope(scopeUserId);
         } catch (error) {
@@ -2641,7 +2760,7 @@ const App: React.FC = () => {
         }
       } else {
         cartDirtyRef.current = false;
-        setCart(readCachedArray<CartItem>(getCacheKey(CART_CACHE_PREFIX, null)));
+        setCart(normalizeAccessoryCartItems(readCachedArray<CartItem>(getCacheKey(CART_CACHE_PREFIX, null))));
         setDraftProfiles(readCachedArray<CartItem>(getCacheKey(DRAFT_CACHE_PREFIX, null)));
         setLoadedCartScope(null);
       }
@@ -2757,7 +2876,24 @@ const App: React.FC = () => {
   const updateCart: React.Dispatch<React.SetStateAction<CartItem[]>> = (value) => {
     cartDirtyRef.current = true;
     cartRevisionRef.current += 1;
-    setCart(previous => repriceMetalBoards(typeof value === 'function' ? value(previous) : value));
+    setCart(previous => repriceMetalBoards(normalizeAccessoryCartItems(typeof value === 'function' ? value(previous) : value)));
+  };
+
+  const replaceCartItemWithBatch = (oldId: string, replacements: CartItem[]) => {
+    if (!replacements.length) return;
+    updateCart(previous => {
+      const targetIndex = previous.findIndex(entry => entry.id === oldId);
+      if (targetIndex < 0) return [...previous, ...prepareCartAdditions(replacements)];
+      const existing = previous[targetIndex];
+      const first = preserveCartEntryMetadata(existing, replacements[0]);
+      const extras = replacements.length > 1 ? prepareCartAdditions(replacements.slice(1)) : [];
+      return [
+        ...previous.slice(0, targetIndex),
+        first,
+        ...extras,
+        ...previous.slice(targetIndex + 1),
+      ];
+    });
   };
 
   const addCartItems = (items: CartItem[], mode: 'append' | 'replace' | 'replace-project' = 'append') => {
@@ -2970,7 +3106,7 @@ const App: React.FC = () => {
           )} />
           <Route path="/section/a-pillar-milling" element={<APillarMillingPage language={language} user={user} />} />
           <Route path="/section/:sectionId" element={<StorefrontSectionPage language={language} onAddToCart={(item) => addCartItems([item])} />} />
-          <Route path="/product/:id" element={<ProductDetail language={language} user={user} onAddToCart={(item) => addCartItems([item])} onAddBatchToCart={addCartItems} onUpdateCartItem={updateCartItem} draftProfiles={draftProfiles} setDraftProfiles={setDraftProfiles} />} />
+          <Route path="/product/:id" element={<ProductDetail language={language} user={user} onAddToCart={(item) => addCartItems([item])} onAddBatchToCart={addCartItems} onReplaceCartItemWithBatch={replaceCartItemWithBatch} onUpdateCartItem={updateCartItem} draftProfiles={draftProfiles} setDraftProfiles={setDraftProfiles} />} />
           <Route path="/cart" element={<Cart cart={cart} language={language} setCart={updateCart} user={user} updateUser={setUser}
             cartReady={loadedCartScope === (user?.id || null) && (user?.id ? readyCartScope === user.id : !ApiService.isAuthenticated())}
             onSaveCartSuccess={onSaveCartSuccess} />} />

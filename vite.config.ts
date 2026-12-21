@@ -10,6 +10,10 @@ export default defineConfig(({ mode, isSsrBuild }) => {
         strictPort: true,
         host: '0.0.0.0',
         proxy: {
+          '/admin': {
+            target: 'http://127.0.0.1:5001',
+            changeOrigin: true,
+          },
           '/api': {
             target: 'http://127.0.0.1:5001',
             changeOrigin: true,

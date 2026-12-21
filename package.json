@@ -69,7 +69,8 @@
     "test:accessory-kits": "vite build --target esnext --ssr scripts/verify-accessory-kits.ts --outDir .verify-accessory-kits-dist --emptyOutDir && node .verify-accessory-kits-dist/verify-accessory-kits.js",
     "test:wardrobe-door-clearance": "vite build --target esnext --ssr scripts/verify-wardrobe-door-clearance.ts --outDir .verify-wardrobe-door-clearance-dist --emptyOutDir && node .verify-wardrobe-door-clearance-dist/verify-wardrobe-door-clearance.js",
     "test:custom-holes": "vite build --ssr scripts/verify-custom-hole-order.tsx --outDir .verify-custom-hole-order-dist --emptyOutDir && node .verify-custom-hole-order-dist/verify-custom-hole-order.js",
-    "test:designer-cart-restore": "vite build --ssr scripts/verify-designer-cart-restore.ts --outDir .verify-designer-cart-dist --emptyOutDir && node .verify-designer-cart-dist/verify-designer-cart-restore.js"
+    "test:designer-cart-restore": "vite build --ssr scripts/verify-designer-cart-restore.ts --outDir .verify-designer-cart-dist --emptyOutDir && node .verify-designer-cart-dist/verify-designer-cart-restore.js",
+    "test:accessory-cart-split": "vite build --ssr scripts/verify-accessory-cart-split.ts --outDir .verify-accessory-cart-split-dist --emptyOutDir && node .verify-accessory-cart-split-dist/verify-accessory-cart-split.js"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-jp": "5.3.0",

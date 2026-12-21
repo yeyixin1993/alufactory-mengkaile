@@ -232,7 +232,7 @@ def sync_cart():
             'product_type': product_type,
             'quantity': quantity,
             'unit_price': unit_price,
-            'total_price': round(unit_price * quantity, 4),
+            'total_price': round(unit_price * quantity, 2),
             'config': config,
         })
 

@@ -74,8 +74,8 @@ def test_profile_inventory_roundtrip_and_public_meters():
         assert ProfileInventory.query.get(red_row.id).bar_count == 9
 
 
-def test_dashboard_monthly_revenue_and_top_colored_profile_meters():
-    app = create_app('testing')
+def test_dashboard_monthly_revenue_and_top_colored_profile_meters(tmp_path):
+    app = create_app('testing', instance_path=str(tmp_path))
     with app.app_context():
         client = app.test_client()
         headers = _admin_headers(client)
@@ -149,6 +149,20 @@ def test_dashboard_monthly_revenue_and_top_colored_profile_meters():
         assert statistics['top_profile_colors'] == [
             {'color_id': 'red', 'color_name': '中国红', 'meters': 3.6},
         ]
+
+        # Eleven eligible colors. The longest natural and pending rows stay excluded.
+        colors = ['beige', 'pink', 'silver', 'sky_blue', 'green', 'purple', 'coffee',
+                  'olive_brown', 'ink_green', 'willow_green']
+        for index, color_id in enumerate(colors, start=1):
+            db.session.add(OrderItem(
+                order_id=paid_order.id, product_id='2020', product_name='2020 型材',
+                product_type='PROFILE', quantity=index, unit_price=1, total_price=index,
+                config={'variantId': '2020', 'colorId': color_id, 'length': 300},
+            ))
+        db.session.commit()
+        ranked = client.get('/api/admin/statistics', headers=headers).get_json()['top_profile_colors']
+        assert [row['color_id'] for row in ranked] == ['red', *reversed(colors[1:])]
+        assert [row['meters'] for row in ranked] == [3.6, 3.0, 2.7, 2.4, 2.1, 1.8, 1.5, 1.2, 0.9, 0.6]
 
 
 def test_monthly_revenue_buckets_by_beijing_calendar_month():

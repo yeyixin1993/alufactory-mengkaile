@@ -193,6 +193,14 @@ export const exportElementToPdf = async (
     await waitForAssets(element);
 
     const pdf = new jsPDF('p', 'mm', 'a4');
+    // Mark the actual rendered no-price template, never just a requested
+    // filename. Legacy sheets and notes containing amounts require review.
+    const sheet = element.querySelector<HTMLElement>('.factory-sheet[data-work-order]');
+    const workOrder = sheet?.dataset.workOrder;
+    const mentionsMoney = /[¥￥$]|\b(?:RMB|CNY)\b|\d\s*(?:元(?!件)|円)|单价|总价|小计金额|unit price|subtotal/i;
+    if (workOrder && /^ORD[A-Z0-9]+$/.test(workOrder) && !mentionsMoney.test(sheet.textContent || '')) {
+      pdf.setProperties({ subject: 'Mengkaile/no-price-v2/' + workOrder });
+    }
     const pdfWidth = pdf.internal.pageSize.getWidth();
     const pdfHeight = pdf.internal.pageSize.getHeight();
     const marginMm = 8;

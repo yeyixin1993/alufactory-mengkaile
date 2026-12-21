@@ -33,6 +33,17 @@ def pdf_digest(content):
     return sha256(content).hexdigest()
 
 
+def is_current_template(order, content):
+    # The storefront exports raster pages. The PDF Subject distinguishes the
+    # corrected template from legacy uploads; it is not a signature or OCR.
+    subject = f'/Subject (Mengkaile/no-price-v2/{order.order_number})'.encode()
+    return content.startswith(b'%PDF-') and subject in content[-8192:].splitlines()
+
+
+def review_revision(order, content):
+    return f'{order.duplicate_fingerprint}.{pdf_digest(content)}'
+
+
 def set_work_order_release(order, content=None):
     release = order.work_order_release
     if content is None or not order.duplicate_fingerprint:

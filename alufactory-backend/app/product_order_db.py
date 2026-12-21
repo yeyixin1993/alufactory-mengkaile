@@ -666,6 +666,20 @@ def update_product_order_task_progress(instance_path: str, entry_id: int, task_p
         conn.close()
 
 
+def update_snapshot_tracking(instance_path, order_id, number, updated_at):
+    """Keep category views in sync without replacing rows or changing task progress."""
+    conn = sqlite3.connect(_get_db_path(instance_path))
+    try:
+        with conn:
+            conn.execute(
+                'UPDATE product_order_entries SET tracking_number = ?, updated_at = ? '
+                'WHERE source_order_id = ? AND (updated_at IS NULL OR updated_at <= ?)',
+                (number, updated_at.isoformat(), order_id, updated_at.isoformat()),
+            )
+    finally:
+        conn.close()
+
+
 def remove_order_snapshot(instance_path: str, order_id: str):
     init_product_order_db(instance_path)
     db_path = _get_db_path(instance_path)

@@ -13,7 +13,8 @@
         
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: #f5f7fa;
+            padding: 16px;
             min-height: 100vh;
             display: flex;
             align-items: center;
@@ -24,7 +25,8 @@
             background: white;
             padding: 40px;
             border-radius: 12px;
-            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            border: 1px solid #dce3ed;
+            box-shadow: 0 12px 30px rgba(15,23,42,.07);
             width: 100%;
             max-width: 400px;
         }
@@ -76,7 +78,7 @@
         .login-btn {
             width: 100%;
             padding: 12px;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: #2256cb;
             color: white;
             border: none;
             border-radius: 8px;
@@ -120,20 +122,20 @@
     <div class="login-container">
         <div class="login-header">
             <h1>Alufactory</h1>
-            <p>管理员登录</p>
+            <p>管理后台 · 订单发货</p>
         </div>
         
-        <div class="error-message" id="errorMessage"></div>
+        <div class="error-message" id="errorMessage" role="alert"></div>
         
         <form onsubmit="handleLogin(event)">
             <div class="form-group">
-                <label for="phone">电话号码</label>
-                <input type="text" id="phone" placeholder="输入您的电话号码" required>
+                <label for="phone">管理员手机号或工单用户名</label>
+                <input type="text" id="phone" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="输入手机号或用户名" required>
             </div>
             
             <div class="form-group">
                 <label for="password">密码</label>
-                <input type="password" id="password" placeholder="输入您的密码" required>
+                <input type="password" id="password" autocomplete="current-password" placeholder="输入您的密码" required>
             </div>
             
             <button type="submit" class="login-btn" id="loginBtn">登录</button>
@@ -146,6 +148,12 @@
         const rawNext = params.get('next') || '';
         const nextUrl = rawNext.startsWith('/admin/') && !rawNext.startsWith('/admin/login.html') ? rawNext : 'index.html';
 
+        function destination(user) {
+            if (!user?.is_active) return null;
+            if (user.admin_role === 'fulfillment') return '/admin/fulfillment.html';
+            return user.is_admin ? nextUrl : null;
+        }
+
         (async function checkExistingAdminSession() {
             const existingToken = localStorage.getItem('authToken');
             if (!existingToken) return;
@@ -155,16 +163,15 @@
                 });
                 if (!res.ok) return;
                 const data = await res.json();
-                if (data?.user?.is_admin && data?.user?.is_active !== false) {
-                    window.location.replace(nextUrl);
-                }
+                const target = destination(data.user);
+                if (target && existingToken === localStorage.getItem('authToken')) window.location.replace(target);
             } catch (_) {}
         })();
         
         async function handleLogin(event) {
             event.preventDefault();
             
-            const phone = document.getElementById('phone').value;
+            const account = document.getElementById('phone').value.trim();
             const password = document.getElementById('password').value;
             const errorMessage = document.getElementById('errorMessage');
             const loginBtn = document.getElementById('loginBtn');
@@ -179,21 +186,25 @@
                     headers: {
                         'Content-Type': 'application/json'
                     },
-                    body: JSON.stringify({ phone, password })
+                    body: JSON.stringify(/^[a-z]/i.test(account)
+                        ? { username: account, password }
+                        : { phone: account, password })
                 });
                 
                 const data = await response.json();
                 
                 if (!response.ok) {
-                    throw new Error(data.error === 'Admin access required' ? '仅管理员可访问后台系统' : (data.error || '登录失败'));
+                    throw new Error(response.status === 401 ? '账号或密码错误。' :
+                        response.status === 403 ? '该账号无后台访问权限。' : '登录失败，请重试。');
                 }
                 
-                if (!data.user || !data.user.is_admin) {
+                const target = destination(data.user);
+                if (!target || !data.access_token) {
                     throw new Error('仅管理员可访问后台系统');
                 }
                 
                 localStorage.setItem('authToken', data.access_token);
-                window.location.replace(nextUrl);
+                window.location.replace(target);
             } catch (error) {
                 errorMessage.textContent = error.message;
                 errorMessage.style.display = 'block';

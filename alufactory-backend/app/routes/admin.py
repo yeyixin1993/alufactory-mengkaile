@@ -7,6 +7,8 @@ from app.models.user import Cart
 from app.models.user import normalize_membership_level
 from app.order_utils import build_order_pdf_filename, to_east8_datetime
 from app.order_snapshot import refresh_order_json
+from app.models.fulfillment import is_super_admin
+from app.work_orders import read_work_order, released_ids, review_revision, set_work_order_release
 from app.pegboard_drawings import PegboardDrawing, attach_drawing_links
 from io import BytesIO
 from app.product_order_db import (
@@ -86,7 +88,7 @@ def _monthly_revenue_and_color_usage(orders):
                 'color_name': PROFILE_COLORS.get(color_id, color_id),
                 'meters': round(meters, 3),
             }
-            for color_id, meters in sorted(color_usage.items(), key=lambda item: (-item[1], item[0]))[:5]
+            for color_id, meters in sorted(color_usage.items(), key=lambda item: (-item[1], item[0]))[:10]
         ],
     )
 
@@ -369,6 +371,7 @@ def get_all_orders():
 
         users = {user.id: user for user in User.query.filter(User.id.in_({order.user_id for order in orders_paginated.items})).all()}
         orders_data = []
+        released = released_ids(orders_paginated.items)
         for order in orders_paginated.items:
             order_dict = order.to_dict(summary_only=True)
             user = users.get(order.user_id)
@@ -400,6 +403,7 @@ def get_all_orders():
                 'url': f"/api/admin/orders/{order.id}/pdf" if pdf_available else None,
                 'no_price_filename': (build_order_pdf_filename(order)[:-4] + '_no_price.pdf') if build_order_pdf_filename(order).lower().endswith('.pdf') else (build_order_pdf_filename(order) + '_no_price.pdf'),
                 'no_price_available': pdf_no_price_available,
+                'staff_available': pdf_no_price_available and order.id in released,
                 'no_price_url': f"/api/admin/orders/{order.id}/pdf?without_price=1" if pdf_no_price_available else None,
             }
 
@@ -468,6 +472,38 @@ def get_order_pdf(order_id):
         return jsonify({'error': 'No-price PDF not found for this order'}), 404
 
     return jsonify({'error': 'PDF not found for this order'}), 404
+
+
+@admin_bp.route('/orders/<order_id>/work-order', methods=['GET', 'PUT', 'DELETE'])
+@admin_required
+def review_work_order(order_id):
+    """Preview exactly the no-price file that would be shared with staff."""
+    if not is_super_admin(db.session.get(User, get_jwt_identity())):
+        return jsonify(error='仅超级管理员可审核工单。'), 403
+    order = db.get_or_404(Order, order_id)
+    if request.method == 'DELETE':
+        set_work_order_release(order)
+        db.session.commit()
+        return jsonify(staff_available=False)
+
+    content = read_work_order(order, preview=True)
+    if content is None:
+        return jsonify(error='找不到无价工单 PDF。'), 404
+    if not order.duplicate_fingerprint:
+        return jsonify(error='该订单缺少快照，请重新加载订单后再试。'), 409
+    revision = review_revision(order, content)
+    if request.method == 'GET':
+        response = send_file(BytesIO(content), mimetype='application/pdf', etag=revision)
+        response.headers['Cache-Control'] = 'private, no-store'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or data.get('revision') != revision:
+        return jsonify(error='工单内容已变化，请重新核对。'), 409
+    set_work_order_release(order, content)
+    db.session.commit()
+    return jsonify(staff_available=True)
 
 
 @admin_bp.route('/carts', methods=['GET'])

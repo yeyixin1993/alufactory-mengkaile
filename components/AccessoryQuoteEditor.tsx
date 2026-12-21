@@ -1,6 +1,7 @@
 import { accessoryProperName } from '../data/accessoryProperNames';
 import AccessoryKitOption from './AccessoryKitOption';
 import { buildAccessoryKitLines, kitLinesTotal, roundKitMoney } from '../utils/accessoryKit';
+import { buildSingleAccessoryCartItem, resolveAccessoryCatalogRow } from '../utils/accessoryCart';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 import {
   ACCESSORY_CODE_IMAGE_MAP,
@@ -85,8 +86,10 @@ const AccessoryQuoteEditor: React.FC<{
   onSaveConfiguration?: (item: CartItem) => void;
   saving?: boolean;
   onAddToCart: (item: CartItem) => void;
+  onAddBatchToCart?: (items: CartItem[]) => void;
+  onReplaceItemWithBatch?: (oldId: string, items: CartItem[]) => void;
   onUpdateItem: (item: CartItem) => void;
-}> = ({ language, product, user, initialItem, returnCartPath, onAddToCart, onUpdateItem, onSaveConfiguration, saving = false }) => {
+}> = ({ language, product, user, initialItem, returnCartPath, onAddToCart, onAddBatchToCart, onReplaceItemWithBatch, onUpdateItem, onSaveConfiguration, saving = false }) => {
   const navigate = useNavigate();
   const isVipPlus = Boolean(user) && normalizeMembershipLevel(user?.membershipLevel) === 'vip_plus';
 
@@ -114,7 +117,9 @@ const AccessoryQuoteEditor: React.FC<{
   const [colorImgError, setColorImgError] = useState(false);
   const colorPhotoSrc = surface.colorImageUrl || getColorSwatchPhotoSrc(colorId, surface.anodizedFinish);
   const [zoomPreview, setZoomPreview] = useState<{ src: string; alt: string } | null>(null);
+  const [addedBatchCount, setAddedBatchCount] = useState<number>(0);
   const [inventoryByRowKey, setInventoryByRowKey] = useState<Record<string, number>>({});
+  const editingRow = useMemo(() => (initialItem ? resolveAccessoryCatalogRow(initialItem.config) : undefined), [initialItem]);
   const [inventoryLoaded, setInventoryLoaded] = useState(false);
 
   useEffect(() => {
@@ -297,62 +302,64 @@ const AccessoryQuoteEditor: React.FC<{
   const submit = () => {
     if (saving) return;
     if (surfaceError) { alert(surfaceError); return; }
-    if (summary.totalQuantity <= 0) {
+    if (summary.lines.length === 0 || summary.totalQuantity <= 0) {
       alert(ui.pickFirst);
       return;
     }
 
-    const config: AccessoryConfig = {
-      type: 'profile_accessory',
-      shaftLengthMm,
-      profileSize: buildConfigSeriesLabel(summary.lines.map((line) => line.row)),
-      colorMode,
-      ...coatingSnapshot,
-      colorId: colorMode === 'colored' ? colorId : undefined,
-      colorName:
-        colorMode === 'colored'
-          ? selectedColorName
-          : undefined,
-      quantities: qtyMap,
-      kitEnabled,
-      totalQuantity: summary.totalQuantity,
-      lines: [...summary.lines.map(({ row, quantity, unitPrice, subtotal, isBulk }) => ({
-        id: row.key,
-        code: row.code,
-        name: [
-          row.name[language],
-          row.series === '4040' || kitEnabled[row.key] === false ? (language === 'cn' ? '仅配件，不配安装件' : 'Accessory only') : '',
-          `${ui.fitModel} ${getAccessoryRowSeriesLabel(row, language)}`,
-          row.lengthPriced ? `${shaftLengthMm}mm` : '',
-          row.naturalOnly ? (language === 'cn' ? '原色' : 'Natural') : '',
-        ].filter(Boolean).join(' · '),
-        series: getAccessoryRowSeriesLabel(row, language),
-        imageKey: row.imageKey || row.defId,
+    if (onSaveConfiguration && summary.lines.length > 1) {
+      alert(
+        language === 'cn'
+          ? '当前单条配置确认每次仅保存 1 种配件；如需选购多种配件，请在配件页分项加入购物车。'
+          : language === 'jp'
+            ? 'この確認画面では1種類の部品のみ保存できます。複数追加する場合は部品ページから追加してください。'
+            : 'Please keep a single accessory SKU for this item confirmation, or add multiple SKUs from the Accessories page.',
+      );
+      return;
+    }
+
+    const nowTs = Date.now();
+    const builtItems: CartItem[] = summary.lines.map(({ row, quantity }, idx) =>
+      buildSingleAccessoryCartItem({
+        id: idx === 0 && initialItem?.id ? initialItem.id : `${nowTs}-${idx}-${row.key}`,
+        product,
+        row,
         quantity,
-        unitPrice,
-        subtotal,
-        isBulk,
-        ...(!row.naturalOnly && colorMode === 'colored' ? { colorId, colorName: selectedColorName, ...coatingSnapshot } : {}),
-      })), ...kitLines],
-      unitTotal: summary.total,
-    };
+        colorMode,
+        surface,
+        kitEnabled: kitEnabled[row.key] !== false,
+        shaftLengthMm,
+        language,
+        membershipLevel: user?.membershipLevel,
+      }),
+    );
 
-    const nextItem: CartItem = {
-      id: initialItem?.id || Date.now().toString(),
-      product,
-      quantity: 1,
-      config,
-      totalPrice: summary.total,
-    };
+    if (onSaveConfiguration) {
+      onSaveConfiguration(builtItems[0]);
+      return;
+    }
 
-    if (onSaveConfiguration) { onSaveConfiguration(nextItem); return; }
     if (initialItem) {
-      onUpdateItem(nextItem);
+      if (onReplaceItemWithBatch) {
+        onReplaceItemWithBatch(initialItem.id, builtItems);
+      } else {
+        onUpdateItem(builtItems[0]);
+        if (builtItems.length > 1) {
+          if (onAddBatchToCart) onAddBatchToCart(builtItems.slice(1));
+          else builtItems.slice(1).forEach(onAddToCart);
+        }
+      }
       navigate(returnCartPath);
       return;
     }
 
-    onAddToCart(nextItem);
+    if (onAddBatchToCart) {
+      onAddBatchToCart(builtItems);
+    } else {
+      builtItems.forEach(onAddToCart);
+    }
+    setAddedBatchCount(builtItems.length);
+    setQtyMap({});
   };
 
   const selectedSeriesText = summary.seriesLabel;
@@ -403,6 +410,22 @@ const AccessoryQuoteEditor: React.FC<{
         <div>
           <h3 className="text-xl font-black text-slate-900">{ui.title}</h3>
           <p className="mt-1 text-xs font-bold leading-relaxed text-slate-500">{ui.hint}</p>
+          <p className="mt-1 text-xs font-bold text-blue-700">
+            {language === 'cn'
+              ? '提示：勾选多种配件加入购物车时，系统会按配件种类自动拆分为独立明细行，方便在购物车里单独改数量或改颜色。'
+              : language === 'jp'
+                ? '複数の部品を選択した場合、カート内で個別に数量や色を変更できるよう種類ごとに分けて追加されます。'
+                : 'Multiple selected accessories are added as separate cart rows so you can adjust each item’s quantity and color independently.'}
+          </p>
+          {editingRow && !onSaveConfiguration && (
+            <div className="mt-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-900">
+              {language === 'cn'
+                ? `正在编辑：${editingRow.name.cn} · 适配型号 ${getAccessoryRowSeriesLabel(editingRow, 'cn')}`
+                : language === 'jp'
+                  ? `編集中：${editingRow.name.jp} · ${getAccessoryRowSeriesLabel(editingRow, 'jp')}`
+                  : `Editing: ${editingRow.name.en} · ${getAccessoryRowSeriesLabel(editingRow, 'en')}`}
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -608,7 +631,7 @@ const AccessoryQuoteEditor: React.FC<{
           </div>
         </div>
 
-        <div className="flex gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <NumericActionButton
             onClick={submit}
             disabled={!!surfaceError || saving}
@@ -621,8 +644,26 @@ const AccessoryQuoteEditor: React.FC<{
               onClick={() => navigate(returnCartPath)}
               className="bg-slate-100 text-slate-700 px-6 py-3 rounded-2xl font-black hover:bg-slate-200 transition-all"
             >
-              Cancel
+              {language === 'cn' ? '取消' : language === 'jp' ? 'キャンセル' : 'Cancel'}
             </button>
+          )}
+          {!initialItem && !onSaveConfiguration && addedBatchCount > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-black text-emerald-800">
+              <span>
+                {language === 'cn'
+                  ? `✓ 已按种类拆分加入 ${addedBatchCount} 项配件（可继续换颜色选购其他配件）`
+                  : language === 'jp'
+                    ? `✓ ${addedBatchCount} 種類の部品を個別にカートへ追加しました`
+                    : `✓ Added ${addedBatchCount} categorized accessory item(s) to cart`}
+              </span>
+              <button
+                type="button"
+                onClick={() => navigate(returnCartPath)}
+                className="rounded-lg bg-emerald-700 px-2.5 py-1 text-white hover:bg-emerald-800"
+              >
+                {language === 'cn' ? '去购物车查看 →' : language === 'jp' ? 'カートを見る →' : 'View Cart →'}
+              </button>
+            </div>
           )}
         </div>
       </div>
