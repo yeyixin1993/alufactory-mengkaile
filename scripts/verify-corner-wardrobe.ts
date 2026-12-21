@@ -4,8 +4,10 @@ import {
   buildDesignDocument, buildProductionData, completeParametricFurnitureTemplate,
   normalizeDesignItems, synchronizeDesignerSceneItems,
 } from '../components/DIYDesigner';
+import { inspectDesignerImportItems } from '../utils/designerImportPreflight';
+import { inspectInterference } from '../utils/designerInterference';
 import { createDesignSourceInfo } from '../utils/designSource';
-import { detectShelfFrames } from '../utils/designerShelves';
+import { buildShelfAssembly, detectShelfFrames } from '../utils/designerShelves';
 import { MAX_FURNITURE_PROFILE_MM } from '../utils/parametricFurniture';
 import { CORNER_DEFAULTS, evenlySpacedShelfTops, planCornerWardrobe, type CornerWardrobeOptions } from '../utils/parametricCornerWardrobe';
 
@@ -34,47 +36,49 @@ function checkTemplate(o: CornerWardrobeOptions) {
   assert.equal(payload.finishedFurniture?.pricingModel, 'component_total');
   assert.deepEqual(payload.finishedFurniture?.parameters, payload.summary);
   assert.equal(payload.summary.returnSide, o.side);
-  assert.equal(payload.summary.jointGapMm, 2);
-  assert.equal(payload.summary.returnLengthMm, o.depth - o.mainDepth - 2);
+  assert.equal(payload.summary.jointGapMm, 0);
+  assert.equal(payload.summary.cornerConnection, 'shared');
+  assert.equal(payload.summary.returnLengthMm, o.depth - o.mainDepth);
 
   const { items, check } = completeParametricFurnitureTemplate(payload);
   assert.ok(check.valid, `${label}: ${check.issues.join(', ')}`);
+  assert.deepEqual(inspectInterference(items), []);
+  assert.equal(inspectDesignerImportItems(items).valid, true);
   const byId = new Map(items.map(item => [item.id, item]));
-  assert.equal(byId.size, items.length, 'Two modules must never reuse an item ID');
+  assert.equal(byId.size, items.length, 'Every part needs its own ID');
   const profiles = items.filter(item => item.kind === 'profile');
   assert.ok(profiles.every(item => Number.isInteger(item.length) && !item.wardrobeDoorClearance));
   assert.ok(payload.items.every(item => item.holes?.every(hole => Number.isInteger(hole.positionMm)) ?? true));
   const boards = items.filter(item => item.kind === 'marine_board');
   const supports = items.filter(item => item.kind === 'shelf_support');
   const boxes = [...profiles, ...boards].map(bounds);
-  const main = new Box3(), arm = new Box3();
+  const envelope = new Box3();
   const join = o.mainDepth - o.depth / 2;
+  const size = o.frame === '3030' ? 30 : 20;
+  const sign = o.side === 'right' ? 1 : -1;
+  const elbowX = sign * (o.length/2 - o.returnDepth + size/2);
+  const at = (item: SceneItem, x: number, y: number, z: number) => bounds(item).containsPoint(new Vector3(x,y,z));
   for (const [index, box] of boxes.entries()) {
-    const isMain = box.max.z <= join + 0.001;
-    if (!isMain) {
-      assert.ok(box.min.z >= join + 2 - 0.001, `${label}: member across the seam`);
-      if (o.side === 'right') assert.ok(box.min.x >= o.length / 2 - o.returnDepth - 0.001);
+    if (box.max.z > join + 0.001) {
+      if (sign > 0) assert.ok(box.min.x >= o.length / 2 - o.returnDepth - 0.001);
       else assert.ok(box.max.x <= o.returnDepth - o.length / 2 + 0.001);
     }
-    if (index < profiles.length) (isMain ? main : arm).union(box);
+    if (index < profiles.length) envelope.union(box);
     for (const other of boxes.slice(0, index)) {
       const overlap = box.clone().intersect(other).getSize(new Vector3());
-      assert.ok(Math.min(overlap.x, overlap.y, overlap.z) < 0.001, `${label}: profile or board penetrates another member`);
+      assert.ok(Math.min(overlap.x, overlap.y, overlap.z) < 0.001, label + ': solid interference');
     }
   }
-  near(main.min.x, -o.length / 2);
-  near(main.max.x, o.length / 2);
-  near(main.min.z, -o.depth / 2);
-  near(main.max.z, join);
-  near(arm.min.z - main.max.z, 2);
-  near(arm.max.z, o.depth / 2);
-  near(arm.max.x - arm.min.x, o.returnDepth);
-  near(o.side === 'right' ? arm.max.x : -arm.min.x, o.length / 2);
-  for (const module of [main, arm]) {
-    near(module.min.y, 0);
-    near(module.max.y, o.height);
-  }
-
+  near(envelope.min.x, -o.length/2);
+  near(envelope.max.x, o.length/2);
+  near(envelope.min.z, -o.depth/2);
+  near(envelope.max.z, o.depth/2);
+  near(envelope.min.y, 0);
+  near(envelope.max.y, o.height);
+  const posts = profiles.filter(p => bounds(p).getSize(new Vector3()).y > 50);
+  assert.equal(posts.filter(p => at(p, sign*(o.length/2-size/2), o.height/2, join-size/2)).length, 1);
+  assert.equal(posts.filter(p => at(p, elbowX, o.height/2, join-size/2)).length, size === 30 ? 1 : 0);
+  assert.ok(posts.every(p => Math.abs(p.position[2] - join - size/2) > 0.01), 'No second row of posts immediately beyond the elbow');
   const thickness = o.frame === '3030' ? 18 : 12;
   const tops = [o.frame === '3030' ? 30 : 20, ...o.shelfTops, o.height];
   const count = tops.length * (o.mainColumns + o.returnColumns);
@@ -84,13 +88,47 @@ function checkTemplate(o: CornerWardrobeOptions) {
   assert.equal(payload.summary.boardShelfSupportCount, 8 * count);
   assert.equal(payload.summary.profileCount, profiles.length);
   const frames = detectShelfFrames(payload.items);
-  assert.equal(frames.length, count, 'Neither duplicate bays nor a phantom bay across the two cabinets');
+  assert.equal(frames.length, count, 'No duplicate or phantom bays across the corner');
   assert.ok(frames.every(frame => frame.occupied), 'Cover every bay including both bottom frames');
   for (const y of tops) {
     const row = boards.filter(board => board.position[1] + thickness / 2 === y);
     assert.equal(row.filter(board => board.position[2] < join).length, o.mainColumns, `${label}: main at ${y}`);
     assert.equal(row.filter(board => board.position[2] > join).length, o.returnColumns, `${label}: return at ${y}`);
   }
+  // Each level shares a real rail between both bays. The return can be
+  // detected and filled again after removing its board and the supports.
+  const emptyFrames = detectShelfFrames(profiles);
+  assert.equal(emptyFrames.length, count);
+  let serial = 0;
+  for (const y of tops) {
+    const level = emptyFrames.filter(f => f.topY === y);
+    const firstReturn = level.find(f => f.inner.back === join)!;
+    assert.ok(firstReturn, label + ': no bay flush against the front rail');
+    const shared = firstReturn.mountSegments![3].map(s => s.profileId);
+    assert.ok(level.some(f => f.inner.front === join - size && f.mountSegments![2].some(s => shared.includes(s.profileId))));
+    const inset = buildShelfAssembly(firstReturn, {mode:'inset', thickness, id: () => String(++serial)});
+    assert.ok(!inset.error && inset.items.length === 9);
+    assert.ok(inset.items.some(i => i.kind === 'shelf_support' && shared.includes(i.attachedProfileIds![1])));
+    if (size === 20) {
+      const carriers = profiles.filter(p => shared.includes(p.id) && p.holes?.some(h =>
+        h.type === 'countersunk' && h.side === 'D' && p.position[0] - p.length!/2 + h.positionMm === elbowX));
+      assert.equal(carriers.length, 1, label + ': one D-face countersink at the inside turn');
+      const receiver = profiles.find(p => at(p,elbowX,y-size/2,join+1))!;
+      near(bounds(receiver).min.z, join);
+      assert.ok(receiver.tappingLeft, 'The actual meeting end must be tapped');
+    }
+  }
+  if (o.frame === '2020' && o.mainColumns === 1 && o.returnColumns === 1 && o.length === 1540 && o.depth === 1500) {
+    assert.equal(posts.length, 6);
+    for (const b of boards) assert.deepEqual([b.width,b.height], b.position[2] > join ? [458,1038] : [1498,398]);
+  }
+  const overlay = emptyFrames.filter(f => f.topY === o.height).map(frame => {
+    const assembly = buildShelfAssembly(frame, {mode:'full', thickness, id: () => String(++serial)});
+    assert.ok(!assembly.error, label + ': ' + assembly.error);
+    return bounds(assembly.items[0] as SceneItem);
+  });
+  overlay.forEach((b,i) => overlay.slice(0,i).forEach(a =>
+    assert.ok(!a.intersectsBox(b), 'Top overlay boards must not overlap on a shared edge')));
   for (const board of boards) {
     assert.equal(board.thickness, thickness);
     assert.ok(Number.isInteger(board.width) && Number.isInteger(board.height));
@@ -105,13 +143,14 @@ function checkTemplate(o: CornerWardrobeOptions) {
     }
   }
   const brackets = items.filter(i => i.kind === 'connector' || i.kind === 'hidden_connector');
-  assert.ok(brackets.length > 0);
+  assert.equal(brackets.length > 0, o.shelfTops.length > 0 || o.frame === '3030' || o.frame === '2047_2020');
   for (const bracket of brackets) {
+    assert.ok(bracket.position[0] || bracket.position[2], label + ': unplaced bracket');
     assert.ok(bracket.lockedPosition && bracket.attachmentKey, `${label}: unresolved bracket ${bracket.id}`);
     assert.equal(bracket.attachedProfileIds?.length, 2);
     const pair = bracket.attachedProfileIds!.map(id => byId.get(id)!);
     assert.ok(pair.every(item => item.kind === 'profile'));
-    assert.equal(pair[0].position[2] < join, pair[1].position[2] < join, 'A bracket must not bridge the assembly seam');
+    assert.ok(bounds(pair[0]).expandByScalar(0.001).intersectsBox(bounds(pair[1])), 'Bracket must join touching parts');
   }
   const screws = items.filter(i => i.kind === 'screw');
   const holes = profiles.flatMap(profile => (profile.holes || []).map(hole => ({ profile, hole })));
@@ -122,6 +161,21 @@ function checkTemplate(o: CornerWardrobeOptions) {
     const linked = screws.filter(i => i.linkedProfileId === profile.id && i.linkedHoleId === hole.id);
     assert.equal(linked.length, 1, 'Each hole needs its own installed screw on the correct member');
     assert.ok(hole.positionMm > 0 && hole.positionMm < profile.length!);
+    const axis = 'AC'.includes(hole.side) ? 'AC' : 'BD';
+    assert.equal(profile.holes!.filter(h => h.positionMm === hole.positionMm && axis.includes(h.side)).length, 1, 'No opposing screws in one bore');
+    const q = new Euler(...profile.rotation.map(v => v*Math.PI/180) as [number,number,number]);
+    const normal = {A: new Vector3(0,1,0), B: new Vector3(0,0,1), C: new Vector3(0,-1,0), D: new Vector3(0,0,-1)}[hole.side];
+    const direction = normal.applyEuler(q).multiplyScalar(hole.fastenerDirection === 'outward' ? 1 : -1);
+    const seat = new Vector3(hole.positionMm - profile.length!/2, 0, 0).applyEuler(q)
+      .add(new Vector3(...profile.position)).addScaledVector(direction, 10);
+    const tapped = profiles.filter(part => {
+      const local = seat.clone().sub(new Vector3(...part.position)).applyMatrix4(new Matrix4().makeRotationFromEuler(
+        new Euler(...part.rotation.map(v => v*Math.PI/180) as [number,number,number])).invert());
+      const offset = part.variantId === '2047' ? 13.5 : part.variantId === '2040' ? 10 : 0;
+      return Math.abs(Math.abs(local.x) - part.length!/2) < 0.001 && Math.abs(local.z) < 0.001
+        && Math.abs(Math.abs(local.y) - offset) < 0.001 && (local.x < 0 ? part.tappingLeft : part.tappingRight);
+    });
+    assert.equal(tapped.length, 1, label + ': tapped port at ' + seat.toArray() + ' for ' + profile.id + ' ' + hole.side);
   }
 
   const saved = JSON.parse(JSON.stringify(buildDesignDocument(
@@ -145,9 +199,24 @@ for (const frame of ['2020', '2040_2020', '2047_2020', '3030'] as const) {
     returnColumns: 3, shelfTops: [811],
   });
 }
+for (const frame of ['2020','3030','2040_2020','2047_2020'] as const) {
+  checkTemplate({ ...CORNER_DEFAULTS, frame, mainColumns: 4, returnColumns: 2, shelfTops: [760] });
+  checkTemplate({ ...CORNER_DEFAULTS, frame, mainColumns: 2, returnDepth: frame === '3030' ? 785 : 780, shelfTops: [] });
+}
+for (const side of ['left', 'right'] as const) {
+  const narrow = planCornerWardrobe({ ...CORNER_DEFAULTS, side, frame: '2047_2020',
+    mainColumns: 8, returnColumns: 3, length: 720, mainDepth: 351, depth: 675, returnDepth: 180, shelfTops: [960] });
+  assert.ok(narrow.payload, 'Both 18 mm supports fit the short rail at the rotated wide post');
+  const supports = narrow.payload.items.filter(item => item.kind === 'shelf_support');
+  for (const [i, a] of supports.entries()) for (const b of supports.slice(i + 1)) {
+    if (a.attachedProfileIds![0] === b.attachedProfileIds![0] && a.attachedProfileIds![1] === b.attachedProfileIds![1])
+      assert.ok(new Vector3(...a.position).distanceTo(new Vector3(...b.position)) >= 17.999);
+  }
+}
 const noMiddle = planCornerWardrobe({ ...CORNER_DEFAULTS, shelfTops: [] });
 assert.equal(noMiddle.payload?.summary.shelfBoardCount, 4, 'Two top and two bottom boards remain at zero intermediate levels');
 for (const [patch, reason] of [
+  [{ length: 360, returnDepth: 180, mainColumns: 4 }, 'columns'],
   [{ length: MAX_FURNITURE_PROFILE_MM + 1 }, 'dimensions'], [{ height: 1280.5 }, 'dimensions'], [{ depth: 500 }, 'return'],
   [{ returnDepth: 1500 }, 'return'], [{ mainColumns: 0 }, 'columns'], [{ returnColumns: 10 }, 'columns'],
   [{ shelfTops: [300, 300] }, 'levels'], [{ shelfTops: [900, 600] }, 'levels'],
@@ -156,4 +225,4 @@ for (const [patch, reason] of [
   const input = { ...CORNER_DEFAULTS, ...patch, shelfTops: [...('shelfTops' in patch ? patch.shelfTops : CORNER_DEFAULTS.shelfTops)] };
   assert.equal(planCornerWardrobe(input).error, reason, JSON.stringify(patch));
 }
-console.log('PASS: 4 L-wardrobe frames on both sides, exact 2 mm gap, full shelves, machining, fittings, reopen and invalid dimensions.');
+console.log('PASS: 4 L-wardrobe frames on both sides, continuous shared corner, full shelves, machining, fittings, reopen and invalid dimensions.');

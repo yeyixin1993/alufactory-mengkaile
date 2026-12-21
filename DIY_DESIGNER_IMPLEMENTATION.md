@@ -2,7 +2,7 @@
 
 ## What is implemented
 
-The wardrobe configurator opens directly at `#/product/p8?layout=corner` for an L-shaped pair of open units. It shares shelf heights and fills every bay, including top and bottom. The designer's automatic panel tool uses a local frame for horizontal shelves and vertical panels. Run `npm run test:corner-wardrobe`, `npm run test:designer-panels`, `node scripts/test-designer-shelf-json-validation.mjs` and `node scripts/test-designer-shelf-roundtrip.mjs` to check geometry, attachment ownership and file round trips. The last test uses a temporary Chrome profile.
+The wardrobe configurator opens directly at `#/product/p8?layout=corner` for one open L-shaped frame. The return shares the main front rail and outer post. The 20-series inside joint uses a countersunk hole into a tapped end. The 3030 frame uses posts and adjustable brackets. It shares shelf heights and fills every bay, including top and bottom. The designer's automatic panel tool uses a local frame for horizontal shelves and vertical panels. Run `npm run test:corner-wardrobe`, `npm run test:designer-panels`, `node scripts/test-designer-shelf-json-validation.mjs` and `node scripts/test-designer-shelf-roundtrip.mjs` to check geometry, attachment ownership and file round trips. The last test uses a temporary Chrome profile.
 
 The library's purple installation markers hide occupied positions. The separate “Edit accessories” mode retains its green installed-joint markers as explicit delete controls; this removal gesture is unchanged.
 

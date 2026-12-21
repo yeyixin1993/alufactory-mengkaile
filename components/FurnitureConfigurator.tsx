@@ -452,7 +452,7 @@ const StandardFurnitureConfigurator: React.FC<{
         <div>
           <h3 className="text-2xl font-black text-slate-900">{isCalligraphy ? copy.calligraphyTitle : copy.wardrobeTitle}</h3>
           {corner ? <p className="mt-2 text-sm font-medium leading-relaxed text-slate-500">
-            {{ cn: '主柜和转角柜共用层高，每格都装内嵌层板，含底板和顶板。', en: 'Matching shelf heights in both units. Every bay includes inset shelves, a base and a top.', jp: '両棚の段の高さを揃え、底板・天板を含む全ての区画に棚板を内蔵します。' }[language]}
+            {{ cn: '一体式 L 型框架，各列层板等高，顶层和底层也铺满。', en: 'One L-shaped frame with matching shelf heights. Every bay includes inset shelves, a base and a top.', jp: '一体型のL字フレームです。棚の高さを揃え、全区画に底板・天板と棚板を取り付けます。' }[language]}
           </p> :
           <p className="mt-2 text-sm font-medium leading-relaxed text-slate-500">{isCalligraphy ? copy.calligraphyHint : (wardrobeFrame === '3030' ? ({ cn: '选择柜体尺寸、等分列数和中间层板层数，生成可编辑的3030八百库。层板为18mm海洋板。', en: 'Choose cabinet dimensions, equal bays and intermediate storage levels to generate an editable 3030 wardrobe with 18mm marine boards.', jp: '寸法・均等列・中間収納段数を選んで、18mmマリンボード付きの編集可能な3030八百库を生成します。' }[language]) : copy.wardrobeHint)}</p>
           }

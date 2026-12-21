@@ -115,9 +115,15 @@ const continuousBoundaries = (items: ShelfSceneItem[], rails: Rail[], fullSide: 
     for (const item of items) {
       if (item.kind !== 'profile' || item.sourceMesh || Math.abs(axesFor(item)[0].y) < 0.999999) continue;
       const bounds = profileBounds(item);
-      if (!bounds || Math.abs(bounds.min[lateral] - seed.bounds.min[lateral]) > EPS
-        || Math.abs(bounds.max[lateral] - seed.bounds.max[lateral]) > EPS
-        || bounds.min[1] > seed.bounds.min[1] + EPS || bounds.max[1] < seed.topY - EPS) continue;
+      if (!bounds || bounds.min[1] > seed.bounds.min[1] + EPS || bounds.max[1] < seed.topY - EPS) continue;
+      // A 2040/2047 divider can close a 20 mm shared rail on its flush
+      // outside edge. Only count solid coverage, never mount onto the post.
+      const minOffset = bounds.min[lateral] - seed.bounds.min[lateral];
+      const maxOffset = bounds.max[lateral] - seed.bounds.max[lateral];
+      const flushWidePost = !fullSide && ['2040', '2047'].includes(item.variantId || '')
+        && minOffset <= EPS && maxOffset >= -EPS
+        && (Math.abs(minOffset) <= EPS || Math.abs(maxOffset) <= EPS);
+      if (!flushWidePost && (Math.abs(minOffset) > EPS || Math.abs(maxOffset) > EPS)) continue;
       members.push({ item, bounds, canMount: false });
     }
     members.sort((a, b) => a.bounds.min[along] - b.bounds.min[along] || a.item.id.localeCompare(b.item.id));
@@ -440,8 +446,15 @@ function buildShelfPiece(frame: ShelfFrame, options: BuildOptions, original: She
     const candidates = (mounts?.[role] || [{ profileId: frame.profileIds[role], start: -Infinity, end: Infinity }]).flatMap(segment => {
       const start = Math.max(boardStart, segment.start + margin), end = Math.min(boardEnd, segment.end - margin);
       if (end < start - EPS) return [];
-      const value = Math.max(start, Math.min(end, position[axis]));
-      if (placed.get(side)?.some(previous => Math.abs(previous - value) < 2 * margin - EPS)) return [];
+      // A wide corner post shortens the mounting rail on just one end.
+      // Keep a complete seat for the second inset support on a single rail.
+      const singleRail = !frame.side && mode === 'inset' && count === 2 && mounts?.[role]?.length === 1;
+      const previous = placed.get(side) || [];
+      const low = singleRail && previous.length ? Math.max(start, previous[0] + 2 * margin) : start;
+      const high = singleRail && !previous.length ? end - 2 * margin : end;
+      if (low > high + EPS) return [];
+      const value = Math.max(low, Math.min(high, position[axis]));
+      if (previous.some(p => Math.abs(p - value) < 2 * margin - EPS)) return [];
       return [{ profileId: segment.profileId, value, distance: Math.abs(value - position[axis]) }];
     }).sort((a, b) => a.distance - b.distance);
     if (!candidates.length) { unsupportedMount = true; return; }

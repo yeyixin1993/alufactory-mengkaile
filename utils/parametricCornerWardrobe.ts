@@ -1,4 +1,4 @@
-import { Euler, MathUtils, Quaternion, Vector3 } from 'three';
+import type { DrillHole, ProfileSide } from '../types';
 import {
   buildOpenWardrobeFrame, getWardrobeColumnLimit, getWardrobeStorageLayerLimit, MAX_FURNITURE_PROFILE_MM,
   WARDROBE_MIN_STORAGE_CLEARANCE_MM,
@@ -30,48 +30,211 @@ export const CORNER_DEFAULTS: CornerWardrobeOptions = {
   shelfTops: evenlySpacedShelfTops(2280, 3, '2020'),
 };
 
-// Independent modules must not be treated as one joint by the 1.5 mm snap tolerance.
-export const CORNER_SEAM_MM = 2;
 export const CORNER_MIN_DEPTH_MM = 180;
 export const cornerReturnLength = (options: CornerWardrobeOptions) =>
-  options.depth - options.mainDepth - CORNER_SEAM_MM;
+  options.depth - options.mainDepth;
 
 export type CornerIssue = 'dimensions' | 'return' | 'columns' | 'levels' | 'board_size' | 'frame';
 export type CornerPlan = { payload: ParametricTemplatePayload; error?: never } | { error: CornerIssue; payload?: never };
 
-type Triplet = [number, number, number];
+type Point = [number, number, number];
+type Member = ParametricSceneItem;
 
-// Keep local machining faces and distances unchanged. Rotate the entire return
-// in world space before the designer resolves the actual bracket and screw seats.
-function moduleFrame(options: CornerWardrobeOptions, isReturn: boolean): ParametricSceneItem[] {
-  const length = isReturn ? cornerReturnLength(options) : options.length;
-  const depth = isReturn ? options.returnDepth : options.mainDepth;
-  const columns = isReturn ? options.returnColumns : options.mainColumns;
-  const items = buildOpenWardrobeFrame(length, depth, options.height, columns, options.frame, options.shelfTops);
-  const moduleId = isReturn ? 'return' : 'main';
-  const namespace = (id: string) => id + '-' + moduleId;
-  const side = options.side === 'right' ? 1 : -1;
-  const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -side * Math.PI / 2);
-  return items.map(item => {
-    const [x, y, z] = item.position;
-    const position: Triplet = isReturn
-      ? [side * ((options.length - depth) / 2 - z), y, (options.depth - length) / 2 + side * x]
-      : [x, y, z - (options.depth - depth) / 2];
-    const worldAngles = new Euler().setFromQuaternion(new Quaternion()
-      .setFromEuler(new Euler(...item.rotation.map(MathUtils.degToRad) as Triplet)).premultiply(rotation));
-    const attachedProfileIds = item.attachedProfileIds?.map(namespace);
-    const frontRail = item.kind === 'profile' && item.rotation[1] === 0 && item.rotation[2] === 0 && z > 0;
-    return {
-      ...item, id: namespace(item.id), position,
-      // Record the actual flush front before rotating the return. The existing
-      // setback field survives JSON, the cart and production workbook imports.
-      ...(frontRail ? { wardrobeFrontSetbackMm: 0 } : {}),
-      rotation: isReturn ? [worldAngles.x, worldAngles.y, worldAngles.z].map(r => Math.round(MathUtils.radToDeg(r))) as Triplet : item.rotation,
-      holes: item.holes?.map(hole => ({ ...hole, id: namespace(hole.id) })),
-      attachedProfileIds, attachmentKey: attachedProfileIds?.slice().sort().join(':JOINT:'),
-      remark: (isReturn ? 'L型八百库·转角柜' : 'L型八百库·主柜') + (item.remark ? '｜' + item.remark : ''),
-    };
+// Leave the inner T joint clear of an opposing depth rail. When a divider
+// would occupy that station, move it only as far as the adjacent bays allow.
+// 3030 uses a post instead and can share an existing divider at that location.
+function dividerStations(o: CornerWardrobeOptions, innerX: number, size: number) {
+  const start = (size - o.length) / 2;
+  const xs = Array.from({ length: o.mainColumns + 1 }, (_, i) =>
+    start + Math.round(i * (o.length - size) / o.mainColumns));
+  const minPitch = size === 30 ? 90 : 80;
+  const clearance = size === 30 ? minPitch : 40;
+  const i = xs.findIndex(x => Math.abs(x - innerX) < clearance);
+  if (i < 0) return xs;
+  const choices = size === 30 ? [innerX] : [innerX - clearance, innerX + clearance];
+  for (const x of choices.sort((a,b) => Math.abs(a - xs[i]) - Math.abs(b - xs[i]))) {
+    const next = xs.slice();
+    next[i] = x;
+    for (let j = i - 1; j >= 0; j--) next[j] = Math.min(next[j], next[j+1] - minPitch);
+    for (let j = i + 1; j < xs.length; j++) next[j] = Math.max(next[j], next[j-1] + minPitch);
+    if (next[0] === start && next[o.mainColumns] === -start) return next;
+  }
+}
+
+function buildCornerFrame(o: CornerWardrobeOptions, tops: number[]) {
+  const is30 = o.frame === '3030';
+  const sealed = o.frame === '2047_2020';
+  const size = is30 ? 30 : 20, half = size / 2;
+  const postWidth = sealed ? 47 : o.frame === '2040_2020' ? 40 : size;
+  // A cap covers the outer 20 mm of a wide post. The next bore is
+  // 10 mm (2040) or 17 mm (2047) from the adjoining rail's cut end.
+  const portInset = sealed ? 17 : 10;
+  const sign = o.side === 'right' ? 1 : -1;
+  const outside = sign * o.length / 2;
+  const outerX = outside - sign * half;
+  const innerX = outside - sign * (o.returnDepth - half);
+  const join = o.mainDepth - o.depth / 2;
+  const frontZ = join - half;
+  const endZ = o.depth / 2;
+  const xs = dividerStations(o, innerX, size);
+  if (!xs) return;
+  const items = buildOpenWardrobeFrame(o.length, o.mainDepth, o.height, o.mainColumns, o.frame, o.shelfTops, xs);
+  const profiles = items.filter(i => i.kind === 'profile');
+  for (const item of items) {
+    item.position[2] -= cornerReturnLength(o) / 2;
+    if (item.kind === 'profile' && item.position[2] === frontZ && item.rotation[2] === 0 && item.rotation[1] === 0)
+      item.wardrobeFrontSetbackMm = 0;
+  }
+  const mainFront = profiles.filter(p => p.wardrobeFrontSetbackMm === 0);
+  const outerPost = profiles.find(p => p.position[0] === outerX && p.position[2] === join - postWidth/2 && p.rotation[2] === 90)!;
+  // Turn a wide corner post with the return. Its open slots serve both arms
+  // and the closed A face of 2047 remains on the exterior of the L.
+  const postX = (outer: boolean) => outer ? outside - sign * postWidth/2 : innerX + sign * (postWidth-size)/2;
+  const postRotation = (outer: boolean): Point => [0, 0, (outer ? -sign : sign) * 90];
+  outerPost.position = [postX(true), outerPost.position[1], frontZ];
+  outerPost.rotation = postRotation(true);
+  outerPost.remark = 'L型八百库 · 外角共用立柱';
+  const zs = Array.from({length: o.returnColumns}, (_,i) =>
+    frontZ + Math.round((i+1) * cornerReturnLength(o) / o.returnColumns));
+  let serial = 0;
+  const id = (kind: string) => 'wardrobe-' + (is30 ? '3030-' : '') + 'corner-' + kind + '-' + ++serial;
+  const add = (part: Member) => { items.push(part); return part; };
+  const post = (outer: boolean, z: number) => add({
+    ...outerPost, id: id('post'), position: [postX(outer), outerPost.position[1], z],
+    rotation: postRotation(outer), holes: [], remark: 'L型八百库 · 转角段立柱',
   });
+  const outerPosts = [outerPost, ...zs.map(z => post(true, z))];
+  const innerPosts = zs.map(z => post(false, z));
+  if (is30 && !xs.includes(innerX)) post(false, frontZ);
+
+  const drill = (profile: Member, positionMm: number, side: ProfileSide, type: DrillHole['type'], flat = false) => {
+    (profile.holes ??= []).push({
+      id: id('hole'), positionMm, side, type, grooveIndex: 0, physicalGrooveIndex: 0,
+      ...(flat ? {fastenerHead: 'flat_socket' as const, fastenerLengthMm: 8, fastenerDirection: 'outward' as const, threadSize: 'M6' as const} : {}),
+    });
+  };
+  // The 3030 pipeline chooses actual bracket seats after boards are installed.
+  const bracket = (rail: Member, upright: Member) => {
+    if (is30) return;
+    const attachedProfileIds = [rail.id, upright.id];
+    add({ id: id('bracket'), kind: 'connector', name: 'No.1 corner bracket', colorId: 'natural', quantity: 1,
+      position: [0,rail.position[1],0], rotation: [0,0,0], width: 20, height: 20, thickness: 3.2,
+      autoGenerated: true, lockedPosition: true, accessoryPrice: 1, accessoryProfileSize: '2020',
+      attachedProfileIds, attachmentKey: attachedProfileIds.slice().sort().join(':JOINT:'), remark: '转角段横梁与立柱连接 · 1号角码' });
+  };
+  for (const top of tops) {
+    const y = top - half;
+    const cap = !is30 && (top === o.height || (top === size && !sealed));
+    const vertical = top === o.height ? 'A' : 'C';
+    const level = top === o.height ? 'top' : top === size ? 'bottom' : 'storage';
+    const fronts = mainFront.filter(p => p.position[1] === y);
+    const edge = fronts.find(p => sign * (outerX - p.position[0]) <= p.length!/2 + half)!;
+    const depthRail = profiles.find(p => p.position[0] === outerX && p.position[1] === y && p.rotation[1] === 90 && p.rotation[2] === 0)!;
+    const rail = (position: Point, rotation: Point, length: number, closed = false) => {
+      const variantId = is30 ? '3030' : closed ? '2020-N1' : '2020';
+      return add({ id: id('rail'), kind:'profile', name: variantId, variantId, length, position, rotation,
+        quantity:1, colorId:'natural', holes: [], tappingLeft: cap, tappingRight: cap,
+        cabinetFrameLevel: level, remark: 'L型八百库 · 转角段' });
+    };
+    // The main front is also the back of the return. Both faces need slots.
+    for (const p of fronts) {
+      if (sign * (p.position[0] - innerX) + p.length!/2 < 0) continue;
+      if (sealed) {
+        p.name = p.variantId = '2020';
+        p.rotation = [0,0,0];
+        p.holes?.forEach(h => { h.side = vertical; });
+      }
+      p.remark = 'L型八百库 · 转角共用横梁';
+    }
+    if (cap) {
+      // Run the outside rail straight through the elbow. A pair of opposing
+      // screws into two depth rails would otherwise occupy the same bore.
+      const start = edge.position[0] - edge.length!/2;
+      edge.holes = edge.holes!.filter(h => start + h.positionMm !== outerX);
+      if (sign < 0) edge.holes.forEach(h => { h.positionMm -= size; });
+      edge.position[0] -= sign * half;
+      edge.length = edge.length! - size;
+      if (postWidth > size) drill(edge, sign > 0 ? edge.length! - portInset : portInset, vertical, 'countersunk');
+    } else if (postWidth > size) {
+      const extra = postWidth - size;
+      edge.position[0] -= sign * extra/2;
+      edge.length = edge.length! - extra;
+      depthRail.position[2] += extra/2;
+      depthRail.length = depthRail.length! + extra;
+    }
+
+    const host = fronts.find(p => Math.abs(p.position[0] - innerX) < p.length!/2);
+    if (is30 && host) {
+      // An extra post at the re-entrant corner splits only the front rail,
+      // not the main shelf. Adjacent rails share that one upright.
+      const lo = host.position[0] - host.length!/2, hi = host.position[0] + host.length!/2;
+      host.length = innerX - half - lo;
+      host.position[0] = lo + host.length/2;
+      add({...host, id: id('rail'), holes: [], length: hi - innerX - half, position: [(innerX + half + hi)/2, y, frontZ]});
+    } else if (!is30) {
+      if (!host) return;
+      drill(host, innerX - host.position[0] + host.length!/2, 'D', 'countersunk');
+      host.remark += ' · 内角D面沉头孔接纵梁端面攻丝';
+    }
+
+    for (const [i,z] of zs.entries()) {
+      const gap = cap ? size : postWidth;
+      const cross = rail([(innerX + outerX)/2, y, z], [0,0,0], o.returnDepth - 2*gap);
+      if (cap && postWidth > size) {
+        drill(cross, portInset, vertical, 'countersunk');
+        drill(cross, cross.length! - portInset, vertical, 'countersunk');
+      } else if (!cap) {
+        bracket(cross, innerPosts[i]);
+        bracket(cross, outerPosts[i+1]);
+      }
+    }
+
+    for (const outer of [false, true]) {
+      const x = outer ? outerX : innerX;
+      const outward = outer ? sign : -sign;
+      // Local +X follows world +Z. A sealed face points away from the board.
+      const rotation: Point = sealed ? [-90*outward, 0, -90*outward] : [0,-90,0];
+      if (cap) {
+        const start = outer ? -endZ + size : join;
+        const up = sealed ? (outward > 0 ? 'B' : 'D') : vertical;
+        const long = outer ? depthRail : rail([x,y,(start+endZ)/2], rotation, endZ-start, sealed);
+        if (outer) {
+          long.rotation = rotation;
+          long.position[2] = (start+endZ)/2;
+          long.length = endZ-start;
+          long.holes = [];
+          long.remark = 'L型八百库 · 外侧通长纵梁';
+          if (sealed) long.name = long.variantId = '2020-N1';
+          if (postWidth > size) drill(long, portInset, up, 'countersunk');
+        } else {
+          long.wardrobeFrontSetbackMm = 0;
+          long.remark = 'L型八百库 · 内角纵梁起端攻M6';
+        }
+        for (const z of outer ? [frontZ, ...zs] : zs) {
+          const station = z - start;
+          drill(long, station, up, postWidth === size ? 'through' : 'countersunk');
+          if (sealed) continue;
+          const side = outward > 0 ? 'D' : 'B';
+          if (postWidth === size) drill(long, station, side, 'countersunk');
+          else drill(long, station, side === 'B' ? 'D' : 'B', 'through', true);
+        }
+      } else {
+        for (const [i,z] of zs.entries()) {
+          const start = i ? zs[i-1] + half : join;
+          const length = z - half - start;
+          const long = rail([x,y,start + length/2], rotation, length, sealed);
+          if (!outer) long.wardrobeFrontSetbackMm = 0;
+          if (is30) continue;
+          if (!outer && i === 0) {
+            long.tappingLeft = true;
+            long.remark = 'L型八百库 · 内角纵梁起端攻M6';
+          } else bracket(long, outer ? outerPosts[i] : innerPosts[i-1]);
+          bracket(long, outer ? outerPosts[i+1] : innerPosts[i]);
+        }
+      }
+    }
+  }
+  return items;
 }
 
 export function planCornerWardrobe(options: CornerWardrobeOptions): CornerPlan {
@@ -88,24 +251,24 @@ export function planCornerWardrobe(options: CornerWardrobeOptions): CornerPlan {
   if (shelfTops.length > getWardrobeStorageLayerLimit(height)
     || tops.some((top, i) => !Number.isInteger(top) || (i > 0 && top - tops[i - 1] < WARDROBE_MIN_STORAGE_CLEARANCE_MM))) return { error: 'levels' };
 
-  const items: ParametricSceneItem[] = [];
+  const items = buildCornerFrame(options, tops);
+  if (!items) return { error: 'columns' };
+  // Identify the bays on the assembled L. Both boards must reference the same
+  // real member at the elbow, also when the customer removes and refits one.
+  const frames = detectShelfFrames(items);
+  const expected = mainColumns + returnColumns;
+  if (frames.length !== expected * tops.length
+    || tops.some(y => frames.filter(f => f.topY === y).length !== expected)) return { error: 'frame' };
   let serial = 0;
-  for (const isReturn of [false, true]) {
-    const profiles = moduleFrame(options, isReturn);
-    const frames = detectShelfFrames(profiles);
-    const expected = isReturn ? returnColumns : mainColumns;
-    if (frames.length !== expected * tops.length
-      || tops.some(y => frames.filter(f => f.topY === y).length !== expected)) return { error: 'frame' };
-    items.push(...profiles);
-    for (const bay of frames) {
-      const assembly = buildShelfAssembly(bay, { mode: 'inset', thickness, id: () => 'wardrobe-l-shelf-' + ++serial });
-      if (assembly.error) return { error: assembly.error === 'board_size' ? 'board_size' : 'frame' };
-      items.push(...assembly.items as ParametricSceneItem[]);
-    }
+  for (const bay of frames) {
+    const assembly = buildShelfAssembly(bay, { mode: 'inset', thickness, id: () => 'wardrobe-l-shelf-' + ++serial });
+    if (assembly.error === 'support_span') return { error: 'columns' };
+    if (assembly.error) return { error: assembly.error === 'board_size' ? 'board_size' : 'frame' };
+    items.push(...assembly.items as ParametricSceneItem[]);
   }
   const summary = {
     layout: 'corner', returnSide: options.side, mainDepthMm: mainDepth, returnDepthMm: returnDepth,
-    returnLengthMm: returnLength, jointGapMm: CORNER_SEAM_MM, lengthMm: length, widthMm: depth, heightMm: height,
+    returnLengthMm: returnLength, jointGapMm: 0, cornerConnection: 'shared', lengthMm: length, widthMm: depth, heightMm: height,
     mainColumns, returnColumns, columns: mainColumns + returnColumns, storageLayers: shelfTops.length,
     shelfTopsMm: shelfTops.join(', '), bottomBoard: 1, panelThicknessMm: thickness,
     frameOption: frame, edgeOption: frame === '2047_2020' ? 'sealed' : 'open', baseOption: 'none',

@@ -542,13 +542,14 @@ export const buildCalligraphyCabinetTemplate = (
 // stations so a rounded hole, the post below it and the rail end stay aligned.
 interface OpenWardrobeLayout {
   shelfTops: readonly number[];
+  boundaryXs?: number[];
 }
 
 export function buildOpenWardrobeFrame(
   length: number, depth: number, height: number, columns: number,
-  frame: WardrobeFrameOption, shelfTops: readonly number[],
+  frame: WardrobeFrameOption, shelfTops: readonly number[], boundaryXs?: number[],
 ) {
-  const template = buildWardrobeFrameTemplate(length, depth, height, shelfTops.length, columns, frame, 0, { shelfTops });
+  const template = buildWardrobeFrameTemplate(length, depth, height, shelfTops.length, columns, frame, 0, { shelfTops, boundaryXs });
   return template.items.filter(item => item.kind === 'profile' || item.kind === 'connector');
 }
 
@@ -585,7 +586,7 @@ const buildWardrobeFrameTemplate = (
   const backShelfRailZ = backRailZ;
   const leftX = -halfLength + 10;
   const rightX = halfLength - 10;
-  const boundaryXs = Array.from(
+  const boundaryXs = openLayout?.boundaryXs ?? Array.from(
     { length: columns + 1 },
     (_, boundaryIndex) => {
       const offset = (boundaryIndex * (rightX - leftX)) / columns;
@@ -981,7 +982,7 @@ const buildWardrobeFrameTemplate = (
 const build3030Wardrobe = (lengthMm: number, widthMm: number, heightMm: number, storageLayers: number, columns: number, frontSetbackMm = 0, openLayout?: OpenWardrobeLayout): ParametricTemplatePayload => {
   const id = createIdFactory(`wardrobe-3030-${columns}col`);
   const postHeight = heightMm;
-  const boundaryXs = Array.from({ length: columns + 1 }, (_, index) => {
+  const boundaryXs = openLayout?.boundaryXs ?? Array.from({ length: columns + 1 }, (_, index) => {
     const offset = index * (lengthMm - 30) / columns;
     return -lengthMm / 2 + 15 + (openLayout ? Math.round(offset) : offset);
   });

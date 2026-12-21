@@ -996,7 +996,9 @@ const getFinishedFurnitureParameterRows = (item: CartItem, language: Language) =
       rows.push(
         { label: { cn: 'L 型主柜', en: 'L-shaped main unit', jp: 'L型主棚' }[language], value: `${summary.lengthMm} × ${summary.mainDepthMm} mm · ${summary.mainColumns} ${bays}` },
         { label: { cn: right ? '右转角柜' : '左转角柜', en: right ? 'Right return' : 'Left return', jp: right ? '右側棚' : '左側棚' }[language], value: `${summary.returnLengthMm} × ${summary.returnDepthMm} mm · ${summary.returnColumns} ${bays}` },
-        { label: { cn: '装配缝', en: 'Assembly gap', jp: '隙間' }[language], value: `${summary.jointGapMm} mm` },
+        summary.cornerConnection === 'shared'
+          ? { label: { cn: '转角连接', en: 'Corner joint', jp: 'コーナー接合' }[language], value: { cn: '共用横梁和立柱', en: 'Shared rail and post', jp: '横桟と支柱を共用' }[language] }
+          : { label: { cn: '装配缝', en: 'Assembly gap', jp: '隙間' }[language], value: `${summary.jointGapMm} mm` },
       );
       if (summary.shelfTopsMm) rows.push({ label: { cn: '中间层板高度', en: 'Shelf heights', jp: '中間棚板の高さ' }[language], value: summary.shelfTopsMm + ' mm' });
     }
