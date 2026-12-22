@@ -11,6 +11,7 @@ import { getHolePhysicalGrooveIndex, getProfileGrooveCount, getProfileTapPortCou
 import { getDesignerScrewModelDimensions } from './designerScrewGeometry';
 import { designerPegSpec, isDesignerPegboard } from './designerPegboard';
 import { pegStepCuts } from './pegboardStep';
+import { boardCutoutContours } from './boardCutouts';
 
 type V = [number, number, number];
 type Axes = [V, V, V];
@@ -151,8 +152,10 @@ export function assemblySolids(items: DIYSceneItem[], section: (item: DIYSceneIt
     }
     if (![w,h,t].every(n=>Number.isFinite(n) && n>0)) throw new Error('第 '+(index+1)+' 个零件缺少有效外形尺寸，无法导出完整装配。');
     const board = (item.kind === 'plate' || item.kind === 'marine_board') && !item.catalogPreviewOnly && !isDesignerPegboard(item);
+    const contours = item.boardCutouts && boardCutoutContours(w, h, item.boardCutouts);
+    if (item.boardCutouts && (!board || !contours)) throw new Error('第 '+(index+1)+' 个零件的避柱切口无效，无法导出完整装配。');
     return { name:label(board ? 'B':'REF',item.kind),center,axes:[axes[2],axes[0],axes[1]] as Axes,
-      color,length:t,outline:rect(w,h),...(isDesignerPegboard(item) ? pegStepCuts(w,h,designerPegSpec(item)) : {}) };
+      color,length:t,...(contours || {outline:rect(w,h)}),...(isDesignerPegboard(item) ? pegStepCuts(w,h,designerPegSpec(item)) : {}) };
   });
 }
 

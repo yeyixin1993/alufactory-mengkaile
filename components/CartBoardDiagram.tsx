@@ -4,6 +4,7 @@ import { cartPegboardSpec, isMarineBoardItem } from '../utils/cartBoards';
 import { buildPegboardGrid, buildPegboardPlan, PEG_IKEA, PEG_EDGE } from '../utils/pegboardPlan';
 import { pegPatternLabel } from './PegboardProductOptions';
 import PegboardDiagram from './PegboardDiagram';
+import { boardCutoutContours, boardCutoutNotes } from '../utils/boardCutouts';
 
 export function pegboardHoleLabel(item: CartItem, language: Language): string {
   return item.config?.pegHolePatternName || pegPatternLabel(cartPegboardSpec(item), language);
@@ -39,6 +40,21 @@ function CartBoardDiagram({ item, language }: { item: CartItem; language: Langua
   const rx = 30 + (230 - rw) / 2, ry = 15 + (145 - rh) / 2;
   const pegDoor = isDoor && (item.product.type === ProductType.PEGBOARD || cfg.doorMaterial === 'pegboard' || cfg.doorPanelType === 'pegboard');
   const slots = pegDoor ? buildPegboardGrid(w, h, PEG_IKEA.width, PEG_IKEA.height, PEG_IKEA.pitch, PEG_EDGE, true) : [];
+  if (marine && cfg.boardCutouts) {
+    const contours = boardCutoutContours(w, h, cfg.boardCutouts);
+    if (!contours) return <p className="text-xs text-red-700">{{cn:'切口记录无效，请核对原图。',en:'Invalid cutout data. Check the original drawing.',jp:'切欠きデータに誤りがあります。元図を確認してください。'}[language]}</p>;
+    const path = [contours.outline, ...contours.cutouts].map(loop => 'M' + loop.map(([x,y]) =>
+      [rx + rw / 2 + x * scale, ry + rh / 2 + y * scale].join(',')).join('L') + 'Z').join(' ');
+    return <figure className="text-xs leading-5 text-slate-800" data-testid="board-post-cutouts">
+      <svg viewBox="0 0 320 180" className="w-full h-auto">
+        <path d={path} fill="#fff" fillRule="evenodd" stroke="#334155" strokeWidth="1" />
+        <text x="145" y="11" fontSize="10" textAnchor="middle">{{cn:'后',en:'Back',jp:'奥'}[language]}</text>
+        <text x="145" y="174" fontSize="10" textAnchor="middle">{{cn:'前',en:'Front',jp:'手前'}[language]} · {w} mm</text>
+        <text x="14" y="92" fontSize="10" transform="rotate(-90 14 92)" textAnchor="middle">{h} mm</text>
+      </svg>
+      <figcaption>{boardCutoutNotes(cfg.boardCutouts, language).map(note => <p key={note}>{note}</p>)}</figcaption>
+    </figure>;
+  }
   return <svg viewBox="0 0 320 180" className="w-full h-auto">
     <rect x={rx} y={ry} width={rw} height={rh} fill="#fff" stroke="#334155" strokeWidth="2" rx="4" />
     {pegDoor && <g transform={`translate(${rx} ${ry + rh}) scale(${scale} ${-scale})`} fill="#64748b">

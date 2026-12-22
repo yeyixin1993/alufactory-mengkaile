@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import type { DIYSceneItem } from '../components/DIYDesigner';
-import { boardPatternPatch, designerPegError, designerPegSpec, isDesignerPegboard, needsPegThickness } from '../utils/designerPegboard';
+import { boardPatternPatch, boardThicknessPatch, designerPegError, designerPegGeometryError, designerPegSpec, isDesignerPegboard, needsPegThickness } from '../utils/designerPegboard';
 import { createPegboardGeometry } from '../utils/pegboardGeometry';
 import { buildPegboardPlan, defaultPegSpec, type PegSpec } from '../utils/pegboardPlan';
 
@@ -61,7 +61,27 @@ for (const kind of ['marine_board', 'plate'] as const) {
   const spec = designerPegSpec(perforated);
   assert.equal(spec.pattern, wood ? 'round' : 'ikea');
   assert.equal(spec.pitch, wood ? 100 : 40);
-  if (wood) assert.deepEqual(boardPatternPatch(perforated, 'square'), {}, 'side panels offer only round and IKEA holes');
+  if (wood) {
+    for (const [thickness, allowed, disabled] of [[5, 'ikea', 'round'], [12, 'round', 'ikea'], [18, 'round', 'ikea']] as const) {
+      const side = { ...panel, thickness };
+      assert.equal(designerPegSpec(side).pattern, allowed);
+      assert.equal(boardPatternPatch(side, allowed).pegHolePattern, allowed);
+      assert.deepEqual(boardPatternPatch(side, disabled), {});
+      assert.deepEqual(boardPatternPatch(side, 'square'), {});
+      const historical = { ...side, pegHolePattern: disabled };
+      assert.equal(designerPegSpec(historical).pattern, disabled, 'opening an older design preserves its actual holes');
+      assert.equal(designerPegGeometryError(historical), undefined);
+      assert.match(designerPegError(historical)!, /仅支持/);
+      assert.equal(designerPegError({ ...historical, attachmentKey: 'PANEL:AUTO-SHELF:full:shelf:BOARD' }), undefined);
+    }
+    assert.deepEqual(boardThicknessPatch(panel, 5), { thickness: 5 }, 'ordinary sides stay solid');
+    const custom = { ...perforated, pegHoleDiameter: 13.5, pegHolePitch: 80 };
+    const thick = { ...custom, ...boardThicknessPatch(custom, 18) };
+    assert.deepEqual(thick, { ...custom, thickness: 18 });
+    const thin = { ...thick, ...boardThicknessPatch(thick, 5) };
+    assert.deepEqual([thin.pegHolePattern, thin.pegHolePitch, thin.pegHoleDiameter], ['ikea', 40, undefined]);
+    assert.deepEqual({ ...thin, ...boardThicknessPatch(thin, 12) }, perforated);
+  }
   const loose = { ...perforated, attachmentKey: undefined };
   assert.equal(designerPegSpec({ ...loose, ...boardPatternPatch(loose, 'square') }).pitch, 38);
   const solid = { ...perforated, ...boardPatternPatch(perforated) };

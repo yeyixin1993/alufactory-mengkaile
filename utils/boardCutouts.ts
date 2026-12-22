@@ -1,4 +1,5 @@
 import { buildFittedPanelSolidCells, type FittedPanelSolidCell } from './fittedPanelPlanner';
+import type { Language } from '../types';
 
 /**
  * Native rectangular through-cut in a board's unrotated local XY plane.
@@ -59,9 +60,9 @@ export const inspectBoardCutoutDependencies = (
     }
     const source = scene.find((item) => item.id === cutout.sourceId && item.kind === 'profile');
     if (!source) {
-      issues.push(`板件 ${board.id} 的切口来源后柱 ${cutout.sourceId} 已不存在，切口需重新生成。`);
+      issues.push(`板件 ${board.id} 的切口来源立柱 ${cutout.sourceId} 已不存在，切口需重新生成。`);
     } else if (cutout.sourceGeometryKey !== boardCutoutSourceGeometryKey(source)) {
-      issues.push(`板件 ${board.id} 的切口来源后柱 ${cutout.sourceId} 已变更，切口需重新生成。`);
+      issues.push(`板件 ${board.id} 的切口来源立柱 ${cutout.sourceId} 已变更，切口需重新生成。`);
     }
   });
   return { valid: issues.length === 0, issues: [...new Set(issues)] };
@@ -144,3 +145,78 @@ export const buildBoardSolidCells = (
       || cutout.yMm + cutout.heightMm >= heightMm - 0.001,
   })))
 );
+
+/** Source IDs and world positions do not affect whether two blanks are machined alike. */
+export function boardCutoutSignature(cuts?: BoardCutoutMm[]) {
+  if (!Array.isArray(cuts)) return cuts === undefined ? null : 'invalid';
+  return cuts.map(cut => [cut?.xMm, cut?.yMm, cut?.widthMm, cut?.heightMm]).sort();
+}
+
+export function boardCutoutNotes(cuts: BoardCutoutMm[], language: Language) {
+  const positions = new Map<string, string[]>();
+  for (const c of cuts) {
+    if (!c || ![c.xMm, c.yMm, c.widthMm, c.heightMm].every(finite)) continue;
+    const size = `${c.widthMm} × ${c.heightMm}`;
+    if (!positions.has(size)) positions.set(size, []);
+    positions.get(size)!.push(`(${c.xMm}, ${c.yMm})`);
+  }
+  const title = {
+    cn: '贯穿切口（mm）｜宽 × 深，坐标从板面左后角向右、向前量至切口左后角。相接切口连通。',
+    en: 'Through cutouts (mm) · Width × depth, offsets right and forward from the rear left of the board to the rear left of each cut. Join adjacent cuts.',
+    jp: '貫通切欠き（mm）｜幅 × 奥行。板の左奥から切欠きの左奥まで右・手前方向の距離。隣接する切欠きはつなげます。',
+  }[language];
+  return [title, ...Array.from(positions, ([size, offsets]) => `${size}　${offsets.join(' ')}`)];
+}
+
+type Point = [number, number];
+
+/**
+ * Trace the same through-cuts for Three.js, order diagrams and STEP.
+ * A notch touching the stock edge must be part of the outer contour. A
+ * hole loop touching the outline would make an invalid extrusion in CAD.
+ * Coordinates are relative to the board centre, with local +Y forward.
+ */
+export function boardCutoutContours(width: number, height: number, raw: unknown) {
+  const cuts = readBoardCutouts(raw, width, height);
+  if (!cuts) return null;
+  const stations = (length: number, edges: number[]) =>
+    [...new Set([0, length, ...edges.map(v => Math.min(length, round(v)))])].sort((a,b) => a-b);
+  const xs = stations(width, cuts.flatMap(c => [c.xMm, c.xMm + c.widthMm]));
+  const ys = stations(height, cuts.flatMap(c => [c.yMm, c.yMm + c.heightMm]));
+  const points: Point[] = ys.flatMap(y => xs.map((x): Point => [round(x - width / 2), round(y - height / 2)]));
+  const boundary = new Map<number, number>();
+  const solid = (i: number, j: number) => {
+    if (i < 0 || j < 0 || i >= xs.length - 1 || j >= ys.length - 1) return false;
+    const x = (xs[i] + xs[i+1]) / 2, y = (ys[j] + ys[j+1]) / 2;
+    return !cuts.some(c => x > c.xMm && x < c.xMm+c.widthMm && y > c.yMm && y < c.yMm+c.heightMm);
+  };
+  for (let j = 0; j < ys.length-1; j++) for (let i = 0; i < xs.length-1; i++) {
+    if (!solid(i, j)) continue;
+    const a = j * xs.length + i, b = a + xs.length;
+    if (!solid(i, j-1)) boundary.set(a, a+1);
+    if (!solid(i+1, j)) boundary.set(a+1, b+1);
+    if (!solid(i, j+1)) boundary.set(b+1, b);
+    if (!solid(i-1, j)) boundary.set(b, a);
+  }
+  // The first occupied row starts on the outside. All remaining loops
+  // enclose internal openings, as readBoardCutouts requires a single solid.
+  const loops: Point[][] = [];
+  while (boundary.size) {
+    const start = boundary.keys().next().value!;
+    let k = start;
+    const loop: Point[] = [];
+    do {
+      const next = boundary.get(k);
+      if (next === undefined) return null;
+      loop.push(points[k]);
+      boundary.delete(k);
+      k = next;
+    } while (k !== start);
+    loops.push(loop.filter(([x], idx) => {
+      const prev = loop[(idx+loop.length-1)%loop.length], next = loop[(idx+1)%loop.length];
+      return (prev[0] === x) !== (next[0] === x);
+    }));
+  }
+  const [outline, ...cutouts] = loops;
+  return { outline, cutouts };
+}

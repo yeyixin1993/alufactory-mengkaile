@@ -19,7 +19,7 @@ const result = await build({
       buildImportedComponentCartItem, calculatePrice, getDesignerKitLines,
       restoreCartDesign } from './components/DIYDesigner.tsx';
     export { detectShelfFrames, detectSideFrames, buildShelfAssembly, expandAutoShelfRemovalIds } from './utils/designerShelves.ts';
-    export { boardPatternPatch, isDesignerPegboard } from './utils/designerPegboard.ts';
+    export { boardThicknessPatch, isDesignerPegboard } from './utils/designerPegboard.ts';
     export { rekeyImportedDesignItems } from './utils/designerImportRemap.ts';
     export { inspectDesignerImportItems } from './utils/designerImportPreflight.ts';
     export { encodeDesignerSnapshot } from './utils/designerCartSnapshot.ts';
@@ -49,6 +49,7 @@ const signature = items => items.map(item => ({
   id: item.id, kind: item.kind, variantId: item.variantId,
   position: item.position, rotation: item.rotation,
   width: item.width, height: item.height, thickness: item.thickness,
+  boardCutouts: item.boardCutouts,
   pegHolePattern: item.pegHolePattern, pegHoleDiameter: item.pegHoleDiameter, pegHolePitch: item.pegHolePitch,
   accessoryProfileSize: item.accessoryProfileSize, shelfSupportType: item.shelfSupportType,
   quantity: item.quantity, attachmentKey: item.attachmentKey,
@@ -158,7 +159,31 @@ for (const vertical of [false, true]) for (const series of ['2020', '3030']) for
     assert.equal(api.normalizeDesignItems([{ ...bracket, quantity: 20 }])[0].quantity, 20, 'A catalogue quantity is not reset by source-mesh normalization');
   }
 }
-// One physical rear frame, two confirmed 5 mm panels. Each can have its own machining.
+// Real 3030 rails terminating at the four posts of a middle shelf.
+{
+  const rails = frameItems('3030', 'notch', 400);
+  const profiles = [
+    ...rails.map((r,i) => i < 2 ? { ...r, length: 340 } : r),
+    ...[-285,285].flatMap(x => [-185,185].map(z => ({
+      ...api.createItem('profile',0,'3030'), id: `post-${x}-${z}`,
+      position: [x,400,z], rotation: [0,0,90], length: 800,
+    }))),
+  ];
+  const [frame] = api.detectShelfFrames(profiles, undefined, 'full');
+  assert.ok(frame);
+  let serial = 0;
+  const result = api.buildShelfAssembly(frame, { mode: 'full', thickness: 12, id: () => 'notched-' + ++serial });
+  assert.equal(result.error, undefined);
+  const scene = sync([...profiles, ...result.items]);
+  const panel = scene.find(i => i.kind === 'marine_board');
+  assert.equal(panel.boardCutouts.length, 4);
+  const appended = verifyRoundtrip('notched-shelf', scene);
+  const remapped = appended.find(i => i.kind === 'marine_board');
+  for (const cut of remapped.boardCutouts) {
+    assert.ok(appended.some(i => i.kind === 'profile' && i.id === cut.sourceId), 'remapped cut belongs to its imported post');
+  }
+}
+// The split starts with two 5 mm sides. Only the piece changed to 12 mm takes round holes.
 {
   const profiles = frameItems('2020', 'wide', 2280, 1540).map(item => ({
     ...item, position: [item.position[0], -item.position[2] || 0, item.position[1]], rotation: [90, item.rotation[1], 0],
@@ -167,6 +192,8 @@ for (const vertical of [false, true]) for (const series of ['2020', '3030']) for
   let serial = 0;
   const options = { mode: 'full', thickness: 5, sidePattern: 'ikea', id: () => 'cut-' + ++serial };
   assert.equal(api.buildShelfAssembly(frame, options).items.length, 0);
+  assert.deepEqual(api.buildShelfAssembly(frame, { ...options, sidePattern: 'round', confirmSplit: true }),
+    { items: [], error: 'side_pattern' }, 'a split cannot silently turn an unsupported pegboard into solid panels');
   const parts = api.buildShelfAssembly(frame, { ...options, confirmSplit: true }).items;
   const boards = parts.filter(api.isDesignerPegboard);
   assert.equal(boards.length, 2);
@@ -175,12 +202,12 @@ for (const vertical of [false, true]) for (const series of ['2020', '3030']) for
     assert.equal(parts.filter(i => i.attachedProfileIds?.includes(b.id)).length, 8);
     near(api.calculatePrice(b), Number((0.77 * 2.28 * (155 / 12 * 5 + 100)).toFixed(1)));
   }
-  Object.assign(boards[0], api.boardPatternPatch(boards[0], 'round'), { pegHolePitch: 80, pegHoleDiameter: 13.5 });
+  Object.assign(boards[0], api.boardThicknessPatch(boards[0], 12), { pegHolePitch: 80, pegHoleDiameter: 13.5 });
   const scene = sync([...profiles, ...parts]);
-  const appended = sync(verifyRoundtrip('split-5mm-pegboard', scene));
+  const appended = sync(verifyRoundtrip('split-side-pegboard', scene));
   for (const restored of [scene, appended]) {
     const panels = restored.filter(api.isDesignerPegboard);
-    assert.deepEqual(panels.map(b => b.pegHolePattern), ['round', 'ikea']);
+    assert.deepEqual(panels.map(b => [b.thickness, b.pegHolePattern]), [[12, 'round'], [5, 'ikea']]);
     assert.equal(panels[0].pegHolePitch, 80);
     assert.equal(panels[0].pegHoleDiameter, 13.5);
     assert.equal(Math.abs(panels[1].position[0] - panels[0].position[0]), 770);

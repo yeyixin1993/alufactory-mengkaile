@@ -4,6 +4,7 @@ import type { SurfaceProcess } from '../data/profileColorProcesses';
 import { PROFILE_COLORS, PROFILE_VARIANTS } from '../constants';
 import { BOARD_PRODUCT_RULES } from '../data/boardProductRules';
 import { buildShelfAssembly, detectShelfFrames, detectSideFrames, getShelfPlan, type PanelThickness, type ShelfFrame, type ShelfMode } from './designerShelves';
+import { sidePegPattern } from './designerPegboard';
 import { inspectInterference, planInterferenceRepair } from './designerInterference';
 import { planAssistantGeometry, type GeometryAction } from './designerAssistantGeometry';
 import { planAutoDrillTap, type DrillTapScope } from './designerDrillTap';
@@ -48,7 +49,8 @@ const getHeight = (s: string) => Number(/高(?:度)?(?:为|在)?(\d+(?:\.\d+)?)/
 const partLabel = (item: Item, index: number) => '#' + (index + 1) + ' ' + (item.kind === 'profile' ? (item.variantId || item.name) + ' × ' + item.length : item.name);
 const directionName = { left: '左', right: '右', up: '上', down: '下', front: '前', back: '后' } as const;
 const sideName = { left: '左侧', right: '右侧', back: '背面' };
-const panelErrors: Record<string, string> = { occupied: '已有板', support_thickness: '板厚与层板托不匹配', board_size: '板尺寸超限', obstructed: '板面与型材干涉', unsupported_mount: '没有足够的安装位' };
+const panelErrors: Record<string, string> = { occupied: '已有板', support_thickness: '板厚与层板托不匹配', board_size: '板尺寸超限', obstructed: '板面与型材干涉', unsupported_mount: '没有足够的安装位',
+  side_pattern: '侧板洞洞板 5 mm 仅支持宜家孔，12 mm 和 18 mm 仅支持圆孔。' };
 
 export function interferenceReport(ctx: AssistantContext, imported?: ReadonlySet<string>): AssistantPlan | null {
   const { items } = ctx;
@@ -176,11 +178,13 @@ function create(ctx: AssistantContext, s: string, frame: boolean): AssistantPlan
 function panels(ctx: AssistantContext, s: string): AssistantPlan {
   const side = /侧板|背板|后板/.test(s);
   if (side && /前面|正面|前侧|前板/.test(s)) return fail('前面预留给柜门，请在零件库中使用柜门功能。');
-  if (side && /方孔/.test(s)) return fail('侧板洞洞板支持宜家孔或圆孔，请选择孔型。');
-  const sidePattern = !side ? undefined : /宜家孔|ikea/.test(s) ? 'ikea' : /圆孔|洞洞板/.test(s) ? 'round' : undefined;
-  const specified = /厚(?:度)?(?:为)?(\d+)/.exec(s)?.[1] ?? /(?:^|\D)(\d+)mm(?:厚|(?:全盖|内嵌)?(?:侧板|背板|后板|层板))/.exec(s)?.[1];
+  if (side && /方孔/.test(s)) return fail(panelErrors.side_pattern);
+  const requestedPattern = !side ? undefined : /宜家孔|ikea/.test(s) ? 'ikea' : /圆孔/.test(s) ? 'round' : undefined;
+  const specified = /厚(?:度)?(?:为)?(\d+)/.exec(s)?.[1] ?? /(?:^|\D)(\d+)mm(?:厚|(?:全盖|内嵌)?(?:左|右)?(?:侧板|背板|后板|层板))/.exec(s)?.[1]
+    ?? (side ? /(?:^|\D)(5|12|18)mm/.exec(s)?.[1] : undefined);
   const thicknessMm = BOARD_PRODUCT_RULES.marineBoard.selectableThicknessesMm.find(mm => mm === Number(specified));
   if (specified && !thicknessMm) return fail('海洋板可选 5、12 或 18 mm。');
+  if (thicknessMm && requestedPattern && requestedPattern !== sidePegPattern(thicknessMm)) return fail(panelErrors.side_pattern);
   const direction = /左/.test(s) ? 'left' : /右/.test(s) ? 'right' : /背|后/.test(s) ? 'back' : null;
   const h = getHeight(s);
   const whole = /全[部架柜]|所有|整架|铺满|整层/.test(s);
@@ -191,10 +195,10 @@ function panels(ctx: AssistantContext, s: string): AssistantPlan {
   for (const mode of modes) {
     const frames = (side ? detectSideFrames(ctx.items, preferred, mode) : detectShelfFrames(ctx.items, preferred))
       .filter(f => !side ? isNaN(h) || Math.abs(f.topY - h) < 0.01 : !direction || f.side === direction);
-    const available: {frame: ShelfFrame; thickness: PanelThickness; label: string; count: number}[] = [];
+    const available: {frame: ShelfFrame; thickness: PanelThickness; sidePattern?: 'ikea' | 'round'; label: string; count: number}[] = [];
     const build = (targets: typeof available): AssistantPlan => {
       const additions: Item[] = [];
-      for (const {frame, thickness, count} of targets) {
+      for (const {frame, thickness, sidePattern, count} of targets) {
         const result = buildShelfAssembly(frame, {mode, thickness, id: ctx.id, confirmSplit: count > 1, sidePattern});
         if (result.error) return fail(panelErrors[result.error] || '边框没有足够的配件安装位。');
         additions.push(...(result.items as Item[]).map(i=>i.kind==='marine_board' && ctx.board ? ctx.board(i) : i));
@@ -204,8 +208,9 @@ function panels(ctx: AssistantContext, s: string): AssistantPlan {
         requiresConfirm: true, message: targets.map(t => t.label).join('\n'), confirmLabel: '确认添加 ' + selection.length + ' 块' };
     };
     frames.forEach((frame,i) => {
-      const thickness = thicknessMm ?? (side && mode === 'full' ? 5 : frame.series === '2020' ? 12 : 18);
-      const p = getShelfPlan(frame, {mode,thickness});
+      const thickness = thicknessMm ?? (side && mode === 'full' && requestedPattern !== 'round' ? 5 : frame.series === '2020' ? 12 : 18);
+      const sidePattern = requestedPattern ?? (side && /洞洞板/.test(s) ? sidePegPattern(thickness) : undefined);
+      const p = getShelfPlan(frame, {mode, thickness, sidePattern});
       const title = (frame.side ? sideName[frame.side] : '高度 ' + round(frame.topY) + ' mm 处') + ' · 第 ' + (i+1) + ' 格 · ' + (mode === 'inset' ? '内嵌' : '全盖')
         + (sidePattern === 'round' ? ' · 圆孔洞洞板' : sidePattern === 'ikea' ? ' · 宜家孔洞洞板' : '');
       if (p.error && !p.split) { issues.add(title + ' · ' + (panelErrors[p.error] || '无法安装')); return; }
@@ -214,7 +219,7 @@ function panels(ctx: AssistantContext, s: string): AssistantPlan {
         .map(size => `${size.width} × ${size.height} mm × ${size.quantity} 块`).join('、')}）` : '';
       const warning = p.split && p.split.columns > 1 && p.split.rows > 1 ? '。部分板件只有一侧靠框，请在拼缝处补充支撑。' : '';
       const label = title + '\n' + [p.width,p.height,thickness].join(' × ') + ' mm' + split + ' · ' + p.hardwareCount + (mode === 'inset' ? ' 套层板托' : ' 个 3 号角码') + warning;
-      const entry = {frame,thickness,label,count} as const;
+      const entry = {frame,thickness,sidePattern,label,count} as const;
       available.push(entry);
       choices.push({label, plan: () => build([entry])});
     });

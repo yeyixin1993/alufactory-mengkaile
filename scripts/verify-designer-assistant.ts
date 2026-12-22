@@ -171,6 +171,23 @@ assert.deepEqual(split.items.filter(item => item.kind === 'marine_board').map(it
   [[770, 2280, 5, 'ikea'], [770, 2280, 5, 'ikea']]);
 panel(frame, '添加背板内嵌', [958,758,12], 8);
 const large = scene(proposal(empty, '生成3030框架 1800×600×900').items);
+for (const [ctx, command, thickness, pattern] of [
+  [frame, '添加全盖背板洞洞板', 5, 'ikea'],
+  [frame, '添加内嵌左侧板洞洞板', 12, 'round'],
+  [large, '添加内嵌右侧板洞洞板', 18, 'round'],
+  [frame, '添加12mm圆孔全盖背板', 12, 'round'],
+  [frame, '添加全盖圆孔背板', 12, 'round'],
+] as const) {
+  const plan = proposal(ctx, command);
+  assert.match(plan.message, pattern === 'ikea' ? /宜家孔/ : /圆孔/);
+  const board = plan.items.find(i => i.kind === 'marine_board')!;
+  assert.deepEqual([board.thickness, board.pegHolePattern], [thickness, pattern]);
+}
+for (const command of ['添加5mm厚全盖背板圆孔', '添加12mm全盖左侧板宜家孔', '添加全盖右侧板18mm宜家孔', '添加内嵌背板宜家孔']) {
+  const plan = run(frame, command);
+  assert.match(plan.error!, /5 mm 仅支持宜家孔.*18 mm 仅支持圆孔/);
+  assert.equal(plan.items, undefined);
+}
 panel(large, '添加全盖背板', [1800,900,5], 8);
 panel(large, '高度900处添加内嵌层板', [1738,538,18], 8);
 assert.match(run(shelf, '高度800处再加层板').error!, /已有板/);

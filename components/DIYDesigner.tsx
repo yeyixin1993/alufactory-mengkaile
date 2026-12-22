@@ -1,6 +1,7 @@
 import { createPegboardGeometry } from '../utils/pegboardGeometry';
+import { boardCutoutContours, buildBoardSolidCells, inspectBoardCutoutDependencies, readBoardCutouts } from '../utils/boardCutouts';
 import DesignerBoardType from './DesignerBoardType';
-import { designerPegError, designerPegSpec, isDesignerPegboard } from '../utils/designerPegboard';
+import { boardThicknessPatch, designerPegError, designerPegGeometryError, designerPegSpec, isDesignerPegboard } from '../utils/designerPegboard';
 import { pegPatternLabel } from './PegboardProductOptions';
 import { roundMarineUnitPrice, MARINE_BOARD_SPEC_PRICE_PER_SQM, MARINE_BOARD_THICKNESSES, MARINE_BOARD_COLORED_SURCHARGE_PER_SQM, MARINE_PEGBOARD_SURCHARGE_PER_SQM } from '../data/boardPricing';
 import { scaleAccessoryKitConfig } from '../utils/accessoryKit';
@@ -299,11 +300,18 @@ const PEGBOARD_PRICE: Record<number, number> = { 1: 780, 2: 1080, 3: 1380, 4: 16
 const marineSpecForItem = (item: DIYSceneItem) => item.originalCartItem?.config?.marineSpecId === 'marine_bbb_plain' ? 'marine_bbb_plain' : 'marine_bbb_uv_film';
 const marineRateForItem = (item: DIYSceneItem, thickness: number) => MARINE_BOARD_SPEC_PRICE_PER_SQM[marineSpecForItem(item)][thickness] || 0;
 const MARINE_COLOR_SURCHARGE = MARINE_BOARD_COLORED_SURCHARGE_PER_SQM;
-function designerBoardError(item: DIYSceneItem) {
+function designerBoardError(item: DIYSceneItem, scene?: DIYSceneItem[]) {
   if (item.panelFitError === 'board_size') return '框架改动后原分板尺寸超限，请移除这组板件，再用自动加板确认新尺寸。';
   if (item.panelFitError === 'support_span') return '框架改动后板件或配件无法安装，请调整框架或重新加板。';
   if (item.kind === 'marine_board' && !item.catalogPreviewOnly && !withinMarineSheet(item.width || 0, item.height || 0)) {
     return '海洋板超过 2440 × 1220 mm，请先拆分或调整尺寸。';
+  }
+  if (item.boardCutouts) {
+    if (!boardCutoutContours(item.width || 0, item.height || 0, item.boardCutouts)) return '板材切口无效，请重新添加层板。';
+    if (scene && item.attachmentKey) {
+      const check = inspectBoardCutoutDependencies(item, scene);
+      if (!check.valid) return check.issues[0];
+    }
   }
   return designerPegError(item);
 }
@@ -1766,6 +1774,7 @@ export const buildProductionData = (items: DIYSceneItem[], language: Language) =
     widthMm: item.catalogPreviewOnly ? undefined : item.width,
     heightMm: item.catalogPreviewOnly ? undefined : item.height,
     thicknessMm: item.catalogPreviewOnly ? undefined : item.thickness,
+    ...(item.boardCutouts ? { boardCutouts: item.boardCutouts } : {}),
     finish: item.finish,
     surfaceProcess: item.surfaceProcess,
     surfaceProcessName: item.surfaceProcessName, surfaceCutEnd: item.surfaceCutEnd, anodizedFinish: item.anodizedFinish,
@@ -2106,7 +2115,7 @@ export const buildDesignDocument = (
   const shared = options.shareSourceGeometries ? shareImportedSourceGeometries(normalized) : null;
   const sourceGeometries = shared?.sourceGeometries;
   const manufacturing = inspectDesignerManufacturingPrecheck(items);
-  const surfaceBlocking = inspectDesignerSurfaceSelections(items).map(item => item.id + '：' + (designerBoardError(item) || '颜色、工艺、截面或长度不符合当前目录，请调整后再生产。'));
+  const surfaceBlocking = inspectDesignerSurfaceSelections(items).map(item => item.id + '：' + (designerBoardError(item, items) || '颜色、工艺、截面或长度不符合当前目录，请调整后再生产。'));
   const release = { ...manufacturing, applies: manufacturing.applies || surfaceBlocking.length > 0, blocking: [...manufacturing.blocking, ...surfaceBlocking] };
   const acknowledgement = options.manufacturingAcknowledgement;
   // The production projection is written in the same file that records the
@@ -2247,6 +2256,7 @@ const scenePurchaseSpec = (item: DIYSceneItem) => JSON.stringify([
   item.colorId, item.finish, item.surfaceProcess, item.surfaceProcessName, item.surfaceCutEnd, item.anodizedFinish, item.colorNames, item.colorHex, item.colorImageUrl, item.holes, item.tappingLeft, item.tappingRight,
   item.aPillarMilling,
   item.doorMaterial, item.doorOverlay, item.openingSide, item.remark,
+  ...(item.boardCutouts ? [item.boardCutouts] : []),
   ...(isDesignerPegboard(item) ? [item.pegHolePattern, item.pegHolePitch, item.pegHoleDiameter] : []),
 ]);
 export const originalCartRowForSceneItem = (item: DIYSceneItem): CartItem | null => {
@@ -2297,6 +2307,7 @@ export const restoreCartDesign = (rows: CartItem[]) => {
       delete originalConfig.designerProjectId;
       const item: DIYSceneItem = {
         ...base, id: makeId(), name: row.product.name.cn,
+        ...(kind === 'marine_board' && spec.boardCutouts ? { boardCutouts: spec.boardCutouts } : {}),
         quantity: Math.max(1, row.quantity * (dimension !== config ? Number(dimension.quantity || 1) : 1)),
         originalCartItem: { ...row, config: originalConfig,
           ...(splitRow ? {
@@ -2806,7 +2817,7 @@ export function fitDesignerColor(item: DIYSceneItem, patch: Partial<DIYSceneItem
 }
 
 export const inspectDesignerSurfaceSelections = (items: DIYSceneItem[], source: ColorProcessCatalog = getColorProcessCatalog()) => items.filter(item => {
-  if (designerBoardError(item)) return true;
+  if (designerBoardError(item, items)) return true;
   if (!item.catalogPreviewOnly && (item.kind === 'plate' || item.kind === 'pegboard' || (item.kind === 'cabinet_door' && item.doorMaterial !== 'marine'))
     && (Math.min(item.width || 0, item.height || 0) > 1500 || Math.max(item.width || 0, item.height || 0) > 3000)) return true;
   if (!item.surfaceProcess && !item.surfaceCutEnd) return false; // Historical untagged records remain readable.
@@ -2909,6 +2920,7 @@ export const itemsFromProductionWorkbook = (production: ProductionWorkbookData):
     width: part.widthMm ?? base.width,
     height: part.heightMm ?? base.height,
     thickness: part.thicknessMm ?? base.thickness,
+    ...(part.boardCutouts ? { boardCutouts: part.boardCutouts } : {}),
     surfaceProcess: isSurfaceProcess(part.surfaceProcess) ? part.surfaceProcess : undefined,
     surfaceProcessName: part.surfaceProcessName, surfaceCutEnd: part.surfaceCutEnd === 'natural' || part.surfaceCutEnd === 'colored' ? part.surfaceCutEnd : undefined,
     anodizedFinish: part.anodizedFinish === 'matte' || part.anodizedFinish === 'gloss' ? part.anodizedFinish : undefined,
@@ -3189,7 +3201,7 @@ const screwHeadForHole = (hole: DrillHole): DIYScrewHead | null => {
   return null;
 };
 
-const itemQuaternion = (item: DIYSceneItem) => new THREE.Quaternion().setFromEuler(new THREE.Euler(
+const itemQuaternion = (item: Pick<DIYSceneItem, 'rotation'>) => new THREE.Quaternion().setFromEuler(new THREE.Euler(
   THREE.MathUtils.degToRad(item.rotation[0]),
   THREE.MathUtils.degToRad(item.rotation[1]),
   THREE.MathUtils.degToRad(item.rotation[2]),
@@ -3474,6 +3486,7 @@ type AccessoryPlacement = {
   targetProfileIds: string[];
   key: string;
   joint: boolean;
+  underRail?: boolean;
   profileAdjustments?: Array<{
     id: string;
     length: number;
@@ -4251,11 +4264,18 @@ const accessoryPlacementCandidates = (
               const directionSuffix = firstDirectionIndex === 0 && secondDirectionIndex === 0
                 ? ''
                 : `:ALT-${firstDirectionIndex}-${secondDirectionIndex}`;
+              // For a 3030 through post, the leg must have a full 30 mm of
+              // bearing BELOW the rail face, not just below its centreline.
+              const underRail = series === '3030' && (
+                (candidateFirstArm.y < -0.9999 && availableAlong(firstBox, candidateFirstArm) >= firstOffset + horizontalLength - 1e-6)
+                || (candidateSecondArm.y < -0.9999 && availableAlong(secondBox, candidateSecondArm) >= secondOffset + verticalLength - 1e-6)
+              );
               candidates.push({
                 position: origin,
                 rotation: placementRotation,
                 targetProfileIds,
                 key: `${baseKey}:CAST-1${directionSuffix}:${firstOffset.toFixed(3)}:${secondOffset.toFixed(3)}`,
+                underRail,
                 joint: true,
               });
             });
@@ -4354,6 +4374,7 @@ const accessoryPlacementCandidates = (
           rotation,
           targetProfileIds,
           key: `${baseKey}:SLOT-5:FACE-${faceSide > 0 ? 'A' : 'B'}`,
+          underRail: series === '3030' && faceNormal.y < -0.9999 && !!(first.wardrobeFrontSetbackMm || second.wardrobeFrontSetbackMm),
           joint: true,
         });
       });
@@ -4482,17 +4503,46 @@ const findAccessoryPlacement = (
   .filter((entry) => entry.distance <= maxDistance)
   .sort((first, second) => first.priority - second.priority || first.distance - second.distance)[0]?.candidate || null;
 
+// Reuse the assembly collision checks when moving existing automatic
+// brackets. The previous position of the same bracket is never an obstacle.
+const reserve3030BracketSeat = (source: DIYSceneItem[]) => {
+  let panels: ProfileBox[] | undefined;
+  const brackets = new Map<string, ProfileBox[]>();
+  return (placement: AccessoryPlacement, id: string) => {
+    if (!panels) {
+      panels = displayRackConnectionObstacles(source);
+      for (const part of source) {
+        if (part.accessoryProfileSize !== '3030' || (part.kind !== 'connector' && part.kind !== 'hidden_connector')) continue;
+        brackets.set(part.id, connectorSeatBoxes({
+          position: new THREE.Vector3(...part.position).divideScalar(SCENE_SCALE),
+          rotation: part.rotation, key: part.attachmentKey || '',
+        }));
+      }
+    }
+    const boxes = connectorSeatBoxes(placement);
+    const overlaps = (other: ProfileBox) => boxes.some(box => orientedBoxesOverlap(box, other, 0.001));
+    if (panels.some(overlaps)) return false;
+    for (const [owner, seats] of brackets) {
+      if (owner !== id && seats.some(overlaps)) return false;
+    }
+    brackets.set(id, boxes);
+    return true;
+  };
+};
+
 const syncAttachedAccessories = (source: DIYSceneItem[]) => {
   // A wardrobe has many identical brackets. Their possible seats depend on
   // the same profile geometry, so share the search only for this snapshot.
   const placements = new Map<string, AccessoryPlacement[]>();
-  return source.map(item => syncAttachedAccessory(item, source, placements));
+  const reserveSeat = reserve3030BracketSeat(source);
+  return source.map(item => syncAttachedAccessory(item, source, placements, reserveSeat));
 };
 
 const syncAttachedAccessory = (
   item: DIYSceneItem,
   source: DIYSceneItem[],
   placements: Map<string, AccessoryPlacement[]>,
+  reserveSeat: ReturnType<typeof reserve3030BracketSeat>,
 ): DIYSceneItem => {
   if (item.lockedPosition && item.attachmentKey?.startsWith('PANEL:')) {
     const survivingAttachmentIds = (item.attachedProfileIds || []).filter((id) => source.some((candidate) => candidate.id === id));
@@ -4561,7 +4611,15 @@ const syncAttachedAccessory = (
     // explicit face/orientation suffix. They resolve to the first compatible
     // face instead of becoming loose on the next unrelated edit.
     || candidates.find((candidate) => candidate.key.startsWith(`${item.attachmentKey}:`));
-  const placement = exactPlacement || (item.kind === 'tee_connector'
+  // Prefer the physical underside even if an old saved key picked the upper
+  // seat. Manual placement and the original quantity, finish and ID survive.
+  const lowerSeat = item.autoGenerated && item.accessoryProfileSize === '3030'
+    && (item.kind === 'connector' || item.kind === 'hidden_connector')
+    && !exactPlacement?.underRail && item.attachedProfileIds?.length === 2
+    ? candidates.find(candidate => candidate.underRail && candidate.targetProfileIds.every(id => item.attachedProfileIds!.includes(id))
+        && reserveSeat(candidate, item.id))
+    : undefined;
+  const placement = lowerSeat || exactPlacement || (item.kind === 'tee_connector'
     ? findAccessoryPlacement(
       item,
       source,
@@ -5061,7 +5119,13 @@ const itemOrientedBox = (
 
 const displayRackConnectionObstacles = (source: DIYSceneItem[]) => source.flatMap((item): ProfileBox[] => {
   if (item.kind === 'marine_board' || item.kind === 'plate' || item.kind === 'pegboard') {
-    return [itemOrientedBox(item, [item.width || 1, item.height || 1, item.thickness || 1])];
+    const width = item.width || 1, height = item.height || 1, thickness = item.thickness || 1;
+    const cuts = readBoardCutouts(item.boardCutouts, width, height);
+    if (cuts) return buildBoardSolidCells(width, height, cuts).cells.map(cell => itemOrientedBox(
+      item, [cell.widthMm, cell.heightMm, thickness],
+      new THREE.Vector3(cell.centerXmm, cell.centerYmm, 0).divideScalar(SCENE_SCALE),
+    ));
+    return [itemOrientedBox(item, [width, height, thickness])];
   }
   if (item.kind === 'shelf_support' && item.shelfSupportType === 'drawer_slide_pair') {
     const spacing = Math.max(40, item.width || 727) / SCENE_SCALE;
@@ -5071,13 +5135,8 @@ const displayRackConnectionObstacles = (source: DIYSceneItem[]) => source.flatMa
   return [];
 });
 
-const connectorSeatBoxes = (placement: AccessoryPlacement): ProfileBox[] => {
-  const probe: DIYSceneItem = {
-    ...createItem('connector', 0, '3030'),
-    position: placement.position.toArray().map((value) => value * SCENE_SCALE) as Vec3,
-    rotation: placement.rotation,
-  };
-  const quaternion = itemQuaternion(probe);
+const connectorSeatBoxes = (placement: Pick<AccessoryPlacement, 'rotation' | 'position' | 'key'>): ProfileBox[] => {
+  const quaternion = itemQuaternion(placement);
   const firstArm = new THREE.Vector3(1, 0, 0).applyQuaternion(quaternion).normalize();
   const secondArm = new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion).normalize();
   const localZ = new THREE.Vector3(0, 0, 1).applyQuaternion(quaternion).normalize();
@@ -5340,7 +5399,8 @@ const withDisplayRackConnectionSystem = (source: DIYSceneItem[], rebuildBranches
       .filter(({ boxes }) => !boxes.some((box) => (
         selectedConnectorBoxes.some((selected) => orientedBoxesOverlap(box, selected, 0.001))
       )))
-      .sort((first, second) => first.candidate.key.localeCompare(second.candidate.key))[0];
+      .sort((first, second) => Number(!!second.candidate.underRail) - Number(!!first.candidate.underRail)
+        || first.candidate.key.localeCompare(second.candidate.key))[0];
     if (!placement) return;
     connectors.push({
       ...createItem(connection.branchProfile.wardrobeFrontSetbackMm ? 'hidden_connector' : 'connector', prepared.length + connectors.length, '3030'),
@@ -6244,15 +6304,24 @@ const createProfileObject = (
   return group;
 };
 
-const createBoardObject = (item: DIYSceneItem, selected: boolean) => {
+export const createBoardObject = (item: DIYSceneItem, selected: boolean) => {
   const group = new THREE.Group();
   const width = Math.max(1, item.width || 900) / SCENE_SCALE;
   const height = Math.max(1, item.height || 500) / SCENE_SCALE;
   const thickness = Math.max(1, item.thickness || 2) / SCENE_SCALE;
-  const perforated = isDesignerPegboard(item) && !designerPegError(item);
-  const geometry = perforated
-    ? createPegboardGeometry(Math.max(1, item.width || 900), Math.max(1, item.height || 500), Math.max(1, item.thickness || 2), SCENE_SCALE, designerPegSpec(item))
-    : new THREE.BoxGeometry(width, height, thickness);
+  const perforated = isDesignerPegboard(item) && !designerPegGeometryError(item);
+  const contours = item.boardCutouts && boardCutoutContours(item.width!, item.height!, item.boardCutouts);
+  let geometry: THREE.BufferGeometry;
+  if (contours) {
+    const path = (points: [number, number][]) => points.map(([x, y]) => new THREE.Vector2(x / SCENE_SCALE, y / SCENE_SCALE));
+    const face = new THREE.Shape(path(contours.outline));
+    face.holes = contours.cutouts.map(loop => new THREE.Path(path(loop)));
+    geometry = new THREE.ExtrudeGeometry(face, { depth: thickness, bevelEnabled: false }).translate(0, 0, -thickness / 2);
+  } else {
+    geometry = perforated
+      ? createPegboardGeometry(Math.max(1, item.width || 900), Math.max(1, item.height || 500), Math.max(1, item.thickness || 2), SCENE_SCALE, designerPegSpec(item))
+      : new THREE.BoxGeometry(width, height, thickness);
+  }
   const board = new THREE.Mesh(geometry, makeMaterial(item.colorId, selected, item.kind, 1, false, item.colorHex, item.anodizedFinish));
   board.castShadow = true;
   board.receiveShadow = true;
@@ -11860,9 +11929,9 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
    * the design until a new statement appears and the gate closes again.
    */
   const confirmManufacturingRelease = (): Promise<ManufacturingReleaseDecision> => {
-    const invalidBoard = items.find(item => designerBoardError(item));
+    const invalidBoard = items.find(item => designerBoardError(item, items));
     if (invalidBoard) {
-      showNotice(getItemLabel(invalidBoard, language) + ' · ' + designerBoardError(invalidBoard));
+      showNotice(getItemLabel(invalidBoard, language) + ' · ' + designerBoardError(invalidBoard, items));
       return Promise.resolve({ proceed: false });
     }
     if (inspectDesignerSurfaceSelections(items, processCatalog).length) {
@@ -12196,14 +12265,21 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     const generated: DIYSceneItem[] = [];
     (['2020', '3030'] as const).forEach((series) => {
       const probe = createItem(kind, 0, series);
+      const reserveSeat = reserve3030BracketSeat(baseItems);
+      const installed = new Set<string>();
       accessoryPlacementCandidates(probe, baseItems)
+        .sort((a, b) => Number(!!b.underRail) - Number(!!a.underRail))
         .filter((placement) => {
-          const jointKey = joints.find((joint) => placement.targetProfileIds.includes(joint.first.id)
-            && placement.targetProfileIds.includes(joint.second.id))?.key;
-          return placement.joint
-            && Boolean(jointKey && validJointKeys.has(jointKey))
-            && !existingKeys.has(placement.key)
-            && ![...existingKeys].some((key) => key === jointKey || key.startsWith(`${jointKey}:`));
+          const jointKey = placement.targetProfileIds.slice().sort().join(':JOINT:');
+          if (!placement.joint || !validJointKeys.has(jointKey)
+            || [...existingKeys].some(key => key === jointKey || key.startsWith(`${jointKey}:`))) return false;
+          // A through post offers two valid No.1 seats. Auto-install only
+          // one; a customer can still choose the other in manual placement.
+          if (series === '3030' && kind === 'connector') {
+            if (installed.has(jointKey) || !reserveSeat(placement, placement.key)) return false;
+            installed.add(jointKey);
+          }
+          return true;
         })
         .forEach((placement) => {
           generated.push({
@@ -13409,6 +13485,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           ...surfaceSnapshotFields(item),
           colorName: getSceneItemColorName(item, language),
           ...pegFields(item, language),
+          boardCutouts: item.boardCutouts,
           boardMaterial: isDesignerPegboard(item) ? (item.kind === 'marine_board' ? 'marine' : 'aluminum') : undefined,
           boardPurchaseMode: item.kind === 'marine_board' ? 'custom' : undefined,
           pegDrillingRate: item.kind === 'marine_board' && item.pegHolePattern ? MARINE_PEGBOARD_SURCHARGE_PER_SQM : undefined,
@@ -13949,14 +14026,15 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                   selectedIds={selectedIds}
                   language={language}
                   onLocate={(ids) => { setSelectedId(ids[0] || null); setSelectedIds(ids); }}
-                  onAdd={(added) => {
+                  onAdd={(added, replaceIds) => {
                     if (!added.length) return;
                     // Capture the natural finish in this same edit. Otherwise the
                     // selection's color picker adds an extra undo step on mount.
                     const finished = added.map(item => item.kind === 'marine_board'
                       ? { ...item, ...selectProductSurface('marine_board', item.colorId, undefined, undefined, processCatalog) }
                       : item);
-                    commit([...items, ...finished] as DIYSceneItem[], added[0].id);
+                    const removed = new Set(replaceIds);
+                    commit([...items.filter(item => !removed.has(item.id)), ...finished] as DIYSceneItem[], added[0].id);
                   }}
                 />}
                 {paletteGroup.id === 'materials' && cabinetDoorOpenings.length > 0 && (
@@ -14662,7 +14740,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                     }} />}
                   <label className="col-span-2 block">
                     <span className="diy-field-label">{t.thickness}</span>
-                    <select value={selected.thickness} disabled={fixedSupportThickness} onChange={(event) => updateSelected({ thickness: Number(event.target.value) })} className="diy-select">
+                    <select value={selected.thickness} disabled={fixedSupportThickness} onChange={(event) => updateSelected(boardThicknessPatch(selected, Number(event.target.value)))} className="diy-select">
                       {(selected.kind === 'marine_board' ? MARINE_BOARD_THICKNESSES : selected.kind === 'pegboard' ? [2, 5] : [1, 2, 3, 4, 5]).map((value) => <option key={value} value={value}>{value}mm</option>)}
                     </select>
                   </label>

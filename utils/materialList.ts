@@ -1,4 +1,5 @@
 import type { buildProductionData } from '../components/DIYDesigner';
+import { boardCutoutSignature, boardCutoutNotes } from './boardCutouts';
 import { describeCustomHole } from './customHole';
 import { getReferenceHardwareBySceneType } from '../data/referenceHardwareCatalog';
 import { getStoolAccessory } from '../data/stoolAccessoryCatalog';
@@ -176,13 +177,6 @@ const holeSignature = (hole: ProductionHole) => ({
   verification: hole.verification,
 });
 
-const boardCutoutSignature = (part: ProductionPart) => {
-  if (!Array.isArray(part.boardCutouts)) return part.boardCutouts === undefined ? null : 'invalid';
-  return part.boardCutouts.map((cut) => (cut && typeof cut === 'object'
-    ? { xMm: cut.xMm, yMm: cut.yMm, widthMm: cut.widthMm, heightMm: cut.heightMm }
-    : { invalid: cut })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
-};
-
 /** Exact observable purchasing / machining identity; source positions and IDs are provenance, not group keys. */
 const groupingKey = (part: ProductionPart, holes: ProductionHole[]): string => JSON.stringify({
   type: part.type,
@@ -212,7 +206,7 @@ const groupingKey = (part: ProductionPart, holes: ProductionHole[]): string => J
   doorHingeCount: part.doorHingeCount,
   pegHolePattern: part.pegHolePattern,
   boardAreaBasis: part.boardAreaBasis,
-  boardCutouts: boardCutoutSignature(part),
+  boardCutouts: boardCutoutSignature(part.boardCutouts),
   leftTappingPorts: part.leftTappingPorts,
   rightTappingPorts: part.rightTappingPorts,
   // The editor's profile key permits only explicitly approved square-profile
@@ -335,15 +329,8 @@ const machiningNotesOf = (part: ProductionPart, holes: ProductionHole[], languag
     if (part.boardAreaBasis === 'gross_blank_with_unreleased_cutouts' && validNumber(part.boardNetAreaMm2)) {
       notes.push(`${t.net} ${part.boardNetAreaMm2} mm²`);
     }
-    if (Array.isArray(part.boardCutouts)) {
-      part.boardCutouts.forEach((cutout) => {
-        if (cutout && typeof cutout === 'object'
-          && [cutout.xMm, cutout.yMm, cutout.widthMm, cutout.heightMm].every((value) => typeof value === 'number' && Number.isFinite(value))) {
-          notes.push(`${language === 'cn' ? '切口' : language === 'jp' ? '切欠き' : 'cutout'} ${cutout.xMm}, ${cutout.yMm} / ${cutout.widthMm} × ${cutout.heightMm} mm`);
-        }
-      });
-    }
   }
+  if (Array.isArray(part.boardCutouts) && part.boardCutouts.length) notes.push(...boardCutoutNotes(part.boardCutouts, language));
   return dedupe(notes);
 };
 
