@@ -315,6 +315,7 @@ Availability and price must be verified against Mengkaile's authoritative catalo
 ### 13.2 Production files
 
 - **2026-12-21**：无价生产单保留加工、数量、规格及必要备注，隐藏外购件单价与小计、A 柱铣型费、配件价格及套装折扣。原始订单配置和含价单继续保留价格。旧模板可能在外购件和加工备注中显示金额，员工下载前由超级管理员核对放行。不得将含价单或同一客户其他订单的文件用于补缺。
+- 2026-12-22 起，超级管理员可在总订单管理中根据已保存的订单明细补生成无价工单，预览实际 PDF 并确认后开放员工下载。独立保存该副本，保留原始订单文件。订单内容变化后需重新核对。详见[工单账号及无价工单 PDF](ORDER_RECORD_LIFECYCLE.md)。
 
 - **Production JSON** is a factory-oriented structured export.
 - Keep the shared production workbook format and existing source attribution for historical records. Production JSON still restores parts and holes. The customer designer no longer imports or exports Excel. Other workbook workflows are unchanged.

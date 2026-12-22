@@ -5,7 +5,7 @@ from app.models.user import db, User, Cart, CartItem, Order, OrderItem, Profile
 from app.order_utils import build_order_pdf_filename, to_east8_datetime
 from app.product_order_db import sync_order_snapshot, remove_order_snapshot
 from app.order_snapshot import refresh_order_json
-from app.work_orders import record_work_order_upload, set_work_order_release
+from app.work_orders import record_work_order_upload
 from app.pegboard_drawings import replace_drawings
 from app.security import get_request_json_secure
 from app.shipping_phone import SHIPPING_PHONE_ERROR, validate_shipping_phone
@@ -385,6 +385,7 @@ def upload_order_pdf(order_id):
 
         # Try to save to file system (optional, may fail in cloud)
         pdf_path = None
+        first_upload = False
         try:
             pdf_dir = os.path.join(current_app.instance_path, 'order_pdfs')
             os.makedirs(pdf_dir, exist_ok=True)
@@ -406,10 +407,8 @@ def upload_order_pdf(order_id):
                 profile.pdf_path = None
 
         if no_price_requested:
-            if profile.pdf_no_price_path:
-                record_work_order_upload(order, pdf_bytes, first_upload=first_upload)
-            else:
-                set_work_order_release(order)
+            record_work_order_upload(order, pdf_bytes if profile.pdf_no_price_path else None,
+                                     first_upload=first_upload)
         db.session.commit()
         sync_order_snapshot(current_app.instance_path, order, user=order.user, pdf_available=True)
 

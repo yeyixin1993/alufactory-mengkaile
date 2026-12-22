@@ -8,7 +8,10 @@ from app.models.user import normalize_membership_level
 from app.order_utils import build_order_pdf_filename, to_east8_datetime
 from app.order_snapshot import refresh_order_json
 from app.models.fulfillment import is_super_admin
-from app.work_orders import read_work_order, released_ids, review_revision, set_work_order_release
+from app.work_orders import (
+    is_current_template, publish_owner_copy, read_work_order, released_ids,
+    review_revision, set_work_order_release, work_order_path,
+)
 from app.pegboard_drawings import PegboardDrawing, attach_drawing_links
 from io import BytesIO
 from app.product_order_db import (
@@ -396,9 +399,8 @@ def get_all_orders():
 
             pdf_dir = os.path.join(current_app.instance_path, 'order_pdfs')
             pdf_path = os.path.join(pdf_dir, f"{order.id}.pdf")
-            pdf_no_price_path = os.path.join(pdf_dir, f"{order.id}_no_price.pdf")
             pdf_available = os.path.exists(pdf_path)
-            pdf_no_price_available = os.path.exists(pdf_no_price_path)
+            pdf_no_price_available = work_order_path(order).is_file()
 
             order_dict['user'] = {
                 'id': user.id if user else None,
@@ -479,8 +481,7 @@ def get_order_pdf(order_id):
         no_price_requested = str(include_price_flag).strip().lower() in ('0', 'false', 'no')
 
     pdf_dir = os.path.join(current_app.instance_path, 'order_pdfs')
-    file_suffix = '_no_price.pdf' if no_price_requested else '.pdf'
-    pdf_path = os.path.join(pdf_dir, f"{order.id}{file_suffix}")
+    pdf_path = work_order_path(order) if no_price_requested else os.path.join(pdf_dir, f"{order.id}.pdf")
     if os.path.exists(pdf_path):
         base_filename = build_order_pdf_filename(order)
         filename = base_filename[:-4] + '_no_price.pdf' if no_price_requested and base_filename.lower().endswith('.pdf') else (f"{base_filename}_no_price.pdf" if no_price_requested else base_filename)
@@ -492,7 +493,21 @@ def get_order_pdf(order_id):
     return jsonify({'error': 'PDF not found for this order'}), 404
 
 
-@admin_bp.route('/orders/<order_id>/work-order', methods=['GET', 'PUT', 'DELETE'])
+@admin_bp.get('/orders/<order_id>/work-order/source')
+@admin_required
+def work_order_source(order_id):
+    if not is_super_admin(db.session.get(User, get_jwt_identity())):
+        return jsonify(error='仅超级管理员可补生成工单。'), 403
+    order = db.get_or_404(Order, order_id)
+    if not order.duplicate_fingerprint:
+        return jsonify(error='订单快照缺失，无法生成工单。'), 409
+    revision = review_revision(order, read_work_order(order, preview=True) or b'')
+    response = jsonify(order=order.to_dict(), revision=revision)
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@admin_bp.route('/orders/<order_id>/work-order', methods=['GET', 'POST', 'PUT', 'DELETE'])
 @admin_required
 def review_work_order(order_id):
     """Preview exactly the no-price file that would be shared with staff."""
@@ -505,11 +520,11 @@ def review_work_order(order_id):
         return jsonify(staff_available=False)
 
     content = read_work_order(order, preview=True)
-    if content is None:
+    if content is None and request.method != 'POST':
         return jsonify(error='找不到无价工单 PDF。'), 404
     if not order.duplicate_fingerprint:
         return jsonify(error='该订单缺少快照，请重新加载订单后再试。'), 409
-    revision = review_revision(order, content)
+    revision = review_revision(order, content or b'')
     if request.method == 'GET':
         response = send_file(BytesIO(content), mimetype='application/pdf', etag=revision)
         response.headers['Cache-Control'] = 'private, no-store'
@@ -519,7 +534,21 @@ def review_work_order(order_id):
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or data.get('revision') != revision:
         return jsonify(error='工单内容已变化，请重新核对。'), 409
-    set_work_order_release(order, content)
+    if request.method == 'POST':
+        try:
+            generated = base64.b64decode(data.get('pdf_base64'), validate=True)
+        except (ValueError, TypeError):
+            return jsonify(error='工单 PDF 数据无效。'), 400
+        if not is_current_template(order, generated):
+            return jsonify(error='请选择本订单生成的无价工单。'), 400
+        try:
+            publish_owner_copy(order, generated)
+        except OSError:
+            db.session.rollback()
+            current_app.logger.exception('Work order storage failed')
+            return jsonify(error='保存工单失败，请检查后台文件存储。'), 500
+    else:
+        set_work_order_release(order, content)
     db.session.commit()
     return jsonify(staff_available=True)
 
@@ -626,8 +655,9 @@ def update_order_status(order_id):
         if 'tracking_number' in data:
             order.tracking_number = data['tracking_number']
         
-        if 'memo' in data:
+        if 'memo' in data and order.memo != data['memo']:
             order.memo = data['memo']
+            refresh_order_json(order)
         
         if 'admin_memo' in data:
             order.admin_memo = data['admin_memo']

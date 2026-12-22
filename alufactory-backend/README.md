@@ -148,10 +148,9 @@ The backend will be available at `http://localhost:5000`
 ## Admin Dashboard
 
 ### Access
-1. Open `admin/login.html` in a web browser (or navigate to admin folder)
-2. Login with credentials:
-   - Phone: 13916813579
-   - Password: admin
+1. Open `/admin/login.html` on the same origin as the storefront. For local development use `http://127.0.0.1:3000/admin/login.html` with Flask running on port 5001.
+2. Sign in with the existing administrator phone number and password. Set `SUPER_ADMIN_USER_ID` to the active owner's user ID when multiple admins exist and no override phone is configured.
+3. The owner can initialize two staff credentials in 工单账号. Staff sign in by username for order dispatch and price-free PDF downloads. See [order and work sheet lifecycle](../docs/ORDER_RECORD_LIFECYCLE.md).
 
 ### Features
 - **Dashboard**: View statistics (users, orders, revenue)

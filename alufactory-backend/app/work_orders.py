@@ -1,6 +1,7 @@
 """Only the current no-price work sheet, or an owner-reviewed copy, is releasable."""
 from hashlib import sha256
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from flask import current_app
 from app.models.user import Order, db
@@ -15,8 +16,30 @@ class WorkOrderRelease(db.Model):
     pdf_digest = db.Column(db.String(64), nullable=False)
 
 
+def _owner_copy(order):
+    return Path(current_app.instance_path) / 'order_pdfs' / f'{order.id}_work_order.pdf'
+
+
 def work_order_path(order):
-    return Path(current_app.instance_path) / 'order_pdfs' / f'{order.id}_no_price.pdf'
+    owner_copy = _owner_copy(order)
+    if owner_copy.is_file():
+        return owner_copy
+    return owner_copy.with_name(f'{order.id}_no_price.pdf')
+
+
+def publish_owner_copy(order, content):
+    """Keep the customer's original PDF files and profile intact."""
+    target = _owner_copy(order)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = NamedTemporaryFile(dir=target.parent, delete=False)
+    path = Path(temporary.name)
+    try:
+        with temporary as out:
+            out.write(content)
+        path.replace(target)
+    finally:
+        path.unlink(missing_ok=True)
+    set_work_order_release(order, content)
 
 
 def released_ids(orders):
@@ -47,7 +70,11 @@ def review_revision(order, content):
 def record_work_order_upload(order, content, *, first_upload):
     # A subsequent upload cannot undo an owner's withdrawal or silently swap
     # the document they reviewed. An exact retry keeps the existing decision.
-    if first_upload and is_current_template(order, content):
+    if _owner_copy(order).is_file():
+        return
+    if content is None:
+        set_work_order_release(order)
+    elif first_upload and is_current_template(order, content):
         set_work_order_release(order, content)
     elif order.work_order_release and order.work_order_release.pdf_digest != pdf_digest(content):
         set_work_order_release(order)

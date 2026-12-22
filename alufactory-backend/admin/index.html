@@ -893,7 +893,10 @@
             // Initialize: close all modals
             closeAllModals();
             
-            if (await getCurrentUser()) loadDashboard();
+            if (await getCurrentUser()) {
+                if (location.hash === '#orders_profile') switchTab('orders_profile');
+                else loadDashboard();
+            }
         });
         
         // Get current user
@@ -1636,6 +1639,13 @@
                             manage.textContent = order.pdf.staff_available ? '撤回员工下载' : '审核工单';
                             manage.onclick = () => manageWorkOrder(order, manage);
                             row.querySelector('.order-pdfs').append(manage);
+                        }
+                        if (currentUser?.admin_role === 'super_admin' && profileOrderId) {
+                            const rebuild = document.createElement('a');
+                            rebuild.className = 'btn btn-primary';
+                            rebuild.href = '/#/admin-work-order/' + encodeURIComponent(profileOrderId);
+                            rebuild.textContent = order.pdf?.no_price_available ? '重新生成工单' : '补生成工单';
+                            row.querySelector('.order-pdfs').append(rebuild);
                         }
                         return;
                     }

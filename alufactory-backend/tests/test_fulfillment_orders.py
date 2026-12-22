@@ -152,12 +152,66 @@ class FulfillmentTest(unittest.TestCase):
     def sheet(self):
         return f'%PDF-1.4\n/Subject (Mengkaile/no-price-v2/{self.number})\n%%EOF'.encode()
 
+    def source_revision(self):
+        response = self.client.get(self.review + '/source', headers=self.owner)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.cache_control.no_store)
+        self.assertEqual(response.get_json()['order']['items'][0]['config']['length'], 600)
+        return response.get_json()['revision']
+
+    def publish(self, revision, content):
+        return self.client.post(self.review, headers=self.owner, json={
+            'revision': revision, 'pdf_base64': b64encode(content).decode(),
+        })
+
+    def test_only_owner_can_rebuild_missing_work_order(self):
+        for headers in (self.worker, self.customer):
+            self.assertEqual(self.client.get(self.review + '/source', headers=headers).status_code, 403)
+            self.assertEqual(self.client.post(self.review, headers=headers, json={}).status_code, 403)
+        revision = self.source_revision()
+        for content in (b'%PDF-1.4\n1244.5 CNY', self.sheet().replace(self.number.encode(), b'ORDOTHER')):
+            self.assertEqual(self.publish(revision, content).status_code, 400)
+        self.assertEqual(self.download().status_code, 404)
+        self.assertEqual(self.publish(revision, self.sheet()).status_code, 200)
+        self.assertFalse(self.file.exists())
+        self.assertTrue(self.get_orders()[0]['pdf_available'])
+        self.assertEqual(self.download().data, self.sheet())
+        self.assertEqual(self.publish(revision, self.sheet()).status_code, 409)
+        self.assertEqual(self.client.delete(self.review, headers=self.owner).status_code, 200)
+        self.assertEqual(self.download().status_code, 404)
+
+    def test_owner_copy_does_not_replace_customer_files_or_accept_stale_reviews(self):
+        priced, legacy = b'%PDF-1.4\n1244.5 CNY', b'%PDF-1.4\nold'
+        self.upload(priced, 'with_price')
+        self.upload(legacy)
+        previous = self.source_revision()
+        self.client.put(self.original, headers=self.customer, json={'address_detail': '新地址'})
+        self.assertEqual(self.publish(previous, self.sheet()).status_code, 409)
+        self.assertEqual(self.publish(self.source_revision(), self.sheet()).status_code, 200)
+        self.assertEqual(self.file.read_bytes(), legacy)
+        self.assertEqual(self.file.with_name(self.id + '.pdf').read_bytes(), priced)
+        self.upload(b'%PDF-1.4\nnew customer upload')
+        self.assertEqual(self.download().data, self.sheet())
+        self.assertEqual(self.client.get(self.review, headers=self.owner).data, self.sheet())
+        self.assertEqual(self.client.get(self.admin_order + '/pdf?without_price=1', headers=self.owner).data,
+                         self.sheet())
+        self.assertTrue(self.client.get('/api/admin/orders', headers=self.owner)
+                        .get_json()['orders'][0]['pdf']['staff_available'])
+
     def test_owner_withdrawal_survives_reupload(self):
         self.upload(self.sheet())
         self.assertEqual(self.download().status_code, 200)
         self.assertEqual(self.client.delete(self.review, headers=self.owner).status_code, 200)
         self.upload(self.sheet())
         self.assertEqual(self.download().status_code, 404)
+
+    def test_status_update_preserves_release_but_change_to_order_notes_invalidates_it(self):
+        self.upload(self.sheet())
+        for changes, expected in [({}, 200), ({'memo': '新要求'}, 404)]:
+            response = self.client.put(self.admin_order + '/status', headers=self.owner,
+                                       json={'status': 'confirmed', **changes})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(self.download().status_code, expected)
 
     def test_new_template_matches_order_and_is_invalidated_on_replacement_or_edit(self):
         current = self.sheet()

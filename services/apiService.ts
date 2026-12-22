@@ -2,7 +2,7 @@
 import { Order, User, Address, CartItem, ProductType, InvoiceInfo } from '../types';
 import { normalizeMembershipLevel } from '../utils/membership';
 import { PayloadSecurity } from './payloadSecurity';
-import { INITIAL_PRODUCTS } from '../constants';
+import { INITIAL_PRODUCTS, PROFILE_VARIANTS } from '../constants';
 import { isValidShippingPhone, normalizeShippingPhone } from '../utils/shippingPhone';
 import type { ProfileMaterialPricing } from '../data/profileMaterialPricing';
 import type { PegboardUpload } from '../utils/pegboardOrder';
@@ -718,6 +718,31 @@ class ApiServiceClass {
 
   async getOrderById(orderId: string) {
     const order = await this.request('GET', `/orders/${orderId}`);
+    return this.mapOrder(order);
+  }
+
+  async getWorkOrderSource(orderId: string): Promise<{ order: Order; revision: string }> {
+    const source = await this.request('GET', `/admin/orders/${encodeURIComponent(orderId)}/work-order/source`);
+    const order = this.mapOrder(source.order);
+    // Older snapshots used lowercase type names. Preserve stored quantities and machining specs.
+    for (const item of order.items) {
+      const type = String(item.product.type).toUpperCase() as ProductType;
+      if (Object.values(ProductType).includes(type)) item.product.type = type;
+      if (type === ProductType.PROFILE && !item.config.variantId
+          && PROFILE_VARIANTS.some(variant => variant.id === item.product.id)) {
+        item.config = { ...item.config, variantId: item.product.id };
+      }
+    }
+    return { order, revision: source.revision };
+  }
+
+  async publishWorkOrder(orderId: string, revision: string, pdfBase64: string): Promise<void> {
+    await this.request('POST', `/admin/orders/${encodeURIComponent(orderId)}/work-order`, {
+      revision, pdf_base64: pdfBase64,
+    });
+  }
+
+  private mapOrder(order: any): Order {
     return {
       id: order.id,
       orderNumber: order.order_number,
