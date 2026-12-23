@@ -652,14 +652,14 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
                         y={ry + rh / 2 - Math.min(40, rh * 0.32) / 2}
                         width="8"
                         height={Math.min(40, rh * 0.32)}
-                        fill="#2563eb"
+                        fill="var(--brand-hex-600)"
                         rx="2"
                       />
                       <text
                         x={openingSide === 'left' ? (rx + rw - 12) : (rx + 10)}
                         y={ry + rh / 2 + 3}
                         fontSize="10"
-                        fill="#1e3a8a"
+                        fill="var(--brand-hex-800)"
                         textAnchor={openingSide === 'left' ? 'end' : 'start'}
                       >
                         {ui.handle}

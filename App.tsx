@@ -47,7 +47,7 @@ import { getAccessoryShippingWeightKg, normalizeMembershipLevel } from './utils/
 import { calculateScrewPlan, inferInclude304ScrewsByTotal } from './utils/screwCalculator';
 import { preloadImages } from './utils/imagePreload';
 import { exportElementToPdf } from './utils/pdfExport';
-import { diyScrewFulfillmentRows } from './utils/cartAccessories';
+import { diyScrewFulfillmentRows, diyScrewPackingSummary } from './utils/cartAccessories';
 import CartProject from './components/CartProject';
 import { describeCustomHole, hasHoleDimensions } from './utils/customHole';
 import { describeHolePassage } from './utils/profileMachining';
@@ -64,6 +64,9 @@ import {
   isCalligraphyLongOpening,
 } from './utils/parametricFurniture';
 
+import { ChevronDown } from 'lucide-react';
+import { applySiteTheme } from './config/siteTheme';
+import HomePage, { HOME_CATEGORY_SECTIONS, scrollToHomeSection } from './components/HomePage';
 const PegboardCad = React.lazy(() => import('./components/PegboardCad'));
 const DIYDesigner = React.lazy(() => import('./components/DIYDesigner'));
 const ColorProcessPreview = React.lazy(() => import('./components/ColorProcessPreview'));
@@ -128,7 +131,7 @@ const LanguageSwitcher: React.FC<{ current: Language, onChange: (l: Language) =>
     value={current} 
     onChange={(e) => onChange(e.target.value as Language)}
     aria-label="Language"
-    className="max-w-[58px] sm:max-w-none px-1.5 sm:px-3 py-2 bg-white border border-slate-200 rounded-lg text-[10px] sm:text-xs font-black text-slate-700 hover:border-slate-300 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500"
+    className="max-w-[64px] sm:max-w-none px-1.5 sm:px-2.5 py-1.5 bg-transparent hover:bg-slate-100 border border-transparent hover:border-slate-200 rounded-lg text-[11px] sm:text-xs font-black text-[#14211D] transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-600"
   >
     <option value="en">EN</option>
     <option value="cn">中文</option>
@@ -207,7 +210,7 @@ const Auth: React.FC<{ language: Language, onLogin: (user: User) => void }> = ({
             </p>
           )}
         </div>
-        <button type="submit" className="w-full bg-slate-900 text-white py-4 rounded-xl font-black hover:bg-slate-800 transition-all shadow-xl shadow-slate-900/10">
+        <button type="submit" className="w-full bg-brand-600 text-white py-4 rounded-xl font-black hover:bg-brand-700 transition-all shadow-xl shadow-brand-600/15">
           {isRegister ? t.register : t.login}
         </button>
       </form>
@@ -222,8 +225,12 @@ const Auth: React.FC<{ language: Language, onLogin: (user: User) => void }> = ({
 const RouteHashSync: React.FC<{ onChange: (hash: string) => void; language: Language }> = ({ onChange, language }) => {
   const location = useLocation();
   useEffect(() => {
+    applySiteTheme();
     onChange(`#${location.pathname}${location.search}`);
-    window.scrollTo(0, 0);
+    const hasHomeSectionTarget = location.pathname === '/' && new URLSearchParams(location.search).has('section');
+    if (!hasHomeSectionTarget) {
+      window.scrollTo(0, 0);
+    }
   }, [location.pathname, location.search, onChange]);
   useEffect(() => {
     document.documentElement.lang = language === 'cn' ? 'zh-CN' : language === 'jp' ? 'ja' : 'en';
@@ -1241,8 +1248,7 @@ const Cart: React.FC<{
   const activeShipping = shippingOptions[activeCourier];
   const diyScrewCartRows = React.useMemo(() => diyScrewFulfillmentRows(productionCart), [productionCart]);
   const hasDiyScrewCartRows = diyScrewCartRows.length > 0;
-  const diyScrewPurchaseCount = diyScrewCartRows.reduce((sum, row) => sum + row.quantity, 0);
-  const diyScrewPackingCount = diyScrewCartRows.reduce((sum, row) => sum + row.packingQuantity, 0);
+  const { purchased: diyScrewPurchaseCount, note: screwPackingNote } = diyScrewPackingSummary(diyScrewCartRows, language);
   useEffect(() => {
     if (hasDiyScrewCartRows && include304Screws) setInclude304Screws(false);
   }, [hasDiyScrewCartRows, include304Screws]);
@@ -2134,11 +2140,9 @@ const Cart: React.FC<{
                 </label>
                 {hasDiyScrewCartRows ? (
                   <div className="text-[11px] text-slate-400 leading-relaxed">
-                    {language === 'cn'
-                      ? `螺丝已按规格和颜色计入配件价格。${diyScrewPackingCount > 0 ? `按孔位预计配发 ${diyScrewPackingCount} 颗，含每种规格 2 颗备用，不另收费。` : ''}`
-                      : language === 'jp'
-                        ? `ねじは仕様と色に応じて部品価格に含まれています。${diyScrewPackingCount > 0 ? `穴数に基づき予備各2本を含む計 ${diyScrewPackingCount} 本を同梱予定。` : ''}`
-                        : `Screws are priced in hardware by spec and color.${diyScrewPackingCount > 0 ? ` Est. ${diyScrewPackingCount} pcs packed (incl. 2 spares per spec) at no extra fee.` : ''}`}
+                    {{ cn: '螺丝已按规格和颜色计入配件价格。', jp: 'ねじは仕様と色に応じて部品価格に含まれています。',
+                      en: 'Hardware prices include screws by specification and color. ' }[language]}
+                    {screwPackingNote}
                   </div>
                 ) : include304Screws && (
                   <>
@@ -2449,7 +2453,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <button
           onClick={() => setPaymentMethod('alipay')}
-          className={`text-left p-6 rounded-3xl border-2 transition-all ${paymentMethod === 'alipay' ? 'border-blue-500 bg-blue-50' : 'border-slate-200 bg-white'}`}
+          className={`text-left p-6 rounded-3xl border-2 transition-all ${paymentMethod === 'alipay' ? 'border-sky-500 bg-sky-50' : 'border-slate-200 bg-white'}`}
         >
           <div className="font-black text-slate-900 text-lg">Alipay</div>
           <div className="text-xs text-slate-500 mt-1">{paymentConfig?.merchant_display_name || 'Merchant'}</div>
@@ -2624,6 +2628,286 @@ const ProductDetail: React.FC<{
         </div>
       </div>
     </div>
+  );
+};
+
+const StorefrontNavbar: React.FC<{
+  language: Language;
+  setLanguage: (lang: Language) => void;
+  user: User | null;
+  setUser: (user: User | null) => void;
+  userMembership: string;
+  userStatusLabel: string;
+  cartCount: number;
+}> = ({ language, setLanguage, user, setUser, userMembership, userStatusLabel, cartCount }) => {
+  const t = TRANSLATIONS[language];
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const L = (cn: string, en: string, jp: string) => (language === 'cn' ? cn : language === 'jp' ? jp : en);
+
+  useEffect(() => {
+    setCategoryOpen(false);
+    setMobileMenuOpen(false);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setCategoryOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setCategoryOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  const isHome = location.pathname === '/';
+  const isQuickQuote = location.pathname === '/quick-quote';
+
+  const handleSectionJump = (sectionId: string) => {
+    setCategoryOpen(false);
+    setMobileMenuOpen(false);
+    scrollToHomeSection(sectionId, location.pathname, navigate);
+  };
+
+  return (
+    <nav className="sticky top-0 z-40 border-b border-[#E4E7E0] bg-white/95 backdrop-blur-xl">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:h-20 sm:px-6 lg:px-8">
+        {/* Left Brand */}
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#E2E6DF] text-[#14211D] hover:bg-[#F4F5F1] lg:hidden"
+            aria-label={L('打开导航菜单', 'Toggle menu', 'メニュー')}
+            aria-expanded={mobileMenuOpen}
+          >
+            {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
+
+          <Link
+            to="/"
+            onClick={() => {
+              if (isHome) window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="group flex min-w-0 items-center gap-2.5 sm:gap-3"
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-lg font-black text-white shadow-md shadow-brand-600/20 transition group-hover:bg-brand-700 sm:h-11 sm:w-11 sm:rounded-2xl sm:text-2xl">
+              M
+            </div>
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="min-w-0 leading-tight">
+                <span className="block truncate text-sm font-black tracking-tight text-[#14211D] sm:text-xl">
+                  {language === 'cn' ? '萌开了家居' : t.title}
+                </span>
+                <span className="block truncate text-[9px] font-bold tracking-[0.22em] text-[#687670] sm:text-[10px]">
+                  MENGKAILE
+                </span>
+              </div>
+              {user && (
+                <span
+                  className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-black tracking-wider shadow-sm ${
+                    userMembership === 'vip_plus'
+                      ? 'border-amber-300 bg-gradient-to-r from-amber-400 to-yellow-300 text-amber-900'
+                      : userMembership === 'vip'
+                        ? 'border-amber-200 bg-amber-100 text-amber-800'
+                        : 'border-[#DCE1D9] bg-[#F4F5F1] text-[#37453F]'
+                  }`}
+                >
+                  {userStatusLabel}
+                </span>
+              )}
+            </div>
+          </Link>
+        </div>
+
+        {/* Center Navigation Links (Desktop) */}
+        <div className="hidden items-center gap-7 lg:flex">
+          <button
+            type="button"
+            onClick={() => handleSectionJump('home-top')}
+            className={`relative py-2 text-sm font-black transition ${
+              isHome ? 'text-brand-600' : 'text-[#2B3833] hover:text-brand-600'
+            }`}
+          >
+            <span>{L('首页', 'Home', 'ホーム')}</span>
+            {isHome && <span className="absolute inset-x-0 -bottom-[22px] h-[3px] rounded-full bg-brand-600" />}
+          </button>
+
+          {/* 选购品类 ▾ Smooth-Scroll Category Dropdown */}
+          <div ref={dropdownRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setCategoryOpen((v) => !v)}
+              aria-expanded={categoryOpen}
+              className="inline-flex items-center gap-1 py-2 text-sm font-black text-[#2B3833] transition hover:text-brand-600"
+            >
+              <span>{L('选购品类', 'Categories', 'カテゴリー')}</span>
+              <ChevronDown className={`h-4 w-4 transition-transform ${categoryOpen ? 'rotate-180 text-brand-600' : ''}`} />
+            </button>
+
+            {categoryOpen && (
+              <div className="absolute left-1/2 top-full z-50 mt-3 w-[340px] -translate-x-1/2 rounded-3xl border border-[#DCE1D9] bg-white p-2.5 shadow-2xl shadow-[#14211D]/12">
+                <div className="px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-[#7A8781]">
+                  {L('下滑或直达各品类专区', 'Jump to Category Section', '各カテゴリーへ移動')}
+                </div>
+                <div className="space-y-1">
+                  {HOME_CATEGORY_SECTIONS.map((sec) => (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      onClick={() => handleSectionJump(sec.id)}
+                      className="flex w-full flex-col rounded-2xl px-3.5 py-2.5 text-left transition hover:bg-brand-50"
+                    >
+                      <span className="text-sm font-black text-[#14211D]">{sec.title[language]}</span>
+                      <span className="mt-0.5 text-[11px] font-medium text-[#64726C]">{sec.subtitle[language]}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2 border-t border-[#ECEFEA] pt-2 px-2 flex items-center justify-between text-xs font-black text-brand-600">
+                  <Link to="/catalog" className="py-1 hover:underline">
+                    {L('2026 完整价格图册 →', '2026 Price Catalog →', '2026 価格カタログ →')}
+                  </Link>
+                  <Link to="/ai-chat" className="py-1 hover:underline">
+                    {L('✨ 问 AI 顾问', '✨ Ask AI', '✨ AI相談')}
+                  </Link>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleSectionJump('home-furniture')}
+            className="py-2 text-sm font-black text-[#2B3833] transition hover:text-brand-600"
+          >
+            {L('模块化家具', 'Modular Furniture', 'モジュール家具')}
+          </button>
+
+          <Link
+            to="/diy-designer"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="py-2 text-sm font-black text-[#2B3833] transition hover:text-brand-600"
+          >
+            {L('3D 自由搭建', '3D Designer', '3D自由設計')}
+          </Link>
+
+          <Link
+            to="/quick-quote"
+            className={`relative py-2 text-sm font-black transition ${
+              isQuickQuote ? 'text-brand-600' : 'text-[#2B3833] hover:text-brand-600'
+            }`}
+          >
+            <span>{L('快速报价', 'Quick Quote', 'クイック見積')}</span>
+            {isQuickQuote && <span className="absolute inset-x-0 -bottom-[22px] h-[3px] rounded-full bg-brand-600" />}
+          </Link>
+        </div>
+
+        {/* Right Controls */}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+          <LanguageSwitcher current={language} onChange={setLanguage} />
+
+          <Link
+            to="/history"
+            className="inline-flex items-center gap-1.5 rounded-xl px-2 py-2 text-xs font-black text-[#2B3833] transition hover:bg-[#F2F4F0] hover:text-brand-600 sm:px-3"
+            aria-label={t.history}
+          >
+            <History className="h-4 w-4" />
+            <span className="hidden sm:inline">{L('我的订单', 'Orders', '注文履歴')}</span>
+          </Link>
+
+          {user ? (
+            <div className="flex items-center gap-1.5">
+              <Link
+                to="/history"
+                className="hidden xl:flex items-center gap-2 rounded-xl border border-[#E2E6DF] bg-[#FAFBF9] px-3 py-1.5 text-xs font-black text-[#14211D] hover:border-brand-600"
+              >
+                <UserIcon className="h-3.5 w-3.5 text-brand-600" />
+                <span className="max-w-[96px] truncate">{user.name}</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => ApiService.logout().then(() => setUser(null))}
+                className="rounded-xl p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                aria-label={L('退出登录', 'Log out', 'ログアウト')}
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <Link
+              to="/login"
+              className="rounded-xl border border-[#D8DDD5] bg-white px-2.5 py-1.5 text-[11px] font-black text-[#14211D] transition hover:border-brand-600 hover:text-brand-600 sm:px-3.5 sm:py-2 sm:text-xs"
+            >
+              {t.login}
+            </Link>
+          )}
+
+          <Link
+            to="/cart"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DCE1D9] bg-[#FAFBF9] px-3 py-1.5 text-xs font-black text-[#14211D] transition hover:border-brand-600 sm:px-4 sm:py-2"
+            aria-label={L('购物车', 'Cart', 'カート')}
+          >
+            <ShoppingCart className="h-4 w-4 text-brand-600" />
+            <span className="hidden sm:inline">{L('购物车', 'Cart', 'カート')}</span>
+            <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-brand-600 px-1.5 text-[11px] font-black text-white">
+              {cartCount}
+            </span>
+          </Link>
+        </div>
+      </div>
+
+      {/* Mobile Slide-Down Category Drawer */}
+      {mobileMenuOpen && (
+        <div className="border-t border-[#E6E8E2] bg-white px-4 py-4 shadow-xl lg:hidden">
+          <div className="grid grid-cols-1 gap-1.5">
+            {HOME_CATEGORY_SECTIONS.map((sec) => (
+              <button
+                key={sec.id}
+                type="button"
+                onClick={() => handleSectionJump(sec.id)}
+                className="flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-left hover:bg-brand-50"
+              >
+                <div>
+                  <div className="text-sm font-black text-[#14211D]">{sec.title[language]}</div>
+                  <div className="text-[11px] font-medium text-[#64726C]">{sec.subtitle[language]}</div>
+                </div>
+                <ChevronRight className="h-4 w-4 text-brand-600" />
+              </button>
+            ))}
+          </div>
+          <div className="mt-3 grid grid-cols-3 gap-2 border-t border-[#ECEFEA] pt-3 text-center text-xs font-black">
+            <Link
+              to="/diy-designer"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-xl bg-brand-600 py-2.5 text-white"
+            >
+              {L('3D 设计器', '3D Designer', '3D設計')}
+            </Link>
+            <Link to="/quick-quote" className="rounded-xl border border-[#DCE1D9] bg-[#FAFBF9] py-2.5 text-[#14211D]">
+              {L('快速报价', 'Quick Quote', '一括見積')}
+            </Link>
+            <Link to="/catalog" className="rounded-xl border border-[#DCE1D9] bg-[#FAFBF9] py-2.5 text-[#14211D]">
+              {L('价格图册', 'Catalog', 'カタログ')}
+            </Link>
+          </div>
+        </div>
+      )}
+    </nav>
   );
 };
 
@@ -2948,6 +3232,7 @@ const App: React.FC = () => {
   const isPreviewRoute = currentHash.startsWith('#/preview');
   const isAIChatRoute = currentHash.startsWith('#/ai-chat');
   const isDesignerRoute = currentHash.startsWith('#/diy-designer') || currentHash.startsWith('#/pegboard-cad');
+  const isHomeRoute = currentHash === '' || currentHash === '#' || currentHash === '#/' || /^#\/\?/.test(currentHash);
   const weChatNotice = {
     cn: {
       title: '请使用手机浏览器打开',
@@ -2972,7 +3257,7 @@ const App: React.FC = () => {
   return (
     <HashRouter>
       <RouteHashSync onChange={setCurrentHash} language={language} />
-      <div className={`min-h-screen font-sans text-slate-900 selection:bg-blue-100 selection:text-blue-900 ${isPreviewRoute || isDesignerRoute || isAIChatRoute ? '' : 'bg-slate-50 pb-20'}`}>
+      <div className={`min-h-screen font-sans text-slate-900 selection:bg-brand-100 selection:text-brand-950 ${isPreviewRoute || isDesignerRoute || isAIChatRoute || isHomeRoute ? '' : 'bg-slate-50 pb-20'}`}>
         {cartSyncError && <div role="alert" className="print:hidden bg-amber-50 p-3 text-sm text-amber-900">
           {cartSyncError === 'read'
             ? { cn: '云端购物车暂时未能读取，当前修改保存在本机，尚未同步。', en: 'Could not load your cart. Local changes have not synced.', jp: 'カートを読み込めませんでした。この端末の変更は未同期です。' }[language]
@@ -3009,72 +3294,23 @@ const App: React.FC = () => {
             </div>
           </div>
         )}
-        {!isPreviewRoute && !isDesignerRoute && !isAIChatRoute && <nav className="bg-white/90 backdrop-blur-xl sticky top-0 z-40 border-b border-slate-100 shadow-sm">
-          <div className="max-w-7xl mx-auto px-2 sm:px-6 min-h-[72px] sm:h-24 flex items-center gap-2 sm:gap-6">
-            <Link to="/" className="flex min-w-0 shrink items-center gap-2 sm:gap-5 group">
-              <div className="w-9 h-9 sm:w-14 sm:h-14 shrink-0 bg-slate-900 rounded-xl sm:rounded-[1.25rem] flex items-center justify-center text-white font-black text-xl sm:text-3xl shadow-2xl shadow-slate-900/20 group-hover:scale-105 group-hover:bg-blue-600 transition-all duration-500">M</div>
-              <div className="flex min-w-0 flex-col items-start gap-0.5 lg:flex-row lg:items-center lg:gap-2">
-                {language === 'cn' ? (
-                  <span className="block font-black leading-tight sm:text-2xl sm:leading-normal tracking-tight">
-                    <span className="whitespace-nowrap text-xs sm:text-2xl">萌开了家居</span>
-                    <span className="hidden sm:inline"> 源头工厂直供</span>
-                    <span className="block sm:hidden whitespace-nowrap text-[9px] font-bold text-slate-500">源头工厂直供</span>
-                  </span>
-                ) : (
-                  <span className="block whitespace-nowrap font-black text-[11px] leading-tight sm:text-2xl sm:leading-normal tracking-tight">{t.title}</span>
-                )}
-                {user && (
-                  <span
-                    className={`inline-flex shrink-0 whitespace-nowrap items-center px-1.5 py-0.5 lg:px-2.5 lg:py-1 rounded-full text-[10px] sm:text-xs font-black tracking-wider border shadow-sm ${
-                      userMembership === 'vip_plus'
-                        ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-amber-900 border-amber-300'
-                        : userMembership === 'vip'
-                          ? 'bg-amber-100 text-amber-800 border-amber-200'
-                          : 'bg-slate-100 text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    {userStatusLabel}
-                  </span>
-                )}
-              </div>
-            </Link>
-            
-            <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-4">
-              <Link
-                to="/history"
-                className="inline-flex items-center gap-1 px-1.5 sm:px-3 py-2 text-slate-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all font-black text-[10px] sm:text-sm"
-                aria-label={t.history}
-              >
-                <History className="w-4 h-4 sm:w-5 sm:h-5" />
-                <span>{t.history}</span>
-              </Link>
-              <LanguageSwitcher current={language} onChange={setLanguage} />
-              
-              {user ? (
-                <div className="flex items-center gap-1 sm:gap-4">
-                  <Link to="/history" className="hidden md:flex items-center gap-3 px-6 py-3 bg-slate-50 border border-slate-100 rounded-2xl hover:bg-white hover:shadow-xl transition-all group">
-                     <UserIcon className="w-5 h-5 text-slate-400 group-hover:text-blue-600" />
-                     <span className="text-sm font-black text-slate-800">{user.name}</span>
-                  </Link>
-                  <button onClick={() => ApiService.logout().then(() => setUser(null))} className="p-2 sm:p-4 bg-red-50 text-red-400 hover:bg-red-500 hover:text-white rounded-xl sm:rounded-[1.25rem] transition-all shadow-lg shadow-red-500/5" aria-label={language === 'cn' ? '退出登录' : language === 'jp' ? 'ログアウト' : 'Log out'}><LogOut className="w-4 h-4 sm:w-6 sm:h-6"/></button>
-                </div>
-              ) : (
-                <Link to="/login" className="bg-slate-900 text-white px-2 sm:px-8 py-2 sm:py-4 rounded-xl sm:rounded-[1.25rem] text-[10px] sm:text-sm font-black shadow-2xl shadow-slate-900/10 hover:bg-blue-600 transition-all whitespace-nowrap tracking-wide sm:tracking-widest uppercase">{t.login}</Link>
-              )}
+        {!isPreviewRoute && !isDesignerRoute && !isAIChatRoute && (
+          <StorefrontNavbar
+            language={language}
+            setLanguage={setLanguage}
+            user={user}
+            setUser={setUser}
+            userMembership={userMembership}
+            userStatusLabel={userStatusLabel}
+            cartCount={cart.length}
+          />
+        )}
 
-              <Link to="/cart" className="relative p-2 sm:p-4 bg-blue-600 text-white rounded-xl sm:rounded-[1.25rem] shadow-2xl shadow-blue-600/30 hover:bg-blue-500 transition-all hover:scale-105 active:scale-90" aria-label={language === 'cn' ? '购物车' : language === 'jp' ? 'カート' : 'Cart'}>
-                <ShoppingCart className="w-4 h-4 sm:w-6 sm:h-6" />
-                {cart.length > 0 && <span className="absolute -top-2 -right-2 sm:-top-3 sm:-right-3 bg-red-500 text-white text-[9px] sm:text-[12px] w-5 h-5 sm:w-8 sm:h-8 flex items-center justify-center rounded-full border-2 sm:border-4 border-white font-black shadow-2xl animate-bounce">{cart.length}</span>}
-              </Link>
-            </div>
-          </div>
-        </nav>}
-
-        {!isPreviewRoute && !isDesignerRoute && <AIChatBar language={language} onLanguageChange={setLanguage} key={user?.id || 'guest'} user={user} cart={cart} onAddToCart={addConfirmedAIItems} />}
+        {!isPreviewRoute && !isDesignerRoute && !isHomeRoute && <AIChatBar language={language} onLanguageChange={setLanguage} key={user?.id || 'guest'} user={user} cart={cart} onAddToCart={addConfirmedAIItems} />}
         <React.Suspense fallback={<div role="status" className="p-12 text-center">{language === 'cn' ? '加载中…' : language === 'jp' ? '読み込み中…' : 'Loading…'}</div>}>
         <Routes>
           <Route path="/ai-chat" element={null} />
-          <Route path="/" element={<div id="product-catalog" className="scroll-mt-28"><Catalog language={language} user={user} /></div>} />
+          <Route path="/" element={<HomePage language={language} user={user} />} />
           <Route path="/catalog" element={<React.Suspense fallback={<div className="p-12 text-center">正在加载画册…</div>}><PrintableCatalog user={user} language={language} /></React.Suspense>} />
           <Route path="/color-process-preview" element={<React.Suspense fallback={<div className="p-12">正在加载试验预览…</div>}><ColorProcessPreview language={language} /></React.Suspense>} />
           <Route path="/pegboard-cad" element={<React.Suspense fallback={<div className="p-12">正在加载洞洞板图纸…</div>}><PegboardCad language={language} /></React.Suspense>} />
@@ -3101,7 +3337,7 @@ const App: React.FC = () => {
               <UserIcon className="w-16 h-16 text-slate-200 mb-5"/>
               <p className="font-black text-slate-800 text-xl mb-2">{language === 'cn' ? '登录后查看订单与账户信息' : language === 'jp' ? '注文履歴を確認するにはログインしてください' : 'Please sign in to view your orders'}</p>
               <p className="text-sm text-slate-500 mb-6">{language === 'cn' ? '可下载历史生产单 PDF、管理收货地址与开票抬头。' : language === 'jp' ? '生産明細PDFのダウンロードや配送先・発票情報の管理が可能です。' : 'Download production PDFs and manage shipping addresses and invoice details.'}</p>
-              <Link to="/login?redirect=/history" className="inline-flex items-center gap-2 bg-slate-900 text-white px-8 py-3.5 rounded-2xl font-black hover:bg-blue-600 transition-all shadow-lg">
+              <Link to="/login?redirect=/history" className="inline-flex items-center gap-2 bg-brand-600 text-white px-8 py-3.5 rounded-2xl font-black hover:bg-brand-700 transition-all shadow-lg">
                 {t.login} <ChevronRight className="w-4 h-4" />
               </Link>
             </div>

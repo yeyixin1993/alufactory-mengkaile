@@ -36,9 +36,14 @@ Do not copy competitor branding, source code, or assets. Competitor products are
 ## 3. Current entry points and page behavior
 
 - Designer route: `#/diy-designer`.
-- The designer should open in a new browser window/tab from its dedicated entry rather than replacing an active shopping workflow.
-- The regular homepage banner must retain the original history content. Do not put “3D DIY” back into that banner.
-- Desktop and mobile headers retain the original logo, brand text, history, language, login, and cart controls.
+- The designer opens in a new browser window/tab from its dedicated entry (`3D 自由搭建` / `从零搭建 3D`) or in Light Customization mode (`#/diy-designer?template=<token>&mode=light&preset=<id>`) from modular furniture preset cards (`调尺寸与配色` / `进入 3D 深度定制`).
+- **2026-12-21 Homepage v3 & 3D Light Customization (`feature/homepage-v3`, owner approved):**
+  - **Global Brand Theme Variable (`config/siteTheme.ts`)**: All UI accent colors across the entire website (Homepage, sticky navbar, product configurators, Quick Quote, Cart, AI Advisor, and 3D Designer + sub-tools) are unified onto CSS RGB custom properties (`--brand-50..950` / `--brand-hex-50..950`) wired into Tailwind (`brand-*`, plus aliased `blue-*` and `indigo-*` UI accents) while preserving physical/semantic engineering colors (3D X/Y/Z red/green/sky-blue axes, Shift-drag sky-blue marquee, uncommitted blue drill preview dot, red end-tapping/errors, amber warnings, and real 17-color aluminum swatch hexes). Changing `ACTIVE_SITE_THEME` in `config/siteTheme.ts` (default `'pine_green'` 松绿 `#065D47`, with built-in presets for `china_red`, `indigo_blue`, `sapphire_blue`, `cool_green`, `ink_green`, `cola_red`, `qingli_coffee`, `mocha`, `apple_gold`, `purple`, `lilac_pink`, `midnight_black`, or any custom hex via `CUSTOM_SITE_THEME_HEX`), or appending `?theme=<preset_or_hex>` during a live sales demo, switches the entire website's featured color in one step.
+  - The storefront uses a pine-green (`#065D47` / `#0F2922` by default via `ACTIVE_SITE_THEME`) & warm stone (`#F5F4EF` / `#EAECE7`) visual language with a sticky top navbar featuring `首页`, **`选购品类 ▾`** (smooth-scrolling down to each category section on `#/` or via `#/?section=<id>` from subpages), `模块化家具`, `3D 自由搭建`, `快速报价`, language switcher, `我的订单`, login/account, and `购物车` count pill.
+  - `#/` (`components/HomePage.tsx`) is a long-scroll multi-category storytelling page: (1) Modular Furniture space hero (`房间多宽，架子就做多宽。`); (2) Room inspiration + `先选款，再调尺寸。` filterable preset gallery (`utils/lightCustomPresets.ts`); (3) Live dual-tab dimension & price trial calculator (`[调一个架子 | 切一根型材]`) with 175cm human scale SVG, live tariff pricing, and deep-link handoff to `#/diy-designer` or `#/product/p2?model=...&color=...&length=...&tap=...`; (4) Custom Aluminum Profiles category mini-homepage (`铝材按毫米切，孔位在线配。` + floating quick-cutter bar + A-pillar milling + hardware); (5) Pegboards & Russian BBB birch marine boards category mini-homepage (`#/product/p1`, `#/pegboard-cad`, `#/product/p6`, `#/product/p5`, `#/product/p3`); (6) 17-color surface craftsmanship (`喷砂阳极氧化 / 喷砂高定水性漆 / 喷涂砂纹`) with real physical swatch photography and Taobao sample-pack links; (7) Hardware/frames, 3-step factory workflow, and pine-green footer.
+  - `#/diy-designer` provides a segmented top header switch **`[ 轻定制 | 专业编辑 ]`**:
+    - **`轻定制` (`DesignerLightCustomPanel.tsx`)**: Hides the raw parts library and machining sub-tools so home furniture buyers can adjust overall width, height, depth, columns, shelf/drawer levels, and 17 frame colors with a 1:1 `175 cm` Three.js human scale silhouette (`175cm 人形参照`), live province shipping & landed total, BOM inspection modal (`查看清单`), and direct `加入购物车`.
+    - **`专业编辑` (`Pro 3D Edit`)**: Clicking `解锁专业自由编辑 →` or `专业编辑` retains the exact generated 3D assembly, dimensions, and surface colors while exposing the full parts library, per-member selection, ABCD hole/tapping machining, auto-fit cabinet doors, and JSON / STEP / MayCAD file exchange. Opening `#/diy-designer` without `mode=light` defaults to `专业编辑` so all pro workflows and automated regressions remain unchanged.
 - **2026-12-21 storefront & checkout updates (owner confirmed):**
   - Storefront `样品购买` (`samples`) and `成品家具与设备树` (`finished-furniture`, including 设备树底座 etc.) are published and link out to Mengkaile's Taobao store (`https://mengkaile.taobao.com`) via an extensible per-item `taobaoUrl` field (defaulting to `https://mengkaile.taobao.com` until refined to individual Taobao item links).
   - The legacy `"保存购物车 / Save Cart"` button in `#/cart` is hidden; logged-in carts continue to sync automatically to the cloud, and guests/users without a saved address can preview shipping fees by province directly in `#/cart`.
@@ -245,7 +250,9 @@ Existing 3D workflow:
 - Automatically filled screws default to Silver White/natural, not black or another expensive decorative color.
 - Screw heads should not protrude outside the profile envelope. The shaft passes through the first member and extends into the matching tapping channel/port of the second member to communicate the connection intent.
 - Transparency mode should make internal screw paths readable. Normal mode should avoid excessive visual clutter.
-- Individual socket-head screws and leveling feet are currently hidden from the parts library. Existing saved designs containing them remain load-compatible.
+- **2026-12-23 手动添加螺丝。** 专业编辑左上角的“添加螺丝”使用 10 号配件公开目录的固定规格，按系列选头型、螺纹、长度和数量，右侧可换型号或调色。包含 9 款原有定长螺丝和 5 款已确认的结构螺丝。螺母及仅按配孔几何定长的内部行不进入选单。地脚保留在其他零件中。
+- 一条手动加购记录在场景中显示一颗可移动的螺丝。它不打孔、不占用孔位，自动配孔、改孔和删除型材时保留。保存时用 variantId 记录目录编号，生产表用型号列，购物车用 manualScrewId。以所选型号的真实螺纹、长度、头型、套件和目录价格出单。例如 2020 M5×8 圆柱头不能被自动配孔的 M6×30 覆盖。3030 M8×20 半圆头含弹性扣件。
+- 上述按孔位预估和每规格加两颗备用的规则仅用于配孔螺丝。手动加购按购买数量计价和配发，购物车与 PDF 按来源分列，即使与配孔螺丝同色同规格也不冲抵或另加备用。没有孔位的单独加购也要配发。历史无手动型号的螺丝沿用原规则。4500 元叶总展示架 3.0（`display_rack_3_0` 一口价成品家具）在设计器中单独添加螺丝不额外加价，总价与订单明细保持展示架一口价不变，添加的螺丝仍随生产明细按所选数量配发。
 - The legacy cart checkbox “需要配304螺丝” remains the source for ordinary non-designer orders. A designer order with explicit screw items uses the customer-confirmed designer quantities instead; explicit designer screws take precedence and must not also incur the legacy per-hole screw fee.
 - Factory/customer PDFs always retain the prominent “螺丝配件提醒：需要配螺丝” whenever either source requests screws. Preserve the legacy per-profile quantity wording for ordinary orders; designer orders display their confirmed quantities in the same summary area.
 - Designer screw rows are compacted by source profile model/compatible series, head type, length, color, and unit price. The PDF shows one compact screw-summary section with a few specification rows, not one full accessory card per physical screw. Customer quantity edits in the designer are authoritative and survive cart/PDF/production output.
@@ -265,7 +272,7 @@ Availability and price must be verified against Mengkaile's authoritative catalo
 | No.5 | Hidden bracket | 2020, 3030 | Hidden connector with one fastening hole on each mounting face. |
 | No.7 L | L connecting plate | 1515, 2020, 3030, 4040 | 2 mm thick. 1515 and 2020 share one physical size/model. |
 | No.7 T | T connecting plate | 1515, 2020, 3030, 4040 | 2 mm thick. 1515 and 2020 share one physical size/model. |
-| No.9 | Three-way end connector | 1515, 2020, 3030 | Exact series cube: 15×15×15, 20×20×20, or 30×30×30mm. Three mutually perpendicular profile ends seat flush on three cube faces; the opposite three exposed faces carry the round installation openings. No decorative protruding arms. |
+| No.9 | Three-way end connector | 1515, 2020, 3030 | Exact series cube: 15×15×15, 20×20×20, or 30×30×30mm. Three mutually perpendicular profile ends seat 100% flush on three cube faces (center solved from the 3 profile centerlines with `0.1 mm` scene coordinate precision so `1515` `7.5 mm` half-modules preserve symmetrical integer profile cut lengths); the opposite three exposed faces carry the round installation openings. Installing or snapping onto a No.9 automatically taps the mated profile ends (`autoTappedEnds`) and locks the connector node; deleting or detaching releases only tapping it auto-added. |
 
 - These accessories default to Silver White.
 - One-click No.1/No.5 generation currently supports aligned, touching, same-series 2020/3030-system perpendicular joints. At a joint, both perpendicular seating edges of No.1 must lie flush on their respective profiles and the generated part locks to both profile IDs. In persistent library placement, No.1 also exposes every physically open groove face of a single profile (four faces on an ordinary four-slot section), matching MayCAD `SlotAccessory` semantics; this single-profile placement must not imply a completed two-profile joint. No.5 uses the same joint axes but sits at the groove plane. Repeating one-click generation must not duplicate an existing part at that joint.
@@ -970,7 +977,7 @@ Changing a profile color, including batch selection, chooses a permitted process
 
 自动层板以真实支撑边界识别2020/3030水平矩形柜格。L型框架按可支撑的矩形板分块，不用跨过L形缺口的一整块包围矩形。共线边框可由多根型材构成；中间被竖直立柱分段时，仅在真实型材实体填满间隙、支撑连续的情况下视为完整边界。没有实体填补的断口仍不得生成层板。复合边界保存实际构件关系，层板托按落点绑定实际型材；重新打开及尺寸同步不得把附件移到另一段型材。
 
-穿过安装高度的立柱仍参与板材碰撞检查：内嵌板可在净空内生成，全盖板不得穿过立柱或暗中生成未经确认的避柱切口。已有层板不重复添加；删除层板同时移除其专属安装件，保留框架和其他层板。
+内嵌板在柜格净空内生成。水平全盖层板按下方 2026-12-23 修订识别整层及避让切口。已有层板不重复添加。删除层板同时移除其专属安装件，保留框架和其他层板。
 
 安装框架选项使用“高度 1860 mm 处”等可理解的表述，英文/日文对应使用height/高さ，不直接展示Y坐标。此处高度指框架顶面；内嵌板顶与框顶齐平，全盖板底放在框顶。
 
@@ -992,7 +999,7 @@ Changing a profile color, including batch selection, chooses a permitted process
 ### 2026-12-13 — 统一自动加板
 
 - 设计器材料栏的“自动加板”可选择水平层板或竖向侧板，再选择全盖或内嵌。侧板只提供左侧、右侧和背面，按高度区间定位。正面留给已有的柜门功能。L 型柜的转角柜还会排除旋转后的局部正面。仅按闭合矩形柜格生成。内嵌侧板按上下分隔梁及左右立柱分格，全盖侧板沿同一对立柱从底到顶通高。已安装板件、隔断内侧及相互穿透的方案不能重复加板。
-- 全盖的内表面贴框架外沿。相邻柜格在共用边框中间留缝。按实际下料长边配 3 号角码，800 mm 以内含 800 mm 配 4 个，801 到 1600 mm 配 6 个，超过 1600 mm 配 8 个。较长板在两条长边均匀分配。配件沿用目录编号与价格，三维角码仅作安装示意。
+- 全盖的内表面贴框架外沿。独立分格的侧板在共用边框中间留缝。按实际下料长边配 3 号角码，800 mm 以内含 800 mm 配 4 个，801 到 1600 mm 配 6 个，超过 1600 mm 配 8 个。较长板在两条长边均匀分配。配件沿用目录编号与价格，三维角码仅作安装示意。
 - 内嵌板外表面与框架外沿齐平，四周各留约 1 mm。2020 系配 12 mm 板，3030 系配 18 mm 板。层板和侧板每块各带 8 套对应的层板托，按套计数。
 - 一次加板连同配件可一步撤销。删除板件带走自有配件，单删一个配件保留板件。完整全盖套件随框架尺寸跨档调整数量，重新打开旧设计不自动补回手动删掉的角码。
 
@@ -1075,3 +1082,24 @@ Changing a profile color, including batch selection, chooses a permitted process
 - 参数化家具（`#/product/p7` 舒法特柜、`#/product/p8` 八百库直排及 L 型转角）：配置页内置实时正面结构立面 SVG 示意图、与 3D 设计器同源的组件及配件预估总价、省份到手运费试算，并将型材与连接工艺长文收纳进可折叠详情手风琴。
 - 手机端 3D 设计器：顶部工具栏常驻「回到主页」按钮（不再藏入「更多」），压缩底部抽屉默认占比以留出充足 3D 画布高度。
 - 多语言与货币：全站人民币报价在 `cn` / `en` / `jp` 统一使用 `￥` / `¥` 人民币符号，严禁将未做汇率换算的人民币金额标为 `$`。
+
+## 2026-12-23 水平全盖层板与 3030 中间层角码
+
+- 全盖按同高、共用真实边梁的连续矩形支撑面出一张板。中间分隔梁保留，单选其中一格也应看到整层。独立柜、断开的框架及 L 形缺口不可跨空合并。内嵌继续逐格添加。全盖层板默认 12 mm，超过 2440 × 1220 mm 原板可排尺寸时沿用等分确认，分块后逐块配 3 号角码。
+- 同层有自动安装的普通内嵌板时显示“改为全盖层板”，确认后同时替换目标板和专属层板托，新增全盖层板及 3 号角码。保留其他层、侧板、手动零件。已有全盖板、手工板或特殊加工板不会被自动覆盖。一次操作可整体撤销。仅重新打开旧设计时保留原有分块。
+- 3030 各系列的自动 1 号中间层连接角码装在横梁下方。旧设计同步调整自动角码，保留手动安装位置。底梁与立柱下端齐平时，下方没有可安装的槽，保留朝上支承并在板上避让。柜门退让所需的专用连接保持原规则。
+- 水平全盖允许覆盖框架。穿出板面的立柱、底部朝上的 1 号角码按实际包络生成贯穿切口，添加前提示避让数量。切口按分板边界裁切，保留来源和位置。其他真实干涉仍应阻止添加。切口随三维显示、干涉检查、JSON、Excel、STEP、购物车和工厂单传递。带切口层板不直接转洞洞板。
+- 验收样例为 2000 × 450 mm 双列 3030 柜。110、505、900 mm 三个高度各一个全盖选项，内嵌仍有六格。每块全盖板配 8 个 3 号角码。中层 14 个自动 1 号角码改到 475 mm。回归使用 npm run test:designer-panels、npm run test:board-cutouts、npm run test:wardrobe-options 和 node scripts/test-designer-shelf-roundtrip.mjs。
+
+## 2026-12-23 9号三通精确定位与自动攻丝、磁吸移动、干涉一键修复及 JSON 命名规则
+
+- **JSON 保存与生产导出命名规则**：保存设计 JSON 与导出生产 JSON 统一采用本地时间精确到秒及项目/主型材规格摘要，格式为 `mengkaile-design-<项目名或主规格-总件数p>-YYYY-MM-DD-HHmmss.json` 与 `mengkaile-production-<项目名或主规格-总件数p>-YYYY-MM-DD-HHmmss.json`；同一秒内连续导出自动追加 `-2`、`-3` 防重名后缀，彻底避免同一天多次下载重名覆盖。
+- **9号三维连接件（`tee_connector`）精确中心交点、对称裁切与自动攻丝**：
+  - 自动定位直接由三根正交型材中心轴线求解三维角点中心，并保留 `0.1 mm` 场景坐标精度（解决 `1515` 型材 `7.5 mm` 半模数在整数四舍五入后产生 `0.5 mm` 穿透干涉以及上下横梁、四根立柱被裁成 `760 / 759 / 758 mm` 不等长的问题），三根型材端面 100% 齐平贴合三通三个连接端面，同时兼容远端已锁定的对侧三通。
+  - 安装三通或将型材磁吸嵌入三通端口时，自动锁定三通节点位置（只要仍有型材贴合端口即保持固定不乱跑），并自动开启对应型材连接端面的攻丝（`tappingLeft` / `tappingRight`，在 `autoTappedEnds` 记录自动攻丝归属）；删除、拖离或手动解锁三通时仅回退其自动添加的攻丝，不影响用户显式设置或其他配件占用的攻丝；连接期间右侧尝试关闭攻丝会予以保留并提示。
+- **型材↔型材、型材↔三通端口磁吸与键盘微调**：
+  - 轴向拖拽（默认 `5 mm` 步进，按住 `Alt` 为 `0.5 mm` 精细步进）内置不小于 `6.5 mm` 的磁吸捕获窗口，支持单轴投影磁吸、竖杆侧面靠横梁端面双向垂直贴合、型材/板件/三通直接接触面贴合，以及三通三个固定端口插座的同轴齐平磁吸（自由绘制型材同样吸附三通空余端口）。
+  - 选中未锁定零件时支持键盘方向键按当前视角方向平移、`PageUp` / `PageDown` 升降（默认 `1 mm`、`Shift` `10 mm`、`Alt` `0.5 mm`），并在接近型材接触面或三通端口时自动前向吸附贴合；右侧属性栏 `X / Y / Z` 坐标输入支持 `0.5 mm` 步进与失焦/回车延迟提交。
+- **干涉检查与一键修复增强**：
+  - 干涉检测与修复引擎纳入 `tee_connector` 实体包络，消除 `0.4–1.5 mm` 空气间隙死区误锁与派生连接件反向锁死宿主型材的问题，并枚举多分离轴候选求解；当纯平移因型材过长被两端夹死时，AI 助手自动生成需确认的端面齐平裁切修复方案。
+  - 支持「修复干涉」「一键干涉还原」「自动不干涉」等自然语言指令，并在 3D 画布顶部红色干涉横幅内直接提供「一键修复干涉」快捷入口。

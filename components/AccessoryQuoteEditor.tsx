@@ -436,7 +436,7 @@ const AccessoryQuoteEditor: React.FC<{
                 type="button"
                 onClick={() => { setColorMode('natural'); setSurface({ colorId }); }}
                 className={`px-3 py-2.5 rounded-xl border text-sm font-black ${
-                  colorMode === 'natural' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'
+                  colorMode === 'natural' ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-700 border-slate-200'
                 }`}
               >
                 {ui.natural}
@@ -445,7 +445,7 @@ const AccessoryQuoteEditor: React.FC<{
                 type="button"
                 onClick={() => setColorMode('colored')}
                 className={`px-3 py-2.5 rounded-xl border text-sm font-black ${
-                  colorMode === 'colored' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'
+                  colorMode === 'colored' ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-700 border-slate-200'
                 }`}
               >
                 {ui.colored}
@@ -635,7 +635,7 @@ const AccessoryQuoteEditor: React.FC<{
           <NumericActionButton
             onClick={submit}
             disabled={!!surfaceError || saving}
-            className="bg-slate-900 text-white px-6 py-3 rounded-2xl font-black hover:bg-blue-600 transition-all"
+            className="bg-brand-600 text-white px-6 py-3 rounded-2xl font-black hover:bg-brand-700 transition-all shadow-md shadow-brand-600/15"
           >
             {initialItem ? ui.update : ui.add}
           </NumericActionButton>

@@ -17,6 +17,7 @@ import { ProductType, type CartItem, type Language, type Product } from '../type
 import { buildAccessoryKitLines, getAccessoryKit, kitLinesTotal, roundKitMoney } from './accessoryKit';
 import { isAccessoryBulkEligible } from './accessoryPricing';
 import { normalizeAccessoryColorMode, resolveAccessoryUnitPrice } from './accessoryQuote';
+import { findManualScrew, manualScrewLabel } from './designerManualScrews';
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -76,10 +77,14 @@ export function getAccessoryCartDisplayTitle(item: CartItem, language: Language)
     if (catalogRow && !catalogRow.designerInternalOnly) {
       const seriesLabel = getAccessoryRowSeriesLabel(catalogRow, language);
       const fitPrefix = language === 'cn' ? '适配型号' : language === 'jp' ? '対応型番' : 'Series';
+      const manual = findManualScrew(cfg.manualScrewId);
+      const title = manual
+        ? `${manualScrewLabel(manual, language)} · ${{ cn: '手动添加', en: 'Manually added', jp: '手動追加' }[language]}`
+        : catalogRow.name[language];
       const lengthSuffix = catalogRow.lengthPriced && Number(cfg.shaftLengthMm) > 0
         ? ` · ${Number(cfg.shaftLengthMm)}mm`
         : '';
-      return `${catalogRow.name[language]} · ${fitPrefix} ${seriesLabel}${lengthSuffix}`;
+      return `${title} · ${fitPrefix} ${seriesLabel}${lengthSuffix}`;
     }
     const rawName = String(mainLine?.name || '').trim();
     if (rawName) {
@@ -162,8 +167,9 @@ export function buildSingleAccessoryCartItem({
 
   const fitLabel = language === 'cn' ? '适配型号' : language === 'jp' ? '対応型番' : 'Profile series';
   const seriesText = getAccessoryRowSeriesLabel(row, language);
+  const manual = findManualScrew(extraConfig?.manualScrewId);
   const lineName = [
-    row.name[language],
+    manual ? manualScrewLabel(manual, language) : row.name[language],
     hasKitOption && !includeKit ? (language === 'cn' ? '仅配件，不配安装件' : language === 'jp' ? '部品のみ（取付金具なし）' : 'Accessory only') : '',
     `${fitLabel} ${seriesText}`,
     row.lengthPriced ? `${shaftLengthMm}mm` : '',
@@ -401,6 +407,7 @@ const PRESERVED_ACCESSORY_META_KEYS = [
   'diyPositions',
   'diyRotation',
   'diyRotations',
+  'manualScrewId',
   'screwHead',
   'screwLengthMm',
   'screwThreadSize',

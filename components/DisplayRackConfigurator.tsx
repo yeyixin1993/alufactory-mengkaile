@@ -2,6 +2,7 @@ import ProductSurfaceSelector from './ProductSurfaceSelector';
 import type { ProductSurfaceSelection } from '../data/productSurfaceProcesses';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 import React, { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -20,7 +21,7 @@ import {
 } from '../constants';
 import { DIY_TEMPLATE_STORAGE_PREFIX } from '../utils/parametricFurniture';
 import ProfileSurfaceSelector, { useColorProcessCatalog } from './ProfileSurfaceSelector';
-import { selectProfileSurface, type SurfaceSelection } from '../data/profileColorProcesses';
+import { selectProfileSurface, selectProfileSurfaceForLength, type SurfaceSelection } from '../data/profileColorProcesses';
 import {
   buildDisplayRack3Template,
   calculateDisplayRack3Price,
@@ -261,7 +262,7 @@ const DisplayRackLivePreview: React.FC<{
           <stop offset="0.5" stopColor="#aeb8c3" />
           <stop offset="1" stopColor="#475569" />
         </linearGradient>
-        <marker id="dimension-arrow" markerWidth="7" markerHeight="7" refX="3.5" refY="3.5" orient="auto-start-reverse"><path d="M0,0 L7,3.5 L0,7 Z" fill="#2563eb" /></marker>
+        <marker id="dimension-arrow" markerWidth="7" markerHeight="7" refX="3.5" refY="3.5" orient="auto-start-reverse"><path d="M0,0 L7,3.5 L0,7 Z" fill="var(--brand-hex-600)" /></marker>
       </defs>
       <g fill="none" stroke="url(#rack-profile)" strokeLinecap="round" strokeLinejoin="round" strokeWidth={profileStroke}>
         <path d={`M${rearLeft} ${rearBottom}V${rearTop}M${rearRight} ${rearBottom}V${rearTop}`} />
@@ -291,12 +292,12 @@ const DisplayRackLivePreview: React.FC<{
           {[rearLeft + 12, (rearLeft + rearRight) / 2, rearRight - 12].map((x, support) => <circle key={support} cx={x} cy={shaftY - depthRise} r="3.6" fill="#475569" stroke="#dbe3eb" strokeWidth="1.5" />)}
         </g>;
       })}
-      <g fill="none" stroke="#2563eb" strokeWidth="1.2" markerStart="url(#dimension-arrow)" markerEnd="url(#dimension-arrow)">
+      <g fill="none" stroke="var(--brand-hex-600)" strokeWidth="1.2" markerStart="url(#dimension-arrow)" markerEnd="url(#dimension-arrow)">
         <line x1={left} y1={480} x2={right} y2={480} />
         <line x1={35} y1={top} x2={35} y2={bottom} />
         <line x1={rearRight + 5} y1={rearTop - 14} x2={right + 5} y2={top - 14} />
       </g>
-      <g fill="#1d4ed8" fontSize="11" fontWeight="800">
+      <g fill="var(--brand-hex-700)" fontSize="11" fontWeight="800">
         <text x={(left + right) / 2} y="496" textAnchor="middle">W {widthMm}mm</text>
         <text x="19" y={(top + bottom) / 2} textAnchor="middle" transform={`rotate(-90 19 ${(top + bottom) / 2})`}>H {heightMm}mm</text>
         <text x={(rearRight + right) / 2 + 10} y={Math.min(rearTop, top) - 21} textAnchor="middle">D {depthMm}mm</text>
@@ -316,14 +317,28 @@ const openTemplateInDesigner = (payload: ReturnType<typeof buildDisplayRack3Temp
 
 const DisplayRackConfigurator: React.FC<DisplayRackConfiguratorProps> = ({ language }) => {
   const copy = COPY[language];
-  const [widthMm, setWidthMm] = useState<number>(DISPLAY_RACK_3_BASELINE.widthMm);
-  const [heightMm, setHeightMm] = useState<number>(DISPLAY_RACK_3_BASELINE.heightMm);
-  const [depthMm, setDepthMm] = useState<number>(DISPLAY_RACK_3_BASELINE.depthMm);
+  const [searchParams] = useSearchParams();
+  const qW = Number(searchParams.get('width'));
+  const qH = Number(searchParams.get('height'));
+  const qD = Number(searchParams.get('depth'));
+  const qColor = searchParams.get('color');
+  const initW = Number.isFinite(qW) && qW >= DISPLAY_RACK_3_LIMITS.widthMm.min && qW <= DISPLAY_RACK_3_LIMITS.widthMm.max ? Math.round(qW) : DISPLAY_RACK_3_BASELINE.widthMm;
+  const initH = Number.isFinite(qH) && qH >= DISPLAY_RACK_3_LIMITS.heightMm.min && qH <= DISPLAY_RACK_3_LIMITS.heightMm.max ? Math.round(qH) : DISPLAY_RACK_3_BASELINE.heightMm;
+  const initD = Number.isFinite(qD) && qD >= DISPLAY_RACK_3_LIMITS.depthMm.min && qD <= DISPLAY_RACK_3_LIMITS.depthMm.max ? Math.round(qD) : DISPLAY_RACK_3_BASELINE.depthMm;
+  const [widthMm, setWidthMm] = useState<number>(initW);
+  const [heightMm, setHeightMm] = useState<number>(initH);
+  const [depthMm, setDepthMm] = useState<number>(initD);
   const [baseCabinetHeightMm, setBaseCabinetHeightMm] = useState<number>(DISPLAY_RACK_3_BASELINE.baseCabinetHeightMm);
   const [upperLevels, setUpperLevels] = useState<number>(DISPLAY_RACK_3_BASELINE.upperLevels);
   const [lowerLevels, setLowerLevels] = useState<number>(DISPLAY_RACK_3_BASELINE.lowerLevels);
   const { catalog: processCatalog } = useColorProcessCatalog();
-  const [profileSurface, setProfileSurface] = useState<SurfaceSelection>({ colorId: 'natural', finish: 'oxidized' });
+  const [profileSurface, setProfileSurface] = useState<SurfaceSelection>(() => {
+    if (qColor) {
+      const sel = selectProfileSurfaceForLength(qColor, Math.max(initW, initH, initD), undefined, undefined, false, processCatalog);
+      if (sel) return sel;
+    }
+    return { colorId: 'natural', finish: 'oxidized' };
+  });
   const profileColorId = profileSurface.colorId;
   const [marineSurface, setMarineSurface] = useState<ProductSurfaceSelection>({colorId:'wood_natural'});
   const marineBoardColorId = marineSurface.colorId;

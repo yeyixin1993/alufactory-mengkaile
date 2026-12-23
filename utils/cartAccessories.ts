@@ -1,7 +1,8 @@
 import { surfaceSnapshotFields } from './profileSurfaceSnapshot';
 import { profileScrewRequirements, reconcileScrewEstimates } from './screwEstimate';
-import { CartItem, ProductType, ProfileConfig } from '../types';
+import { CartItem, Language, ProductType, ProfileConfig } from '../types';
 import { getDiyScrewOrderSpec } from './screwCalculator';
+import { findManualScrew } from './designerManualScrews';
 import { getRotationallyCanonicalMachiningKey } from './profileManufacturingEquivalence';
 import { cartPegboardSpec, isPegboardPart } from './cartBoards';
 import { boardCutoutSignature } from './boardCutouts';
@@ -12,6 +13,7 @@ interface ScrewReference {
 }
 
 export interface DiyScrewCartSummaryRow {
+  manualScrewId?: string;
   profileModel: string;
   profileSize: string;
   screwHead: string;
@@ -45,7 +47,7 @@ export const isDiyScrewAccessory = (item: CartItem) => {
   if (item.product.type !== ProductType.ACCESSORY) return false;
   const config = (item.config || {}) as any;
   const lines = Array.isArray(config.lines) ? config.lines : [];
-  return Boolean(config.screwHead)
+  return Boolean(config.screwHead || findManualScrew(config.manualScrewId))
     || lines.some((line: any) => String(line?.id || '').startsWith('diy-') && String(line?.id || '').includes('screw'));
 };
 
@@ -73,14 +75,26 @@ const screwSurface = (config: any) => {
   };
 };
 
+// A manually chosen No.10 SKU can have a different thread and length than
+// the automatic screw for the same profile and head. Keep its exact identity
+// even when the SKU matches, since its packing rule is different.
+const screwCartSpec = (config: any) => {
+  const manual = findManualScrew(config.manualScrewId);
+  const series = manual?.profileSize || config.profileSize || config.size || config.variantId;
+  const spec = manual || getDiyScrewOrderSpec(series, config.screwHead, screwLengthFromConfig(config) || 1);
+  return {
+    manualScrewId: manual?.id,
+    profileSize: String(series || '-'),
+    screwHead: String(manual?.screwHead || config.screwHead || ''),
+    screwThreadSize: spec.threadSize,
+    screwLengthMm: spec.lengthMm,
+    includesElasticFastener: Boolean(spec.includesElasticFastener),
+  };
+};
+
 const screwGroupKey = (item: CartItem) => {
   const config = (item.config || {}) as any;
   const surface = screwSurface(config);
-  const orderSpec = getDiyScrewOrderSpec(
-    config.profileSize || config.size || config.variantId,
-    config.screwHead,
-    screwLengthFromConfig(config) || 1,
-  );
   const lines = (Array.isArray(config.lines) ? config.lines : [])
     .map((line: any) => ({
       id: String(line?.id || ''),
@@ -92,14 +106,11 @@ const screwGroupKey = (item: CartItem) => {
 
   return JSON.stringify({
     productId: item.product.id,
-    profileSize: config.profileSize || config.size || config.variantId || '',
+    ...screwCartSpec(config),
     colorMode: config.colorMode || '',
     // Auto-filled silver and a manual return to unpainted have different labels.
     ...(surface.colorId === 'natural' && !surface.surfaceProcess ? { colorId: 'natural' } : surface),
     hideComponentPrice: Boolean(config.hideComponentPrice),
-    screwHead: config.screwHead || '',
-    screwThreadSize: orderSpec.threadSize,
-    screwLengthMm: orderSpec.lengthMm,
     lines,
   });
 };
@@ -222,8 +233,8 @@ const getScrewReferences = (config: any): ScrewReference[] => {
 };
 
 /**
- * Consolidates automatically generated DIY screws into one accessory row per
- * series/head/length/color/price combination. Linked hole references are
+ * Consolidates DIY screws into one accessory row per
+ * source/series/head/length/color/price combination. Linked hole references are
  * retained so production data can still trace every physical screw back to
  * the design. Customer-adjusted quantities remain authoritative.
  */
@@ -579,18 +590,10 @@ export const summarizeDiyScrewCartItems = (cart: CartItem[]): DiyScrewCartSummar
     const quantity = lines.reduce((sum: number, line: any) => line?.kitRole ? sum : sum + Math.max(0, Number(line?.quantity || 0)), 0)
       || Math.max(0, Number(config.totalQuantity || 0));
     if (quantity <= 0) return [];
-    const orderSpec = getDiyScrewOrderSpec(
-      config.profileSize || config.size || config.variantId,
-      config.screwHead,
-      screwLengthFromConfig(config) || 1,
-    );
+    const spec = screwCartSpec(config);
     return [{
-      profileModel: String(config.profileSize || config.size || config.variantId || '-'),
-      profileSize: String(config.profileSize || config.size || config.variantId || '-'),
-      screwHead: String(config.screwHead || ''),
-      screwThreadSize: orderSpec.threadSize,
-      screwLengthMm: orderSpec.lengthMm,
-      includesElasticFastener: Boolean(orderSpec.includesElasticFastener),
+      profileModel: spec.profileSize,
+      ...spec,
       ...screwSurface(config),
       quantity,
       totalPrice: Number(item.totalPrice || config.unitTotal || 0),
@@ -605,11 +608,15 @@ export const hasDiyScrewCartItems = (cart: CartItem[]) => summarizeDiyScrewCartI
 export const diyScrewFulfillmentRows = (cart: CartItem[]): (DiyScrewCartSummaryRow & { packingQuantity: number })[] => {
   const confirmed = summarizeDiyScrewCartItems(cart);
   if (!confirmed.length) return [];
+  // Loose screws are extra purchases. They never satisfy a hole, attract
+  // spares, or activate automatic packing for an otherwise manual order.
+  const result = confirmed.map(row => ({ ...row, packingQuantity: row.manualScrewId ? row.quantity : 0 }));
+  const automatic = confirmed.flatMap((row, index) => row.manualScrewId ? [] : [{ ...row, index }]);
+  if (!automatic.length) return result;
   const required = profileScrewRequirements(cart.filter(item => item.product.type === ProductType.PROFILE).map(item => ({
     variantId: (item.config as ProfileConfig).variantId, holes: (item.config as ProfileConfig).holes, quantity: item.quantity,
   })));
-  const { rows, missing } = reconcileScrewEstimates(confirmed.map((row, index) => ({ ...row, index })), required);
-  const result = confirmed.map(row => ({ ...row, packingQuantity: 0 }));
+  const { rows, missing } = reconcileScrewEstimates(automatic, required);
   for (const row of rows) result[row.index].packingQuantity = row.quantity;
   return [...result, ...missing.map(row => {
     const spec = getDiyScrewOrderSpec(row.profileSize, row.screwHead as any, row.screwLengthMm || 1);
@@ -623,3 +630,24 @@ export const diyScrewFulfillmentRows = (cart: CartItem[]): (DiyScrewCartSummaryR
 export const estimateDiyScrewCartItems = (cart: CartItem[]): DiyScrewCartSummaryRow[] =>
   diyScrewFulfillmentRows(cart).flatMap(({ packingQuantity, ...row }) =>
     packingQuantity ? [{ ...row, quantity: packingQuantity, hideComponentPrice: true }] : []);
+
+/** Cart and factory copies must explain exactly which screws receive spares. */
+export const diyScrewPackingSummary = (rows: ReturnType<typeof diyScrewFulfillmentRows>, language: Language) => {
+  const purchased = rows.reduce((sum, row) => sum + row.quantity, 0);
+  const packed = rows.reduce((sum, row) => sum + row.packingQuantity, 0);
+  const manual = rows.reduce((sum, row) => sum + (row.manualScrewId ? row.packingQuantity : 0), 0);
+  const automatic = packed - manual;
+  const note = [
+    automatic && {
+      cn: `按孔位预计配发 ${automatic} 颗，每种规格含 2 颗备用，同规格不同颜色共用备用数量。`,
+      en: `We expect to pack ${automatic} for drilled holes, including 2 spares per specification shared across colors.`,
+      jp: `穴数に基づき ${automatic} 本を同梱予定です。色違いでも同規格の予備は合計 2 本です。`,
+    }[language],
+    manual && {
+      cn: `手动添加的 ${manual} 颗按购买数量配发。`,
+      en: `We pack ${manual} additional ${manual === 1 ? 'screw' : 'screws'} as ordered.`,
+      jp: `手動で追加した ${manual} 本は購入数どおりに同梱します。`,
+    }[language],
+  ].filter(Boolean).join(language === 'en' ? ' ' : '');
+  return { purchased, packed, automatic, manual, note };
+};

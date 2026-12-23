@@ -1,5 +1,6 @@
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Box, ChevronDown, Grid3X3, Ruler, Sparkles, Truck } from 'lucide-react';
 import { Language, ProductType, User } from '../types';
 import {
@@ -291,11 +292,27 @@ const StandardFurnitureConfigurator: React.FC<{
   const [layers, setLayers] = useState(5);
   const [targetLength, setTargetLength] = useState(980);
   const [targetHeight, setTargetHeight] = useState(755);
-  const [wardrobeLength, setWardrobeLength] = useState(initialAdvice?.length || 1200);
-  const [wardrobeWidth, setWardrobeWidth] = useState(initialAdvice?.width || 600);
-  const [wardrobeHeight, setWardrobeHeight] = useState(initialAdvice?.height || 2200);
-  const [wardrobeLayers, setWardrobeLayers] = useState(5);
-  const [wardrobeColumns, setWardrobeColumns] = useState(1);
+  const [searchParams] = useSearchParams();
+  const qLen = Number(searchParams.get('length'));
+  const qWid = Number(searchParams.get('width'));
+  const qHei = Number(searchParams.get('height'));
+  const qCols = Number(searchParams.get('columns'));
+  const qLayers = Number(searchParams.get('layers'));
+  const [wardrobeLength, setWardrobeLength] = useState(
+    (Number.isFinite(qLen) && qLen >= 200 && qLen <= 3150 ? Math.round(qLen) : 0) || initialAdvice?.length || 1200,
+  );
+  const [wardrobeWidth, setWardrobeWidth] = useState(
+    (Number.isFinite(qWid) && qWid >= 200 && qWid <= 3150 ? Math.round(qWid) : 0) || initialAdvice?.width || 600,
+  );
+  const [wardrobeHeight, setWardrobeHeight] = useState(
+    (Number.isFinite(qHei) && qHei >= 300 && qHei <= 3150 ? Math.round(qHei) : 0) || initialAdvice?.height || 2200,
+  );
+  const [wardrobeLayers, setWardrobeLayers] = useState(
+    Number.isFinite(qLayers) && qLayers >= 0 && qLayers <= 8 ? Math.round(qLayers) : 5,
+  );
+  const [wardrobeColumns, setWardrobeColumns] = useState(
+    Number.isFinite(qCols) && qCols >= 1 && qCols <= 6 ? Math.round(qCols) : 1,
+  );
   const [wardrobeFrame, setWardrobeFrame] = useState<WardrobeFrameOption>(initialAdvice?.wheels ? '2047_2020' : '2040_2020');
   const [wardrobeBases, setWardrobeBases] = useState<Record<string, WardrobeBaseOption>>({ '2047_2020': 'caster', '3030': 'none' });
   const [wardrobeEdges, setWardrobeEdges] = useState<Record<string, WardrobeEdgeOption>>({ '2040_2020': 'open', '3030': 'open' });

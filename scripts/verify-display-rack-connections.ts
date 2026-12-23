@@ -11,6 +11,7 @@ import {
   normalizeDesignItems,
 } from '../components/DIYDesigner';
 import { DISPLAY_RACK_COMPONENT_CATALOG } from '../data/displayRackComponentCatalog';
+import { selectProfileSurface } from '../data/profileColorProcesses';
 
 const expectedSlidePrices = [
   [700, 42], [650, 40], [600, 38], [550, 36], [500, 34],
@@ -52,8 +53,10 @@ assertRackPrice({ upperLevels: 0, depthMm: 551 }, 4360, '下柜深度定制');
 assertRackPrice({ upperLevels: 0, baseCabinetHeightMm: 825 }, 4280, '下柜高度主动定制');
 assertRackPrice({ upperLevels: 0, profileColorId: 'black' }, 4700, '下柜彩色型材');
 
+const naturalSurface = selectProfileSurface('natural', 'anodized');
 const coloredPayload = buildDisplayRack3Template({
   ...DISPLAY_RACK_3_BASELINE,
+  ...selectProfileSurface('black', 'anodized'),
   profileColorId: 'black',
   marineBoardColorId: 'marine_black',
 });
@@ -103,7 +106,7 @@ if (normalizedLegacyMeasurements[0].holes?.[0]?.positionMm !== 1287
 }
 
 const cabinetOnlyParameters = { ...DISPLAY_RACK_3_BASELINE, upperLevels: 0, trackLayoutMode: 'custom' as const, trackHeightsMm: [1100, 1450, 1680] };
-const cabinetOnly = buildDisplayRack3Template(cabinetOnlyParameters);
+const cabinetOnly = buildDisplayRack3Template({ ...cabinetOnlyParameters, ...naturalSurface });
 if (cabinetOnly.summary.heightMm !== 824 || cabinetOnly.summary.upperLevels !== 0
     || cabinetOnly.summary.profileCount !== 23 || cabinetOnly.summary.totalCount !== 54) {
   throw new Error('Cabinet-only dimensions/counts must reflect the shortened assembly');
@@ -116,7 +119,7 @@ if (posts.length !== 4 || posts.some(item => item.length !== 806)
     || cabinetProfiles.some(item => item.holes?.length)) {
   throw new Error('Cabinet-only mode must remove upper rails, shaft fittings and shaft passages, and shorten all posts below the 18mm top');
 }
-const fullRack = buildDisplayRack3Template(DISPLAY_RACK_3_BASELINE);
+const fullRack = buildDisplayRack3Template({ ...DISPLAY_RACK_3_BASELINE, ...naturalSurface });
 for (const drawer of cabinetOnly.items.filter(item => item.name.includes('抽屉'))) {
   const original = fullRack.items.find(item => item.name === drawer.name)!;
   if (JSON.stringify([drawer.position, drawer.width, drawer.height, drawer.thickness]) !== JSON.stringify([original.position, original.width, original.height, original.thickness])) {
@@ -162,7 +165,7 @@ const cases = [
 
 cases.forEach((parameters, index) => {
   const caseName = `case ${index + 1}`;
-  const payload = buildDisplayRack3Template(parameters);
+  const payload = buildDisplayRack3Template({ ...parameters, ...naturalSurface });
   const fractionalHolePositions = payload.items
     .filter((item) => item.kind === 'profile')
     .flatMap((item) => item.holes || [])

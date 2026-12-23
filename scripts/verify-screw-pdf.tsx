@@ -5,6 +5,9 @@ import FactorySheet from '../components/FactorySheet';
 import { INITIAL_PRODUCTS } from '../constants';
 import { ACCESSORY_ROWS } from '../data/accessoryCatalog';
 import { ProductType, type CartItem, type Language } from '../types';
+import { diyScrewFulfillmentRows, groupDiyScrewCartItems } from '../utils/cartAccessories';
+import { getAccessoryCartDisplayTitle, repriceAccessoryCartItem } from '../utils/accessoryCart';
+import { findManualScrew } from '../utils/designerManualScrews';
 
 const accessory = {
   id: 'accessory', type: ProductType.ACCESSORY, basePrice: 0, imageUrl: '',
@@ -59,9 +62,48 @@ assert.equal(sameFinish.match(/M8×45/g)?.length, 1, 'returned to natural and or
 assert.match(sameFinish, /购买数量 3.*￥2\.25/);
 assert.equal(summary(render([natural, screw('other-price', 1, 0.5, { colorId: 'natural' })]))
   .match(/M8×45/g)?.length, 2, 'different historical prices must stay separate');
-const manual = summary(render([painted]));
-assert.match(manual, /购买数量 3.*订单松绿/);
-assert.doesNotMatch(manual, /预估配发|备用/);
+const legacy = summary(render([painted]));
+assert.match(legacy, /购买数量 3.*订单松绿/);
+assert.doesNotMatch(legacy, /预估配发|备用/);
+
+function loose(id: string, manualScrewId: string, quantity: number, unitPrice: number): CartItem {
+  const spec = findManualScrew(manualScrewId)!;
+  const subtotal = unitPrice * quantity;
+  return {
+    id, product: accessory, quantity, totalPrice: subtotal,
+    config: { type: 'profile_accessory', manualScrewId, profileSize: spec.profileSize,
+      screwHead: spec.screwHead, screwLengthMm: spec.lengthMm, ...paint,
+      lines: [{ id: `${manualScrewId}::${spec.profileSize}`, code: 10, quantity, unitPrice, subtotal }] },
+  };
+}
+const short = loose('short', '10_2020_m5x8_cap', 4, 1);
+const countersunk = loose('cs', '10_2020_m6x20_cs', 2, 1);
+const spring = loose('spring', '10_3030_m8x20_btn', 3, 1.25);
+const edited = repriceAccessoryCartItem(short, 5, 'cn');
+assert.equal(edited.config.manualScrewId, '10_2020_m5x8_cap');
+assert.match(summary(render([edited])), /配发数量 5.*M5×8/);
+assert.match(getAccessoryCartDisplayTitle(spring, 'cn'), /M8×20.*弹性.*手动添加/);
+for (const standalone of [[short, countersunk, spring], [profile, short, countersunk, spring]]) {
+  const manual = summary(render(standalone));
+  assert.match(manual, /购买数量 9.*配发数量 9.*手动添加的 9 颗按购买数量配发/);
+  assert.match(manual, /M5×8 圆柱头内六角螺丝.*订单松绿.*水性漆.*￥1\.00.*￥4\.00/);
+  assert.match(manual, /M6×20 沉头内六角螺丝/);
+  assert.match(manual, /M8×20.*弹性/);
+  assert.doesNotMatch(manual, /M6×30|M6×8|M8×45|备用|预估配发/);
+  assert.doesNotMatch(render(standalone, false), /[￥¥]|单价|小计|304螺丝及弹性配件费|含备用/);
+}
+const extras = [loose('extra1', '10_3030_m8x45_cap', 2, 1.25), loose('extra2', '10_3030_m8x45_cap', 4, 1.25)];
+const combined = [extras[0], profile, painted, extras[1]];
+const combinedBefore = JSON.stringify(combined);
+const grouped = groupDiyScrewCartItems(combined);
+assert.equal(grouped.length, 3);
+assert.deepEqual(diyScrewFulfillmentRows(grouped).map(r => [r.manualScrewId, r.quantity, r.packingQuantity, r.totalPrice]),
+  [['10_3030_m8x45_cap', 6, 6, 7.5], [undefined, 3, 7, 3.75]]);
+const combinedSheet = summary(render(combined));
+assert.match(combinedSheet, /购买数量 9.*预估配发 13.*￥11\.25/);
+assert.match(combinedSheet, /按孔位预计配发 7 颗.*手动添加的 6 颗按购买数量配发/);
+assert.equal(combinedSheet.match(/M8×45/g)?.length, 2);
+assert.equal(JSON.stringify(combined), combinedBefore, 'manual and automatic screw orders remain unchanged');
 const old = screw('old', 1, 0.75, {});
 Object.assign(old.config.lines[0], paint);
 assert.match(summary(render([old])), /订单松绿.*水性漆.*￥0\.75/);

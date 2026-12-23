@@ -954,7 +954,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
             ...createBoardRow(defaultThickness, plainMarine ? { marineSpecId: 'marine_bbb_uv_film', colorId: 'natural' } : undefined),
             quantity: 1,
           }])}
-          className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm inline-flex items-center gap-2"
+          className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm inline-flex items-center gap-2 transition"
         >
           <Plus className="w-4 h-4" /> {t.qq_addRow}
         </button>
@@ -1350,7 +1350,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                   ];
                 })
               }
-              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm inline-flex items-center gap-2"
+              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm inline-flex items-center gap-2 transition"
             >
               <Plus className="w-4 h-4" /> {t.qq_addRow}
             </button>
@@ -1525,7 +1525,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
 
             <button
               onClick={() => setFrameRows((prev) => [...prev, { ...createFrameRow(), quantity: 1 }])}
-              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm inline-flex items-center gap-2"
+              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm inline-flex items-center gap-2 transition"
             >
               <Plus className="w-4 h-4" /> {t.qq_addRow}
             </button>
@@ -1547,7 +1547,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                     type="button"
                     onClick={() => {setAccessoryColorMode('natural'); setAccessorySurface({colorId: accessoryColorId});}}
                     className={`px-3 py-2.5 rounded-xl border text-sm font-black ${
-                      accessoryColorMode === 'natural' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'
+                      accessoryColorMode === 'natural' ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-700 border-slate-200'
                     }`}
                   >
                     {t.qq_accessoryNatural}
@@ -1556,7 +1556,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                     type="button"
                     onClick={() => setAccessoryColorMode('colored')}
                     className={`px-3 py-2.5 rounded-xl border text-sm font-black ${
-                      accessoryColorMode === 'colored' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'
+                      accessoryColorMode === 'colored' ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-700 border-slate-200'
                     }`}
                   >
                     {t.qq_accessoryColored}

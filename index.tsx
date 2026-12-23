@@ -7,6 +7,9 @@ if (!window.matchMedia('(max-width: 768px), (pointer: coarse)').matches) {
 }
 import './index.css';
 import './components/DesignerAssistant.css';
+import { applySiteTheme } from './config/siteTheme';
+
+applySiteTheme();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

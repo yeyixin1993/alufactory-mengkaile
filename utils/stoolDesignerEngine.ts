@@ -88,6 +88,7 @@ interface DIYSceneItem {
   hasBrake?: boolean;
   attachedEnd?: 'left' | 'right';
   autoAddedTapping?: boolean;
+  autoTappedEnds?: Array<'left' | 'right' | null>;
   doorMaterial?: DIYDoorMaterial;
   doorOverlay?: DIYDoorOverlay;
   openingSide?: 'left' | 'right';

@@ -15,6 +15,7 @@ type Props = {
   apply: (items: AssistantContext['items'], ids: string[]) => void;
   tab: Tab; show: (tab: Tab) => void;
   imported: string[] | null; checked: () => void;
+  externalCommand?: { id: number; query: string } | null;
 };
 type Response = { query?: string; message: string; error?: boolean };
 type Pending = { plan: AssistantPlan; items: AssistantContext['items']; scope: string };
@@ -44,7 +45,7 @@ async function askDesigner(message: string, context: string) {
   }
 }
 
-export default function DesignerAssistant({ctx,language,select,apply,undo,redo,canUndo,canRedo,tab,show,imported,checked}: Props) {
+export default function DesignerAssistant({ctx,language,select,apply,undo,redo,canUndo,canRedo,tab,show,imported,checked,externalCommand}: Props) {
   const {items, selectedIds} = ctx;
   const [open,setOpen] = useState(false);
   const [draft,setDraft] = useState('');
@@ -164,14 +165,14 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
     if (pendingPlan?.drillTap && /^(改成|换成|用)?(全部通孔|全通孔|都用通孔|双通孔|两个都(?:是|用)?通孔|一沉一通)$/.test(query)) {
       return switchPattern(query.endsWith('一沉一通') ? 'mixed' : 'through');
     }
-    if (/^(确认|确定|确认应用|确认移动|确认添加|确认删除|确认打孔攻丝)$/.test(query)) {
+    if (/^(确认|确定|确认应用|确认移动|确认修复|确认添加|确认删除|确认打孔攻丝)$/.test(query)) {
       if (pendingPlan && (pendingPlan.items || pendingPlan.history || pendingPlan.selection)) return confirm();
       return report('没有待确认的修改，请先选择方案。',query);
     }
     // Command chips use their label as the command. Resolve the choice only once.
     if (!fromChoice && pendingPlan?.choices?.length) {
       const num = /^第?(\d+)(?:个|项|种|格)?$/.exec(query);
-      const label = /^(?:修复|解决|消除)干涉$/.test(query) ? '一键修复' : query;
+      const label = /^(?:修复|解决|消除|还原)干涉|一键干涉还原|自动不干涉$/.test(query) ? '一键修复' : query;
       const match = num ? pendingPlan.choices[Number(num[1])-1] : pendingPlan.choices.find(c=>c.label===label);
       if (match) return choose(match);
       if (/^(?:就用|选|用)?(内嵌|全盖|左侧|右侧|背面)$/.test(query)) {
@@ -209,6 +210,13 @@ export default function DesignerAssistant({ctx,language,select,apply,undo,redo,c
       offer({message:message + '画布未改动，可以继续使用本地指令。', choices:[{label:'操作清单',command:'操作清单'}]},query);
     } finally { if (ticket === seq.current) setBusy(false); }
   };
+  const handledExternalId = useRef<number | null>(null);
+  useEffect(() => {
+    if (!externalCommand || handledExternalId.current === externalCommand.id) return;
+    handledExternalId.current = externalCommand.id;
+    void run(externalCommand.query);
+  }, [externalCommand]);
+
   const choose = (choice: AssistantChoice) => {
     if (stale) return;
     try {

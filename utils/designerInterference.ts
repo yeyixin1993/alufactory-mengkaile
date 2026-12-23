@@ -9,6 +9,9 @@ import type { DIYSceneItem } from './stoolDesignerEngine';
 const OVERLAP_MM = 0.4;
 const CONTACT_MM = 1.5;
 const EPS = 1e-7;
+const CONNECTION_ACCESSORY_KINDS = new Set([
+  'connector', 'extruded_connector', 'l_connector', 't_connector', 'hidden_connector', 'tee_connector',
+]);
 type Vec3 = [number, number, number];
 type Hit = { a: string; b: string; depth: number };
 type Move = { id: string; delta: Vec3 };
@@ -30,7 +33,7 @@ const radius = (box: Pick<Box, 'axes' | 'half'>, axis: Vector3) =>
 const basis = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
 const boxesFor = (item: DIYSceneItem & { catalogPreviewOnly?: boolean }): Box[] => {
   if (item.importedBomOnly || item.sourceMesh || item.catalogPreviewOnly) return [];
-  if (!['profile', 'marine_board', 'plate', 'pegboard', 'cabinet_door'].includes(item.kind)) return [];
+  if (!['profile', 'marine_board', 'plate', 'pegboard', 'cabinet_door', 'tee_connector'].includes(item.kind)) return [];
   const [rx, ry, rz] = item.rotation.map(MathUtils.degToRad);
   const rotation = new Quaternion().setFromEuler(new Euler(rx, ry, rz, 'XYZ'));
   const axes = basis.map((axis) => axis.clone().applyQuaternion(rotation).normalize());
@@ -40,6 +43,10 @@ const boxesFor = (item: DIYSceneItem & { catalogPreviewOnly?: boolean }): Box[] 
     const extent = new Vector3().fromArray(basis.map((axis) => radius({ axes, half }, axis)));
     return { item, center, axes, half, extent };
   };
+  if (item.kind === 'tee_connector') {
+    const cubeMm = Math.max(10, Number(String(item.accessoryProfileSize || '2020').slice(0, 2)) || 20);
+    return [makeBox(cubeMm, cubeMm, cubeMm)];
+  }
   if (item.kind === 'profile') {
     const size = String(item.variantId).match(/^(\d{2})(\d{2,3})/);
     return [makeBox(Math.max(20, item.length || 1000), Number(size?.[2] ?? 20), Number(size?.[1] ?? 20))];
@@ -87,6 +94,38 @@ function contact(a: Box, b: Box, margin = 0): Contact | null {
   return { depth, normal: normal.clone().multiplyScalar(offset.dot(normal) < 0 ? -1 : 1), face };
 }
 
+function faceContacts(a: Box, b: Box): Contact[] {
+  if (Math.abs(a.center.x - b.center.x) > a.extent.x + b.extent.x
+    || Math.abs(a.center.y - b.center.y) > a.extent.y + b.extent.y
+    || Math.abs(a.center.z - b.center.z) > a.extent.z + b.extent.z) return [];
+  const offset = b.center.clone().sub(a.center);
+  const axes = [...a.axes, ...b.axes];
+  for (const x of a.axes) for (const y of b.axes) {
+    const axis = new Vector3().crossVectors(x, y);
+    if (axis.lengthSq() >= 1e-8) axes.push(axis.normalize());
+  }
+  const separations = axes.map((axis) => ({
+    axis,
+    separation: radius(a, axis) + radius(b, axis) - Math.abs(offset.dot(axis)),
+  }));
+  if (separations.some(({ separation }) => separation <= OVERLAP_MM + EPS)) return [];
+  const uniqueFaceAxes: Contact[] = [];
+  for (const { axis, separation } of separations) {
+    const parallelToBoth = [a, b].every((box) => box.axes.some((boxAxis) => Math.abs(boxAxis.dot(axis)) > 1 - EPS));
+    if (!parallelToBoth) continue;
+    if (uniqueFaceAxes.some((existing) => Math.abs(existing.normal.dot(axis)) > 1 - EPS)) continue;
+    const otherAxesClear = separations.every((other) => (
+      Math.abs(other.axis.dot(axis)) > 1 - EPS || other.separation > OVERLAP_MM
+    ));
+    if (!otherAxesClear) continue;
+    uniqueFaceAxes.push({
+      depth: separation,
+      normal: axis.clone().multiplyScalar(offset.dot(axis) < 0 ? -1 : 1),
+      face: true,
+    });
+  }
+  return uniqueFaceAxes.sort((first, second) => first.depth - second.depth);
+}
 function collisions(boxes: Box[]): Collision[] {
   const hits: Collision[] = [];
   for (let i = 0; i < boxes.length; i++) {
@@ -114,13 +153,24 @@ export function inspectInterference(items: DIYSceneItem[]): Hit[] {
   return [...pairs.values()];
 }
 
-// Never displace a detached part to make room. A profile already in contact
-// may follow as a rigid group if a translation would otherwise pull it apart.
-function canStay(old: Contact | null, next: Contact | null): boolean {
-  if (next && next.depth > OVERLAP_MM + EPS) return !!old && next.depth <= old.depth + EPS;
-  if (old && old.depth > OVERLAP_MM + EPS) return !!next?.face;
-  if (!old?.face) return true;
-  return !!next?.face && next.normal.dot(old.normal) > 1 - EPS && Math.abs(next.depth - old.depth) < EPS;
+const isFlushSupport = (c: Contact | null): c is Contact => (
+  !!c && c.face && c.depth >= -OVERLAP_MM - EPS && c.depth <= OVERLAP_MM + EPS
+);
+
+// Never displace a detached part to make room. A profile already in flush
+// contact (within ±OVERLAP_MM) may follow as a rigid group if a translation
+// would otherwise pull it apart, while non-touching air gaps (> OVERLAP_MM)
+// are free to close to flush or widen without blocking repair.
+function canStay(before: Box, after: Box, other: Box, old: Contact | null, next: Contact | null): boolean {
+  if (next && next.depth > OVERLAP_MM + EPS) return !!old && old.depth > OVERLAP_MM + EPS && next.depth <= old.depth + EPS;
+  if (old && old.depth > OVERLAP_MM + EPS) {
+    if (next?.face) return true;
+    const beforeProj = other.center.clone().sub(before.center).dot(old.normal);
+    const afterProj = other.center.clone().sub(after.center).dot(old.normal);
+    return afterProj >= beforeProj - EPS;
+  }
+  if (!isFlushSupport(old)) return true;
+  return isFlushSupport(next) && next.normal.dot(old.normal) > 1 - EPS && next.depth >= old.depth - EPS;
 }
 
 export function planInterferenceRepair<T extends DIYSceneItem>(
@@ -145,7 +195,9 @@ export function planInterferenceRepair<T extends DIYSceneItem>(
     if (item.lockedPosition || item.linkedProfileId || item.attachedPartIds?.length || item.attachedProfileIds?.length) fixed.add(item.id);
     if (item.linkedProfileId) fixed.add(item.linkedProfileId);
     if (Array.isArray(item.attachedPartIds)) item.attachedPartIds.forEach((id) => fixed.add(id));
-    if (Array.isArray(item.attachedProfileIds)) item.attachedProfileIds.forEach((id) => fixed.add(id));
+    if (Array.isArray(item.attachedProfileIds) && !CONNECTION_ACCESSORY_KINDS.has(item.kind)) {
+      item.attachedProfileIds.forEach((id) => fixed.add(id));
+    }
     if (Array.isArray(item.boardCutouts)) item.boardCutouts.forEach((cut) => fixed.add(cut?.sourceId));
     readFittedPanelDraftMarker(item.fittedPanel, item.width || 1, item.height || 1)
       ?.cutouts.forEach((cut) => fixed.add(cut.sourceId));
@@ -166,48 +218,53 @@ export function planInterferenceRepair<T extends DIYSceneItem>(
     if (!hits.length) return scene;
     if (--budget < 0) return null;
     const hit = hits.find(({ i, j }) => !movable[i] || !movable[j]) ?? hits[0];
-    const { i, j, depth, normal, face } = hit;
-    if (!face || Math.abs(scene[j].center.clone().sub(scene[i].center).dot(normal)) < EPS) return null;
+    const { i, j } = hit;
+    const axisDirections = faceContacts(scene[i], scene[j]);
+    const directionsToTry = axisDirections.length ? axisDirections : (hit.face ? [hit] : []);
+    if (!directionsToTry.length) return null;
     const candidates: { scene: Box[]; hits: Collision[]; count: number }[] = [];
-    for (const k of [i, j]) {
-      if (!movable[k]) continue;
-      const updated = scene.slice();
-      const group = new Set([k]);
-      const shiftedHits: Collision[] = [];
-      let valid = true;
-      // A Set iterator picks up members added during traversal.
-      for (const m of group) {
-        const before = scene[m];
-        const center = before.center.clone().addScaledVector(normal, k === i ? -depth : depth);
-        const distance = center.distanceTo(boxes[m].center);
-        const lift = center.y - before.extent.y;
-        const wasOnFloor = Math.abs(boxes[m].center.y - before.extent.y) < EPS;
-        if (distance > Math.min(40, 2 * Math.min(before.half[1], before.half[2])) + EPS
-          || (grounded && (lift < -EPS || (wasOnFloor && lift > EPS)))) {
-          valid = false;
-          break;
-        }
-        const after = { ...before, center };
-        updated[m] = after;
-        valid = scene.every((other, index) => {
-          if (group.has(index)) return true;
-          const old = contact(before, other, CONTACT_MM);
-          const next = contact(after, other, CONTACT_MM);
-          if (!canStay(old, next)) {
-            if (!old?.face || old.depth < -OVERLAP_MM || !movable[index] || index === i || index === j) return false;
-            group.add(index);
-          } else if (next && next.depth > OVERLAP_MM + EPS) {
-            shiftedHits.push({ i: m, j: index, ...next });
+    for (const { depth, normal, face } of directionsToTry) {
+      if (!face || Math.abs(scene[j].center.clone().sub(scene[i].center).dot(normal)) < EPS) continue;
+      for (const k of [i, j]) {
+        if (!movable[k]) continue;
+        const updated = scene.slice();
+        const group = new Set([k]);
+        const shiftedHits: Collision[] = [];
+        let valid = true;
+        // A Set iterator picks up members added during traversal.
+        for (const m of group) {
+          const before = scene[m];
+          const center = before.center.clone().addScaledVector(normal, k === i ? -depth : depth);
+          const distance = center.distanceTo(boxes[m].center);
+          const lift = center.y - before.extent.y;
+          const wasOnFloor = Math.abs(boxes[m].center.y - before.extent.y) < EPS;
+          if (distance > Math.min(40, 2 * Math.min(before.half[1], before.half[2])) + EPS
+            || (grounded && (lift < -EPS || (wasOnFloor && lift > EPS)))) {
+            valid = false;
+            break;
           }
-          return true;
-        });
-        if (!valid) break;
+          const after = { ...before, center };
+          updated[m] = after;
+          valid = scene.every((other, index) => {
+            if (group.has(index)) return true;
+            const old = contact(before, other, CONTACT_MM);
+            const next = contact(after, other, CONTACT_MM);
+            if (!canStay(before, after, other, old, next)) {
+              if (!isFlushSupport(old) || !movable[index] || index === i || index === j) return false;
+              group.add(index);
+            } else if (next && next.depth > OVERLAP_MM + EPS) {
+              shiftedHits.push({ i: m, j: index, ...next });
+            }
+            return true;
+          });
+          if (!valid) break;
+        }
+        if (!valid) continue;
+        // Within-group intersections are unchanged by a rigid translation.
+        const nextHits = hits.filter((pair) => group.has(pair.i) === group.has(pair.j))
+          .concat(shiftedHits.filter((pair) => !group.has(pair.j)));
+        if (nextHits.length < hits.length) candidates.push({ scene: updated, hits: nextHits, count: group.size });
       }
-      if (!valid) continue;
-      // Within-group intersections are unchanged by a rigid translation.
-      const nextHits = hits.filter((pair) => group.has(pair.i) === group.has(pair.j))
-        .concat(shiftedHits.filter((pair) => !group.has(pair.j)));
-      if (nextHits.length < hits.length) candidates.push({ scene: updated, hits: nextHits, count: group.size });
     }
     for (const candidate of candidates.sort((a, b) => a.count - b.count || a.hits.length - b.hits.length)) {
       const result = solve(candidate.scene, candidate.hits);

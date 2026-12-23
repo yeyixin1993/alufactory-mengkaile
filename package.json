@@ -60,6 +60,7 @@
     "test:wardrobe-options": "vite build --ssr scripts/verify-wardrobe-options.ts --outDir .verify-wardrobe-dist --emptyOutDir && node .verify-wardrobe-dist/verify-wardrobe-options.js",
     "test:corner-wardrobe": "vite build --target esnext --ssr scripts/verify-corner-wardrobe.ts --outDir .verify-corner-wardrobe --emptyOutDir && node .verify-corner-wardrobe/verify-corner-wardrobe.js",
     "test:designer-panels": "vite build --target esnext --ssr scripts/verify-designer-panels.ts --outDir .verify-designer-panels --emptyOutDir && node .verify-designer-panels/verify-designer-panels.js",
+    "test:board-cutouts": "vite build --target esnext --ssr scripts/verify-board-cutouts.tsx --outDir .verify-board-cutouts --emptyOutDir && node .verify-board-cutouts/verify-board-cutouts.js",
     "test:designer-assistant": "npm run test:designer-geometry && npm run test:designer-interference && npm run test:designer-drill-tap && vite build --target esnext --ssr scripts/verify-designer-assistant.ts --outDir .verify-designer-assistant-dist --emptyOutDir && node .verify-designer-assistant-dist/verify-designer-assistant.js",
     "test:designer-drill-tap": "vite build --target esnext --ssr scripts/verify-designer-drill-tap.ts --outDir .verify-drill-tap-dist --emptyOutDir && node .verify-drill-tap-dist/verify-designer-drill-tap.js",
     "test:designer-geometry": "vite build --target esnext --ssr scripts/verify-designer-assistant-geometry.ts --outDir .verify-designer-geometry-dist --emptyOutDir && node .verify-designer-geometry-dist/verify-designer-assistant-geometry.js",
@@ -70,7 +71,8 @@
     "test:wardrobe-door-clearance": "vite build --target esnext --ssr scripts/verify-wardrobe-door-clearance.ts --outDir .verify-wardrobe-door-clearance-dist --emptyOutDir && node .verify-wardrobe-door-clearance-dist/verify-wardrobe-door-clearance.js",
     "test:custom-holes": "vite build --ssr scripts/verify-custom-hole-order.tsx --outDir .verify-custom-hole-order-dist --emptyOutDir && node .verify-custom-hole-order-dist/verify-custom-hole-order.js",
     "test:designer-cart-restore": "vite build --ssr scripts/verify-designer-cart-restore.ts --outDir .verify-designer-cart-dist --emptyOutDir && node .verify-designer-cart-dist/verify-designer-cart-restore.js",
-    "test:accessory-cart-split": "vite build --ssr scripts/verify-accessory-cart-split.ts --outDir .verify-accessory-cart-split-dist --emptyOutDir && node .verify-accessory-cart-split-dist/verify-accessory-cart-split.js"
+    "test:accessory-cart-split": "vite build --ssr scripts/verify-accessory-cart-split.ts --outDir .verify-accessory-cart-split-dist --emptyOutDir && node .verify-accessory-cart-split-dist/verify-accessory-cart-split.js",
+    "test:tee-and-fixes": "vite build --target esnext --ssr scripts/verify-tee-connector-and-fixes.ts --outDir .verify-tee-fixes-dist --emptyOutDir && node .verify-tee-fixes-dist/verify-tee-connector-and-fixes.js"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-jp": "5.3.0",

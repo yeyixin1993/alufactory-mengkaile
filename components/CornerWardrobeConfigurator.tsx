@@ -98,11 +98,11 @@ function PlanView({ options: o, language, items }: {
       <text x={x + w / 2} y={y - 14}>{o.length} mm</text>
       <text transform={`translate(${x+w+22} ${y+h/2}) rotate(90)`}>{o.depth} mm</text>
     </g>
-    <path d={`M${x} ${y}h${w}v${a}H${start+b}V${y+h}h${-b}V${y+a}H${x}Z`} fill="#dbeafe"/>
-    <g stroke="#2563eb" strokeWidth={Math.max(1.6, 2 * inset)}>{rails}</g>
+    <path d={`M${x} ${y}h${w}v${a}H${start+b}V${y+h}h${-b}V${y+a}H${x}Z`} fill="var(--brand-hex-100)"/>
+    <g stroke="var(--brand-hex-600)" strokeWidth={Math.max(1.6, 2 * inset)}>{rails}</g>
     <line data-testid="corner-shared-rail" x1={start+inset} x2={start+b-inset} y1={jointY} y2={jointY}
       stroke="#0d9488" strokeWidth={Math.max(3.5, 2 * inset)}/>
-    <g data-testid="corner-posts" fill="#172554">{posts}</g>
+    <g data-testid="corner-posts" fill="var(--brand-hex-950)">{posts}</g>
     <circle data-testid="corner-inner-joint" cx={jointX} cy={jointY} r={Math.max(5, inset + 3)} fill="none" stroke="#0f766e" strokeWidth="1.8"/>
   </svg>
   <div className="mb-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs font-semibold text-slate-600">

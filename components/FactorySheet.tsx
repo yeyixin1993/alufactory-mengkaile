@@ -15,11 +15,13 @@ import { describeHolePassage, getHolePhysicalGrooveIndex } from '../utils/profil
 import { describeCustomHole, hasHoleDimensions } from '../utils/customHole';
 import { getProfileModelLabel } from '../utils/profileModelLabel';
 import { calculateScrewPlan } from '../utils/screwCalculator';
+import { findManualScrew, manualScrewLabel } from '../utils/designerManualScrews';
 import {
   getProfileManufacturingGroupKey,
   groupFactoryDisplayCartItems,
   isDiyScrewAccessory,
   diyScrewFulfillmentRows,
+  diyScrewPackingSummary,
 } from '../utils/cartAccessories';
 import { getAccessoryShippingWeightKg } from '../utils/membership';
 import { expandFinishedFurnitureCartItems } from '../utils/finishedFurnitureCart';
@@ -321,10 +323,12 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
   // A visible-only subtotal alongside a mixed-order quantity would understate the actual cost.
   const showScrewTotal = showAnyDiyScrewPrice && !diyScrewRows.some(row => row.quantity > 0 && row.hideComponentPrice);
   const hasDiyScrewRows = diyScrewRows.length > 0;
-  const purchasedScrews = diyScrewRows.reduce((sum, row) => sum + row.quantity, 0);
-  const packingScrews = diyScrewRows.reduce((sum, row) => sum + row.packingQuantity, 0);
+  const { purchased: purchasedScrews, packed: packingScrews, automatic, note: screwPackingNote } =
+    diyScrewPackingSummary(diyScrewRows, language);
   const purchaseLabel = language === 'cn' ? '购买数量' : language === 'jp' ? '購入数' : 'Ordered';
-  const packingLabel = language === 'cn' ? '预估配发' : language === 'jp' ? '出荷見込' : 'Est. packing';
+  const packingLabel = automatic
+    ? { cn: '预估配发', jp: '出荷見込', en: 'Est. packing' }[language]
+    : { cn: '配发数量', jp: '出荷数', en: 'To pack' }[language];
   const nonScrewDisplayCart = React.useMemo(
     () => displayCart.filter((item) => !isDiyScrewAccessory(item)),
     [displayCart],
@@ -397,6 +401,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
   const diyScrewByModel = React.useMemo(() => {
     const map = new Map<string, { socketCylinder: number; buttonSocket: number; flatSocket: number }>();
     diyScrewRows.forEach((row) => {
+      if (row.manualScrewId) return; // Extra purchases do not belong to any profile hole.
       const current = map.get(row.profileModel) || { socketCylinder: 0, buttonSocket: 0, flatSocket: 0 };
       if (row.screwHead === 'button_socket') current.buttonSocket += row.packingQuantity;
       else if (row.screwHead === 'flat_socket') current.flatSocket += row.packingQuantity;
@@ -581,7 +586,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                     if (diyScrews && (diyScrews.socketCylinder > 0 || diyScrews.buttonSocket > 0 || diyScrews.flatSocket > 0)) {
                       return (
                         <span className="ml-2 text-[10px] text-cyan-700">
-                          ｜圆柱头内六角 {diyScrews.socketCylinder} / 半圆头内六角 {diyScrews.buttonSocket} / 扁头内六角 {diyScrews.flatSocket}（本型号合计，含备用，颜色见螺丝明细）
+                          ｜圆柱头内六角 {diyScrews.socketCylinder} / 半圆头内六角 {diyScrews.buttonSocket} / 扁头内六角 {diyScrews.flatSocket}（本型号按孔配发，含备用，颜色见螺丝明细）
                         </span>
                       );
                     }
@@ -676,11 +681,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
           <div className="p-4">
             {packingScrews > 0 && <div className="mb-3 text-[10px] font-bold text-cyan-700">
               {showAnyDiyScrewPrice && { cn: '按购买数量计价。', jp: '購入数で計算します。', en: 'Only ordered quantities are charged. ' }[language]}
-              {language === 'cn'
-                ? '预估配发按实际配孔数计算，每种规格另含 2 颗备用，同规格不同颜色共用备用数量。'
-                : language === 'jp'
-                  ? '出荷見込は穴数に同規格の予備 2 本を加えた数です。色違いでも予備は同規格で合計 2 本です。'
-                  : 'Packing estimates include 2 spares per specification, shared across colors.'}
+              {screwPackingNote}
             </div>}
             <table className="w-full border-collapse text-left text-xs">
               <thead>
@@ -698,6 +699,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
               </thead>
               <tbody>
                 {diyScrewRows.map((row, rowIndex) => {
+                  const manual = findManualScrew(row.manualScrewId);
                   const screwType = row.screwHead === 'button_socket'
                     ? (language === 'cn'
                       ? `半圆头内六角${row.includesElasticFastener ? '+弹性扣件' : ''}`
@@ -719,7 +721,14 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                   return (
                     <tr key={`${row.profileModel}-${row.profileSize}-${row.screwHead}-${row.screwThreadSize}-${row.screwLengthMm}-${rowIndex}`}>
                       <td className="border border-slate-100 p-2 font-black">{profileSpec}</td>
-                      <td className="border border-slate-100 p-2">{screwSpec ? `${screwType} · ${screwSpec}` : screwType}</td>
+                      <td className="border border-slate-100 p-2">
+                        {manual ? <>
+                          {manualScrewLabel(manual, language)}
+                          <div className="text-[10px] font-bold text-cyan-700">
+                            {{ cn: '手动添加', jp: '手動追加', en: 'Manually added' }[language]}
+                          </div>
+                        </> : screwSpec ? `${screwType} · ${screwSpec}` : screwType}
+                      </td>
                       <td className="border border-slate-100 p-2">
                         <strong>{colorName}</strong>
                         {row.surfaceProcess && <div className="mt-1 text-[10px]">{productSnapshotProcessLabel(row, language)}</div>}

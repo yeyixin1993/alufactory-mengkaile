@@ -71,9 +71,130 @@ export function interferenceReport(ctx: AssistantContext, imported?: ReadonlySet
     choices: [{ label: '一键修复', plan: () => repair(ctx, imported) }, ...list],
   };
 }
+const CONNECTION_REPAIR_SYNC_KINDS = new Set([
+  'connector', 'extruded_connector', 'l_connector', 't_connector', 'hidden_connector', 'tee_connector',
+]);
+
+function planEndpointTrimInterferenceRepair<T extends Item>(items: T[]): {
+  items: T[];
+  trims: Array<{ id: string; oldLength: number; newLength: number }>;
+  moves: Array<{ id: string; delta: [number, number, number] }>;
+} | null {
+  let working = items.map(item => ({ ...item, position: [...item.position] as Item['position'] }));
+  const trims = new Map<string, { oldLength: number; newLength: number }>();
+  const getProfileBox = (item: Item) => {
+    const sizeMatch = String(item.variantId || '2020').match(/^(\d{2})(\d{2,3})/);
+    const q = new Euler(...item.rotation.map(MathUtils.degToRad) as [number, number, number], 'XYZ');
+    const axes = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)].map(a => a.applyEuler(q).normalize());
+    return {
+      center: new Vector3(...item.position),
+      axes,
+      half: [Math.max(20, item.length || 1000) / 2, Number(sizeMatch?.[2] ?? 20) / 2, Number(sizeMatch?.[1] ?? 20) / 2] as const,
+    };
+  };
+  const projRadius = (box: ReturnType<typeof getProfileBox>, axis: Vector3) => (
+    Math.abs(box.axes[0].dot(axis)) * box.half[0]
+    + Math.abs(box.axes[1].dot(axis)) * box.half[1]
+    + Math.abs(box.axes[2].dot(axis)) * box.half[2]
+  );
+
+  for (let pass = 0; pass < 4; pass++) {
+    const hits = inspectInterference(working);
+    if (!hits.length) break;
+    let trimmedAny = false;
+    for (const hit of hits) {
+      const aIndex = working.findIndex(item => item.id === hit.a);
+      const bIndex = working.findIndex(item => item.id === hit.b);
+      if (aIndex < 0 || bIndex < 0) continue;
+      for (const [trimIdx, obstacleIdx] of [[aIndex, bIndex], [bIndex, aIndex]] as const) {
+        const candidate = working[trimIdx];
+        const obstacle = working[obstacleIdx];
+        if (candidate.kind !== 'profile' || obstacle.kind !== 'profile' || candidate.lockedPosition || candidate.aPillarMilling) continue;
+        const cBox = getProfileBox(candidate);
+        const oBox = getProfileBox(obstacle);
+        if (Math.abs(cBox.axes[0].dot(oBox.axes[0])) > 0.15) continue;
+        // Prefer trimming horizontal/short rails before long vertical posts when both could trim.
+        const cVertical = Math.abs(cBox.axes[0].y) > 0.9;
+        const oVertical = Math.abs(oBox.axes[0].y) > 0.9;
+        const cEndDist = Math.abs(oBox.center.clone().sub(cBox.center).dot(cBox.axes[0]));
+        const oEndDist = Math.abs(cBox.center.clone().sub(oBox.center).dot(oBox.axes[0]));
+        const cAtEnd = Math.abs(cEndDist - cBox.half[0]) <= Math.max(oBox.half[1], oBox.half[2]) * 1.25;
+        const oAtEnd = Math.abs(oEndDist - oBox.half[0]) <= Math.max(cBox.half[1], cBox.half[2]) * 1.25;
+        if (!cAtEnd) continue;
+        if (cVertical && !oVertical && oAtEnd && (candidate.length || 0) > (obstacle.length || 0)) continue;
+        const side = oBox.center.clone().sub(cBox.center).dot(cBox.axes[0]) >= 0 ? 1 : -1;
+        const dir = cBox.axes[0].clone().multiplyScalar(side);
+        const endCoord = cBox.center.dot(dir) + cBox.half[0];
+        const obstacleFaceCoord = oBox.center.dot(dir) - projRadius(oBox, dir);
+        const rawCut = endCoord - obstacleFaceCoord;
+        const maxTrim = Math.max(oBox.half[1], oBox.half[2]) * 2.15;
+        if (rawCut <= 0.4 || rawCut > maxTrim) continue;
+        const currentLength = Math.round(candidate.length || 1000);
+        const nextLength = Math.floor(currentLength - rawCut + 1e-5);
+        const actualCut = currentLength - nextLength;
+        if (nextLength < 21 || actualCut <= 0) continue;
+        const shiftLeft = side < 0 ? actualCut : 0;
+        if ((candidate.holes || []).some(h => (h.positionMm - shiftLeft) < 5 || (h.positionMm - shiftLeft) > nextLength - 5)) continue;
+        const nextCenter = cBox.center.clone().addScaledVector(dir, -actualCut / 2);
+        const originalLength = trims.get(candidate.id)?.oldLength ?? currentLength;
+        trims.set(candidate.id, { oldLength: originalLength, newLength: nextLength });
+        working[trimIdx] = {
+          ...candidate,
+          length: nextLength,
+          position: [round(nextCenter.x), round(nextCenter.y), round(nextCenter.z)],
+          ...(shiftLeft && candidate.holes?.length
+            ? { holes: candidate.holes.map(h => ({ ...h, positionMm: Math.round(h.positionMm - shiftLeft) })) }
+            : {}),
+        };
+        trimmedAny = true;
+        break;
+      }
+      if (trimmedAny) break;
+    }
+    if (!trimmedAny) break;
+  }
+
+  if (!trims.size) return null;
+  const translated = inspectInterference(working).length ? planInterferenceRepair(working) : { items: working, moves: [] };
+  if (translated.error || inspectInterference(translated.items).length) return null;
+  const moves: Array<{ id: string; delta: [number, number, number] }> = [];
+  translated.items.forEach((afterItem, index) => {
+    const beforeItem = items[index];
+    if (trims.has(afterItem.id)) return;
+    const delta = afterItem.position.map((v, axis) => round(v - beforeItem.position[axis])) as [number, number, number];
+    if (delta.some(v => Math.abs(v) > 1e-4)) moves.push({ id: afterItem.id, delta });
+  });
+  return {
+    items: translated.items,
+    trims: [...trims.entries()].map(([id, info]) => ({ id, ...info })),
+    moves,
+  };
+}
+
 function repair(ctx: AssistantContext, imported?: ReadonlySet<string>): AssistantPlan {
   const result = planInterferenceRepair(ctx.items, imported);
   if (result.error) {
+    if (!imported) {
+      const trimmed = planEndpointTrimInterferenceRepair(ctx.items);
+      if (trimmed) {
+        const trimLines = trimmed.trims.map(({ id, oldLength, newLength }) => {
+          const i = ctx.items.findIndex(item => item.id === id);
+          return `${partLabel(ctx.items[i], i)} 端头退让改为 ${newLength} mm（原 ${oldLength} mm）`;
+        });
+        const moveLines = trimmed.moves.map(({ id, delta }) => {
+          const i = ctx.items.findIndex(item => item.id === id);
+          return partLabel(ctx.items[i], i) + ' ' + delta.map((n, axis) => n ? (n > 0 ? ['右', '上', '前'] : ['左', '下', '后'])[axis] + '移 ' + round(Math.abs(n)) + ' mm' : '').filter(Boolean).join('、');
+        });
+        return {
+          message: `仅平移无法消除端头穿插；已生成端头退让与对齐修复方案（共调整 ${trimLines.length + moveLines.length} 根型材）：\n` + [...trimLines, ...moveLines].join('\n'),
+          items: trimmed.items,
+          selection: [...trimmed.trims.map(t => t.id), ...trimmed.moves.map(m => m.id)],
+          requiresConfirm: true,
+          confirmLabel: '确认修复',
+          repair: true,
+        };
+      }
+    }
     const reason = result.error.replace(/^一键(?:改动|修复)失败[，。:：\s]*/, '');
     const choices = interferenceReport(ctx, imported)?.choices?.slice(1) || [];
     const ids = result.problemIds;
@@ -105,12 +226,44 @@ export function validateAssistantPlan(ctx: AssistantContext, plan: AssistantPlan
   })) return fail('型材长度与当前颜色或工艺不匹配，未改动画布。');
   if (plan.repair) {
     const moved = new Set(plan.selection);
+    const plannedById = new Map(plan.items.map(item => [item.id, item]));
     const changed = next.length !== ctx.items.length || ctx.items.some(item => {
       const other = after.get(item.id);
-      if (!other) return true;
-      const permitted = item.kind === 'profile' && moved.has(item.id);
-      const expected = permitted ? { ...item, position: other.position } : item;
-      return JSON.stringify(expected) !== JSON.stringify(other);
+      const planned = plannedById.get(item.id);
+      if (!other || !planned) return true;
+      if (item.kind === 'profile' && moved.has(item.id)) {
+        const expected = {
+          ...item,
+          position: other.position,
+          length: planned.length,
+          holes: planned.holes,
+          tappingLeft: other.tappingLeft,
+          tappingRight: other.tappingRight,
+        };
+        return JSON.stringify(expected) !== JSON.stringify(other);
+      }
+      if (CONNECTION_REPAIR_SYNC_KINDS.has(item.kind)) {
+        if (item.lockedPosition && !other.lockedPosition) return true;
+        const expected = {
+          ...item,
+          position: other.position,
+          rotation: other.rotation,
+          attachedProfileIds: other.attachedProfileIds,
+          attachmentKey: other.attachmentKey,
+          lockedPosition: other.lockedPosition,
+          ...(other.autoTappedEnds !== undefined ? { autoTappedEnds: other.autoTappedEnds } : {}),
+        };
+        return JSON.stringify(expected) !== JSON.stringify(other);
+      }
+      if (item.kind === 'profile') {
+        const expected = {
+          ...item,
+          tappingLeft: other.tappingLeft,
+          tappingRight: other.tappingRight,
+        };
+        return JSON.stringify(expected) !== JSON.stringify(other);
+      }
+      return JSON.stringify(item) !== JSON.stringify(other);
     });
     if (changed || inspectInterference(next).length) return fail('一键修复失败，联动后仍有干涉或会改变其他部件。画布未改动。');
   } else {
@@ -175,40 +328,54 @@ function create(ctx: AssistantContext, s: string, frame: boolean): AssistantPlan
   return { message: summary + (base ? '\n放在现有设计上方，原零件保留。' : ''), items: [...ctx.items,...added], selection: added.map(i => i.id), requiresConfirm: true, confirmLabel: '确认添加' };
 }
 
+const convertToOverlay = /[改换转](?:为|成)?(?:(\d+)mm(?:厚)?)?(?:全盖|全覆盖)/;
+
 function panels(ctx: AssistantContext, s: string): AssistantPlan {
   const side = /侧板|背板|后板/.test(s);
+  const convert = side ? null : s.match(convertToOverlay);
   if (side && /前面|正面|前侧|前板/.test(s)) return fail('前面预留给柜门，请在零件库中使用柜门功能。');
   if (side && /方孔/.test(s)) return fail(panelErrors.side_pattern);
   const requestedPattern = !side ? undefined : /宜家孔|ikea/.test(s) ? 'ikea' : /圆孔/.test(s) ? 'round' : undefined;
-  const specified = /厚(?:度)?(?:为)?(\d+)/.exec(s)?.[1] ?? /(?:^|\D)(\d+)mm(?:厚|(?:全盖|内嵌)?(?:左|右)?(?:侧板|背板|后板|层板))/.exec(s)?.[1]
+  const withoutHeight = s.replace(/高(?:度)?(?:为|在)?\d+(?:\.\d+)?mm/, '');
+  const specified = convert?.[1] ?? /厚(?:度)?(?:为)?(\d+)/.exec(s)?.[1] ?? /(?:^|\D)(\d+)mm(?:厚|(?:全盖|内嵌)?(?:左|右)?(?:侧板|背板|后板|层板))/.exec(withoutHeight)?.[1]
     ?? (side ? /(?:^|\D)(5|12|18)mm/.exec(s)?.[1] : undefined);
   const thicknessMm = BOARD_PRODUCT_RULES.marineBoard.selectableThicknessesMm.find(mm => mm === Number(specified));
   if (specified && !thicknessMm) return fail('海洋板可选 5、12 或 18 mm。');
   if (thicknessMm && requestedPattern && requestedPattern !== sidePegPattern(thicknessMm)) return fail(panelErrors.side_pattern);
   const direction = /左/.test(s) ? 'left' : /右/.test(s) ? 'right' : /背|后/.test(s) ? 'back' : null;
   const h = getHeight(s);
-  const whole = /全[部架柜]|所有|整架|铺满|整层/.test(s);
-  const preferred = whole || direction || Number.isFinite(h) ? undefined : new Set(ctx.selectedIds);
-  const modes: ShelfMode[] = /内嵌|嵌入/.test(s) ? ['inset'] : /全盖|全覆盖/.test(s) ? ['full'] : ['inset','full'];
+  const selectedOnly = convert && /选中|已选|所选|这块/.test(s);
+  const whole = !selectedOnly && /全[部架柜]|所有|整架|铺满|整层/.test(s);
+  const preferred = !selectedOnly && (whole || direction || Number.isFinite(h)) ? undefined : new Set(ctx.selectedIds);
+  const selectedBoards = convert && ctx.items.some(i => i.kind === 'marine_board' && preferred?.has(i.id));
+  if (selectedOnly && !selectedBoards) return fail('请先选中要改为全盖的内嵌层板。');
+  const modes: ShelfMode[] = convert ? ['full'] : /内嵌|嵌入/.test(s) ? ['inset'] : /全盖|全覆盖/.test(s) ? ['full'] : ['inset','full'];
   const choices: AssistantChoice[] = [];
   const issues = new Set<string>();
   for (const mode of modes) {
-    const frames = (side ? detectSideFrames(ctx.items, preferred, mode) : detectShelfFrames(ctx.items, preferred))
-      .filter(f => !side ? isNaN(h) || Math.abs(f.topY - h) < 0.01 : !direction || f.side === direction);
+    const frames = (side ? detectSideFrames(ctx.items, preferred, mode) : detectShelfFrames(ctx.items, preferred, mode))
+      .filter(f => !side ? isNaN(h) || Math.abs(f.topY - h) < 0.01 : !direction || f.side === direction)
+      .filter(f => !convert || (f.replacement && (!selectedBoards || f.replacement.boards.some(b => preferred?.has(b.id)))));
     const available: {frame: ShelfFrame; thickness: PanelThickness; sidePattern?: 'ikea' | 'round'; label: string; count: number}[] = [];
     const build = (targets: typeof available): AssistantPlan => {
       const additions: Item[] = [];
+      const replacing = new Set<string>();
       for (const {frame, thickness, sidePattern, count} of targets) {
         const result = buildShelfAssembly(frame, {mode, thickness, id: ctx.id, confirmSplit: count > 1, sidePattern});
         if (result.error) return fail(panelErrors[result.error] || '边框没有足够的配件安装位。');
+        result.replaceIds?.forEach(id => replacing.add(id));
         additions.push(...(result.items as Item[]).map(i=>i.kind==='marine_board' && ctx.board ? ctx.board(i) : i));
       }
       const selection = additions.filter(i => i.kind === 'marine_board').map(i => i.id);
-      return { items: [...ctx.items, ...additions], selection,
-        requiresConfirm: true, message: targets.map(t => t.label).join('\n'), confirmLabel: '确认添加 ' + selection.length + ' 块' };
+      return { items: [...ctx.items.filter(i => !replacing.has(i.id)), ...additions], selection,
+        requiresConfirm: true, message: targets.map(t => t.label).join('\n'),
+        confirmLabel: replacing.size ? `确认改为 ${selection.length} 块全盖层板` : '确认添加 ' + selection.length + ' 块' };
     };
     frames.forEach((frame,i) => {
-      const thickness = thicknessMm ?? (side && mode === 'full' && requestedPattern !== 'round' ? 5 : frame.series === '2020' ? 12 : 18);
+      // A plain “add a shelf” request must never replace an existing installation.
+      if (frame.replacement && modes.length > 1) return;
+      const thickness = thicknessMm ?? (mode === 'full' && !side ? 12
+        : side && mode === 'full' && requestedPattern !== 'round' ? 5 : frame.series === '2020' ? 12 : 18);
       const sidePattern = requestedPattern ?? (side && /洞洞板/.test(s) ? sidePegPattern(thickness) : undefined);
       const p = getShelfPlan(frame, {mode, thickness, sidePattern});
       const title = (frame.side ? sideName[frame.side] : '高度 ' + round(frame.topY) + ' mm 处') + ' · 第 ' + (i+1) + ' 格 · ' + (mode === 'inset' ? '内嵌' : '全盖')
@@ -218,7 +385,11 @@ function panels(ctx: AssistantContext, s: string): AssistantPlan {
       const split = p.split ? `，超出单张规格，等分为 ${count} 块（${p.split.sizes
         .map(size => `${size.width} × ${size.height} mm × ${size.quantity} 块`).join('、')}）` : '';
       const warning = p.split && p.split.columns > 1 && p.split.rows > 1 ? '。部分板件只有一侧靠框，请在拼缝处补充支撑。' : '';
-      const label = title + '\n' + [p.width,p.height,thickness].join(' × ') + ' mm' + split + ' · ' + p.hardwareCount + (mode === 'inset' ? ' 套层板托' : ' 个 3 号角码') + warning;
+      const { replacement } = frame;
+      const replaceNote = replacement ? `\n替换 ${replacement.boards.length} 块内嵌板，移除 ${replacement.ids.length - replacement.boards.length} 套层板托` : '';
+      const seats = p.reliefs?.filter(box => box.bracket).length || 0;
+      const cuts = p.reliefs?.length ? `\n开切口避让立柱 ${p.reliefs.length - seats} 处` + (seats ? `、角码 ${seats} 处` : '') : '';
+      const label = title + '\n' + [p.width,p.height,thickness].join(' × ') + ' mm' + split + ' · ' + p.hardwareCount + (mode === 'inset' ? ' 套层板托' : ' 个 3 号角码') + warning + cuts + replaceNote;
       const entry = {frame,thickness,sidePattern,label,count} as const;
       available.push(entry);
       choices.push({label, plan: () => build([entry])});
@@ -228,8 +399,10 @@ function panels(ctx: AssistantContext, s: string): AssistantPlan {
     }
   }
   const notes = issues.size ? '\n' + Array.from(issues).slice(0,6).join('\n') + (issues.size > 6 ? '\n另有 ' + (issues.size-6) + ' 项不可装' : '') : '';
+  if (!choices.length && convert) return fail('没有找到可改为全盖的自动内嵌层板。' + notes);
   if (!choices.length) return fail(notes ? '没有可添加的位置。' + notes : '没有找到对应的完整边框。请确认四边已贴合，层板高度按横梁顶面计算。');
   if (choices.length === 1) { const plan = choices[0].plan!(); return {...plan, message: plan.message + notes}; }
+  if (convert) return { message: '选择要改成全盖的层板，再确认替换。' + notes, choices };
   return { message: '选择' + (side ? '侧板' : '层板') + '位置和安装方式，再确认添加。' + notes, choices };
 }
 
@@ -355,6 +528,10 @@ export function planAssistantCommand(ctx: AssistantContext, input: string, follo
     }
     return {message:'请指定左端、右端或两端，我可以估算加工差价。'};
   }
+  if (!question && /干涉|碰撞|穿透|重叠/.test(s)) {
+    if (/修复|消除|解决|处理|还原|自动|不干涉|无干涉|避免/.test(s)) return repair(ctx);
+    return interferenceReport(ctx) || {message:'未发现型材和板件之间的实体干涉。'};
+  }
   if (question || /不(?!要攻丝|需要攻丝)|别|请勿|禁止|如果|假如|或者|举例|比如|假设|示例|避免|希望了解/.test(s)) return null;
   if (/[^0-9]-\d/.test(s) && !/-n\d-/.test(s)) return fail('长度和距离请用正数，缩短可说「缩短5mm」。');
   if (/然后|再把|同时|并且|之后|接着|另外|[;；]|[，,].*(?:攻丝|删|改|平移|移动)/.test(s)
@@ -362,16 +539,13 @@ export function planAssistantCommand(ctx: AssistantContext, input: string, follo
     || (/层板/.test(s) && /侧板|背板|框架/.test(s))) {
     return {message:'请分两步操作。每次确认一项更改，可以分别撤销。'};
   }
-  if (/干涉|碰撞|穿透|重叠/.test(s)) {
-    if (/修复|消除|解决|处理/.test(s)) return repair(ctx);
-    return interferenceReport(ctx) || {message:'未发现型材和板件之间的实体干涉。'};
-  }
   if (/间隙|缝隙|没贴|未贴|没靠|没对齐|没接触/.test(s)) {
     const ids = /横梁/.test(s) ? profiles.filter(i => !vertical(i)).map(i=>i.id) : selectedIds;
     return planAssistantGeometry(items,ids,{kind:'gaps'});
   }
   if (/^(?:请|帮我)?(?:取消选择|清空选择|取消选中)$/.test(s)) return {message:'已取消选择。',selection:[]};
   if (/删|移除|去掉/.test(s) && !/攻[丝牙]/.test(s)) return remove(ctx,s);
+  if (/层板/.test(s) && convertToOverlay.test(s)) return panels(ctx,s);
   if (/层板|侧板|背板|后板/.test(s) && /加|放|铺|补|装|生成|做|来|^层板$|^侧板$/.test(s)) return panels(ctx,s);
   if (/新[建增]|添加|加一根|加根|做|创建|生成|来一根|画|搭|^一根/.test(s) && /框架|架子|型材|立柱|横梁|\d{4}/.test(s)) {
     if (/攻丝|[二三四五六七八九两2-9]根|[Ll]型|转角|层架/.test(s)) return null;

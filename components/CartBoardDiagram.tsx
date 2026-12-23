@@ -66,7 +66,7 @@ function CartBoardDiagram({ item, language }: { item: CartItem; language: Langua
         const hy = ry + Math.max(0, Math.min(h, Number(hp || 0))) * scale;
         return <rect key={i} x={cfg.openingSide === 'left' ? rx : rx + rw - 6} y={hy - 3} width="6" height="6" fill="#ef4444" rx="1" />;
       })}
-      <rect x={cfg.openingSide === 'left' ? rx + rw - 8 : rx - 4} y={ry + rh / 2 - 14} width="8" height="28" fill="#2563eb" rx="2" />
+      <rect x={cfg.openingSide === 'left' ? rx + rw - 8 : rx - 4} y={ry + rh / 2 - 14} width="8" height="28" fill="var(--brand-hex-600)" rx="2" />
     </>}
     <text x="145" y="174" fontSize="10" fill="#334155" textAnchor="middle">W {w}mm</text>
     <text x="12" y="92" fontSize="10" fill="#334155" transform="rotate(-90 12 92)" textAnchor="middle">H {h}mm</text>

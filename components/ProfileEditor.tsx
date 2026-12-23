@@ -73,25 +73,48 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   
   const initialConfig = initialItem?.config as ProfileConfig | undefined;
   const [searchParams] = useSearchParams();
-  const processPreview = searchParams.get('colorProcessPreview') === '1' || !!initialConfig?.surfaceProcess;
-  const [surfaceProcess, setSurfaceProcess] = useState<SurfaceProcess | undefined>(initialConfig?.surfaceProcess);
   const { catalog: processCatalog } = useColorProcessCatalog();
-  const [surfaceCutEnd, setSurfaceCutEnd] = useState<'natural' | 'colored' | undefined>(initialConfig?.surfaceCutEnd);
-  const [surfaceProcessName, setSurfaceProcessName] = useState(initialConfig?.surfaceProcessName);
-  const [colorNames, setColorNames] = useState(initialConfig?.colorNames);
-  const [colorHex, setColorHex] = useState(initialConfig?.colorHex);
-  const [colorImageUrl, setColorImageUrl] = useState(initialConfig?.colorImageUrl);
-  const [anodizedFinish, setAnodizedFinish] = useState<'matte' | 'gloss' | undefined>(initialConfig?.anodizedFinish);
+  const urlModelParam = !initialConfig ? searchParams.get('model') : null;
+  const urlLengthParam = !initialConfig ? Number(searchParams.get('length')) : NaN;
+  const urlColorParam = !initialConfig ? searchParams.get('color') : null;
+  const urlTapParam = !initialConfig ? searchParams.get('tap') : null;
+  const resolvedInitModel =
+    initialConfig?.variantId ||
+    (urlModelParam && PROFILE_VARIANTS.some((v) => v.id === urlModelParam) ? urlModelParam : '2020');
+  const resolvedInitLength =
+    initialConfig?.length ||
+    (Number.isFinite(urlLengthParam) && urlLengthParam > 20 && urlLengthParam <= 3150
+      ? Math.round(urlLengthParam)
+      : 1000);
+  const resolvedUrlSurface =
+    !initialConfig && urlColorParam
+      ? selectProfileSurfaceForLength(urlColorParam, resolvedInitLength, undefined, undefined, false, processCatalog)
+      : null;
+
+  const processPreview = searchParams.get('colorProcessPreview') === '1' || !!initialConfig?.surfaceProcess || !!resolvedUrlSurface?.surfaceProcess;
+  const [surfaceProcess, setSurfaceProcess] = useState<SurfaceProcess | undefined>(initialConfig?.surfaceProcess || resolvedUrlSurface?.surfaceProcess);
+  const [surfaceCutEnd, setSurfaceCutEnd] = useState<'natural' | 'colored' | undefined>(initialConfig?.surfaceCutEnd || resolvedUrlSurface?.surfaceCutEnd);
+  const [surfaceProcessName, setSurfaceProcessName] = useState(initialConfig?.surfaceProcessName || resolvedUrlSurface?.surfaceProcessName);
+  const [colorNames, setColorNames] = useState(initialConfig?.colorNames || resolvedUrlSurface?.colorNames);
+  const [colorHex, setColorHex] = useState(initialConfig?.colorHex || resolvedUrlSurface?.colorHex);
+  const [colorImageUrl, setColorImageUrl] = useState(initialConfig?.colorImageUrl || resolvedUrlSurface?.colorImageUrl);
+  const [anodizedFinish, setAnodizedFinish] = useState<'matte' | 'gloss' | undefined>(initialConfig?.anodizedFinish || resolvedUrlSurface?.anodizedFinish);
   const [manualProcessLocked, setManualProcessLocked] = useState(false);
 
-  const [variantId, setVariantId] = useState<string>(initialConfig?.variantId || '2020');
-  const [finish, setFinish] = useState<ProfileFinish>(initialConfig?.finish || 'oxidized');
-  const [colorId, setColorId] = useState<string>(initialConfig?.colorId || 'natural');
-  const [length, setLength] = useState<number>(initialConfig?.length || 1000);
-  const [tapping, setTapping] = useState<TappingConfig>(() => normalizeTappingForVariant(
-    initialConfig?.variantId || '2020',
-    initialConfig?.tapping,
-  ));
+  const [variantId, setVariantId] = useState<string>(resolvedInitModel);
+  const [finish, setFinish] = useState<ProfileFinish>(initialConfig?.finish || resolvedUrlSurface?.finish || 'oxidized');
+  const [colorId, setColorId] = useState<string>(initialConfig?.colorId || resolvedUrlSurface?.colorId || 'natural');
+  const [length, setLength] = useState<number>(resolvedInitLength);
+  const [tapping, setTapping] = useState<TappingConfig>(() => {
+    if (!initialConfig && urlTapParam === 'both') {
+      const portCount = getProfileTapPortCount(resolvedInitModel);
+      return {
+        left: Array.from({ length: portCount }, () => true),
+        right: Array.from({ length: portCount }, () => true),
+      };
+    }
+    return normalizeTappingForVariant(resolvedInitModel, initialConfig?.tapping);
+  });
   const [holes, setHoles] = useState<DrillHole[]>(() => prepareHolePositions(initialConfig?.holes || []));
   const [miterCut, setMiterCut] = useState<MiterCutConfig>(initialConfig?.miterCut || { left: { enabled: false, direction: 'up', side: 'AC' }, right: { enabled: false, direction: 'up', side: 'AC' } });
   const [showMiterCut, setShowMiterCut] = useState<boolean>(!!(initialConfig?.miterCut?.left?.enabled || initialConfig?.miterCut?.right?.enabled));
@@ -603,7 +626,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
                 </div>
               )}
               
-              <NumericActionButton onClick={addHole} className="bg-slate-900 text-white px-4 py-2 rounded-xl text-xs font-black hover:bg-slate-700 transition-all h-[42px] uppercase">{t.addHole}</NumericActionButton>
+              <NumericActionButton onClick={addHole} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-xs font-black hover:bg-brand-700 transition-all h-[42px] uppercase shadow-sm">{t.addHole}</NumericActionButton>
            </div>
 
            <div className="mt-4 border-t border-slate-200 pt-4">
@@ -774,7 +797,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
             <button type="button" aria-label={language==='cn'?`删除孔${i+1}`:language==='en'?`Delete hole ${i+1}`:`穴${i+1}を削除`} onClick={()=>setHoles(prev=>prev.filter(h=>h.id!==hole.id))} className="rounded-lg p-2 text-red-500"><Trash2 size={16}/></button>
           </div>)}
         </div>}
-        <NumericActionButton onClick={addToBatch} disabled={saving || isTooLong || isTooShort} className={`w-full py-5 font-black rounded-2xl shadow-xl transition-all flex items-center justify-center gap-3 uppercase tracking-widest ${isTooLong || isTooShort ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none' : (initialItem || editingId ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-600/20' : 'bg-slate-900 hover:bg-slate-800 text-white shadow-slate-900/10')}`}>
+        <NumericActionButton onClick={addToBatch} disabled={saving || isTooLong || isTooShort} className={`w-full py-5 font-black rounded-2xl shadow-xl transition-all flex items-center justify-center gap-3 uppercase tracking-widest ${isTooLong || isTooShort ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none' : 'bg-brand-600 hover:bg-brand-700 text-white shadow-brand-600/20'}`}>
           {saving ? tr("正在保存…") : onSaveConfiguration ? tr("保存加工配置") : initialItem ? 'Save Updates' : (editingId ? t.updateBatchItem : t.addToBatch)}
         </NumericActionButton>
       </div>

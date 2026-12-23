@@ -104,6 +104,10 @@ function requiredForConnection(items: DIYSceneItem[], item: DIYSceneItem, end: E
   const box = profileBox(item);
   return items.some(other => {
     if (other.attachedEnd === end && other.attachedProfileIds?.includes(item.id)) return true;
+    if (other.kind === 'tee_connector' && other.lockedPosition && other.attachedProfileIds?.includes(item.id)) {
+      const along = dot(other.position, box.axes[0]) - dot(box.center, box.axes[0]);
+      if ((along < 0 ? 'left' : 'right') === end) return true;
+    }
     if (other === item || other.kind !== 'profile' || !other.holes?.length) return false;
     const key = [item.id, other.id].sort().join(':JOINT:') + ':DRILL-TAP';
     return other.holes.some(hole => {
