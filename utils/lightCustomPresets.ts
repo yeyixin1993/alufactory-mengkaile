@@ -1,8 +1,21 @@
 import {
+  ALUMINUM_PLATE_PRICE_PER_SQM,
+  DOOR_HINGE_UNIT_PRICE,
+  MARINE_BOARD_COLORED_SURCHARGE_PER_SQM,
   MARINE_BOARD_SPEC_PRICE_PER_SQM,
+  MARINE_PEGBOARD_SURCHARGE_PER_SQM,
   MIN_BOARD_CHARGE_AREA_SQM,
+  PEGBOARD_PRICE_PER_SQM,
   roundMarineUnitPrice,
+  VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM,
+  VIP_PLUS_PEGBOARD_PRICE_PER_SQM,
 } from '../data/boardPricing';
+import { DISPLAY_RACK_COMPONENT_CATALOG } from '../data/displayRackComponentCatalog';
+import {
+  availableProductSurfaceColors,
+  selectProductSurface,
+  type ProductSurfaceKind,
+} from '../data/productSurfaceProcesses';
 import {
   getColorProcessCatalog,
   selectProfileSurfaceForLength,
@@ -11,6 +24,8 @@ import {
 } from '../data/profileColorProcesses';
 import { PROFILE_MACHINING_RATES } from '../data/profilePricing';
 import type { Language, ProfileFinish } from '../types';
+import { build3030CabinetFrame } from './parametricCabinetFrame';
+import { evenlySpacedShelfTops, planCornerWardrobe } from './parametricCornerWardrobe';
 import { normalizeMembershipLevel } from './membership';
 import {
   buildDisplayRack3Template,
@@ -26,8 +41,11 @@ import {
   getCalligraphyColumnLimit,
   getWardrobeColumnLimit,
   getWardrobeStorageLayerLimit,
+  WARDROBE_18MM_BOARD_SUPPORT_PRICE,
   type CalligraphyOpeningSide,
+  type ParametricSceneItem,
   type ParametricTemplatePayload,
+  type WardrobeBaseOption,
   type WardrobeFrameOption,
 } from './parametricFurniture';
 import { getProfilePricePerMeter } from './profileMaterialPricing';
@@ -36,7 +54,7 @@ import { surfaceSnapshotFields } from './profileSurfaceSnapshot';
 export const PROFILE_COLOR_HEX: Record<string, string> = {
   natural: '#edf2f5',
   silver: '#aeb9c4',
-  wood_natural: '#c99a63',
+  wood_natural: '#d9b382',
   red: '#c51f2f',
   cola_red: '#df4a36',
   sapphire_blue: '#1bb3cc',
@@ -63,33 +81,71 @@ export const PROFILE_COLOR_HEX: Record<string, string> = {
 };
 
 export type LightCustomPresetId =
+  | 'open-rack'
+  | 'l-display-rack'
+  | 'rolling-cart'
+  | 'wardrobe-closet'
+  | 'printer-rack'
+  | 'display-rack-3'
+  | 'trofast-cabinet';
+
+export type LegacyLightCustomPresetId =
+  | LightCustomPresetId
   | 'rack-3col'
   | 'rack-2col-low'
-  | 'rack-3col-open'
-  | 'display-rack-3'
-  | 'wardrobe-closet'
-  | 'trofast-cabinet';
+  | 'rack-3col-open';
 
 export type LightCustomCategoryFilter =
   | 'storage-rack'
-  | 'display-rack'
+  | 'l-corner'
+  | 'cart'
   | 'wardrobe'
+  | 'printer'
+  | 'display-rack'
   | 'trofast';
+
+export interface LightCustomSidePanels {
+  left?: boolean;
+  right?: boolean;
+  back?: boolean;
+}
 
 export interface LightCustomConfig {
   presetId: LightCustomPresetId;
-  kind: 'wardrobe' | 'display_rack_3_0' | 'calligraphy_cabinet';
+  kind: 'wardrobe' | 'l_corner_rack' | 'printer_rack' | 'display_rack_3_0' | 'calligraphy_cabinet';
   widthMm: number;
   heightMm: number;
   depthMm: number;
+  /** L-corner return leg total depth along Z (mm). */
+  returnSpanMm?: number;
   columns: number;
+  /** Number of bays on the return leg for `l_corner_rack`. */
+  returnColumns?: number;
+  /** Turn side for `l_corner_rack`. */
+  cornerSide?: 'left' | 'right';
   layers: number;
   upperLevels?: number;
   baseCabinetHeightMm?: number;
   frameOption?: WardrobeFrameOption;
+  baseOption?: WardrobeBaseOption;
   openingSide?: CalligraphyOpeningSide;
+  /** Aluminum frame color ID (17 colors). */
   profileColorId: string;
+  /** Hardware/bracket color mode: `'natural'` | `'follow_profile'` | specific colorId. */
+  accessoryColorId?: string;
+  /** Marine board / shelf / drawer color ID (`'wood_natural'` or painted colorId). */
   marineBoardColorId?: string;
+  /** Horizontal shelf mounting style in Light Custom (`'inset'` default or `'full'` span overlay). */
+  shelfOverlayMode?: 'inset' | 'full';
+  /** Optional left / right / back enclosure panels available directly in Light Custom. */
+  sidePanels?: LightCustomSidePanels;
+  /** Side/back panel type: `'marine'` solid board or `'pegboard'` perforated storage panel. */
+  sidePanelType?: 'marine' | 'pegboard';
+  /** Whether front cabinet doors are installed (pre-enabled on `wardrobe-closet`). */
+  withDoors?: boolean;
+  doorLeafMode?: 'single' | 'double';
+  doorOverlay?: 'full' | 'half' | 'inset';
+  doorMaterial?: 'aluminum' | 'marine' | 'pegboard';
 }
 
 export interface LightCustomPresetMeta {
@@ -113,23 +169,23 @@ export interface LightCustomPresetMeta {
 
 export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
   {
-    id: 'rack-3col',
+    id: 'open-rack',
     category: 'storage-rack',
-    badge: { cn: '首页同款', en: 'Hero Pick', jp: '人気モデル' },
-    title: { cn: '三列收纳架', en: '3-Bay Storage Rack', jp: '3列収納ラック' },
+    badge: { cn: '百搭主力款', en: 'Core Modular', jp: '定番モデル' },
+    title: { cn: '开放架', en: 'Open Modular Rack', jp: 'オープン収納ラック' },
     subtitle: {
-      cn: '松绿框架与桦木海洋板 · 客厅书架与收纳主力款',
-      en: 'Pine-green aluminum frame with birch marine-board shelves',
-      jp: '松緑アルミフレーム＋バーチマリンボード棚板',
+      cn: '长宽高、横向列数与层板数自由定制，亦可一键加装侧板、背板或柜门',
+      en: 'Freely customize W×H×D, columns & shelf tiers; add side panels or doors anytime',
+      jp: '幅・高さ・奥行・列数・棚段数を自由設定、側板や扉もワンタッチ追加',
     },
     materialTag: {
-      cn: '3030 铝型材 / 18mm 桦木海洋板',
-      en: '3030 Aluminum / 18mm Birch Marine Board',
-      jp: '3030 アルミ形材 / 18mm バーチマリンボード',
+      cn: '3030 / 2040 铝型材 · 18mm / 12mm 桦木海洋板',
+      en: '3030 / 2040 Aluminum · 18mm / 12mm Birch Marine Board',
+      jp: '3030 / 2040 アルミ形材 · 18mm / 12mm バーチマリンボード',
     },
     imageUrl: '/images/homepage/preset-rack-3col.jpg',
     defaults: {
-      presetId: 'rack-3col',
+      presetId: 'open-rack',
       kind: 'wardrobe',
       widthMm: 1800,
       heightMm: 2000,
@@ -137,73 +193,183 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       columns: 3,
       layers: 3,
       frameOption: '3030',
+      baseOption: 'foot',
       profileColorId: 'green',
+      accessoryColorId: 'natural',
       marineBoardColorId: 'wood_natural',
+      shelfOverlayMode: 'inset',
+      sidePanels: { left: false, right: false, back: false },
+      sidePanelType: 'marine',
+      withDoors: false,
+      doorLeafMode: 'double',
+      doorOverlay: 'half',
+      doorMaterial: 'aluminum',
     },
-    limits: { widthMin: 600, widthMax: 3150, heightMin: 800, heightMax: 2800, depthMin: 280, depthMax: 700 },
+    limits: { widthMin: 450, widthMax: 3150, heightMin: 500, heightMax: 2800, depthMin: 260, depthMax: 750 },
   },
   {
-    id: 'rack-2col-low',
-    category: 'storage-rack',
-    title: { cn: '双列矮架', en: '2-Bay Low Sideboard', jp: '2列ローシェルフ' },
+    id: 'l-display-rack',
+    category: 'l-corner',
+    badge: { cn: '转角空间利用', en: 'L-Corner', jp: 'L字コーナー' },
+    title: { cn: 'L型开放架', en: 'L-Corner Open Rack', jp: 'L字コーナーオープンラック' },
     subtitle: {
-      cn: '银白阳极氧化框架 · 窗下矮柜、音响架与餐边收纳',
-      en: 'Silver-white anodized frame for low walls, audio gear & dining rooms',
-      jp: 'シルバーアルマイト枠・窓下やオーディオ収納に最適',
+      cn: '共用转角立柱与横梁的 L 型一体结构 · 书房墙角、储物间与展陈空间满配利用',
+      en: 'Integrated L-corner frame with shared corner post for room corners & studios',
+      jp: 'コーナー支柱を共有する一体型L字フレーム・部屋の角を無駄なく活用',
     },
     materialTag: {
-      cn: '3030 铝型材 / 18mm 桦木海洋板',
-      en: '3030 Aluminum / 18mm Birch Marine Board',
-      jp: '3030 アルミ形材 / 18mm バーチマリンボード',
-    },
-    imageUrl: '/images/homepage/preset-rack-2col-low.jpg',
-    defaults: {
-      presetId: 'rack-2col-low',
-      kind: 'wardrobe',
-      widthMm: 1200,
-      heightMm: 1224,
-      depthMm: 400,
-      columns: 2,
-      layers: 2,
-      frameOption: '3030',
-      profileColorId: 'natural',
-      marineBoardColorId: 'wood_natural',
-    },
-    limits: { widthMin: 500, widthMax: 2600, heightMin: 600, heightMax: 2200, depthMin: 280, depthMax: 650 },
-  },
-  {
-    id: 'rack-3col-open',
-    category: 'storage-rack',
-    title: { cn: '三列开放架', en: '3-Bay Slim Open Shelf', jp: '3列オープンシェルフ' },
-    subtitle: {
-      cn: '暗夜黑纤细立柱与桦木层板 · 书房整墙书架轻盈之选',
-      en: 'Midnight-black slim frame with birch UV shelves for full-wall libraries',
-      jp: 'ミッドナイトブラック細枠＋バーチ棚板の壁面書棚',
-    },
-    materialTag: {
-      cn: '2040+2020 铝型材 / 12mm UV 桦木板',
-      en: '2040+2020 Aluminum / 12mm UV Birch Board',
-      jp: '2040+2020 アルミ形材 / 12mm UVバーチ板',
+      cn: '3030 / 2040 转角铝骨架 · 桦木海洋板层架',
+      en: '3030 / 2040 L-Corner Frame · Birch Marine Shelves',
+      jp: '3030 / 2040 L字アルミ骨格 · バーチ棚板',
     },
     imageUrl: '/images/homepage/preset-rack-3col-open.jpg',
     defaults: {
-      presetId: 'rack-3col-open',
-      kind: 'wardrobe',
-      widthMm: 1800,
+      presetId: 'l-display-rack',
+      kind: 'l_corner_rack',
+      widthMm: 1600,
+      returnSpanMm: 1400,
       heightMm: 2000,
       depthMm: 400,
-      columns: 3,
+      columns: 1,
+      returnColumns: 1,
+      cornerSide: 'right',
       layers: 3,
-      frameOption: '2040_2020',
-      profileColorId: 'black',
+      frameOption: '3030',
+      baseOption: 'none',
+      profileColorId: 'green',
+      accessoryColorId: 'natural',
       marineBoardColorId: 'wood_natural',
+      shelfOverlayMode: 'inset',
+      sidePanels: { left: false, right: false, back: false },
+      sidePanelType: 'marine',
+      withDoors: false,
+      doorLeafMode: 'double',
+      doorOverlay: 'half',
+      doorMaterial: 'aluminum',
     },
-    limits: { widthMin: 600, widthMax: 3150, heightMin: 800, heightMax: 2800, depthMin: 260, depthMax: 650 },
+    limits: { widthMin: 800, widthMax: 3000, heightMin: 700, heightMax: 2800, depthMin: 280, depthMax: 600 },
+  },
+  {
+    id: 'rolling-cart',
+    category: 'cart',
+    badge: { cn: '万向轮推车', en: 'Rolling Cart', jp: 'キャスターワゴン' },
+    title: { cn: '移动推车', en: 'Rolling Utility Cart', jp: 'アルミ移動ワゴン' },
+    subtitle: {
+      cn: '四角 M8 万向轮灵活推行 · 咖啡角餐边车、工作室工具车与器材收纳推车',
+      en: 'Smooth M8 swivel casters for coffee bars, workshop tools & studio gear',
+      jp: 'M8キャスター付き・カフェワゴン、工具カート、スタジオ機材収納に',
+    },
+    materialTag: {
+      cn: '3030 铝型材 / 18mm 桦木海洋板 / 四角 M8 万向轮',
+      en: '3030 Aluminum / 18mm Birch Board / 4× M8 Swivel Casters',
+      jp: '3030 アルミ形材 / 18mm バーチ板 / M8キャスター×4',
+    },
+    imageUrl: '/images/homepage/scene-side-table.jpg',
+    defaults: {
+      presetId: 'rolling-cart',
+      kind: 'wardrobe',
+      widthMm: 800,
+      heightMm: 920,
+      depthMm: 450,
+      columns: 1,
+      layers: 2,
+      frameOption: '3030',
+      baseOption: 'caster',
+      profileColorId: 'natural',
+      accessoryColorId: 'natural',
+      marineBoardColorId: 'wood_natural',
+      shelfOverlayMode: 'inset',
+      sidePanels: { left: false, right: false, back: false },
+      sidePanelType: 'pegboard',
+      withDoors: false,
+      doorLeafMode: 'double',
+      doorOverlay: 'half',
+      doorMaterial: 'aluminum',
+    },
+    limits: { widthMin: 420, widthMax: 1800, heightMin: 550, heightMax: 1600, depthMin: 280, depthMax: 700 },
+  },
+  {
+    id: 'wardrobe-closet',
+    category: 'wardrobe',
+    badge: { cn: '预装柜门', en: 'Doors Included', jp: '扉標準装備' },
+    title: { cn: '全铝衣柜', en: 'All-Aluminum Wardrobe', jp: 'オールアルミワードローブ' },
+    subtitle: {
+      cn: '默认自带对开柜门与避让内退层架 · 零甲醛全铝衣帽柜，可选配侧板与背板全封闭',
+      en: 'Comes pre-fitted with double cabinet doors & recessed shelves; zero-formaldehyde',
+      jp: '両開き扉を標準装備・ホルムアルデヒドゼロ、側板・背板の追加で全面密閉も可能',
+    },
+    materialTag: {
+      cn: '2047+2020 封边铝材 / 预装对开柜门 / 12mm UV 桦木板',
+      en: '2047+2020 Sealed Frame / Pre-fitted Doors / 12mm UV Birch',
+      jp: '2047+2020 封止形材 / 両開き扉付き / 12mm UVバーチ板',
+    },
+    imageUrl: '/images/homepage/scene-wardrobe.jpg',
+    defaults: {
+      presetId: 'wardrobe-closet',
+      kind: 'wardrobe',
+      widthMm: 1600,
+      heightMm: 2200,
+      depthMm: 550,
+      columns: 2,
+      layers: 4,
+      frameOption: '2047_2020',
+      baseOption: 'caster',
+      profileColorId: 'cola_red',
+      accessoryColorId: 'natural',
+      marineBoardColorId: 'wood_natural',
+      shelfOverlayMode: 'inset',
+      sidePanels: { left: false, right: false, back: false },
+      sidePanelType: 'marine',
+      withDoors: true,
+      doorLeafMode: 'double',
+      doorOverlay: 'full',
+      doorMaterial: 'aluminum',
+    },
+    limits: { widthMin: 600, widthMax: 3150, heightMin: 1100, heightMax: 2900, depthMin: 400, depthMax: 750 },
+  },
+  {
+    id: 'printer-rack',
+    category: 'printer',
+    badge: { cn: '底部带抽屉', en: 'Bottom Drawers', jp: '下部引出し付' },
+    title: { cn: '3D打印机架', en: '3D Printer & Drawer Stand', jp: '3Dプリンター＆引出し架台' },
+    subtitle: {
+      cn: '3030 高刚性抗振骨架 + 18mm 桦木打印主台面 + 底部三节滑轨抽屉收纳耗材与工具',
+      en: '3030 anti-vibration frame + 18mm birch printer deck + bottom ball-bearing drawers for spools & tools',
+      jp: '3030高剛性防振骨格＋18mmバーチ天板＋フィラメント・工具用スライド引出し',
+    },
+    materialTag: {
+      cn: '3030 重载铝材 / 18mm 桦木台面与抽屉 / 三节滚珠滑轨',
+      en: '3030 Heavy Aluminum / 18mm Birch Deck & Drawers / Ball-Bearing Slides',
+      jp: '3030 高剛性形材 / 18mm バーチ天板＆引出し / スライドレール',
+    },
+    imageUrl: '/images/homepage/preset-rack-2col-low.jpg',
+    defaults: {
+      presetId: 'printer-rack',
+      kind: 'printer_rack',
+      widthMm: 680,
+      heightMm: 1650,
+      depthMm: 600,
+      columns: 1,
+      layers: 2,
+      upperLevels: 1,
+      frameOption: '3030',
+      baseOption: 'foot',
+      profileColorId: 'black',
+      accessoryColorId: 'follow_profile',
+      marineBoardColorId: 'wood_natural',
+      sidePanels: { left: false, right: false, back: false },
+      sidePanelType: 'marine',
+      withDoors: false,
+      doorLeafMode: 'single',
+      doorOverlay: 'half',
+      doorMaterial: 'aluminum',
+    },
+    limits: { widthMin: 500, widthMax: 1600, heightMin: 950, heightMax: 2400, depthMin: 450, depthMax: 750 },
   },
   {
     id: 'display-rack-3',
     category: 'display-rack',
-    badge: { cn: '带抽屉地柜', en: 'With Drawers', jp: '引出し付き' },
+    badge: { cn: '斜装展层+抽屉', en: 'Display + Drawers', jp: '傾斜展示＋引出し' },
     title: { cn: '3.0 参数化展示架', en: '3.0 Display & Drawer Rack', jp: '3.0 展示＆引出しラック' },
     subtitle: {
       cn: '上部 20° 斜装展示层板 + 下部五层桦木抽屉地柜',
@@ -227,6 +393,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       upperLevels: DISPLAY_RACK_3_BASELINE.upperLevels,
       baseCabinetHeightMm: DISPLAY_RACK_3_BASELINE.baseCabinetHeightMm,
       profileColorId: 'green',
+      accessoryColorId: 'natural',
       marineBoardColorId: 'wood_natural',
     },
     limits: {
@@ -237,35 +404,6 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       depthMin: DISPLAY_RACK_3_LIMITS.depthMm.min,
       depthMax: DISPLAY_RACK_3_LIMITS.depthMm.max,
     },
-  },
-  {
-    id: 'wardrobe-closet',
-    category: 'wardrobe',
-    title: { cn: '八百库全铝衣柜', en: '800-Ku Modular Wardrobe', jp: '八百庫モジュールワードローブ' },
-    subtitle: {
-      cn: '零甲醛全铝衣帽间框架，进设计器可一键加配柜门或切 L 型转角',
-      en: 'Zero-formaldehyde wardrobe frame; add cabinet doors in 3D designer',
-      jp: 'ホルムアルデヒドゼロのアルミ衣類収納・3Dで扉追加可能',
-    },
-    materialTag: {
-      cn: '2047+2020 封边铝材 / 12mm UV 桦木板',
-      en: '2047+2020 Sealed Aluminum / 12mm UV Birch',
-      jp: '2047+2020 封止形材 / 12mm UVバーチ板',
-    },
-    imageUrl: '/images/homepage/scene-wardrobe.jpg',
-    defaults: {
-      presetId: 'wardrobe-closet',
-      kind: 'wardrobe',
-      widthMm: 1600,
-      heightMm: 2200,
-      depthMm: 550,
-      columns: 2,
-      layers: 4,
-      frameOption: '2047_2020',
-      profileColorId: 'cola_red',
-      marineBoardColorId: 'wood_natural',
-    },
-    limits: { widthMin: 600, widthMax: 3150, heightMin: 1200, heightMax: 2900, depthMin: 400, depthMax: 750 },
   },
   {
     id: 'trofast-cabinet',
@@ -292,15 +430,31 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       layers: 5,
       openingSide: 'short',
       profileColorId: 'apple_gold',
+      accessoryColorId: 'natural',
       marineBoardColorId: 'wood_natural',
     },
     limits: { widthMin: 340, widthMax: 3150, heightMin: 365, heightMax: 1600, depthMin: 340, depthMax: 460 },
   },
 ];
 
-export const getLightCustomPreset = (id?: string | null): LightCustomPresetMeta => (
-  LIGHT_CUSTOM_PRESETS.find((preset) => preset.id === id) || LIGHT_CUSTOM_PRESETS[0]
-);
+const LEGACY_PRESET_MAP: Record<string, LightCustomPresetId> = {
+  'rack-3col': 'open-rack',
+  'rack-2col-low': 'open-rack',
+  'rack-3col-open': 'open-rack',
+};
+
+export const normalizeLightCustomPresetId = (id?: string | null): LightCustomPresetId => {
+  if (!id) return 'open-rack';
+  const mapped = LEGACY_PRESET_MAP[id] || id;
+  return LIGHT_CUSTOM_PRESETS.some((preset) => preset.id === mapped)
+    ? (mapped as LightCustomPresetId)
+    : 'open-rack';
+};
+
+export const getLightCustomPreset = (id?: string | null): LightCustomPresetMeta => {
+  const resolvedId = normalizeLightCustomPresetId(id);
+  return LIGHT_CUSTOM_PRESETS.find((preset) => preset.id === resolvedId) || LIGHT_CUSTOM_PRESETS[0];
+};
 
 export function resolveLightCustomSurface(
   colorId: string,
@@ -310,8 +464,41 @@ export function resolveLightCustomSurface(
   return selectProfileSurfaceForLength(colorId, maxMemberLengthMm, undefined, undefined, false, catalog);
 }
 
-export function normalizeLightCustomConfig(config: LightCustomConfig): LightCustomConfig {
-  const preset = getLightCustomPreset(config.presetId);
+/**
+ * Resolves the concrete accessory colorId from `'natural' | 'follow_profile' | <colorId>`,
+ * falling back to `'natural'` if the chosen color is not available for painted accessories.
+ */
+export function resolveLightCustomAccessoryColorId(
+  config: Pick<LightCustomConfig, 'profileColorId' | 'accessoryColorId'>,
+  catalog: ColorProcessCatalog = getColorProcessCatalog(),
+  kind: ProductSurfaceKind = 'accessory',
+): string {
+  const raw = config.accessoryColorId || 'natural';
+  const target = raw === 'follow_profile' ? config.profileColorId : raw;
+  if (!target || target === 'natural') return 'natural';
+  const valid = availableProductSurfaceColors(kind, catalog).some((entry) => entry.id === target);
+  return valid ? target : 'natural';
+}
+
+export function resolveLightCustomBoardColorId(
+  boardColorId?: string,
+  catalog: ColorProcessCatalog = getColorProcessCatalog(),
+): string {
+  const target = boardColorId || 'wood_natural';
+  if (target === 'wood_natural' || target === 'natural') return 'wood_natural';
+  const valid = availableProductSurfaceColors('marine_board', catalog).some((entry) => entry.id === target);
+  return valid ? target : 'wood_natural';
+}
+
+export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCustomConfig {
+  const presetId = normalizeLightCustomPresetId(rawInput.presetId);
+  const preset = getLightCustomPreset(presetId);
+  const config: LightCustomConfig = {
+    ...preset.defaults,
+    ...rawInput,
+    presetId,
+  };
+
   if (config.kind === 'calligraphy_cabinet') {
     const openingSide: CalligraphyOpeningSide = config.openingSide === 'long' ? 'long' : 'short';
     const maxCols = getCalligraphyColumnLimit(openingSide);
@@ -328,6 +515,7 @@ export function normalizeLightCustomConfig(config: LightCustomConfig): LightCust
       depthMm: dims.depthMm,
     };
   }
+
   if (config.kind === 'display_rack_3_0') {
     const widthMm = Math.max(
       DISPLAY_RACK_3_LIMITS.widthMm.min,
@@ -354,23 +542,524 @@ export function normalizeLightCustomConfig(config: LightCustomConfig): LightCust
       baseCabinetHeightMm: config.baseCabinetHeightMm || DISPLAY_RACK_3_BASELINE.baseCabinetHeightMm,
     };
   }
-  const frame: WardrobeFrameOption = config.frameOption || '3030';
+
+  if (config.kind === 'printer_rack') {
+    const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(config.widthMm || 680)));
+    const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(config.heightMm || 1650)));
+    const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(config.depthMm || 600)));
+    const maxCols = widthMm >= 1000 ? 2 : 1;
+    const columns = Math.max(1, Math.min(maxCols, Math.round(config.columns || 1)));
+    const baseOption: WardrobeBaseOption =
+      config.baseOption === 'caster' || config.baseOption === 'none' ? config.baseOption : 'foot';
+    const lift = baseOption === 'foot' ? 50 : baseOption === 'caster' ? 80 : 0;
+    const maxDrawers = Math.max(1, Math.min(4, Math.floor((heightMm - lift - 460) / 145)));
+    const layers = Math.max(1, Math.min(maxDrawers, Math.round(config.layers || 2)));
+    const maxUpper = heightMm - lift >= 1150 ? 3 : heightMm - lift >= 900 ? 2 : 1;
+    const upperLevels = Math.max(0, Math.min(maxUpper, Math.round(config.upperLevels ?? 1)));
+    return {
+      ...config,
+      frameOption: '3030',
+      baseOption,
+      widthMm,
+      heightMm,
+      depthMm,
+      columns,
+      layers,
+      upperLevels,
+      doorOverlay: config.doorOverlay === 'inset' ? 'inset' : 'half',
+    };
+  }
+
+  if (config.kind === 'l_corner_rack') {
+    const frame: WardrobeFrameOption = config.frameOption || '3030';
+    const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(config.depthMm || 400)));
+    const minArm = Math.max(preset.limits.widthMin, depthMm + 360);
+    const widthMm = Math.max(minArm, Math.min(preset.limits.widthMax, Math.round(config.widthMm || 1600)));
+    const returnSpanMm = Math.max(minArm, Math.min(preset.limits.widthMax, Math.round(config.returnSpanMm || 1400)));
+    const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(config.heightMm || 2000)));
+    const maxMainCols = Math.max(1, Math.min(5, getWardrobeColumnLimit(widthMm, frame)));
+    const columns = Math.max(1, Math.min(maxMainCols, Math.round(config.columns || 2)));
+    const returnLength = Math.max(240, returnSpanMm - depthMm);
+    const maxRetCols = Math.max(1, Math.min(4, getWardrobeColumnLimit(returnLength, frame)));
+    const returnColumns = Math.max(1, Math.min(maxRetCols, Math.round(config.returnColumns || 1)));
+    const maxLayers = Math.max(1, Math.min(8, getWardrobeStorageLayerLimit(heightMm)));
+    const layers = Math.max(1, Math.min(maxLayers, Math.round(config.layers ?? 3)));
+    const cornerSide: 'left' | 'right' = config.cornerSide === 'left' ? 'left' : 'right';
+    return {
+      ...config,
+      frameOption: frame,
+      widthMm,
+      returnSpanMm,
+      heightMm,
+      depthMm,
+      columns,
+      returnColumns,
+      cornerSide,
+      layers,
+      withDoors: false,
+    };
+  }
+
+  const requestedFrame: WardrobeFrameOption = config.frameOption || '3030';
+  // Rolling carts are offered only on 3030 or 2047+2020, both on four M8 casters.
+  const frame: WardrobeFrameOption =
+    presetId === 'rolling-cart' && requestedFrame !== '3030' && requestedFrame !== '2047_2020' ? '3030' : requestedFrame;
   const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(config.widthMm || 1800)));
   const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(config.heightMm || 2000)));
   const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(config.depthMm || 400)));
   const maxCols = getWardrobeColumnLimit(widthMm, frame);
-  const columns = Math.max(1, Math.min(maxCols, Math.round(config.columns || 3)));
+  const columns = Math.max(1, Math.min(maxCols, Math.round(config.columns || 1)));
   const maxLayers = getWardrobeStorageLayerLimit(heightMm);
-  const layers = Math.max(0, Math.min(maxLayers, Math.round(config.layers ?? 3)));
+  const layers = Math.max(0, Math.min(maxLayers, Math.round(config.layers ?? 2)));
+  const defaultBase: WardrobeBaseOption =
+    presetId === 'rolling-cart'
+      ? 'caster'
+      : frame === '3030'
+        ? 'foot'
+        : frame === '2047_2020'
+          ? 'caster'
+          : 'none';
+  const requestedBase = config.baseOption || defaultBase;
+  const baseOption: WardrobeBaseOption =
+    presetId === 'rolling-cart' ? 'caster' : frame === '2040_2020' || frame === '2020' ? 'none' : requestedBase;
+  const doorOverlay =
+    frame === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' && config.doorOverlay === 'full'
+      ? 'half'
+      : config.doorOverlay || (frame === '3030' ? 'half' : 'full');
+
   return {
     ...config,
     frameOption: frame,
+    baseOption,
     widthMm,
     heightMm,
     depthMm,
     columns,
     layers,
+    doorOverlay,
   };
+}
+
+/**
+ * Builds the 3D Printer & Bottom-Drawer Rack (`3D打印机架，最下面是抽屉的`):
+ * - 3030 heavy-duty vibration-resistant frame on M8 leveling cup feet / casters
+ * - Bottom drawer compartment with `1..4` full 18mm birch drawer boxes on ball-bearing slide pairs
+ * - Flat 18mm birch printer deck above the drawers + `0..3` flat upper AMS/filament shelves + top cap
+ */
+function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplatePayload {
+  const widthMm = config.widthMm;
+  const depthMm = config.depthMm;
+  const heightMm = config.heightMm;
+  const columns = Math.max(1, config.columns || 1);
+  const drawerLevels = Math.max(1, config.layers || 2);
+  const upperLevels = Math.max(0, config.upperLevels ?? 1);
+  const baseOption: WardrobeBaseOption = config.baseOption || 'foot';
+  const lift = baseOption === 'foot' ? 50 : baseOption === 'caster' ? 80 : 0;
+  const cabinetHeight = Math.max(600, heightMm - lift);
+
+  let serial = 0;
+  const id = (part: string) => `wardrobe-3030-printer-${part}-${++serial}`;
+  const boundaryXs = Array.from({ length: columns + 1 }, (_, index) =>
+    Number((-widthMm / 2 + 15 + (index * (widthMm - 30)) / columns).toFixed(3)),
+  );
+  const frontZ = depthMm / 2 - 15;
+  const backZ = -frontZ;
+
+  // Allocate bottom drawer bay height leaving an ergonomic upper printer chamber
+  const maxDeckY = Math.max(255, cabinetHeight - 380);
+  const targetDeckY = Math.round(Math.min(maxDeckY, Math.max(255, 115 + drawerLevels * 195)));
+  const yBottom = 15;
+  const yDeck = targetDeckY;
+  const yTop = cabinetHeight - 15;
+
+  // Upper horizontal shelf stations above the printer chamber
+  const upperShelfYs: number[] = [];
+  if (upperLevels === 1) {
+    const candidate = Math.round(yDeck + (yTop - yDeck) * 0.66);
+    if (candidate - yDeck >= 160 && yTop - candidate >= 120) upperShelfYs.push(candidate);
+  } else if (upperLevels > 1) {
+    const printerClear = Math.min(Math.round((yTop - yDeck) * 0.5), 520);
+    const firstUpper = yDeck + Math.max(180, printerClear);
+    const remainingSpan = yTop - firstUpper;
+    for (let i = 0; i < upperLevels; i++) {
+      const y = Math.round(firstUpper + (remainingSpan * i) / upperLevels);
+      if (y > yDeck + 110 && y < yTop - 95) upperShelfYs.push(y);
+    }
+  }
+
+  // Clear vertical window for drawer fronts (strictly clearing [30..60] bottom brackets and [yDeck-45..yDeck-15] deck underside brackets)
+  const drawerClearBottom = 64;
+  const drawerClearTop = yDeck - 49;
+  const drawerWindow = Math.max(drawerLevels * 70, drawerClearTop - drawerClearBottom);
+  const interDrawerGap = 14;
+  const drawerFaceHeight = Math.max(
+    54,
+    Math.floor((drawerWindow - interDrawerGap * (drawerLevels - 1)) / drawerLevels),
+  );
+  const drawerCenterYs = Array.from({ length: drawerLevels }, (_, idx) =>
+    Math.round(drawerClearBottom + drawerFaceHeight / 2 + idx * (drawerFaceHeight + interDrawerGap)),
+  );
+  // 3030 side slide-carrier depth rails sit near the lower portion of each drawer box, >= 65 mm from adjacent rails
+  const drawerRailYs = drawerCenterYs.map((centerY) => Math.round(centerY));
+
+  const fullFrameLevels = [yBottom, yDeck, ...upperShelfYs, yTop];
+  const depthLevels = [yBottom, ...drawerRailYs, yDeck, ...upperShelfYs, yTop];
+  const widthLevels = fullFrameLevels.flatMap((y, idx) => [
+    { z: frontZ, y, label: `打印机架第${idx + 1}层前横梁` },
+    { z: backZ, y, label: `打印机架第${idx + 1}层后横梁` },
+  ]);
+
+  const items = build3030CabinetFrame({
+    boundaryXs,
+    frontZ,
+    backZ,
+    frontPostHeight: cabinetHeight,
+    backPostHeight: cabinetHeight,
+    depthLevels,
+    widthLevels,
+    createProfile: (start, end, label) => {
+      const axis = start.findIndex((value, index) => Math.abs(value - end[index]) > 0.001);
+      return {
+        id: id('profile'),
+        kind: 'profile',
+        name: '3030',
+        variantId: '3030',
+        length: Math.round(Math.abs(end[axis] - start[axis])),
+        position: start.map((value, index) => Number(((value + end[index]) / 2).toFixed(3))) as [number, number, number],
+        rotation: axis === 1 ? [0, 0, 90] : axis === 2 ? [0, 90, 0] : [0, 0, 0],
+        colorId: 'natural',
+        quantity: 1,
+        holes: [],
+        tappingLeft: false,
+        tappingRight: false,
+        remark: `3D打印机架${label}；3030重载抗振型材`,
+      };
+    },
+  });
+
+  // Add 18mm inset birch marine boards + 8x board_18mm supports at bottom, printer deck, upper shelves, and top cap
+  fullFrameLevels.forEach((y, levelIdx) => {
+    const isIntermediateUpperShelf = y > yDeck && y < yTop;
+    const levelLabel =
+      y === yBottom ? '底部防尘底板' : y === yDeck ? '打印机18mm主承载台面' : y === yTop ? '顶层封顶台面' : `上部第${levelIdx - 1}层耗材层板`;
+    boundaryXs.slice(0, -1).forEach((startX, colIdx) => {
+      const endX = boundaryXs[colIdx + 1];
+      const boardWidth = Math.round(endX - startX - 32);
+      const board: ParametricSceneItem = {
+        id: id('board'),
+        kind: 'marine_board',
+        name: levelLabel,
+        position: [Number(((startX + endX) / 2).toFixed(3)), y + 6, 0],
+        rotation: [90, 0, 0],
+        colorId: 'wood_natural',
+        quantity: 1,
+        width: boardWidth,
+        height: depthMm - 62,
+        thickness: 18,
+        autoGenerated: true,
+        lockedPosition: true,
+        remark: `3D打印机架第${colIdx + 1}列${levelLabel}`,
+        ...(isIntermediateUpperShelf
+          ? {
+              wardrobeDoorClearance: {
+                deltaZMm: -15,
+                deltaHeightMm: -30,
+                applied: false,
+                clearanceMm: 30,
+                anchorDx: 0,
+                anchorDy: 0,
+                frontOffsetZ: depthMm / 2,
+                openingWidthMm: boardWidth,
+                frontRail: false,
+              },
+            }
+          : {}),
+      };
+      items.push(board);
+
+      const railsAtY = items.filter(
+        (item) => item.kind === 'profile' && Math.abs(item.position[1] - y) < 0.01 && item.rotation[2] !== 90,
+      );
+      if (isIntermediateUpperShelf) {
+        const frontRail = railsAtY.find(
+          (item) => item.rotation[1] === 0 && Math.abs(item.position[0] - board.position[0]) < 0.01 && item.position[2] > 0,
+        );
+        if (frontRail) {
+          frontRail.wardrobeDoorClearance = {
+            deltaZMm: -30,
+            deltaHeightMm: 0,
+            applied: false,
+            clearanceMm: 30,
+            anchorDx: 0,
+            anchorDy: 6,
+            frontOffsetZ: depthMm / 2 - frontRail.position[2],
+            openingWidthMm: boardWidth,
+            frontRail: true,
+          };
+        }
+      }
+      const addSupport = (x: number, z: number, side: string, rotated: boolean, sign: number) => {
+        const rail = railsAtY.find((item) =>
+          rotated
+            ? item.rotation[1] === 90 && Math.abs(item.position[0] - (side === 'left' ? startX : endX)) < 0.01
+            : item.rotation[1] === 0 &&
+              Math.abs(item.position[0] - board.position[0]) < 0.01 &&
+              Math.sign(item.position[2]) === Math.sign(z),
+        );
+        if (!rail) return;
+        const supportDeltaZ = isIntermediateUpperShelf
+          ? side === 'front'
+            ? -30
+            : side === 'left' || side === 'right'
+              ? -15 - sign * 9
+              : 0
+          : 0;
+        items.push({
+          id: id('shelf-support'),
+          kind: 'shelf_support',
+          name: '18mm层板托套装',
+          position: [Number(x.toFixed(2)), y - 6, Number(z.toFixed(2))],
+          rotation: [0, rotated ? 90 : 0, 0],
+          colorId: 'natural',
+          quantity: 1,
+          width: 18,
+          height: 6,
+          thickness: 12,
+          finish: 'oxidized',
+          shelfSupportType: 'board_18mm',
+          accessoryPrice: WARDROBE_18MM_BOARD_SUPPORT_PRICE,
+          accessoryProfileSize: '3030',
+          autoGenerated: true,
+          lockedPosition: true,
+          attachedProfileIds: [board.id, rail.id],
+          attachmentKey: `${board.id}:SUPPORT:${side}:${x}:${z}`,
+          remark: '18mm层板托套装；每板8套；2.5元/套',
+          ...(supportDeltaZ
+            ? {
+                wardrobeDoorClearance: {
+                  deltaZMm: supportDeltaZ,
+                  deltaHeightMm: 0,
+                  applied: false,
+                  clearanceMm: 30,
+                  anchorDx: board.position[0] - Number(x.toFixed(2)),
+                  anchorDy: 12,
+                  frontOffsetZ: depthMm / 2 - Number(z.toFixed(2)),
+                  openingWidthMm: boardWidth,
+                  frontRail: false,
+                },
+              }
+            : {}),
+        });
+      };
+      [-1, 1].forEach((sign) => {
+        const sx = board.position[0] + sign * board.width! * 0.3;
+        const sz = sign * board.height! * 0.3;
+        addSupport(sx, frontZ - 16, 'front', false, sign);
+        addSupport(sx, backZ + 16, 'back', false, sign);
+        addSupport(startX + 16, sz, 'left', true, sign);
+        addSupport(endX - 16, sz, 'right', true, sign);
+      });
+    });
+  });
+
+  // Add bottom pull-out 18mm birch drawers + paired ball-bearing drawer slides in each column
+  const slideCatalog = DISPLAY_RACK_COMPONENT_CATALOG.DRAWER_SLIDE_PAIR;
+  const slideOption =
+    slideCatalog.lengthOptions.find((option) => option.lengthMm <= depthMm - 70) ||
+    slideCatalog.lengthOptions[slideCatalog.lengthOptions.length - 1];
+  const slideLength = slideOption.lengthMm;
+
+  boundaryXs.slice(0, -1).forEach((startX, colIdx) => {
+    const endX = boundaryXs[colIdx + 1];
+    const centerX = Number(((startX + endX) / 2).toFixed(3));
+    const colOuterWidth = Math.round(endX - startX + 30);
+
+    drawerCenterYs.forEach((centerHeight, drawerIdx) => {
+      const level = drawerIdx + 1;
+      const bottomY = Math.round(centerHeight - drawerFaceHeight / 2 + 9);
+      const boxInnerWidth = Math.max(120, colOuterWidth - 122);
+      const frontWidth = Math.max(160, colOuterWidth - 66);
+      const boxDepth = Math.max(180, depthMm - 76);
+
+      // 5-part 18mm birch marine board drawer box (clears both front/rear 3030 posts and side slide envelopes)
+      items.push({
+        id: id('drawer-bottom'),
+        kind: 'marine_board',
+        name: `第${level}层抽屉底板`,
+        position: [centerX, bottomY, 0],
+        rotation: [90, 0, 0],
+        colorId: 'wood_natural',
+        quantity: 1,
+        width: boxInnerWidth,
+        height: boxDepth - 36,
+        thickness: 18,
+        autoGenerated: true,
+        lockedPosition: true,
+        remark: `3D打印机架底部第${colIdx + 1}列第${level}层抽屉底板`,
+      });
+      items.push({
+        id: id('drawer-front'),
+        kind: 'marine_board',
+        name: `第${level}层抽屉前板`,
+        position: [centerX, centerHeight, depthMm / 2 - 9],
+        rotation: [0, 0, 0],
+        colorId: 'wood_natural',
+        quantity: 1,
+        width: frontWidth,
+        height: drawerFaceHeight,
+        thickness: 18,
+        autoGenerated: true,
+        lockedPosition: true,
+        remark: `3D打印机架底部第${colIdx + 1}列第${level}层抽屉面板`,
+      });
+      items.push({
+        id: id('drawer-back'),
+        kind: 'marine_board',
+        name: `第${level}层抽屉后板`,
+        position: [centerX, centerHeight, -boxDepth / 2 + 9],
+        rotation: [0, 0, 0],
+        colorId: 'wood_natural',
+        quantity: 1,
+        width: boxInnerWidth,
+        height: drawerFaceHeight,
+        thickness: 18,
+        autoGenerated: true,
+        lockedPosition: true,
+        remark: `3D打印机架底部第${colIdx + 1}列第${level}层抽屉后板`,
+      });
+      [-1, 1].forEach((side, sideIdx) => {
+        items.push({
+          id: id(`drawer-side-${sideIdx + 1}`),
+          kind: 'marine_board',
+          name: `第${level}层抽屉侧板-${sideIdx + 1}`,
+          position: [Number((centerX + side * (colOuterWidth / 2 - 52)).toFixed(2)), centerHeight, 0],
+          rotation: [0, 90, 0],
+          colorId: 'wood_natural',
+          quantity: 1,
+          width: boxDepth,
+          height: drawerFaceHeight,
+          thickness: 18,
+          autoGenerated: true,
+          lockedPosition: true,
+          remark: `3D打印机架底部第${colIdx + 1}列第${level}层抽屉${side < 0 ? '左' : '右'}侧板`,
+        });
+      });
+
+      items.push({
+        id: id('drawer-slide'),
+        kind: 'shelf_support',
+        name: `第${level}层抽屉滑轨套装`,
+        position: [centerX, drawerRailYs[drawerIdx], Math.round(depthMm / 2 - 32 - slideLength / 2)],
+        rotation: [0, 0, 0],
+        colorId: 'natural',
+        quantity: 1,
+        length: slideLength,
+        width: Math.max(80, colOuterWidth - 73),
+        height: slideCatalog.railHeightMm,
+        thickness: slideLength,
+        shelfSupportType: 'drawer_slide_pair',
+        accessoryPrice: slideOption.unitPriceCny,
+        accessoryProfileSize: '3030',
+        autoGenerated: true,
+        lockedPosition: true,
+        remark: `3D打印机架第${level}层三节滚珠抽屉滑轨套装（标准长度${slideLength}mm）`,
+      });
+    });
+  });
+
+  // Apply base lift and attach M8 leveling cup feet or swivel casters flush to the post bottoms
+  const posts = items.filter((item) => item.kind === 'profile' && item.rotation[2] === 90);
+  const maxX = Math.max(...posts.map((item) => Math.abs(item.position[0])));
+  items.forEach((item) => {
+    item.position[1] = Number((item.position[1] + lift).toFixed(3));
+  });
+  if (baseOption !== 'none') {
+    const targets = posts.filter((item) => baseOption === 'foot' || Math.abs(Math.abs(item.position[0]) - maxX) < 0.01);
+    targets.forEach((post) => {
+      post.tappingLeft = true;
+      post.remark = (post.remark || '') + '；底端中心孔攻M8安装底部配件';
+      items.push({
+        id: `${post.id}-${baseOption}`,
+        kind: baseOption,
+        name: baseOption === 'caster' ? 'M8 threaded-stem caster' : 'M8 adjustable foot',
+        position: [post.position[0], 0, post.position[2]],
+        rotation: [0, 0, 0],
+        colorId: baseOption === 'caster' ? 'black' : 'natural',
+        quantity: 1,
+        width: baseOption === 'caster' ? 50 : 40,
+        height: lift,
+        thickness: baseOption === 'caster' ? 45 : 40,
+        accessoryThreadSize: 'M8',
+        ...(baseOption === 'caster' ? { hasBrake: true, wheelGrade: 'standard' as const } : {}),
+        autoGenerated: true,
+        lockedPosition: true,
+        attachedProfileIds: [post.id],
+        attachmentKey: `${post.id}:M8-${baseOption.toUpperCase()}`,
+        remark: baseOption === 'caster' ? '底部带刹M8万向轮（80mm）' : '底部减振调平M8杯脚（立柱抬高50mm，杯脚总高82mm）',
+      });
+    });
+  }
+
+  const summary: Record<string, number | string> = {
+    frameOption: '3030',
+    baseOption,
+    lengthMm: widthMm,
+    widthMm,
+    depthMm,
+    heightMm,
+    columns,
+    storageLayers: drawerLevels,
+    upperLevels,
+    printerDeckHeightMm: yDeck + lift + 15,
+  };
+
+  return {
+    schemaVersion: 1,
+    source: 'wardrobe',
+    createdAt: new Date().toISOString(),
+    finishedFurniture: {
+      category: 'finished_furniture',
+      source: 'wardrobe',
+      productId: 'p8',
+      pricingModel: 'component_total',
+      parameters: summary,
+    },
+    summary,
+    items,
+  };
+}
+
+function buildLCornerRackTemplate(config: LightCustomConfig): ParametricTemplatePayload {
+  const frame: WardrobeFrameOption = config.frameOption || '3030';
+  const length = config.widthMm;
+  const depth = config.returnSpanMm || 1400;
+  const height = config.heightMm;
+  const armDepth = config.depthMm;
+  const shelfTops = evenlySpacedShelfTops(height, config.layers, frame);
+
+  // Try exact requested columns first, falling back gracefully if an inner-corner divider collides on 2040
+  const attempts: Array<{ mainColumns: number; returnColumns: number }> = [
+    { mainColumns: config.columns, returnColumns: config.returnColumns || 1 },
+    { mainColumns: Math.max(1, config.columns - 1), returnColumns: config.returnColumns || 1 },
+    { mainColumns: 1, returnColumns: 1 },
+  ];
+  for (const attempt of attempts) {
+    const planned = planCornerWardrobe({
+      length,
+      depth,
+      height,
+      mainDepth: armDepth,
+      returnDepth: armDepth,
+      mainColumns: attempt.mainColumns,
+      returnColumns: attempt.returnColumns,
+      side: config.cornerSide === 'left' ? 'left' : 'right',
+      frame,
+      shelfTops,
+    });
+    if (planned.payload) return planned.payload;
+  }
+  // Safe fallback to straight frame if extreme aspect ratio requested
+  return buildWardrobeTemplate(length, armDepth, height, config.layers, config.columns, frame, 'none', 'open');
 }
 
 export function buildLightCustomTemplatePayload(
@@ -378,9 +1067,20 @@ export function buildLightCustomTemplatePayload(
   catalog: ColorProcessCatalog = getColorProcessCatalog(),
 ): ParametricTemplatePayload {
   const config = normalizeLightCustomConfig(rawConfig);
-  const maxMemberLength = Math.max(config.widthMm, config.heightMm, config.depthMm);
+  const maxMemberLength = Math.max(
+    config.widthMm,
+    config.heightMm,
+    config.depthMm,
+    config.kind === 'l_corner_rack' ? config.returnSpanMm || 0 : 0,
+  );
   const surface = resolveLightCustomSurface(config.profileColorId, maxMemberLength, catalog);
   const surfacePatch = surface ? surfaceSnapshotFields(surface) : {};
+  const boardColorId = resolveLightCustomBoardColorId(config.marineBoardColorId, catalog);
+  const boardSurface = selectProductSurface('marine_board', boardColorId, undefined, undefined, catalog);
+  const boardSurfacePatch = boardSurface ? surfaceSnapshotFields(boardSurface) : {};
+  const accessoryColorId = resolveLightCustomAccessoryColorId(config, catalog, 'accessory');
+  const accessorySurface = selectProductSurface('accessory', accessoryColorId, undefined, undefined, catalog);
+  const accessorySurfacePatch = accessorySurface ? surfaceSnapshotFields(accessorySurface) : {};
 
   if (config.kind === 'display_rack_3_0') {
     const payload = buildDisplayRack3Template(
@@ -392,7 +1092,8 @@ export function buildLightCustomTemplatePayload(
         upperLevels: config.upperLevels ?? DISPLAY_RACK_3_BASELINE.upperLevels,
         lowerLevels: config.layers || DISPLAY_RACK_3_BASELINE.lowerLevels,
         profileColorId: config.profileColorId,
-        marineBoardColorId: config.marineBoardColorId || 'wood_natural',
+        marineBoardColorId: boardColorId,
+        ...(boardSurface ? { marineSurface: boardSurface } : {}),
         ...surfacePatch,
       },
       catalog,
@@ -400,6 +1101,8 @@ export function buildLightCustomTemplatePayload(
     payload.summary = {
       ...payload.summary,
       lightPresetId: config.presetId,
+      accessoryColorId: config.accessoryColorId || 'natural',
+      marineBoardColorId: boardColorId,
     };
     return payload;
   }
@@ -407,46 +1110,126 @@ export function buildLightCustomTemplatePayload(
   const payload =
     config.kind === 'calligraphy_cabinet'
       ? buildCalligraphyCabinetTemplate(config.columns, config.layers, config.openingSide || 'short')
-      : buildWardrobeTemplate(
-          config.widthMm,
-          config.depthMm,
-          config.heightMm,
-          config.layers,
-          config.columns,
-          config.frameOption || '3030',
-          config.frameOption === '3030' ? 'foot' : config.frameOption === '2047_2020' ? 'caster' : 'none',
-          config.frameOption === '2047_2020' ? 'sealed' : 'open',
-        );
+      : config.kind === 'printer_rack'
+        ? buildPrinterRackTemplate(config)
+        : config.kind === 'l_corner_rack'
+          ? buildLCornerRackTemplate(config)
+          : buildWardrobeTemplate(
+              config.widthMm,
+              config.depthMm,
+              config.heightMm,
+              config.layers,
+              config.columns,
+              config.frameOption || '3030',
+              config.baseOption || (config.frameOption === '3030' ? 'foot' : config.frameOption === '2047_2020' ? 'caster' : 'none'),
+              config.frameOption === '2047_2020' ? 'sealed' : 'open',
+            );
 
   payload.items = payload.items.map((item) => {
-    if (item.kind !== 'profile') return item;
-    return {
-      ...item,
-      colorId: config.profileColorId,
-      finish: surface?.finish || (config.profileColorId === 'natural' ? 'oxidized' : 'powder'),
-      ...surfacePatch,
-    };
+    if (item.kind === 'profile') {
+      return {
+        ...item,
+        colorId: config.profileColorId,
+        finish: surface?.finish || (config.profileColorId === 'natural' ? 'oxidized' : 'powder'),
+        ...surfacePatch,
+      };
+    }
+    if (item.kind === 'marine_board') {
+      return {
+        ...item,
+        colorId: boardColorId,
+        ...boardSurfacePatch,
+      };
+    }
+    if (item.kind === 'connector') {
+      return {
+        ...item,
+        colorId: accessoryColorId,
+        ...accessorySurfacePatch,
+      };
+    }
+    return item;
   });
 
   payload.summary = {
     ...payload.summary,
     lightPresetId: config.presetId,
+    lightKind: config.kind,
     profileColorId: config.profileColorId,
-    profileColorNameCn: surface?.colorNames?.cn,
-    profileColorNameEn: surface?.colorNames?.en,
-    profileColorNameJp: surface?.colorNames?.jp,
-    surfaceProcess: surface?.surfaceProcess,
-    surfaceProcessName: surface?.surfaceProcessName,
-    surfaceCutEnd: surface?.surfaceCutEnd,
-    marineBoardColorId: config.marineBoardColorId || 'wood_natural',
+    accessoryColorId: config.accessoryColorId || 'natural',
+    marineBoardColorId: boardColorId,
+    baseOption: config.baseOption || String(payload.summary.baseOption || 'none'),
+    returnSpanMm: config.returnSpanMm || 0,
+    returnColumns: config.returnColumns || 1,
+    cornerSide: config.cornerSide || 'right',
+    shelfOverlayMode: config.shelfOverlayMode || 'inset',
+    sidePanelLeft: config.sidePanels?.left ? 1 : 0,
+    sidePanelRight: config.sidePanels?.right ? 1 : 0,
+    sidePanelBack: config.sidePanels?.back ? 1 : 0,
+    sidePanelType: config.sidePanelType || 'marine',
+    withDoors: config.withDoors ? 1 : 0,
+    doorLeafMode: config.doorLeafMode || 'double',
+    doorOverlay: config.doorOverlay || 'half',
+    doorMaterial: config.doorMaterial || 'aluminum',
+    profileColorNameCn: surface?.colorNames?.cn || '',
+    profileColorNameEn: surface?.colorNames?.en || '',
+    profileColorNameJp: surface?.colorNames?.jp || '',
+    surfaceProcess: surface?.surfaceProcess || '',
+    surfaceProcessName: surface?.surfaceProcessName || '',
+    surfaceCutEnd: surface?.surfaceCutEnd || '',
   };
 
   return payload;
 }
 
+const estimateDoorHingeCount = (heightMm: number) => {
+  if (heightMm <= 1500) return 2;
+  if (heightMm <= 2000) return 3;
+  if (heightMm <= 2500) return 4;
+  return 5;
+};
+
+/**
+ * Estimated cost of the left / right / back enclosure panels (12mm marine board
+ * or 5mm marine pegboard + No.3 brackets). Shared by every preset kind that
+ * supports side/back panels, including `display_rack_3_0` which returns early
+ * from its own price path.
+ */
+const estimateSidePanelCostCny = (
+  config: LightCustomConfig,
+  coloredBoard: boolean,
+  coloredAccessory: boolean,
+  allowBack = true,
+): number => {
+  const sidePanels = config.sidePanels;
+  if (!sidePanels || !(sidePanels.left || sidePanels.right || (allowBack && sidePanels.back))) return 0;
+  const isPeg = config.sidePanelType === 'pegboard';
+  const sideRate = isPeg
+    ? (MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[5] || (155 / 12) * 5) +
+      (coloredBoard ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0) +
+      MARINE_PEGBOARD_SURCHARGE_PER_SQM
+    : (MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[12] || 155) +
+      (coloredBoard ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0);
+  const no3Unit = coloredAccessory ? 3.5 : 2.5;
+  const lift = config.baseOption === 'foot' ? 50 : config.baseOption === 'caster' ? 80 : 0;
+  const frameHeightMm = Math.max(300, config.heightMm - lift);
+  let total = 0;
+  const addPanelEstimate = (wMm: number, hMm: number) => {
+    const area = Math.max(MIN_BOARD_CHARGE_AREA_SQM, (wMm * hMm) / 1_000_000);
+    const longEdge = Math.max(wMm, hMm);
+    const no3Count = longEdge <= 800 ? 4 : longEdge <= 1600 ? 6 : 8;
+    total += roundMarineUnitPrice(area * sideRate) + no3Count * no3Unit;
+  };
+  if (sidePanels.left) addPanelEstimate(config.depthMm, frameHeightMm);
+  if (sidePanels.right) addPanelEstimate(config.depthMm, frameHeightMm);
+  if (allowBack && sidePanels.back) addPanelEstimate(config.widthMm, frameHeightMm);
+  return total;
+};
+
 /**
  * Fast, Three.js-free live price estimator for Homepage preset cards & sliders.
- * Uses the exact real profile tariffs, machining rates, marine-board rates, and bracket bulk tiers.
+ * Uses the exact real profile tariffs, machining rates, marine-board rates, accessory colors,
+ * side/back enclosure panels, and pre-installed / toggled cabinet doors.
  */
 export function estimateLightCustomPriceCny(
   rawConfig: LightCustomConfig,
@@ -455,9 +1238,10 @@ export function estimateLightCustomPriceCny(
 ): number {
   const config = normalizeLightCustomConfig(rawConfig);
   const membership = normalizeMembershipLevel(membershipInput);
+  const isVipPlus = membership === 'vip_plus';
 
   if (config.kind === 'display_rack_3_0') {
-    return calculateDisplayRack3Price({
+    const basePrice = calculateDisplayRack3Price({
       widthMm: config.widthMm,
       heightMm: config.heightMm,
       depthMm: config.depthMm,
@@ -465,23 +1249,42 @@ export function estimateLightCustomPriceCny(
       upperLevels: config.upperLevels ?? DISPLAY_RACK_3_BASELINE.upperLevels,
       lowerLevels: config.layers || DISPLAY_RACK_3_BASELINE.lowerLevels,
       profileColorId: config.profileColorId,
-      marineBoardColorId: config.marineBoardColorId || 'wood_natural',
+      marineBoardColorId: resolveLightCustomBoardColorId(config.marineBoardColorId, catalog),
     }).totalPriceCny;
+    const boardColorId = resolveLightCustomBoardColorId(config.marineBoardColorId, catalog);
+    const coloredBoard = boardColorId !== 'wood_natural' && boardColorId !== 'natural';
+    const accessoryColorId = resolveLightCustomAccessoryColorId(config, catalog, 'accessory');
+    const coloredAccessory = accessoryColorId !== 'natural';
+    return basePrice + estimateSidePanelCostCny(config, coloredBoard, coloredAccessory, false);
   }
 
   const payload = buildLightCustomTemplatePayload(config, catalog);
-  const connectorCount = payload.items.filter((i) => i.kind === 'connector').length;
-  const connectorSeries = config.frameOption === '3030' ? '3030' : '2020';
+  const accessoryColorId = resolveLightCustomAccessoryColorId(config, catalog, 'accessory');
+  const coloredAccessory = accessoryColorId !== 'natural';
+  const boardColorId = resolveLightCustomBoardColorId(config.marineBoardColorId, catalog);
+  const coloredBoard = boardColorId !== 'wood_natural' && boardColorId !== 'natural';
+
+  const connectorSeries = config.frameOption === '3030' || config.kind === 'printer_rack' ? '3030' : '2020';
+  // For 3030 frames, connectors are materialized during completeParametricFurnitureTemplate
+  const rawConnectorCount = payload.items.filter((i) => i.kind === 'connector').length;
+  const estimatedConnectorCount =
+    rawConnectorCount > 0
+      ? rawConnectorCount
+      : connectorSeries === '3030'
+        ? (config.columns + 1) * (config.layers + 2) * 2
+        : 0;
+  const bulkConnector = isVipPlus || estimatedConnectorCount >= 20;
   const connectorUnit =
     connectorSeries === '3030'
-      ? connectorCount >= 20
-        ? 1.5
-        : 2
-      : connectorCount >= 20
-        ? 0.9
-        : 1;
+      ? coloredAccessory
+        ? bulkConnector ? 3.1 : 4
+        : bulkConnector ? 1.5 : 2
+      : coloredAccessory
+        ? bulkConnector ? 2.5 : 3
+        : bulkConnector ? 0.9 : 1;
 
-  let total = 0;
+  let total = rawConnectorCount === 0 && estimatedConnectorCount > 0 ? estimatedConnectorCount * connectorUnit : 0;
+
   for (const item of payload.items) {
     const qty = Math.max(1, Number(item.quantity) || 1);
     if (item.kind === 'profile') {
@@ -511,7 +1314,9 @@ export function estimateLightCustomPriceCny(
         MIN_BOARD_CHARGE_AREA_SQM,
         ((Number(item.width) || 0) * (Number(item.height) || 0)) / 1_000_000,
       );
-      const sqmRate = MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[thickness] || 155;
+      const sqmRate =
+        (MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[thickness] || 155) +
+        (coloredBoard ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0);
       total += roundMarineUnitPrice(areaSqm * sqmRate) * qty;
     } else if (item.kind === 'connector') {
       total += connectorUnit * qty;
@@ -529,6 +1334,34 @@ export function estimateLightCustomPriceCny(
     }
   }
 
+  const lift =
+    config.baseOption === 'foot' ? 50 : config.baseOption === 'caster' ? 80 : 0;
+  const frameHeightMm = Math.max(300, config.heightMm - lift);
+
+  // Side & back panel pricing when enabled (12mm marine board or 5mm marine pegboard + No.3 brackets)
+  total += estimateSidePanelCostCny(config, coloredBoard, coloredAccessory);
+
+  // Cabinet door pricing when enabled (e.g. default on `wardrobe-closet`)
+  if (config.withDoors) {
+    const doorHeightMm =
+      config.kind === 'printer_rack' ? Math.max(400, Math.round(frameHeightMm * 0.62)) : frameHeightMm;
+    const leafCountPerBay = config.doorLeafMode === 'single' ? 1 : 2;
+    const totalLeaves = Math.max(1, config.columns) * leafCountPerBay;
+    const leafWidthMm = Math.max(120, Math.floor(config.widthMm / totalLeaves) - 4);
+    const doorMat = config.doorMaterial || 'aluminum';
+    const doorRate =
+      doorMat === 'aluminum'
+        ? isVipPlus ? VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM[2] : ALUMINUM_PLATE_PRICE_PER_SQM[2]
+        : doorMat === 'pegboard'
+          ? isVipPlus ? VIP_PLUS_PEGBOARD_PRICE_PER_SQM[2] : PEGBOARD_PRICE_PER_SQM[2]
+          : (MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[18] || 200) +
+            (coloredBoard ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0);
+    const leafArea = Math.max(MIN_BOARD_CHARGE_AREA_SQM, (leafWidthMm * doorHeightMm) / 1_000_000);
+    const hingesPerLeaf = estimateDoorHingeCount(doorHeightMm);
+    const leafPrice = Number((leafArea * doorRate + hingesPerLeaf * DOOR_HINGE_UNIT_PRICE).toFixed(1));
+    total += leafPrice * totalLeaves;
+  }
+
   return Math.round(total);
 }
 
@@ -537,9 +1370,10 @@ export function estimateLightCustomPriceCny(
  * `#/diy-designer?template=<token>&mode=light` (either in a new tab or in-app).
  */
 export function openLightCustomInDesigner(
-  config: LightCustomConfig,
+  rawConfig: LightCustomConfig,
   options?: { newTab?: boolean; catalog?: ColorProcessCatalog },
 ) {
+  const config = normalizeLightCustomConfig(rawConfig);
   const payload = buildLightCustomTemplatePayload(config, options?.catalog);
   const token = `${payload.source}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   window.localStorage.setItem(`${DIY_TEMPLATE_STORAGE_PREFIX}${token}`, JSON.stringify(payload));

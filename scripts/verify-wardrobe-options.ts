@@ -80,7 +80,7 @@ for (const frame of ['2047_2020', '3030'] as const) {
   const postLength = (payload: typeof baseline) => payload.items.find(item => item.kind === 'profile' && item.rotation[2] === 90)!.length!;
   for (const base of ['none', 'caster', 'foot'] as const) {
     const result = buildWardrobeTemplate(1200, 600, 2200, 2, 1, frame, base);
-    const deduction = base === 'caster' ? 80 : base === 'foot' ? 100 : 0;
+    const deduction = base === 'caster' ? 80 : base === 'foot' ? 50 : 0;
     assert.equal(postLength(result), postLength(baseline) - deduction);
     assert.equal(result.summary.heightMm, 2200);
     assert.equal(result.summary.cabinetHeightMm, 2200 - deduction);
@@ -110,7 +110,7 @@ for (const frame of ['2040_2020', '2047_2020', '3030'] as const) {
     const maxX = Math.max(...posts.map(item => Math.abs(item.position[0])));
     assert(accessories.every(item => item.accessoryThreadSize === 'M8' && item.position[1] === 0));
     if (expected === 'caster') assert(accessories.every(item => Math.abs(item.position[0]) === maxX));
-    if (frame !== '2040_2020') assert(posts.every(item => item.position[1] - item.length! / 2 === (expected === 'caster' ? 80 : expected === 'foot' ? 100 : 0)));
+    if (frame !== '2040_2020') assert(posts.every(item => item.position[1] - item.length! / 2 === (expected === 'caster' ? 80 : expected === 'foot' ? 50 : 0)));
     const completed = completeParametricFurnitureTemplate(payload);
     assert(completed.check.valid, completed.check.issues.join('; '));
     assert(completed.items.filter(item => item.kind === 'caster' || item.kind === 'foot').every(item => calculatePrice(item) > 0));

@@ -72,7 +72,8 @@
     "test:custom-holes": "vite build --ssr scripts/verify-custom-hole-order.tsx --outDir .verify-custom-hole-order-dist --emptyOutDir && node .verify-custom-hole-order-dist/verify-custom-hole-order.js",
     "test:designer-cart-restore": "vite build --ssr scripts/verify-designer-cart-restore.ts --outDir .verify-designer-cart-dist --emptyOutDir && node .verify-designer-cart-dist/verify-designer-cart-restore.js",
     "test:accessory-cart-split": "vite build --ssr scripts/verify-accessory-cart-split.ts --outDir .verify-accessory-cart-split-dist --emptyOutDir && node .verify-accessory-cart-split-dist/verify-accessory-cart-split.js",
-    "test:tee-and-fixes": "vite build --target esnext --ssr scripts/verify-tee-connector-and-fixes.ts --outDir .verify-tee-fixes-dist --emptyOutDir && node .verify-tee-fixes-dist/verify-tee-connector-and-fixes.js"
+    "test:tee-and-fixes": "vite build --target esnext --ssr scripts/verify-tee-connector-and-fixes.ts --outDir .verify-tee-fixes-dist --emptyOutDir && node .verify-tee-fixes-dist/verify-tee-connector-and-fixes.js",
+    "test:light-custom": "vite build --ssr scripts/verify-light-custom-presets.ts --outDir .verify-light-custom-dist --emptyOutDir && node .verify-light-custom-dist/verify-light-custom-presets.js"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-jp": "5.3.0",

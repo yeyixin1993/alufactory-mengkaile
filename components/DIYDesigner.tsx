@@ -45,13 +45,17 @@ import DesignerShelfTool, { PanelSplitDialog } from './DesignerShelfTool';
 import DesignerScrewTool, { ScrewModelSelect } from './DesignerScrewTool';
 import { designerScrewOrderSpec, findManualScrew, manualScrewFields, manualScrewLabel } from '../utils/designerManualScrews';
 import { planMarineSplit, splitLoosePanel, withinMarineSheet, type PanelSplit } from '../utils/marinePanelSplit';
-import { syncAutoShelves, expandAutoShelfRemovalIds } from '../utils/designerShelves';
+import { buildShelfAssembly, detectShelfFrames, detectSideFrames, expandAutoShelfRemovalIds, syncAutoShelves } from '../utils/designerShelves';
 import DesignerAssistant from './DesignerAssistant';
 import DesignerLightCustomPanel, { type DesignerBomSummaryRow } from './DesignerLightCustomPanel';
 import {
   buildLightCustomTemplatePayload,
   getLightCustomPreset,
   normalizeLightCustomConfig,
+  normalizeLightCustomPresetId,
+  resolveLightCustomAccessoryColorId,
+  resolveLightCustomBoardColorId,
+  type LegacyLightCustomPresetId,
   type LightCustomConfig,
   type LightCustomPresetId,
 } from '../utils/lightCustomPresets';
@@ -97,6 +101,7 @@ import {
   Rotate3D,
   Save,
   ShoppingCart,
+  SlidersHorizontal,
   ScanLine,
   Trash2,
   Undo2,
@@ -1715,6 +1720,7 @@ export const normalizeDesignItems = (source: DIYSceneItem[]): DIYSceneItem[] => 
       ...(!item.surfaceProcess && item.aPillarMilling ? { finish: item.colorId === 'natural' ? 'oxidized' as const : 'powder' as const } : {}),
     } : {}),
     ...(item.kind === 'caster' ? {
+      height: THREE.MathUtils.clamp(item.height || 80, 65, 110),
       accessoryThreadSize: item.accessoryThreadSize || 'M8',
       hasBrake: Boolean(item.hasBrake),
       colorId: 'black',
@@ -1722,7 +1728,7 @@ export const normalizeDesignItems = (source: DIYSceneItem[]): DIYSceneItem[] => 
     } : {}),
     ...(item.kind === 'foot' ? {
       width: 40,
-      height: THREE.MathUtils.clamp(item.height || 45, 35, 60),
+      height: THREE.MathUtils.clamp(item.height || 60, 35, 120),
       thickness: 40,
       accessoryThreadSize: 'M8' as DIYAccessoryThreadSize,
       colorId: 'natural',
@@ -2733,7 +2739,7 @@ const createItem = (kind: DIYItemKind, index = 0, variantId?: string): DIYSceneI
       name: 'Cup-style leveling foot',
       colorId: 'natural',
       width: 40,
-      height: 45,
+      height: 50,
       thickness: 40,
       price: FOOT_UNIT_PRICE,
     },
@@ -3644,16 +3650,32 @@ export const detectCabinetDoorOpenings = (
     if (horizontal.length < 2 || vertical.length < 2) return [];
     const frameTolerance = 0.6;
     const columnCount = vertical.length - 1;
+    const drawerSlideEntries = !(preferredProfileIds && preferredProfileIds.size >= 4)
+      ? source
+          .filter((item) => item.kind === 'shelf_support' && item.shelfSupportType === 'drawer_slide_pair')
+          .map((item) => ({
+            x: item.position[0] / SCENE_SCALE,
+            topY: (item.position[1] + (item.height || 45) / 2) / SCENE_SCALE,
+          }))
+      : [];
     return vertical.slice(0, -1).flatMap((left, columnIndex) => {
       const right = vertical[columnIndex + 1];
       const spanning = horizontal.filter(entry =>
         entry.box.center.x - entry.xExtent <= left.box.center.x + left.xExtent + 0.01
         && entry.box.center.x + entry.xExtent >= right.box.center.x - right.xExtent - 0.01);
-      const bottom = spanning.find(entry => [left, right].every(post =>
+      const defaultBottom = spanning.find(entry => [left, right].every(post =>
         Math.abs(post.box.center.y - post.yExtent - (entry.box.center.y - entry.yExtent)) <= frameTolerance));
       const top = [...spanning].reverse().find(entry => [left, right].every(post =>
         Math.abs(post.box.center.y + post.yExtent - (entry.box.center.y + entry.yExtent)) <= frameTolerance));
-      if (!bottom || !top || bottom === top) return [];
+      if (!defaultBottom || !top || defaultBottom === top) return [];
+      const columnSlides = drawerSlideEntries.filter(
+        (slide) => slide.x >= left.box.center.x - left.xExtent && slide.x <= right.box.center.x + right.xExtent,
+      );
+      const maxSlideTopY = columnSlides.length ? Math.max(...columnSlides.map((slide) => slide.topY)) : -Infinity;
+      const bottom = Number.isFinite(maxSlideTopY)
+        ? (spanning.find((entry) => entry !== top && entry.box.center.y - entry.yExtent >= maxSlideTopY - 0.02) || defaultBottom)
+        : defaultBottom;
+      if (!bottom || bottom === top) return [];
       const outer = {
         left: (left.box.center.x - left.xExtent) * SCENE_SCALE,
         right: (right.box.center.x + right.xExtent) * SCENE_SCALE,
@@ -5009,6 +5031,27 @@ const syncAttachedAccessory = (
       attachmentKey: placement.key,
     };
   }
+  if ((item.kind === 'foot' || item.kind === 'caster') && item.lockedPosition && item.attachedProfileIds?.[0]) {
+    const post = source.find((candidate) => candidate.kind === 'profile' && candidate.id === item.attachedProfileIds?.[0]);
+    if (post) {
+      const box = profileBoxFromItem(post);
+      if (Math.abs(box.axes[0].y) > 0.9) {
+        const postBottomMm = Math.round((box.center.y - box.halfSizes[0]) * SCENE_SCALE);
+        const clampedHeight = item.kind === 'foot'
+          ? THREE.MathUtils.clamp(postBottomMm > 0 ? postBottomMm : (item.height || 60), 35, 120)
+          : THREE.MathUtils.clamp(postBottomMm > 0 ? postBottomMm : (item.height || 80), 65, 110);
+        return {
+          ...item,
+          position: [
+            Number((box.center.x * SCENE_SCALE).toFixed(1)),
+            0,
+            Number((box.center.z * SCENE_SCALE).toFixed(1)),
+          ],
+          height: clampedHeight,
+        };
+      }
+    }
+  }
   if (!isConnectionAccessoryKind(item.kind) || !item.lockedPosition || !item.attachmentKey) return item;
   const geometry = [item.kind, item.accessoryProfileSize, item.width, item.height, item.thickness].join(':');
   let candidates = placements.get(geometry);
@@ -5894,6 +5937,86 @@ export const completeParametricFurnitureTemplate = (payload: ParametricTemplateP
     return completeDisplayRackConnectionSystem(normalized);
   }
   return { items: syncAttachedAccessories(withAutoFilledScrews(normalized)), check: { valid: true, issues: [] as string[] } };
+};
+
+/**
+ * Light Customization pipeline: parametric payload → connection system →
+ * optional full-overlay shelves, side/back panels and cabinet doors →
+ * accessory / board colors. Shared by the designer and regression scripts.
+ */
+export const materializeLightCustomScene = (
+  rawConfig: LightCustomConfig,
+  processCatalog: ColorProcessCatalog = getColorProcessCatalog(),
+) => {
+  const normalized = normalizeLightCustomConfig(rawConfig);
+  const payload = buildLightCustomTemplatePayload(normalized, processCatalog);
+  const completed = completeParametricFurnitureTemplate(payload);
+  if (!completed.check.valid) {
+    return { normalized, payload, items: [] as DIYSceneItem[], check: completed.check, warnings: [] as string[] };
+  }
+  const warnings: string[] = [];
+  let working: DIYSceneItem[] = [...completed.items];
+  const boardColorId = resolveLightCustomBoardColorId(normalized.marineBoardColorId, processCatalog);
+  const editable = normalized.kind !== 'display_rack_3_0' && normalized.kind !== 'calligraphy_cabinet';
+  // Side/back enclosure panels are also available on the 3.0 display rack and
+  // TROFAST cabinet, even though those kinds stay non-editable for doors/shelves.
+  const supportsSidePanels = editable || normalized.kind === 'display_rack_3_0' || normalized.kind === 'calligraphy_cabinet';
+
+  if (editable && normalized.kind === 'wardrobe' && normalized.shelfOverlayMode === 'full') {
+    for (const frame of detectShelfFrames(working, undefined, 'full')) {
+      if (!frame.replacement) continue;
+      const assembly = buildShelfAssembly(frame, { mode: 'full', thickness: 12, confirmSplit: true, colorId: boardColorId, id: makeId });
+      if (assembly.error || !assembly.items.length) { warnings.push(`full-shelf:${assembly.error}`); continue; }
+      const removed = new Set(assembly.replaceIds || []);
+      working = [...working.filter((item) => !removed.has(item.id)), ...(assembly.items as DIYSceneItem[])];
+    }
+  }
+
+  const sides = normalized.sidePanels;
+  if (supportsSidePanels && sides && (sides.left || sides.right || sides.back)) {
+    const isPeg = normalized.sidePanelType === 'pegboard';
+    const frames = detectSideFrames(working, undefined, 'full')
+      .filter((frame) => frame.side && sides[frame.side] && !frame.occupied);
+    for (const frame of frames) {
+      const assembly = buildShelfAssembly(frame, {
+        mode: 'full', thickness: isPeg ? 5 : 12, sidePattern: isPeg ? 'ikea' : undefined,
+        confirmSplit: true, colorId: boardColorId, id: makeId,
+      });
+      if (assembly.error || !assembly.items.length) { warnings.push(`side-${frame.side}:${assembly.error}`); continue; }
+      working = [...working, ...(assembly.items as DIYSceneItem[])];
+    }
+  }
+
+  if (editable && normalized.withDoors && normalized.kind !== 'l_corner_rack') {
+    const doorMaterial = normalized.doorMaterial || 'aluminum';
+    const template: DIYSceneItem = {
+      ...createItem('cabinet_door', working.length),
+      doorMaterial,
+      thickness: doorMaterial === 'marine' ? 18 : CABINET_DOOR_ALUMINUM_DEPTH_MM,
+      doorOverlay: normalized.doorOverlay || 'half',
+      doorLeafMode: normalized.doorLeafMode || 'double',
+      colorId: doorMaterial === 'marine' ? boardColorId : doorMaterial === 'pegboard' ? 'natural' : normalized.profileColorId,
+      ...(doorMaterial === 'pegboard' ? { pegHolePattern: 'ikea' as const } : {}),
+    };
+    for (const opening of detectCabinetDoorOpenings(working)) {
+      const doors = buildSheetSizedCabinetDoors(opening, { ...template, id: makeId() });
+      if (!doors.length) { warnings.push('door:size'); continue; }
+      working = [...working, ...doors];
+    }
+  }
+
+  const accessoryColorId = resolveLightCustomAccessoryColorId(normalized, processCatalog, 'accessory');
+  working = working.map((item) => {
+    if (item.kind === 'marine_board') {
+      return { ...item, colorId: boardColorId, ...(selectProductSurface('marine_board', boardColorId, undefined, undefined, processCatalog) || {}) };
+    }
+    if (editable && (isConnectionAccessoryKind(item.kind) || isNo3ShelfBracket(item))) {
+      return { ...item, ...fitDesignerColor(item, { colorId: accessoryColorId }, processCatalog) };
+    }
+    return item;
+  });
+  working = normalizeManufacturingMeasurements(synchronizeDesignerSceneItems(normalizeManufacturingMeasurements(working)));
+  return { normalized, payload, items: working, check: completed.check, warnings };
 };
 
 export const inspectDisplayRackConnectionCandidates = (source: DIYSceneItem[]) => {
@@ -7395,57 +7518,74 @@ export const createAccessoryObject = (
       hitboxSize.set(width + 0.1, height + 0.1, depth + 0.1);
     }
   } else if (item.kind === 'foot') {
-    // MayCAD LVL_FOOT_1.44.002403: compact threaded stem, lock nut and a
-    // shallow cup-shaped load-spreading foot. This replaces the unrelated
-    // 70x70 cabinet-leg placeholder that was previously shown here.
+    // M8 heavy-duty leveling cup foot: rubber sole on floor (Y=0), flared cup,
+    // full-height threaded stem meeting the post bottom at `overallHeight` with
+    // a flush top thrust washer + hex jam nut, plus threaded engagement inside the post bore.
     const threadDiameter = Number((item.accessoryThreadSize || 'M8').slice(1)) / SCENE_SCALE;
-    const overallHeight = THREE.MathUtils.clamp((item.height || 45) / SCENE_SCALE, 0.34, 0.72);
+    const overallHeight = THREE.MathUtils.clamp((item.height || 50) / SCENE_SCALE, 0.35, 1.25);
     const cupRadius = THREE.MathUtils.clamp((item.width || 40) / SCENE_SCALE / 2, 0.16, 0.3);
-    const cupHeight = THREE.MathUtils.clamp(cupRadius * 0.42, 0.06, 0.11);
-    const stemHeight = Math.max(0.18, overallHeight - cupHeight * 0.75);
+    const cupHeight = THREE.MathUtils.clamp(cupRadius * 0.48, 0.07, 0.12);
+    // 82 mm M8 cup foot: 50 mm visible below the post + 32 mm stem threaded into the post bore.
+    const boreInsert = item.attachedProfileIds?.length ? 0.32 : 0;
+    const stemBottom = cupHeight * 0.65;
+    const stemHeight = Math.max(0.18, overallHeight + boreInsert - stemBottom);
     const rubber = new THREE.MeshStandardMaterial({ color: '#20242a', metalness: 0.05, roughness: 0.78 });
     const cup = new THREE.Mesh(
-      new THREE.CylinderGeometry(cupRadius * 0.82, cupRadius, cupHeight, 40),
+      new THREE.CylinderGeometry(cupRadius * 0.78, cupRadius, cupHeight, 40),
       steel.clone(),
     );
-    cup.position.y = cupHeight / 2;
+    cup.position.y = cupHeight / 2 + 0.015;
     const sole = new THREE.Mesh(
-      new THREE.CylinderGeometry(cupRadius * 0.94, cupRadius * 0.94, 0.025, 40),
+      new THREE.CylinderGeometry(cupRadius * 0.98, cupRadius * 0.98, 0.03, 40),
       rubber,
     );
-    sole.position.y = 0.0125;
+    sole.position.y = 0.015;
     const stem = new THREE.Mesh(
       new THREE.CylinderGeometry(threadDiameter / 2, threadDiameter / 2, stemHeight, 28),
       steel.clone(),
     );
-    stem.position.y = cupHeight * 0.65 + stemHeight / 2;
-    const nutRadius = Math.max(threadDiameter * 0.92, 0.06);
-    const lockNut = new THREE.Mesh(
-      new THREE.CylinderGeometry(nutRadius, nutRadius, 0.055, 6),
+    stem.position.y = stemBottom + stemHeight / 2;
+    const nutRadius = Math.max(threadDiameter * 1.05, 0.072);
+    const lowerNut = new THREE.Mesh(
+      new THREE.CylinderGeometry(nutRadius, nutRadius, 0.06, 6),
       steel.clone(),
     );
-    lockNut.position.y = cupHeight + 0.028;
-    group.add(cup, sole, stem, lockNut);
-    for (let ringIndex = 0; ringIndex < 7; ringIndex += 1) {
+    lowerNut.position.y = cupHeight + 0.04;
+    // Top thrust washer & jam nut seat flush against the bottom of the upright profile at Y = overallHeight
+    const topWasherRadius = Math.max(nutRadius * 1.35, 0.125);
+    const topWasher = new THREE.Mesh(
+      new THREE.CylinderGeometry(topWasherRadius, topWasherRadius, 0.024, 32),
+      steel.clone(),
+    );
+    topWasher.position.y = overallHeight - 0.012;
+    const topJamNut = new THREE.Mesh(
+      new THREE.CylinderGeometry(nutRadius, nutRadius, 0.06, 6),
+      steel.clone(),
+    );
+    topJamNut.position.y = Math.max(cupHeight + 0.11, overallHeight - 0.054);
+    group.add(cup, sole, stem, lowerNut, topWasher, topJamNut);
+    const threadSpan = Math.max(0.08, topJamNut.position.y - 0.04 - (lowerNut.position.y + 0.04));
+    const ringCount = Math.max(5, Math.min(16, Math.round(threadSpan / 0.042)));
+    for (let ringIndex = 0; ringIndex < ringCount; ringIndex += 1) {
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(threadDiameter / 2 + 0.003, 0.0035, 6, 20),
+        new THREE.TorusGeometry(threadDiameter / 2 + 0.0035, 0.0038, 6, 20),
         steel,
       );
       ring.rotation.x = Math.PI / 2;
-      ring.position.y = cupHeight + 0.08 + ringIndex * Math.max(0.025, threadDiameter * 0.42);
+      ring.position.y = lowerNut.position.y + 0.045 + (ringIndex / Math.max(1, ringCount - 1)) * Math.max(0.04, threadSpan - 0.01);
       group.add(ring);
     }
     hitboxSize.set(cupRadius * 2 + 0.1, overallHeight + 0.1, cupRadius * 2 + 0.1);
   } else if (item.kind === 'caster') {
-    // Twin-wheel threaded-stem caster. The supplied reference confirms the
-    // M6/M8/M10/M12 variants and optional brake but not the wheel dimensions,
-    // so the body remains a clear proportional representation rather than an
-    // unverified manufacturing drawing.
+    // Twin-wheel threaded-stem caster whose top swivel plate + lock nut seat
+    // flush against the post bottom at `overallHeight` (80 mm default), with
+    // the M8 threaded stem entering the post's tapped end bore.
     const threadDiameter = Number((item.accessoryThreadSize || 'M8').slice(1)) / SCENE_SCALE;
+    const overallHeight = THREE.MathUtils.clamp((item.height || 80) / SCENE_SCALE, 0.65, 1.15);
     const bodyColor = item.colorId === 'beige' ? '#d9d1bf' : '#171717';
     const plastic = new THREE.MeshStandardMaterial({ color: bodyColor, metalness: 0.04, roughness: 0.68 });
     const tire = new THREE.MeshStandardMaterial({ color: item.colorId === 'beige' ? '#9ca3af' : '#111827', metalness: 0.05, roughness: 0.78 });
-    const wheelRadius = 0.24;
+    const wheelRadius = 0.25;
     const wheelThickness = 0.105;
     [-1, 1].forEach((zDirection) => {
       const wheel = new THREE.Mesh(
@@ -7462,38 +7602,42 @@ export const createAccessoryObject = (
       hub.position.copy(wheel.position);
       group.add(wheel, hub);
     });
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.34), plastic.clone());
-    housing.position.y = wheelRadius * 1.62;
-    const swivel = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 28), steel);
-    swivel.position.y = 0.54;
-    const studHeight = 0.26;
+    const housingHeight = Math.max(0.24, overallHeight - wheelRadius * 1.45 - 0.15);
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.42, housingHeight, 0.34), plastic.clone());
+    housing.position.y = wheelRadius * 1.45 + housingHeight / 2;
+    const swivel = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.09, 28), steel);
+    swivel.position.y = overallHeight - 0.105;
+    const topFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.024, 28), steel.clone());
+    topFlange.position.y = overallHeight - 0.012;
+    const nut = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.max(0.072, threadDiameter * 1.05), Math.max(0.072, threadDiameter * 1.05), 0.048, 6),
+      steel.clone(),
+    );
+    nut.position.y = overallHeight - 0.042;
+    const boreInsert = item.attachedProfileIds?.length ? 0.16 : 0.08;
+    const studHeight = 0.14 + boreInsert;
     const stud = new THREE.Mesh(
       new THREE.CylinderGeometry(threadDiameter / 2, threadDiameter / 2, studHeight, 24),
       steel,
     );
-    stud.position.y = 0.71;
-    const nut = new THREE.Mesh(
-      new THREE.CylinderGeometry(Math.max(0.065, threadDiameter * 0.92), Math.max(0.065, threadDiameter * 0.92), 0.055, 6),
-      steel.clone(),
-    );
-    nut.position.y = 0.59;
-    group.add(housing, swivel, stud, nut);
-    for (let ringIndex = 0; ringIndex < 6; ringIndex += 1) {
+    stud.position.y = overallHeight - 0.07 + studHeight / 2;
+    group.add(housing, swivel, topFlange, stud, nut);
+    for (let ringIndex = 0; ringIndex < 5; ringIndex += 1) {
       const threadRing = new THREE.Mesh(
         new THREE.TorusGeometry(threadDiameter / 2 + 0.004, 0.004, 6, 20),
         steel,
       );
       threadRing.rotation.x = Math.PI / 2;
-      threadRing.position.y = 0.61 + ringIndex * 0.035;
+      threadRing.position.y = overallHeight + 0.015 + ringIndex * 0.032;
       group.add(threadRing);
     }
     if (item.hasBrake) {
       const brake = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.055, 0.16), plastic.clone());
       brake.rotation.z = -0.24;
-      brake.position.set(-0.21, 0.41, 0);
+      brake.position.set(-0.21, wheelRadius * 1.7, 0);
       group.add(brake);
     }
-    hitboxSize.set(0.62, 0.92, 0.55);
+    hitboxSize.set(0.62, overallHeight + 0.18, 0.55);
   } else if (item.kind === 'connector') {
     // No.1 follows the supplied die-cast corner-seat reference. Its base and
     // upright span the full profile width; 2020 uses 20/28 mm seating lengths
@@ -13975,14 +14119,13 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     const normalized = normalizeLightCustomConfig(nextRawConfig);
     setLightCustomConfig(normalized);
     try {
-      const payload = buildLightCustomTemplatePayload(normalized, processCatalog);
-      const { items: completedItems, check: connectionCheck } = completeParametricFurnitureTemplate(payload);
+      const { payload, items: materializedItems, check: connectionCheck } = materializeLightCustomScene(normalized, processCatalog);
       if (!connectionCheck.valid) {
         showNotice(`${t.rackConnectionCheckFailed}：${connectionCheck.issues[0]}`);
         return;
       }
       setManufacturingAcknowledgement(null);
-      setItems(normalizeManufacturingMeasurements(completedItems));
+      setItems(materializedItems);
       const templateQuote = normalizeFinishedFurnitureQuote(payload.finishedFurniture);
       setFinishedFurnitureQuote(templateQuote ? { ...templateQuote, parameters: { ...payload.summary } } : null);
       const presetMeta = getLightCustomPreset(normalized.presetId);
@@ -14003,7 +14146,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     const params = new URLSearchParams(location.search);
     const token = params.get('template');
     const urlMode = params.get('mode');
-    const urlPreset = params.get('preset') as LightCustomPresetId | null;
+    const rawUrlPreset = params.get('preset') as LegacyLightCustomPresetId | null;
+    const urlPreset = rawUrlPreset ? normalizeLightCustomPresetId(rawUrlPreset) : null;
     if (holdIncoming) return;
     if (!token && urlMode === 'light' && urlPreset && loadedTemplateTokenRef.current !== `preset:${urlPreset}`) {
       loadedTemplateTokenRef.current = `preset:${urlPreset}`;
@@ -14023,6 +14167,117 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       if (!raw) return;
       const payload = JSON.parse(raw) as ParametricTemplatePayload;
       if (payload.schemaVersion !== 1 || !Array.isArray(payload.items) || !payload.items.length) return;
+      const summaryAny = (payload.summary || {}) as Record<string, any>;
+      const isLightHandoff = Boolean(summaryAny.lightPresetId) || urlMode === 'light';
+      const proCornerWardrobe = !isLightHandoff && payload.source === 'wardrobe' && payload.summary?.layout === 'corner';
+
+      if (isLightHandoff) {
+        const resolvedPresetId = normalizeLightCustomPresetId(
+          rawUrlPreset ||
+            summaryAny.lightPresetId ||
+            (payload.source === 'display_rack_3_0'
+              ? 'display-rack-3'
+              : payload.source === 'calligraphy_cabinet'
+                ? 'trofast-cabinet'
+                : payload.summary?.layout === 'corner'
+                  ? 'l-display-rack'
+                  : 'open-rack'),
+        );
+        const baseDefaults = getLightCustomPreset(resolvedPresetId).defaults;
+        const reconstructedConfig = normalizeLightCustomConfig({
+          ...baseDefaults,
+          presetId: resolvedPresetId,
+          kind:
+            summaryAny.lightKind ||
+            (payload.source === 'display_rack_3_0'
+              ? 'display_rack_3_0'
+              : payload.source === 'calligraphy_cabinet'
+                ? 'calligraphy_cabinet'
+                : payload.summary?.layout === 'corner'
+                  ? 'l_corner_rack'
+                  : baseDefaults.kind),
+          widthMm: Number(summaryAny.widthMm ?? summaryAny.lengthMm ?? baseDefaults.widthMm),
+          returnSpanMm:
+            Number(summaryAny.returnSpanMm || 0) > 0
+              ? Number(summaryAny.returnSpanMm)
+              : Number(summaryAny.depthMm ?? baseDefaults.returnSpanMm ?? 1400),
+          heightMm: Number(summaryAny.heightMm ?? baseDefaults.heightMm),
+          depthMm:
+            payload.summary?.layout === 'corner'
+              ? Number(summaryAny.mainDepthMm ?? baseDefaults.depthMm)
+              : Number(summaryAny.depthMm ?? summaryAny.widthMm ?? baseDefaults.depthMm),
+          columns: Number(summaryAny.mainColumns ?? summaryAny.columns ?? baseDefaults.columns),
+          returnColumns: Number(summaryAny.returnColumns ?? baseDefaults.returnColumns ?? 1),
+          cornerSide: summaryAny.side === 'left' || summaryAny.cornerSide === 'left' ? 'left' : 'right',
+          layers: Number(summaryAny.storageLayers ?? summaryAny.lowerLevels ?? summaryAny.layers ?? baseDefaults.layers),
+          upperLevels: summaryAny.upperLevels !== undefined ? Number(summaryAny.upperLevels) : baseDefaults.upperLevels,
+          baseCabinetHeightMm:
+            summaryAny.baseCabinetHeightMm !== undefined
+              ? Number(summaryAny.baseCabinetHeightMm)
+              : baseDefaults.baseCabinetHeightMm,
+          frameOption: summaryAny.frameOption || baseDefaults.frameOption,
+          baseOption: summaryAny.baseOption || baseDefaults.baseOption,
+          openingSide: summaryAny.openingSide || baseDefaults.openingSide,
+          profileColorId: String(summaryAny.profileColorId || baseDefaults.profileColorId),
+          accessoryColorId: String(summaryAny.accessoryColorId || baseDefaults.accessoryColorId || 'natural'),
+          marineBoardColorId: String(summaryAny.marineBoardColorId || baseDefaults.marineBoardColorId || 'wood_natural'),
+          shelfOverlayMode: summaryAny.shelfOverlayMode === 'full' ? 'full' : (baseDefaults.shelfOverlayMode || 'inset'),
+          sidePanels: {
+            left: summaryAny.sidePanelLeft !== undefined ? Boolean(Number(summaryAny.sidePanelLeft)) : Boolean(baseDefaults.sidePanels?.left),
+            right: summaryAny.sidePanelRight !== undefined ? Boolean(Number(summaryAny.sidePanelRight)) : Boolean(baseDefaults.sidePanels?.right),
+            back: summaryAny.sidePanelBack !== undefined ? Boolean(Number(summaryAny.sidePanelBack)) : Boolean(baseDefaults.sidePanels?.back),
+          },
+          sidePanelType: summaryAny.sidePanelType === 'pegboard' ? 'pegboard' : (baseDefaults.sidePanelType || 'marine'),
+          withDoors: summaryAny.withDoors !== undefined ? Boolean(Number(summaryAny.withDoors)) : Boolean(baseDefaults.withDoors),
+          doorLeafMode: summaryAny.doorLeafMode === 'single' ? 'single' : (baseDefaults.doorLeafMode || 'double'),
+          doorOverlay:
+            summaryAny.doorOverlay === 'full' || summaryAny.doorOverlay === 'half' || summaryAny.doorOverlay === 'inset'
+              ? summaryAny.doorOverlay
+              : (baseDefaults.doorOverlay || 'half'),
+          doorMaterial:
+            summaryAny.doorMaterial === 'marine' || summaryAny.doorMaterial === 'pegboard' || summaryAny.doorMaterial === 'aluminum'
+              ? summaryAny.doorMaterial
+              : (baseDefaults.doorMaterial || 'aluminum'),
+        });
+        const materialized = materializeLightCustomScene(reconstructedConfig, processCatalog);
+        if (!materialized.check.valid) {
+          console.warn('Cabinet connection self-check failed', materialized.check.issues);
+          showNotice(`${t.rackConnectionCheckFailed}：${materialized.check.issues[0]}`);
+          return;
+        }
+        const presetMeta = getLightCustomPreset(reconstructedConfig.presetId);
+        setLightCustomConfig(reconstructedConfig);
+        setProjectLink({ localId: makeId() });
+        setManufacturingAcknowledgement(null);
+        setItems(materialized.items);
+        const templateQuote = normalizeFinishedFurnitureQuote(materialized.payload.finishedFurniture);
+        setFinishedFurnitureQuote(templateQuote ? { ...templateQuote, parameters: { ...materialized.payload.summary } } : null);
+        if (urlMode === 'light') {
+          setDesignerMode('light');
+          setShowHumanScale(true);
+          setMobileTab('project');
+          setProjectPanelCollapsed(false);
+        }
+        setDesignSource(
+          createDesignSourceInfo('parametric_template', {
+            modelName: presetMeta.title.cn,
+            sourceSummary: `参数化轻定制：${presetMeta.title.cn}`,
+          }),
+        );
+        setHistory([]);
+        setFuture([]);
+        setSelectedIdState(null);
+        setSelectedIds([]);
+        window.localStorage.removeItem(storageKey);
+        showNotice(
+          payload.source === 'display_rack_3_0'
+            ? `${t.rackConnectionCheckPassed} · ${materialized.items.length}`
+            : `${t.templateLoaded} · ${materialized.items.length}`,
+        );
+        navigate('/diy-designer', { replace: true });
+        return;
+      }
+
       const { items: completedItems, check: connectionCheck } = completeParametricFurnitureTemplate(payload);
       if (!connectionCheck.valid) {
         console.warn('Cabinet connection self-check failed', connectionCheck.issues);
@@ -14034,42 +14289,9 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       setItems(normalizeManufacturingMeasurements(completedItems));
       const templateQuote = normalizeFinishedFurnitureQuote(payload.finishedFurniture);
       setFinishedFurnitureQuote(templateQuote ? { ...templateQuote, parameters: { ...payload.summary } } : null);
-      const cornerWardrobe = payload.source === 'wardrobe' && payload.summary?.layout === 'corner';
-      const summaryAny = (payload.summary || {}) as Record<string, any>;
-      const resolvedPresetId = (urlPreset || summaryAny.lightPresetId || (payload.source === 'display_rack_3_0' ? 'display-rack-3' : payload.source === 'calligraphy_cabinet' ? 'trofast-cabinet' : 'rack-3col')) as LightCustomPresetId;
-      if (!cornerWardrobe) {
-        const baseDefaults = getLightCustomPreset(resolvedPresetId).defaults;
-        setLightCustomConfig(
-          normalizeLightCustomConfig({
-            ...baseDefaults,
-            presetId: resolvedPresetId,
-            kind:
-              payload.source === 'display_rack_3_0'
-                ? 'display_rack_3_0'
-                : payload.source === 'calligraphy_cabinet'
-                  ? 'calligraphy_cabinet'
-                  : 'wardrobe',
-            widthMm: Number(summaryAny.widthMm ?? summaryAny.lengthMm ?? baseDefaults.widthMm),
-            heightMm: Number(summaryAny.heightMm ?? baseDefaults.heightMm),
-            depthMm: Number(summaryAny.depthMm ?? summaryAny.widthMm ?? baseDefaults.depthMm),
-            columns: Number(summaryAny.columns ?? baseDefaults.columns),
-            layers: Number(summaryAny.storageLayers ?? summaryAny.lowerLevels ?? summaryAny.layers ?? baseDefaults.layers),
-            upperLevels: summaryAny.upperLevels !== undefined ? Number(summaryAny.upperLevels) : baseDefaults.upperLevels,
-            frameOption: summaryAny.frameOption || baseDefaults.frameOption,
-            openingSide: summaryAny.openingSide || baseDefaults.openingSide,
-            profileColorId: String(summaryAny.profileColorId || baseDefaults.profileColorId),
-          }),
-        );
-      }
-      if (urlMode === 'light' && !cornerWardrobe) {
-        setDesignerMode('light');
-        setShowHumanScale(true);
-        setMobileTab('project');
-        setProjectPanelCollapsed(false);
-      }
       setDesignSource(createDesignSourceInfo('parametric_template', {
-        modelName: cornerWardrobe ? 'L 型八百库' : payload.source === 'display_rack_3_0' ? '叶总展示柜 3.0' : String(payload.source || '参数化产品'),
-        sourceSummary: `参数化模板：${cornerWardrobe ? 'L 型八百库' : String(payload.source || 'unknown')}`,
+        modelName: proCornerWardrobe ? 'L 型八百库' : payload.source === 'display_rack_3_0' ? '叶总展示柜 3.0' : String(payload.source || '参数化产品'),
+        sourceSummary: `参数化模板：${proCornerWardrobe ? 'L 型八百库' : String(payload.source || 'unknown')}`,
       }));
       setHistory([]);
       setFuture([]);
@@ -14960,8 +15182,12 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
               </div>
             </div>
 
-            {/* Segmented Mode Pill: [ 轻定制 | 专业编辑 ] (33-easy.png & 33-pro.png) */}
-            <div className="inline-flex items-center rounded-2xl border border-[#DCE1D9] bg-[#F4F5F1] p-1" role="tablist" aria-label="Designer editing mode">
+            {/* Prominent Segmented Mode Switch: [ 轻定制 | 专业编辑 ] */}
+            <div
+              className="designer-mode-switch inline-flex items-center gap-1.5 rounded-2xl border-2 border-brand-600/35 bg-brand-50/90 p-1.5 shadow-sm ring-4 ring-brand-600/5"
+              role="tablist"
+              aria-label="Designer editing mode"
+            >
               <button
                 type="button"
                 role="tab"
@@ -14977,13 +15203,14 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                     applyLightCustomConfig(lightCustomConfig);
                   }
                 }}
-                className={`rounded-xl px-3.5 py-1.5 text-xs font-black transition ${
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-black tracking-wide transition-all sm:px-5 sm:py-2.5 sm:text-sm ${
                   designerMode === 'light'
-                    ? 'bg-white text-brand-600 shadow-sm'
-                    : 'text-[#5C6A64] hover:text-[#14211D]'
+                    ? 'bg-brand-600 text-white shadow-md shadow-brand-900/20 ring-1 ring-brand-700'
+                    : 'bg-white/85 text-[#2E3D37] hover:bg-white hover:text-brand-700'
                 }`}
               >
-                {language === 'cn' ? '轻定制' : language === 'jp' ? 'ライト調整' : 'Light Custom'}
+                <SlidersHorizontal className="h-4 w-4 shrink-0" />
+                <span>{language === 'cn' ? '轻定制' : language === 'jp' ? 'ライト調整' : 'Light Custom'}</span>
               </button>
               <button
                 type="button"
@@ -14993,13 +15220,14 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 onClick={() => {
                   setDesignerMode('pro');
                 }}
-                className={`rounded-xl px-3.5 py-1.5 text-xs font-black transition ${
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-black tracking-wide transition-all sm:px-5 sm:py-2.5 sm:text-sm ${
                   designerMode === 'pro'
-                    ? 'bg-white text-brand-600 shadow-sm'
-                    : 'text-[#5C6A64] hover:text-[#14211D]'
+                    ? 'bg-brand-600 text-white shadow-md shadow-brand-900/20 ring-1 ring-brand-700'
+                    : 'bg-white/85 text-[#2E3D37] hover:bg-white hover:text-brand-700'
                 }`}
               >
-                {language === 'cn' ? '专业编辑' : language === 'jp' ? 'プロ編集' : 'Pro 3D Edit'}
+                <Wrench className="h-4 w-4 shrink-0" />
+                <span>{language === 'cn' ? '专业编辑' : language === 'jp' ? 'プロ編集' : 'Pro 3D Edit'}</span>
               </button>
             </div>
             {items.some(item => item.catalogPreviewOnly) && <p className="mt-1 text-xs text-amber-700">{language === 'cn' ? '部分目录商品以平铺示意块显示，保留原商品详情与价格。请从购物车商品详情修改这些商品的规格。' : 'Some catalog products are shown as schematic blocks; their original specifications and prices are preserved.'}</p>}
@@ -15038,15 +15266,6 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             <button type="button" className="diy-toolbar-button designer-more" aria-expanded={moreTools} onClick={()=>setMoreTools(!moreTools)}>
               {language === 'cn' ? (moreTools ? '收起' : '更多') : language === 'jp' ? (moreTools ? '閉じる' : '詳細') : (moreTools ? 'Close' : 'More')}<ChevronDown size={14}/>
             </button>
-            <button onClick={() => setDrillMode(false)} className={`diy-toolbar-button gap-2 ${!drillMode ? 'diy-toolbar-active' : ''}`}><Move3D className="h-4 w-4" />{t.move}</button>
-            <button data-testid="diy-toolbar-drill" onClick={() => {
-              if (selected?.kind === 'profile') {
-                setMobileTab('project');
-                setMoreTools(false);
-                setDrillMode(false);
-                document.querySelector('[data-testid="diy-machining-editor"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              } else openDrillSetup();
-            }} className={`diy-toolbar-button gap-2 ${drillMode ? 'diy-toolbar-active' : ''}`}><CircleDot className="h-4 w-4" />{t.drilling}</button>
             <div className="relative designer-json">
               <button
                 type="button"
@@ -15173,6 +15392,30 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                       <Move3D className="h-4 w-4" />
                       {t.freeDrawProfile}
                     </NumericActionButton>
+                    <button
+                      type="button"
+                      data-testid="diy-toolbar-drill"
+                      onClick={() => {
+                        if (selected?.kind === 'profile') {
+                          setMobileTab('project');
+                          setMoreTools(false);
+                          setDrillMode(false);
+                          document.querySelector('[data-testid="diy-machining-editor"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        } else if (drillMode) {
+                          setDrillMode(false);
+                        } else {
+                          openDrillSetup();
+                        }
+                      }}
+                      className={`mt-2 flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-black transition ${
+                        drillMode
+                          ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20 hover:bg-blue-500'
+                          : 'border border-blue-200 bg-white text-blue-700 hover:border-blue-400 hover:bg-blue-50'
+                      }`}
+                    >
+                      <CircleDot className="h-4 w-4" />
+                      {t.drilling}
+                    </button>
                     <p className="mt-2 text-[9px] font-bold leading-relaxed text-blue-600/80">{t.freeDrawHint}</p>
                   </div>
                 )}

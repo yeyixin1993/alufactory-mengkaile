@@ -82,8 +82,8 @@
     padding-bottom:env(safe-area-inset-bottom);
   }
   .designer-shell > div:first-child { padding:7px 10px; z-index:55; }
-  .designer-shell > div:first-child > div { gap:0; }
-  .designer-shell > div:first-child > div > div:first-child > :not([role=alert],.designer-project-link) { display:none; }
+  .designer-shell > div:first-child > div { gap:6px; }
+  .designer-shell > div:first-child > div > div:first-child > :not([role=alert],.designer-project-link,.designer-mode-switch) { display:none; }
   .designer-toolbar { gap:5px; justify-content:space-between; }
   .designer-toolbar .diy-toolbar-button { min-height:38px; padding:7px 9px; font-size:12px; gap:4px; }
   .designer-toolbar .designer-more { display:inline-flex; }

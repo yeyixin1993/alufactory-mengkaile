@@ -362,7 +362,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
 
   // Rack calculator state (synced to `LightCustomConfig`)
   const [trialRackConfig, setTrialRackConfig] = useState<LightCustomConfig>(
-    () => getLightCustomPreset('rack-3col').defaults,
+    () => getLightCustomPreset('open-rack').defaults,
   );
   const activeRackPreset = getLightCustomPreset(trialRackConfig.presetId);
   const normalizedRack = useMemo(() => normalizeLightCustomConfig(trialRackConfig), [trialRackConfig]);
@@ -528,9 +528,9 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
               </div>
 
               <h1 className="text-4xl font-black leading-[1.14] tracking-tight text-[#14211D] sm:text-5xl xl:text-[3.4rem]">
-                <span className="block">{L('房间多宽，', 'As wide as your room,', '部屋の幅に合わせて、')}</span>
+                <span className="block">{L('任意空间，', 'Any space,', 'あらゆる空間に、')}</span>
                 <span className="mt-1 block text-brand-600">
-                  {L('架子就做多宽。', 'built to the exact millimeter.', '1ミリ単位で仕立てる棚。')}
+                  {L('毫米级定制收纳。', 'storage to the millimeter.', 'ミリ単位の収納を。')}
                 </span>
               </h1>
 
@@ -614,11 +614,11 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                 />
                 <button
                   type="button"
-                  onClick={() => openLightCustomInDesigner(getLightCustomPreset('rack-3col').defaults, { catalog: processCatalog })}
+                  onClick={() => openLightCustomInDesigner(getLightCustomPreset('open-rack').defaults, { catalog: processCatalog })}
                   className="absolute bottom-4 right-4 inline-flex items-center gap-2 rounded-full bg-white/95 px-4 py-2.5 text-xs font-black text-[#14211D] shadow-xl backdrop-blur transition hover:bg-brand-600 hover:text-white sm:bottom-6 sm:right-6 sm:text-sm"
                 >
                   <span className="h-2.5 w-2.5 rounded-full bg-[#5a7d4c]" />
-                  <span>{L('三列收纳架 · 松绿与桦木（点此轻定制）', '3-Bay Rack · Pine Green & Birch (Customize)', '3列収納ラック・松緑＆バーチ（カスタム）')}</span>
+                  <span>{L('开放架 · 松绿与桦木（点此轻定制）', 'Open Rack · Pine Green & Birch (Customize)', 'オープン収納ラック・松緑＆バーチ（カスタム）')}</span>
                   <ArrowUpRight className="h-4 w-4" />
                 </button>
               </div>
@@ -660,10 +660,10 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 sm:gap-4">
               {[
                 {
-                  title: L('客厅三列收纳架', 'Living Room Rack', 'リビング収納棚'),
-                  sub: L('松绿铝材 + 桦木层板', 'Pine green + birch', '松緑＋バーチ'),
+                  title: L('客厅开放架', 'Living Room Open Rack', 'リビングオープン棚'),
+                  sub: L('列数层数与配色自由调', 'Custom bays, tiers & colors', '列数・段数・色を自由調整'),
                   img: '/images/homepage/scene-rack.jpg',
-                  onClick: () => openLightCustomInDesigner(getLightCustomPreset('rack-3col').defaults, { catalog: processCatalog }),
+                  onClick: () => openLightCustomInDesigner(getLightCustomPreset('open-rack').defaults, { catalog: processCatalog }),
                 },
                 {
                   title: L('八百库全铝衣柜', '800-Ku Wardrobe', '八百庫ワードローブ'),
@@ -741,10 +741,13 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                 {(
                   [
                     { id: 'all', label: L('全部主力款', 'All Models', 'すべて') },
-                    { id: 'storage-rack', label: L('收纳架', 'Storage Racks', '収納ラック') },
+                    { id: 'storage-rack', label: L('开放架', 'Open Rack', 'オープンラック') },
+                    { id: 'cart', label: L('移动推车', 'Rolling Cart', '移動ワゴン') },
+                    { id: 'wardrobe', label: L('全铝衣柜', 'Wardrobe', 'ワードローブ') },
+                    { id: 'l-corner', label: L('L型开放架', 'L-Corner Rack', 'L字ラック') },
+                    { id: 'printer', label: L('3D打印机架', '3D Printer Stand', '3Dプリンター架台') },
                     { id: 'display-rack', label: L('3.0 展示架', '3.0 Display Rack', '3.0 展示棚') },
-                    { id: 'wardrobe', label: L('八百库衣柜', 'Wardrobes', 'ワードローブ') },
-                    { id: 'trofast', label: L('舒法特收纳柜', 'TROFAST', 'トロファスト') },
+                    { id: 'trofast', label: L('舒法特柜', 'TROFAST', 'トロファスト') },
                   ] as const
                 ).map((tab) => {
                   const active = presetCategory === tab.id;
@@ -1045,7 +1048,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                       <div className="relative rounded-2xl bg-[#F7F8F5] px-3 py-3 border border-[#ECEFEA]">
                         <div className="flex flex-wrap items-center justify-between gap-2 px-2">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {(['rack-3col', 'rack-2col-low', 'rack-3col-open', 'display-rack-3'] as LightCustomPresetId[]).map(
+                            {(['open-rack', 'l-display-rack', 'rolling-cart', 'printer-rack', 'display-rack-3'] as LightCustomPresetId[]).map(
                               (pid) => {
                                 const p = getLightCustomPreset(pid);
                                 const active = normalizedRack.presetId === pid;
@@ -1078,9 +1081,13 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                           widthMm={normalizedRack.widthMm}
                           heightMm={normalizedRack.heightMm}
                           columns={normalizedRack.columns}
-                          layers={normalizedRack.kind === 'display_rack_3_0' ? (normalizedRack.upperLevels ?? 3) : normalizedRack.layers}
+                          layers={
+                            normalizedRack.kind === 'display_rack_3_0' || normalizedRack.kind === 'printer_rack'
+                              ? (normalizedRack.upperLevels ?? 1) + 1
+                              : normalizedRack.layers
+                          }
                           frameHex={rackFrameHex}
-                          withDrawers={normalizedRack.presetId !== 'rack-3col-open'}
+                          withDrawers={normalizedRack.kind === 'display_rack_3_0' || normalizedRack.kind === 'printer_rack'}
                         />
                       </div>
 
