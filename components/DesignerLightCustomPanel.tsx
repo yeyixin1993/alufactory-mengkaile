@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronUp,
   Eye,
-  Info,
   Layers,
   ListChecks,
   PanelTop,
@@ -134,10 +133,14 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     [normalized, processCatalog],
   );
   const accessoryMode = normalized.accessoryColorId || 'natural';
+  // Hardware can only be painted (or left natural); anoxided/textured-only frame
+  // colors cannot be reproduced on accessories, so "match frame" must be hidden.
+  const canFollowFrame = accessorySurfaceColors.some((c) => c.id === normalized.profileColorId);
+  const effectiveAccessoryMode = accessoryMode === 'follow_profile' && !canFollowFrame ? 'natural' : accessoryMode;
   const accessoryColorLabel =
-    accessoryMode === 'natural'
+    effectiveAccessoryMode === 'natural'
       ? L('银白本色', 'Natural Silver', '素地シルバー')
-      : accessoryMode === 'follow_profile'
+      : effectiveAccessoryMode === 'follow_profile'
         ? `${L('跟随框架', 'Match Frame', 'フレーム同色')} (${
             accessorySurfaceColors.find((c) => c.id === resolvedAccessoryColorId)?.name[language] ||
             L('银白本色', 'Natural', '素地')
@@ -159,7 +162,6 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
           resolvedBoardColorId
         } · ${L('水性漆', 'Water-based', '水性塗装')}`;
 
-  const ceilingMinCm = Math.ceil((normalized.heightMm + 100) / 10);
   const displayLanded = shippingEstimate ? shippingEstimate.landed : productTotal;
   const supportsEnclosurePanels =
     normalized.kind === 'wardrobe' ||
@@ -380,16 +382,8 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             </div>
           )}
 
-          {/* Ceiling Clearance & 175cm Human Scale Toggle */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-50 px-3 py-2 text-[11px] font-bold text-brand-800">
-            <span className="inline-flex items-center gap-1.5">
-              <Info className="h-3.5 w-3.5 shrink-0 text-brand-600" />
-              {L(
-                `建议室内层高 ≥ ${ceilingMinCm} cm`,
-                `Recommended ceiling ≥ ${ceilingMinCm} cm`,
-                `推奨天井高 ${ceilingMinCm} cm以上`,
-              )}
-            </span>
+          {/* 175cm Human Scale Toggle */}
+          <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl bg-brand-50 px-3 py-2 text-[11px] font-bold text-brand-800">
             <button
               type="button"
               onClick={() => onToggleHumanScale(!showHumanScale)}
@@ -488,27 +482,29 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                     updatePatch({ accessoryColorId: 'natural' });
                   }}
                   className={`rounded-lg border px-2.5 py-1 text-[11px] font-black transition ${
-                    accessoryMode === 'natural'
+                    effectiveAccessoryMode === 'natural'
                       ? 'border-brand-600 bg-brand-600 text-white'
                       : 'border-[#DCE1D9] bg-white text-[#52605A] hover:border-brand-600'
                   }`}
                 >
                   {L('银白本色', 'Natural Silver', '素地シルバー')}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowCustomAccessorySwatches(false);
-                    updatePatch({ accessoryColorId: 'follow_profile' });
-                  }}
-                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-black transition ${
-                    accessoryMode === 'follow_profile'
-                      ? 'border-brand-600 bg-brand-600 text-white'
-                      : 'border-[#DCE1D9] bg-white text-[#52605A] hover:border-brand-600'
-                  }`}
-                >
-                  {L('跟随框架同色', 'Match Frame', 'フレーム同色')}
-                </button>
+                {canFollowFrame && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCustomAccessorySwatches(false);
+                      updatePatch({ accessoryColorId: 'follow_profile' });
+                    }}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-black transition ${
+                      accessoryMode === 'follow_profile'
+                        ? 'border-brand-600 bg-brand-600 text-white'
+                        : 'border-[#DCE1D9] bg-white text-[#52605A] hover:border-brand-600'
+                    }`}
+                  >
+                    {L('跟随框架同色', 'Match Frame', 'フレーム同色')}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowCustomAccessorySwatches((v) => !v)}

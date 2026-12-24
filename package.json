@@ -43,6 +43,7 @@
     "test:calligraphy-opening": "vite build --ssr scripts/verify-calligraphy-opening-side.ts --outDir .verify-calligraphy-opening-dist --emptyOutDir && node .verify-calligraphy-opening-dist/verify-calligraphy-opening-side.js",
     "test:designer-group-move": "vite build --ssr scripts/verify-designer-group-move.ts --outDir .verify-designer-group-move-dist --emptyOutDir && node .verify-designer-group-move-dist/verify-designer-group-move.js",
     "test:drill-mode-manipulators": "vite build --ssr scripts/verify-drill-mode-manipulators.ts --outDir .verify-drill-mode-manipulators-dist --emptyOutDir && node .verify-drill-mode-manipulators-dist/verify-drill-mode-manipulators.js",
+    "test:hole-camera-fit": "vite build --ssr scripts/verify-hole-camera-fit.ts --outDir .verify-hole-camera-fit --emptyOutDir && node .verify-hole-camera-fit/verify-hole-camera-fit.js",
     "test:accessory-list-reform": "vite build --ssr scripts/verify-accessory-list-reform.ts --outDir .verify-accessory-list-reform-dist --emptyOutDir && node .verify-accessory-list-reform-dist/verify-accessory-list-reform.js",
     "test:component-pricing": "vite build --ssr scripts/verify-component-pricing.ts --outDir .verify-component-pricing-dist --emptyOutDir && node .verify-component-pricing-dist/verify-component-pricing.js",
     "test:screw-pdf": "vite build --target esnext --ssr scripts/verify-screw-pdf.tsx --outDir .verify-screw-pdf-dist --emptyOutDir && node .verify-screw-pdf-dist/verify-screw-pdf.js",
