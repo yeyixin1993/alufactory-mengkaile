@@ -1,7 +1,7 @@
 import { calculateInvoice, invoiceLabel, normalizeInvoiceType } from '../utils/invoice';
 import type { InvoiceType, InvoiceInfo } from '../types';
 import { frameTypeName } from '../utils/framePricing';
-import { cartPegboardSpec, isMarineBoardItem, isPegboardDoor, isPegboardPart, marineBoardShippingWeightKg, pegboardMaterialLabel, pegMountLabel } from '../utils/cartBoards';
+import { cartPegboardSpec, ironBoardShippingWeightKg, isIronBoardItem, isMarineBoardItem, isPegboardDoor, isPegboardPart, marineBoardShippingWeightKg, pegboardMaterialLabel, pegMountLabel } from '../utils/cartBoards';
 import CartBoardDiagram, { pegboardHoleLabel } from './CartBoardDiagram';
 import { withIncludedAccessoryPacking } from '../utils/accessoryKit';
 import { getAccessoryCartDisplayTitle, getAccessoryMainLines } from '../utils/accessoryCart';
@@ -449,6 +449,8 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
         hasAccessory = true;
       } else if (isMarineBoardItem(item)) {
         totalWeightKg += marineBoardShippingWeightKg(item);
+      } else if (isIronBoardItem(item)) {
+        totalWeightKg += ironBoardShippingWeightKg(item);
       } else {
         // 网站自营板块（洞洞板配件 / 成品家具 / 样品）带单件估算重量，缺省仍按 1kg/件
         const declaredKg = Number((item.config as any)?.shippingWeightKg);

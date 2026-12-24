@@ -1,6 +1,6 @@
 import { DANGER_FEE_THRESHOLD_MM as PROFILE_DANGER_FEE_THRESHOLD_MM } from '../data/profilePricing';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
-import { ENABLED_METAL_BOARD_THICKNESSES, PEGBOARD_PRICE_PER_SQM, ALUMINUM_PLATE_PRICE_PER_SQM, VIP_PLUS_PEGBOARD_PRICE_PER_SQM, VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM, MARINE_BOARD_FULL_SHEET_PRICE, roundMarineUnitPrice, MARINE_BOARD_SPEC_PRICE_PER_SQM, MARINE_BOARD_COLORED_SURCHARGE_PER_SQM, MARINE_BOARD_WEIGHT_PER_SQM, MARINE_BOARD_THICKNESSES, MARINE_PEGBOARD_SURCHARGE_PER_SQM, MIN_BOARD_CHARGE_AREA_SQM, MAX_PROFILE_LENGTH_MM, MAX_BOARD_WIDTH_MM, MAX_BOARD_HEIGHT_MM, MARINE_BOARD_MAX_WIDTH_MM, MARINE_BOARD_MAX_HEIGHT_MM } from '../utils/quickQuoteCatalog';
+import { ENABLED_METAL_BOARD_THICKNESSES, PEGBOARD_PRICE_PER_SQM, ALUMINUM_PLATE_PRICE_PER_SQM, VIP_PLUS_PEGBOARD_PRICE_PER_SQM, VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM, MARINE_BOARD_FULL_SHEET_PRICE, roundMarineUnitPrice, MARINE_BOARD_SPEC_PRICE_PER_SQM, MARINE_BOARD_COLORED_SURCHARGE_PER_SQM, MARINE_BOARD_WEIGHT_PER_SQM, IRON_BOARD_WEIGHT_PER_SQM, MARINE_BOARD_THICKNESSES, MARINE_PEGBOARD_SURCHARGE_PER_SQM, MIN_BOARD_CHARGE_AREA_SQM, MAX_PROFILE_LENGTH_MM, MAX_BOARD_WIDTH_MM, MAX_BOARD_HEIGHT_MM, MARINE_BOARD_MAX_WIDTH_MM, MARINE_BOARD_MAX_HEIGHT_MM } from '../utils/quickQuoteCatalog';
 import { calculateFrameUnitPrice } from '../utils/framePricing';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -404,6 +404,16 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
     }, 0);
   }, [marineBoardCalculated, pegboardCalculated]);
 
+  // Galvanized steel (iron) boards no longer ship free — rated by area × 7.85 kg/m² × quantity.
+  const ironBoardWeightKg = useMemo(() => {
+    return [...aluPlateCalculated, ...pegboardCalculated].reduce((sum, x) => {
+      if (x.row.boardMaterial !== 'iron') return sum;
+      const qty = Math.max(0, x.row.quantity || 0);
+      if (qty <= 0 || x.pricingUnavailable) return sum;
+      return sum + (x.areaSqm * IRON_BOARD_WEIGHT_PER_SQM * qty);
+    }, 0);
+  }, [aluPlateCalculated, pegboardCalculated]);
+
   const rawAccessorySummary = useMemo(
     () => summarizeAccessoryQuote(accessoryQtyMap, accessoryColorMode, language, 1000, membershipLevel),
     [accessoryColorMode, accessoryQtyMap, language, membershipLevel],
@@ -422,7 +432,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
   const accessoryWeightKg = accessorySummary.totalQuantity > 0 && !hasOtherQuotedItems ? 1 : 0;
 
   const shippingSummary = useMemo(() => {
-    const exactTotalWeightKg = profileSummary.totalWeightKg + marineBoardWeightKg + accessoryWeightKg;
+    const exactTotalWeightKg = profileSummary.totalWeightKg + marineBoardWeightKg + ironBoardWeightKg + accessoryWeightKg;
     const totalWeightKg = exactTotalWeightKg > 0 ? Math.max(0.1, round1(exactTotalWeightKg)) : 0;
     const hasOverlength = pricedProfileRows.some((row) => row.length > 1500 && row.quantity > 0);
     const options = selectedProvince
@@ -455,7 +465,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
       options,
       cheapestMethod: cheapestOption.method,
     };
-  }, [accessoryWeightKg, marineBoardWeightKg, pricedProfileRows, profileSummary.totalWeightKg, selectedProvince, shippingSelection]);
+  }, [accessoryWeightKg, ironBoardWeightKg, marineBoardWeightKg, pricedProfileRows, profileSummary.totalWeightKg, selectedProvince, shippingSelection]);
 
   const shippingMethods: QuickQuoteShippingMethod[] = ['express', 'standard', 'sf', 'anneng'];
   const cheapestShippingOption = shippingSummary.options.find(

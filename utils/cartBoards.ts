@@ -1,5 +1,5 @@
 import { ProductType, type CartItem, type Language } from '../types';
-import { MARINE_BOARD_WEIGHT_PER_SQM } from './quickQuoteCatalog';
+import { IRON_BOARD_WEIGHT_PER_SQM, MARINE_BOARD_WEIGHT_PER_SQM } from './quickQuoteCatalog';
 import { HANGER_END, THROUGH_DIAMETER, productPegHoles, type PegMaterial, type PegMount, type PegSpec } from './pegboardPlan';
 
 export function isPegboardDoor(item: CartItem) {
@@ -27,6 +27,22 @@ export function pegMountLabel(mount: PegMount, language: Language): string {
 export function isMarineBoardItem(item: CartItem) {
   return item.product.type === ProductType.MARINE_BOARD
     || (item.product.type === ProductType.PEGBOARD && item.config?.boardMaterial === 'marine');
+}
+
+export function isIronBoardItem(item: CartItem) {
+  const cfg = item.config || {};
+  return cfg.boardMaterial === 'iron'
+    && [ProductType.PEGBOARD, ProductType.ALUMINUM_PLATE, ProductType.CABINET_DOOR].includes(item.product.type);
+}
+
+/** Freight uses actual area. The per-board minimum is only for pricing. */
+export function ironBoardShippingWeightKg(item: CartItem): number {
+  if (!isIronBoardItem(item)) return 0;
+  const cfg = item.config || {};
+  const area = Number(cfg.areaSqm) > 0
+    ? Number(cfg.areaSqm)
+    : Number(cfg.width || 0) * Number(cfg.height || 0) / 1_000_000;
+  return IRON_BOARD_WEIGHT_PER_SQM * Math.max(0, area) * item.quantity;
 }
 
 // Keep historical P6 thicknesses when calculating shipping on older orders.

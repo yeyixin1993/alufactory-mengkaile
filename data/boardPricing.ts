@@ -28,6 +28,11 @@ export const DOOR_HINGE_UNIT_PRICE = 10;
 // Temporarily offered to all customer tiers, including VIP+.
 export const ENABLED_METAL_BOARD_THICKNESSES: readonly number[] = [2, 5];
 
+// Galvanized steel (iron) is 1 mm only, flat per-m² rates, no membership tier.
+export const IRON_BOARD_WEIGHT_PER_SQM = 7.85;
+export const IRON_PEGBOARD_PRICE_PER_SQM = 300;
+export const IRON_PLATE_PRICE_PER_SQM = 250;
+
 // Round per piece before multiplying by quantity. At integer-mm dimensions the
 // smallest tariff increment is much larger than floating-point noise at a half-tenth boundary.
 export const roundMarineUnitPrice = (amount: number) => Math.round(amount * 10 + 1e-9) / 10;

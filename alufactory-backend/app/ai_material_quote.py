@@ -11,8 +11,13 @@ def product_kind(row):
 def is_marine_pegboard(row):
     return product_kind(row) == 'pegboard' and row.get('boardMaterial') == 'marine'
 
+def is_iron_board(row):
+    """1 mm galvanized steel pegboard/door — rated by weight, never free shipping."""
+    return row.get('boardMaterial') == 'iron'
+
 def includes_shipping(row):
-    return product_kind(row) in ('aluminum_plate','pegboard','frame','cabinet_door') and not is_marine_pegboard(row)
+    return product_kind(row) in ('aluminum_plate','pegboard','frame','cabinet_door') \
+        and not is_marine_pegboard(row) and not is_iron_board(row)
 
 def describe(row):
     kind = product_kind(row)
@@ -73,7 +78,12 @@ def quote_material(row, membership, catalog, rounded):
         if not marine and not door and width and height and min(width, height) > 1500:
             questions.append('铝板和洞洞板短边不能超过1500mm，长边不能超过3000mm。')
         thickness = row.get('thickness')
-        allowed = rules['MARINE_BOARD_THICKNESSES'] if marine else rules['ENABLED_METAL_BOARD_THICKNESSES']
+        iron = is_iron_board(row)
+        # Galvanized steel boards are only 1 mm. Default it when omitted.
+        if iron and thickness is None:
+            thickness = 1
+            row['thickness'] = 1
+        allowed = rules['MARINE_BOARD_THICKNESSES'] if marine else ([1] if iron else rules['ENABLED_METAL_BOARD_THICKNESSES'])
         if type(thickness) is not int or thickness not in allowed:
             questions.append('需要多厚？可选 ' + '/'.join(map(str,allowed)) + 'mm。')
         if marine:
@@ -105,8 +115,16 @@ def quote_material(row, membership, catalog, rounded):
                 weight = width*height/1e6*qty*rules['MARINE_BOARD_WEIGHT_PER_SQM'][str(thickness)]
                 shipping_known = True
         else:
-            key = ('VIP_PLUS_' if membership == 'vip_plus' else '') + ('PEGBOARD' if kind=='pegboard' else 'ALUMINUM_PLATE') + '_PRICE_PER_SQM'
-            if not questions: rate = rules[key][str(thickness)]
+            # Galvanized steel (iron) has flat per-m² rates, not the metal
+            # thickness ladder, and is rated by weight (1 mm ≈ 7.85 kg/m²).
+            if is_iron_board(row):
+                if not questions: rate = rules['IRON_PEGBOARD_PRICE_PER_SQM'] if kind == 'pegboard' else rules['IRON_PLATE_PRICE_PER_SQM']
+                if not questions:
+                    weight = width*height/1e6*qty*rules['IRON_BOARD_WEIGHT_PER_SQM']
+                    shipping_known = True
+            else:
+                key = ('VIP_PLUS_' if membership == 'vip_plus' else '') + ('PEGBOARD' if kind=='pegboard' else 'ALUMINUM_PLATE') + '_PRICE_PER_SQM'
+                if not questions: rate = rules[key][str(thickness)]
         if not questions:
             area = width*height/1e6
             charged = max(rules['MIN_BOARD_CHARGE_AREA_SQM'],area) if marine or door else max(rules['MIN_BOARD_CHARGE_AREA_SQM'], area*qty)/qty

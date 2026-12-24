@@ -19,7 +19,7 @@ import {
   SHIPPING_RATES_SF,
 } from '../constants';
 import { MARINE_BOARD_WEIGHT_PER_SQM } from './quickQuoteCatalog';
-import { marineBoardShippingWeightKg } from './cartBoards';
+import { ironBoardShippingWeightKg, marineBoardShippingWeightKg } from './cartBoards';
 import { getAccessoryShippingWeightKg } from './membership';
 import type { DIYSceneItem } from '../components/DIYDesigner';
 
@@ -36,6 +36,7 @@ export interface DesignerShippingEstimate {
   province: string;
   profileWeightKg: number;
   marineBoardWeightKg: number;
+  ironBoardWeightKg: number;
   accessoryWeightKg: number;
   totalWeightKg: number;
   billedWeightKg: number;
@@ -85,6 +86,15 @@ export const designerSceneWeightKg = (
     return sum + weightPerSqm * areaSqm * Math.max(1, item.quantity || 1);
   }, 0);
 
+  // Galvanized steel (iron) pegboards/doors reopen as catalog-only items, so
+  // their weight comes from the original cart snapshot like marine boards.
+  const ironBoardWeightKg = items.reduce((sum, item) => {
+    if (item.catalogPreviewOnly && item.originalCartItem?.product) {
+      return sum + ironBoardShippingWeightKg({ ...item.originalCartItem, quantity: item.quantity });
+    }
+    return sum;
+  }, 0);
+
   const accessoryWeightKg = getAccessoryShippingWeightKg(
     user,
     items.some(isAccessoryLikeItem),
@@ -94,8 +104,9 @@ export const designerSceneWeightKg = (
   return {
     profileWeightKg,
     marineBoardWeightKg,
+    ironBoardWeightKg,
     accessoryWeightKg,
-    totalWeightKg: profileWeightKg + marineBoardWeightKg + accessoryWeightKg,
+    totalWeightKg: profileWeightKg + marineBoardWeightKg + ironBoardWeightKg + accessoryWeightKg,
   };
 };
 
@@ -116,7 +127,7 @@ export const estimateDesignerShipping = (
 ): DesignerShippingEstimate | null => {
   if (!province || !SHIPPING_RATES[province]) return null;
 
-  const { profileWeightKg, marineBoardWeightKg, accessoryWeightKg, totalWeightKg } =
+  const { profileWeightKg, marineBoardWeightKg, ironBoardWeightKg, accessoryWeightKg, totalWeightKg } =
     designerSceneWeightKg(items, subtotalCny, user);
   const hasOverlength = designHasOverlengthProfile(items);
 
@@ -125,6 +136,7 @@ export const estimateDesignerShipping = (
       province,
       profileWeightKg,
       marineBoardWeightKg,
+      ironBoardWeightKg,
       accessoryWeightKg,
       totalWeightKg,
       billedWeightKg: 0,
@@ -163,6 +175,7 @@ export const estimateDesignerShipping = (
     province,
     profileWeightKg,
     marineBoardWeightKg,
+    ironBoardWeightKg,
     accessoryWeightKg,
     totalWeightKg,
     billedWeightKg,

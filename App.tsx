@@ -4,7 +4,7 @@ import { calculateInvoice, invoiceLabel, normalizeInvoiceType } from './utils/in
 import { profileSnapshotColorLabel, profileSnapshotFinishLabel, productSnapshotProcessLabel } from './utils/profileSurfaceSnapshot';
 import type { InvoiceInfo, InvoiceType } from './types';
 import { repriceMetalBoards } from './utils/metalBoardPricing';
-import { cartPegboardSpec, isMarineBoardItem, isPegboardDoor, isPegboardPart, marineBoardShippingWeightKg, pegboardMaterialLabel, pegMountLabel } from './utils/cartBoards';
+import { cartPegboardSpec, ironBoardShippingWeightKg, isMarineBoardItem, isPegboardDoor, isPegboardPart, marineBoardShippingWeightKg, pegboardMaterialLabel, pegMountLabel } from './utils/cartBoards';
 import { orderPegboards, type ReviewedOrder } from './utils/pegboardOrder';
 import PegboardOrderReview from './components/PegboardOrderReview';
 import CartBoardDiagram, { pegboardHoleLabel } from './components/CartBoardDiagram';
@@ -1178,6 +1178,11 @@ const Cart: React.FC<{
     [productionCart]
   );
 
+  const totalIronBoardWeightKg = React.useMemo(
+    () => productionCart.reduce((sum, item) => sum + ironBoardShippingWeightKg(item), 0),
+    [productionCart]
+  );
+
   const totalItemAmount = React.useMemo(
     () => cart.reduce((sum, item) => sum + (Number(item.totalPrice) || 0), 0),
     [cart]
@@ -1188,7 +1193,7 @@ const Cart: React.FC<{
     return getAccessoryShippingWeightKg(user, hasAccessory, totalItemAmount);
   }, [productionCart, totalItemAmount, user]);
 
-  const totalWeightKg = totalProfileWeightKg + totalMarineBoardWeightKg + accessoryShippingWeightKg;
+  const totalWeightKg = totalProfileWeightKg + totalMarineBoardWeightKg + totalIronBoardWeightKg + accessoryShippingWeightKg;
 
   // Calculate shipping fee for a given courier method
   const calcShippingForMethod = (method: ShippingMethod, province: string): { fee: number, overlength: number } => {
