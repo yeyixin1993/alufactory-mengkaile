@@ -29,8 +29,9 @@ export const DOOR_HINGE_UNIT_PRICE = 10;
 export const ENABLED_METAL_BOARD_THICKNESSES: readonly number[] = [2, 5];
 
 // Galvanized steel (iron) is 1 mm only, flat per-m² rates, no membership tier.
-// 9 kg/m² includes packaging allowance on top of the ~7.85 kg/m² bare steel.
-export const IRON_BOARD_WEIGHT_PER_SQM = 9;
+// Packed weight per m²: 600×500 mm (0.3 m²) weighs 3.5 kg packed → ~11.7 kg/m²,
+// i.e. the ~7.85 kg/m² bare steel scaled up ~1.49× for packaging.
+export const IRON_BOARD_WEIGHT_PER_SQM = 11.7;
 export const IRON_PEGBOARD_PRICE_PER_SQM = 300;
 export const IRON_PLATE_PRICE_PER_SQM = 250;
 
