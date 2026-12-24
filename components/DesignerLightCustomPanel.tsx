@@ -26,6 +26,8 @@ import { DESIGNER_SHIPPING_PROVINCES } from '../utils/designerLandedEstimate';
 import {
   getLightCustomPreset,
   LIGHT_CUSTOM_PRESETS,
+  naturalWardrobeColumns,
+  naturalWardrobeLayers,
   normalizeLightCustomConfig,
   PROFILE_COLOR_HEX,
   resolveLightCustomAccessoryColorId,
@@ -170,7 +172,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     normalized.kind === 'display_rack_3_0' ||
     normalized.kind === 'calligraphy_cabinet';
   const supportsDoors =
-    normalized.kind === 'wardrobe' || normalized.kind === 'printer_rack';
+    normalized.kind === 'wardrobe' || normalized.kind === 'printer_rack' || normalized.kind === 'calligraphy_cabinet';
   // The 3.0 display rack already has drawer backs in its lower cabinet and an
   // open display area above, so a full-height back panel cannot be fitted.
   const supportsBackPanel = normalized.kind !== 'display_rack_3_0';
@@ -180,6 +182,20 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
 
   const updatePatch = (patch: Partial<LightCustomConfig>) => {
     onChangeConfig(normalizeLightCustomConfig({ ...normalized, ...patch }));
+  };
+
+  const onDimensionChange = (key: 'widthMm' | 'heightMm' | 'depthMm' | 'returnSpanMm', value: number) => {
+    const patch: Partial<LightCustomConfig> = { [key]: value };
+    if (normalized.kind === 'wardrobe' || normalized.kind === 'l_corner_rack') {
+      if (key === 'widthMm') {
+        patch.columns = naturalWardrobeColumns(value, normalized.frameOption || '3030');
+      } else if (key === 'heightMm') {
+        patch.layers = naturalWardrobeLayers(value);
+      } else if (key === 'returnSpanMm' && normalized.kind === 'l_corner_rack') {
+        patch.returnColumns = naturalWardrobeColumns(value - normalized.depthMm, normalized.frameOption || '3030');
+      }
+    }
+    updatePatch(patch);
   };
 
   const toggleSidePanel = (side: 'left' | 'right' | 'back') => {
@@ -363,7 +379,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                     max={dim.max}
                     step={10}
                     value={dim.value}
-                    onChange={(e) => updatePatch({ [dim.key]: Number(e.target.value) })}
+                    onChange={(e) => onDimensionChange(dim.key, Number(e.target.value))}
                     className="h-1.5 flex-1 cursor-pointer accent-brand-600"
                   />
                   <div className="flex w-24 shrink-0 items-center rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5">
@@ -372,7 +388,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       min={dim.min}
                       max={dim.max}
                       value={dim.value}
-                      onChange={(e) => updatePatch({ [dim.key]: Number(e.target.value) || dim.min })}
+                      onChange={(e) => onDimensionChange(dim.key, Number(e.target.value) || dim.min)}
                       className="w-full bg-transparent text-right text-xs font-black text-[#14211D] outline-none"
                     />
                     <span className="ml-1 text-[11px] font-bold text-[#7D8A84]">mm</span>
@@ -683,7 +699,20 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
               </div>
 
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-black text-[#37453F]">{L('底部支承', 'Base Support', '脚部仕様')}</span>
+                <span className="font-black text-[#37453F]">{L('骨架规格', 'Frame Series', 'フレーム規格')}</span>
+                <select
+                  aria-label="Printer rack frame option"
+                  value={normalized.frameOption || '3030'}
+                  onChange={(e) => updatePatch({ frameOption: e.target.value as WardrobeFrameOption })}
+                  className="rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
+                >
+                  <option value="3030">{L('3030 重载 + 18mm 板', '3030 + 18mm', '3030 + 18mm板')}</option>
+                  <option value="2047_2020">{L('2047 封边 + 12mm 板', '2047 Sealed + 12mm', '2047封止 + 12mm板')}</option>
+                </select>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-black text-[#37453F]">{L('底部支撑', 'Base Support', '脚部仕様')}</span>
                 <select
                   aria-label="Printer rack base option"
                   value={normalized.baseOption || 'foot'}
@@ -866,14 +895,14 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
 
                   {normalized.presetId === 'rolling-cart' ? (
                     <div className="block">
-                      <span className="mb-1 block text-[10px] font-black text-[#62706A]">{L('底部支承', 'Base Support', '脚部仕様')}</span>
+                      <span className="mb-1 block text-[10px] font-black text-[#62706A]">{L('底部支撑', 'Base Support', '脚部仕様')}</span>
                       <div className="rounded-xl border border-[#D8DDD5] bg-[#F4F5F1] px-2.5 py-1.5 text-xs font-black text-[#14211D]">
                         {L('四角 M8 万向轮（标配）', '4× M8 Swivel Casters (standard)', 'M8キャスター×4（標準）')}
                       </div>
                     </div>
                   ) : (normalized.frameOption === '3030' || normalized.frameOption === '2047_2020') && (
                     <label className="block">
-                      <span className="mb-1 block text-[10px] font-black text-[#62706A]">{L('底部支承', 'Base Support', '脚部仕様')}</span>
+                      <span className="mb-1 block text-[10px] font-black text-[#62706A]">{L('底部支撑', 'Base Support', '脚部仕様')}</span>
                       <select
                         aria-label="Base support option"
                         value={normalized.baseOption || 'foot'}
@@ -970,7 +999,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       {(
                         [
                           { id: 'marine', label: L('12mm 实心海洋板', '12mm Marine', '12mmマリン板') },
-                          { id: 'pegboard', label: L('5mm 洞洞板(可挂物)', '5mm Pegboard', '5mm有孔ボード') },
+                          { id: 'pegboard', label: L('2mm 铝洞洞板(可挂物)', '2mm Aluminum Pegboard', '2mmアルミ有孔ボード') },
                         ] as const
                       ).map((pt) => (
                         <button
@@ -978,7 +1007,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                           type="button"
                           onClick={() => updatePatch({ sidePanelType: pt.id })}
                           className={`rounded-md px-2 py-0.5 text-[11px] font-black transition ${
-                            (normalized.sidePanelType || 'marine') === pt.id
+                            (normalized.sidePanelType || 'pegboard') === pt.id
                               ? 'bg-brand-100 text-brand-700'
                               : 'text-[#62706A] hover:bg-[#F4F5F1]'
                           }`}

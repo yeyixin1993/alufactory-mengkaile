@@ -39,7 +39,7 @@ for (const frame of ['2040_2020', '2047_2020', '3030'] as const) {
     if (frame === '2047_2020') {
       const casters = payload.items.filter((item) => item.kind === 'caster');
       const posts = profiles.filter((item) => item.variantId === '2047');
-      assert.equal(casters.length, 4);
+      assert.equal(casters.length, posts.length);
       assert(casters.every((item) => item.accessoryThreadSize === 'M8'));
       assert(posts.every((item) => item.position[1] - item.length! / 2 === 80));
       assert.equal(profiles.filter((item) => item.variantId === '2020-N1').length, 2 + 2 * (layers + 1) * columns);
@@ -104,12 +104,11 @@ for (const frame of ['2040_2020', '2047_2020', '3030'] as const) {
     const payload = buildWardrobeTemplate(1300, 600, 1200, 1, 3, frame, base);
     const expected = frame === '2040_2020' ? 'none' : base;
     const accessories = payload.items.filter(item => item.kind === 'caster' || item.kind === 'foot');
-    assert.equal(accessories.length, expected === 'none' ? 0 : expected === 'caster' ? 4 : 8);
-    assert.equal(payload.summary.baseOption, expected);
     const posts = payload.items.filter(item => item.kind === 'profile' && item.rotation[2] === 90);
+    assert.equal(accessories.length, expected === 'none' ? 0 : posts.length);
+    assert.equal(payload.summary.baseOption, expected);
     const maxX = Math.max(...posts.map(item => Math.abs(item.position[0])));
     assert(accessories.every(item => item.accessoryThreadSize === 'M8' && item.position[1] === 0));
-    if (expected === 'caster') assert(accessories.every(item => Math.abs(item.position[0]) === maxX));
     if (frame !== '2040_2020') assert(posts.every(item => item.position[1] - item.length! / 2 === (expected === 'caster' ? 80 : expected === 'foot' ? 50 : 0)));
     const completed = completeParametricFurnitureTemplate(payload);
     assert(completed.check.valid, completed.check.issues.join('; '));
@@ -117,14 +116,14 @@ for (const frame of ['2040_2020', '2047_2020', '3030'] as const) {
     assert.equal(buildProductionData(completed.items, 'cn').parts.filter(item => item.type === 'caster' || item.type === 'foot').length, accessories.length);
   }
 }
-console.log('Wardrobe base options, corner-only casters, all-post feet and production pricing passed.');
+console.log('Wardrobe base options, matching caster/foot count and production pricing passed.');
 
-// Two bays, four 80 mm casters and rails topped at 110, 505 and 900 mm.
+// Two bays, six 80 mm casters (one per post) and rails topped at 110, 505 and 900 mm.
 // Each level has seven horizontal members attached to posts at both ends.
 for (const edge of ['open', 'sealed'] as const) {
   const { items, check } = completeParametricFurnitureTemplate(buildWardrobeTemplate(2000, 450, 900, 1, 2, '3030', 'caster', edge));
   assert.ok(check.valid, check.issues.join(' '));
-  assert.equal(items.filter(item => item.kind === 'caster').length, 4);
+  assert.equal(items.filter(item => item.kind === 'caster').length, 6);
   const brackets = items.filter(item => item.kind === 'connector');
   assert.equal(brackets.length, 42);
   for (const y of [110, 475, 870]) assert.equal(brackets.filter(b => b.position[1] === y).length, 14);

@@ -650,7 +650,7 @@ export const isAutoShelfItem = (item: Pick<ShelfSceneItem, 'attachmentKey'>) => 
 /** Delete a board and its owned hardware together; deleting only hardware stays local. */
 export const expandAutoShelfRemovalIds = (items: ShelfSceneItem[], requested: ReadonlySet<string>): Set<string> => {
   const ids = new Set(requested);
-  for (const board of items.filter(item => isAutoShelfItem(item) && item.kind === 'marine_board')) {
+  for (const board of items.filter(item => isAutoShelfItem(item) && (item.kind === 'marine_board' || item.kind === 'pegboard'))) {
     if (!ids.has(board.id) && !board.attachedProfileIds?.some(id => ids.has(id))) continue;
     ids.add(board.id);
     items.filter(item => isAutoShelfItem(item) && item.attachedProfileIds?.includes(board.id)).forEach(item => ids.add(item.id));
@@ -660,7 +660,7 @@ export const expandAutoShelfRemovalIds = (items: ShelfSceneItem[], requested: Re
 
 /** Frame edits reposition surviving pieces without recreating deliberately deleted hardware. */
 export const syncAutoShelves = <T extends ShelfSceneItem>(items: T[]): T[] => {
-  const boards = items.filter(item => isAutoShelfItem(item) && item.kind === 'marine_board' && item.lockedPosition);
+  const boards = items.filter(item => isAutoShelfItem(item) && (item.kind === 'marine_board' || item.kind === 'pegboard') && item.lockedPosition);
   if (!boards.length) return items;
   const boardIds = new Set(boards.map(board => board.id));
   // All attached shelves move as one scene transaction. Their old positions

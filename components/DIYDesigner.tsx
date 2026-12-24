@@ -1590,9 +1590,13 @@ const buildSelectedColorPatch = (
     : (selected.finish === 'powder' ? 'powder' as const : 'electrophoretic' as const);
   return {
     colorId,
-    ...(selected.kind === 'shelf_support' && !isBoardShelfSupport(selected) && !isFixedRackHardware(selected) ? {
+    ...(selected.kind === 'shelf_support' && !isFixedRackHardware(selected) ? {
       finish: shelfSupportFinish,
-      accessoryPrice: getShelfSupportUnitPrice(selected.thickness || 0, shelfSupportFinish),
+      // 层板托（board_12mm/board_18mm）按套定价，上色只改 finish，不按米重算价；
+      // 其他线性层板托按长度/米重更新单价。
+      ...(isBoardShelfSupport(selected) ? {} : {
+        accessoryPrice: getShelfSupportUnitPrice(selected.thickness || 0, shelfSupportFinish),
+      }),
     } : {}),
     ...(selected.kind === 'end_cap' ? {
       accessoryPrice: getEndCapUnitPrice({
@@ -2822,7 +2826,8 @@ export const designerProductSurfaceKind = (item: DIYSceneItem): ProductSurfaceKi
   if (isFixedRackHardware(item) || item.kind === 'caster' || item.kind === 'foot') return null;
   if (usesAccessoryColorMode(item.kind) || item.kind === 'screw' || item.kind === 'shelf_support') {
     return ['extruded_connector', 'l_connector', 't_connector'].includes(item.kind)
-      || (item.kind === 'tee_connector' && item.accessoryProfileSize === '1515') ? 'anodizable_accessory' : 'accessory';
+      || (item.kind === 'tee_connector' && item.accessoryProfileSize === '1515')
+      || isBoardShelfSupport(item) ? 'anodizable_accessory' : 'accessory';
   }
   return null;
 };
@@ -5984,14 +5989,34 @@ export const materializeLightCustomScene = (
     for (const frame of frames) {
       const assembly = buildShelfAssembly(frame, {
         mode: 'full', thickness: isPeg ? 5 : 12, sidePattern: isPeg ? 'ikea' : undefined,
-        confirmSplit: true, colorId: boardColorId, id: makeId,
+        confirmSplit: true, colorId: isPeg ? 'natural' : boardColorId, id: makeId,
       });
       if (assembly.error || !assembly.items.length) { warnings.push(`side-${frame.side}:${assembly.error}`); continue; }
-      working = [...working, ...(assembly.items as DIYSceneItem[])];
+      // Side/back panels default to 2mm aluminum pegboard (IKEA slots) rather
+      // than 5mm marine pegboard; keep the already-split pieces within the
+      // aluminum size envelope by converting the generated marine boards.
+      const sideItems = isPeg
+        ? (assembly.items as DIYSceneItem[]).map((item) =>
+            item.kind === 'marine_board'
+              ? {
+                  ...item,
+                  kind: 'pegboard' as const,
+                  thickness: 2,
+                  colorId: 'natural',
+                  finish: undefined,
+                  surfaceProcess: undefined,
+                  surfaceProcessName: undefined,
+                  surfaceCutEnd: undefined,
+                }
+              : item,
+          )
+        : (assembly.items as DIYSceneItem[]);
+      working = [...working, ...sideItems];
     }
   }
 
-  if (editable && normalized.withDoors && normalized.kind !== 'l_corner_rack') {
+  const supportsDoors = normalized.kind === 'wardrobe' || normalized.kind === 'printer_rack' || normalized.kind === 'calligraphy_cabinet';
+  if (supportsDoors && normalized.withDoors && normalized.kind !== 'l_corner_rack') {
     const doorMaterial = normalized.doorMaterial || 'aluminum';
     const template: DIYSceneItem = {
       ...createItem('cabinet_door', working.length),
@@ -6014,7 +6039,7 @@ export const materializeLightCustomScene = (
     if (item.kind === 'marine_board') {
       return { ...item, colorId: boardColorId, ...(selectProductSurface('marine_board', boardColorId, undefined, undefined, processCatalog) || {}) };
     }
-    if (editable && (isConnectionAccessoryKind(item.kind) || isNo3ShelfBracket(item))) {
+    if (editable && (isConnectionAccessoryKind(item.kind) || isNo3ShelfBracket(item) || item.kind === 'screw' || isBoardShelfSupport(item))) {
       return { ...item, ...fitDesignerColor(item, { colorId: accessoryColorId }, processCatalog) };
     }
     return item;
@@ -14212,7 +14237,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 : payload.summary?.layout === 'corner'
                   ? 'l_corner_rack'
                   : baseDefaults.kind),
-          widthMm: Number(summaryAny.widthMm ?? summaryAny.lengthMm ?? baseDefaults.widthMm),
+          widthMm: Number(summaryAny.lengthMm ?? summaryAny.widthMm ?? baseDefaults.widthMm),
           returnSpanMm:
             Number(summaryAny.returnSpanMm || 0) > 0
               ? Number(summaryAny.returnSpanMm)
@@ -14243,7 +14268,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             right: summaryAny.sidePanelRight !== undefined ? Boolean(Number(summaryAny.sidePanelRight)) : Boolean(baseDefaults.sidePanels?.right),
             back: summaryAny.sidePanelBack !== undefined ? Boolean(Number(summaryAny.sidePanelBack)) : Boolean(baseDefaults.sidePanels?.back),
           },
-          sidePanelType: summaryAny.sidePanelType === 'pegboard' ? 'pegboard' : (baseDefaults.sidePanelType || 'marine'),
+          sidePanelType: summaryAny.sidePanelType === 'marine' ? 'marine' : (baseDefaults.sidePanelType || 'pegboard'),
           withDoors: summaryAny.withDoors !== undefined ? Boolean(Number(summaryAny.withDoors)) : Boolean(baseDefaults.withDoors),
           doorLeafMode: summaryAny.doorLeafMode === 'single' ? 'single' : (baseDefaults.doorLeafMode || 'double'),
           doorOverlay:
@@ -14254,6 +14279,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             summaryAny.doorMaterial === 'marine' || summaryAny.doorMaterial === 'pegboard' || summaryAny.doorMaterial === 'aluminum'
               ? summaryAny.doorMaterial
               : (baseDefaults.doorMaterial || 'aluminum'),
+          bottomDrawerLevels:
+            summaryAny.bottomDrawerLevels !== undefined
+              ? Number(summaryAny.bottomDrawerLevels)
+              : baseDefaults.bottomDrawerLevels,
         });
         const materialized = materializeLightCustomScene(reconstructedConfig, processCatalog);
         if (!materialized.check.valid) {

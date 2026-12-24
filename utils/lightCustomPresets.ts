@@ -3,14 +3,12 @@ import {
   DOOR_HINGE_UNIT_PRICE,
   MARINE_BOARD_COLORED_SURCHARGE_PER_SQM,
   MARINE_BOARD_SPEC_PRICE_PER_SQM,
-  MARINE_PEGBOARD_SURCHARGE_PER_SQM,
   MIN_BOARD_CHARGE_AREA_SQM,
   PEGBOARD_PRICE_PER_SQM,
   roundMarineUnitPrice,
   VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM,
   VIP_PLUS_PEGBOARD_PRICE_PER_SQM,
 } from '../data/boardPricing';
-import { DISPLAY_RACK_COMPONENT_CATALOG } from '../data/displayRackComponentCatalog';
 import {
   availableProductSurfaceColors,
   selectProductSurface,
@@ -34,6 +32,7 @@ import {
   DISPLAY_RACK_3_LIMITS,
 } from './parametricDisplayRack';
 import {
+  appendDrawerBoxes,
   buildCalligraphyCabinetTemplate,
   buildWardrobeTemplate,
   DIY_TEMPLATE_STORAGE_PREFIX,
@@ -41,6 +40,9 @@ import {
   getCalligraphyColumnLimit,
   getWardrobeColumnLimit,
   getWardrobeStorageLayerLimit,
+  planDrawerCompartment,
+  selectDrawerSlideOption,
+  WARDROBE_12MM_BOARD_SUPPORT_PRICE,
   WARDROBE_18MM_BOARD_SUPPORT_PRICE,
   type CalligraphyOpeningSide,
   type ParametricSceneItem,
@@ -146,6 +148,8 @@ export interface LightCustomConfig {
   doorLeafMode?: 'single' | 'double';
   doorOverlay?: 'full' | 'half' | 'inset';
   doorMaterial?: 'aluminum' | 'marine' | 'pegboard';
+  /** Number of pull-out drawer tiers in the bottom row (open rack; 0 = no drawers). */
+  bottomDrawerLevels?: number;
 }
 
 export interface LightCustomPresetMeta {
@@ -195,15 +199,16 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       frameOption: '3030',
       baseOption: 'foot',
       profileColorId: 'green',
-      accessoryColorId: 'natural',
+      accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
       sidePanels: { left: false, right: false, back: false },
-      sidePanelType: 'marine',
+      sidePanelType: 'pegboard',
       withDoors: false,
       doorLeafMode: 'double',
       doorOverlay: 'half',
       doorMaterial: 'aluminum',
+      bottomDrawerLevels: 1,
     },
     limits: { widthMin: 450, widthMax: 3150, heightMin: 500, heightMax: 2800, depthMin: 260, depthMax: 750 },
   },
@@ -237,11 +242,11 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       frameOption: '3030',
       baseOption: 'none',
       profileColorId: 'green',
-      accessoryColorId: 'natural',
+      accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
       sidePanels: { left: false, right: false, back: false },
-      sidePanelType: 'marine',
+      sidePanelType: 'pegboard',
       withDoors: false,
       doorLeafMode: 'double',
       doorOverlay: 'half',
@@ -276,7 +281,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       frameOption: '3030',
       baseOption: 'caster',
       profileColorId: 'natural',
-      accessoryColorId: 'natural',
+      accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
       sidePanels: { left: false, right: false, back: false },
@@ -313,13 +318,13 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       columns: 2,
       layers: 4,
       frameOption: '2047_2020',
-      baseOption: 'caster',
+      baseOption: 'none',
       profileColorId: 'cola_red',
-      accessoryColorId: 'natural',
+      accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
       sidePanels: { left: false, right: false, back: false },
-      sidePanelType: 'marine',
+      sidePanelType: 'pegboard',
       withDoors: true,
       doorLeafMode: 'double',
       doorOverlay: 'full',
@@ -358,7 +363,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       sidePanels: { left: false, right: false, back: false },
-      sidePanelType: 'marine',
+      sidePanelType: 'pegboard',
       withDoors: false,
       doorLeafMode: 'single',
       doorOverlay: 'half',
@@ -393,7 +398,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       upperLevels: DISPLAY_RACK_3_BASELINE.upperLevels,
       baseCabinetHeightMm: DISPLAY_RACK_3_BASELINE.baseCabinetHeightMm,
       profileColorId: 'green',
-      accessoryColorId: 'natural',
+      accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
     },
     limits: {
@@ -430,8 +435,12 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       layers: 5,
       openingSide: 'short',
       profileColorId: 'apple_gold',
-      accessoryColorId: 'natural',
+      accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
+      withDoors: false,
+      doorLeafMode: 'double',
+      doorOverlay: 'half',
+      doorMaterial: 'aluminum',
     },
     limits: { widthMin: 340, widthMax: 3150, heightMin: 365, heightMax: 1600, depthMin: 340, depthMax: 460 },
   },
@@ -455,6 +464,22 @@ export const getLightCustomPreset = (id?: string | null): LightCustomPresetMeta 
   const resolvedId = normalizeLightCustomPresetId(id);
   return LIGHT_CUSTOM_PRESETS.find((preset) => preset.id === resolvedId) || LIGHT_CUSTOM_PRESETS[0];
 };
+
+/** Target shelf-bay width used to re-derive columns while the customer drags the width slider. */
+export const LIGHT_CUSTOM_COLUMN_TARGET_PITCH_MM = 600;
+/** Target shelf spacing used to re-derive intermediate shelf tiers while dragging the height slider. */
+export const LIGHT_CUSTOM_LAYER_TARGET_PITCH_MM = 500;
+
+export function naturalWardrobeColumns(widthMm: number, frame: WardrobeFrameOption = '3030'): number {
+  const max = getWardrobeColumnLimit(widthMm, frame);
+  return Math.max(1, Math.min(max, Math.round(widthMm / LIGHT_CUSTOM_COLUMN_TARGET_PITCH_MM)));
+}
+
+export function naturalWardrobeLayers(heightMm: number): number {
+  const max = getWardrobeStorageLayerLimit(heightMm);
+  const natural = Math.round((heightMm - 40) / LIGHT_CUSTOM_LAYER_TARGET_PITCH_MM) - 1;
+  return Math.max(0, Math.min(max, natural));
+}
 
 export function resolveLightCustomSurface(
   colorId: string,
@@ -556,9 +581,10 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     const layers = Math.max(1, Math.min(maxDrawers, Math.round(config.layers || 2)));
     const maxUpper = heightMm - lift >= 1150 ? 3 : heightMm - lift >= 900 ? 2 : 1;
     const upperLevels = Math.max(0, Math.min(maxUpper, Math.round(config.upperLevels ?? 1)));
+    const frameOption: WardrobeFrameOption = config.frameOption === '2047_2020' ? '2047_2020' : '3030';
     return {
       ...config,
-      frameOption: '3030',
+      frameOption,
       baseOption,
       widthMm,
       heightMm,
@@ -656,13 +682,20 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
   const baseOption: WardrobeBaseOption = config.baseOption || 'foot';
   const lift = baseOption === 'foot' ? 50 : baseOption === 'caster' ? 80 : 0;
   const cabinetHeight = Math.max(600, heightMm - lift);
+  const is2047 = config.frameOption === '2047_2020';
+  const postHalf = is2047 ? 23.5 : 15;
+  const railHalf = is2047 ? 10 : 15;
+  const boardThickness = is2047 ? 12 : 18;
+  const postVerticalLength = cabinetHeight - (is2047 ? 20 : 0);
 
   let serial = 0;
   const id = (part: string) => `wardrobe-3030-printer-${part}-${++serial}`;
   const boundaryXs = Array.from({ length: columns + 1 }, (_, index) =>
-    Number((-widthMm / 2 + 15 + (index * (widthMm - 30)) / columns).toFixed(3)),
+    Number((-widthMm / 2 + railHalf + (index * (widthMm - railHalf * 2)) / columns).toFixed(3)),
   );
-  const frontZ = depthMm / 2 - 15;
+  const frontPostZ = depthMm / 2 - postHalf;
+  const backPostZ = -frontPostZ;
+  const frontZ = depthMm / 2 - railHalf;
   const backZ = -frontZ;
 
   // Allocate bottom drawer bay height leaving an ergonomic upper printer chamber
@@ -690,17 +723,11 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
   // Clear vertical window for drawer fronts (strictly clearing [30..60] bottom brackets and [yDeck-45..yDeck-15] deck underside brackets)
   const drawerClearBottom = 64;
   const drawerClearTop = yDeck - 49;
-  const drawerWindow = Math.max(drawerLevels * 70, drawerClearTop - drawerClearBottom);
-  const interDrawerGap = 14;
-  const drawerFaceHeight = Math.max(
-    54,
-    Math.floor((drawerWindow - interDrawerGap * (drawerLevels - 1)) / drawerLevels),
+  const { drawerCenterYs, drawerRailYs, drawerFaceHeight } = planDrawerCompartment(
+    drawerClearBottom,
+    drawerClearTop,
+    drawerLevels,
   );
-  const drawerCenterYs = Array.from({ length: drawerLevels }, (_, idx) =>
-    Math.round(drawerClearBottom + drawerFaceHeight / 2 + idx * (drawerFaceHeight + interDrawerGap)),
-  );
-  // 3030 side slide-carrier depth rails sit near the lower portion of each drawer box, >= 65 mm from adjacent rails
-  const drawerRailYs = drawerCenterYs.map((centerY) => Math.round(centerY));
 
   const fullFrameLevels = [yBottom, yDeck, ...upperShelfYs, yTop];
   const depthLevels = [yBottom, ...drawerRailYs, yDeck, ...upperShelfYs, yTop];
@@ -709,42 +736,99 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
     { z: backZ, y, label: `打印机架第${idx + 1}层后横梁` },
   ]);
 
-  const items = build3030CabinetFrame({
-    boundaryXs,
-    frontZ,
-    backZ,
-    frontPostHeight: cabinetHeight,
-    backPostHeight: cabinetHeight,
-    depthLevels,
-    widthLevels,
-    createProfile: (start, end, label) => {
-      const axis = start.findIndex((value, index) => Math.abs(value - end[index]) > 0.001);
-      return {
-        id: id('profile'),
-        kind: 'profile',
-        name: '3030',
-        variantId: '3030',
-        length: Math.round(Math.abs(end[axis] - start[axis])),
-        position: start.map((value, index) => Number(((value + end[index]) / 2).toFixed(3))) as [number, number, number],
-        rotation: axis === 1 ? [0, 0, 90] : axis === 2 ? [0, 90, 0] : [0, 0, 0],
-        colorId: 'natural',
-        quantity: 1,
-        holes: [],
-        tappingLeft: false,
-        tappingRight: false,
-        remark: `3D打印机架${label}；3030重载抗振型材`,
-      };
-    },
-  });
+  const items: ParametricSceneItem[] = [];
+  const makeProfile = (start: [number, number, number], end: [number, number, number], label: string): ParametricSceneItem => {
+    const axis = start.findIndex((value, index) => Math.abs(value - end[index]) > 0.001);
+    const vertical = axis === 1;
+    const widthRail = axis === 0;
+    const front = start[2] > 0;
+    const variantId = is2047 ? (vertical ? '2047' : widthRail ? '2020-N1' : '2020') : '3030';
+    const rotation: [number, number, number] = is2047
+      ? (vertical ? [0, front ? 90 : -90, 90] : widthRail ? [front ? 90 : -90, 0, 0] : [0, 90, 0])
+      : (vertical ? [0, 0, 90] : axis === 2 ? [0, 90, 0] : [0, 0, 0]);
+    const profile: ParametricSceneItem = {
+      id: id('profile'),
+      kind: 'profile',
+      name: variantId,
+      variantId,
+      length: Math.round(Math.abs(end[axis] - start[axis])),
+      position: start.map((value, index) => Number(((value + end[index]) / 2).toFixed(3))) as [number, number, number],
+      rotation,
+      colorId: 'natural',
+      quantity: 1,
+      holes: [],
+      tappingLeft: false,
+      tappingRight: false,
+      remark: `3D打印机架${label}；${is2047 ? '2047封边抗振骨架' : '3030重载抗振型材'}`,
+    };
+    items.push(profile);
+    return profile;
+  };
+  const addCornerBracket = (rail: ParametricSceneItem, post: ParametricSceneItem, location: string) => {
+    const attachedProfileIds = [rail.id, post.id];
+    items.push({
+      id: id('connector'),
+      kind: 'connector',
+      name: 'No.1 corner bracket',
+      position: [0, rail.position[1], 0],
+      rotation: [0, 0, 0],
+      colorId: 'natural',
+      quantity: 1,
+      width: 20,
+      height: 20,
+      thickness: 3.2,
+      accessoryPrice: 1,
+      accessoryProfileSize: '2020',
+      autoGenerated: true,
+      lockedPosition: true,
+      attachedProfileIds,
+      attachmentKey: attachedProfileIds.slice().sort().join(':JOINT:'),
+      remark: `3D打印机架${location}横杆—立柱1号角码；两条90°贴边分别紧贴横杆和立柱`,
+    });
+  };
+  // Posts
+  const postsByBoundary = new Map<string, ParametricSceneItem>();
+  [backPostZ, frontPostZ].forEach((z, side) => boundaryXs.forEach((x, boundary) => {
+    const post = makeProfile([x, 0, z], [x, postVerticalLength, z], `${side === 0 ? '后' : '前'}立柱${boundary + 1}`);
+    postsByBoundary.set(`${boundary}:${side}`, post);
+  }));
+  // Depth rails
+  depthLevels.forEach((y, level) => boundaryXs.forEach((x, boundary) => {
+    const rail = makeProfile([x, y, backPostZ + postHalf], [x, y, frontPostZ - postHalf], `第${level + 1}道深向梁-${boundary + 1}`);
+    if (is2047 && y !== yTop) {
+      [0, 1].forEach((zIndex) => {
+        const post = postsByBoundary.get(`${boundary}:${zIndex}`);
+        if (post) addCornerBracket(rail, post, `第${boundary + 1}道边界${zIndex === 0 ? '后' : '前'}侧`);
+      });
+    }
+  }));
+  // Width rails
+  widthLevels.forEach(({ z, y, label }) => boundaryXs.slice(0, -1).forEach((x, column) => {
+    const rail = makeProfile([x + railHalf, y, z], [boundaryXs[column + 1] - railHalf, y, z], `${label}${columns > 1 ? `第${column + 1}列` : ''}`);
+    if (is2047 && y !== yTop) {
+      const zIndex = z > 0 ? 1 : 0;
+      [column, column + 1].forEach((boundaryIndex) => {
+        const post = postsByBoundary.get(`${boundaryIndex}:${zIndex}`);
+        if (post) addCornerBracket(rail, post, `第${column + 1}列${zIndex === 0 ? '后' : '前'}侧${boundaryIndex === column ? '左' : '右'}端`);
+      });
+    }
+  }));
 
-  // Add 18mm inset birch marine boards + 8x board_18mm supports at bottom, printer deck, upper shelves, and top cap
+  // Add 18mm/12mm inset birch marine boards + 8x board supports at bottom, printer deck, upper shelves, and top cap
+  const boardInset = is2047 ? 20 : 32;
+  const boardDepthInset = is2047 ? 40 : 62;
+  const supportType = is2047 ? 'board_12mm' as const : 'board_18mm' as const;
+  const supportPrice = is2047 ? WARDROBE_12MM_BOARD_SUPPORT_PRICE : WARDROBE_18MM_BOARD_SUPPORT_PRICE;
+  const supportProfileSize = is2047 ? '2020' as const : '3030' as const;
+  const supportName = is2047 ? '12mm板专用层板托套装' : '18mm层板托套装';
+  const supportRemark = is2047 ? '12mm板专用层板托套装；每板8套；2元/套' : '18mm层板托套装；每板8套；2.5元/套';
   fullFrameLevels.forEach((y, levelIdx) => {
     const isIntermediateUpperShelf = y > yDeck && y < yTop;
     const levelLabel =
-      y === yBottom ? '底部防尘底板' : y === yDeck ? '打印机18mm主承载台面' : y === yTop ? '顶层封顶台面' : `上部第${levelIdx - 1}层耗材层板`;
+      y === yBottom ? '底部防尘底板' : y === yDeck ? `打印机${boardThickness}mm主承载台面` : y === yTop ? '顶层封顶台面' : `上部第${levelIdx - 1}层耗材层板`;
     boundaryXs.slice(0, -1).forEach((startX, colIdx) => {
       const endX = boundaryXs[colIdx + 1];
-      const boardWidth = Math.round(endX - startX - 32);
+      const boardWidth = Math.round(endX - startX - boardInset);
       const board: ParametricSceneItem = {
         id: id('board'),
         kind: 'marine_board',
@@ -754,8 +838,8 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
         colorId: 'wood_natural',
         quantity: 1,
         width: boardWidth,
-        height: depthMm - 62,
-        thickness: 18,
+        height: depthMm - boardDepthInset,
+        thickness: boardThickness,
         autoGenerated: true,
         lockedPosition: true,
         remark: `3D打印机架第${colIdx + 1}列${levelLabel}`,
@@ -817,7 +901,7 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
         items.push({
           id: id('shelf-support'),
           kind: 'shelf_support',
-          name: '18mm层板托套装',
+          name: supportName,
           position: [Number(x.toFixed(2)), y - 6, Number(z.toFixed(2))],
           rotation: [0, rotated ? 90 : 0, 0],
           colorId: 'natural',
@@ -826,14 +910,14 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
           height: 6,
           thickness: 12,
           finish: 'oxidized',
-          shelfSupportType: 'board_18mm',
-          accessoryPrice: WARDROBE_18MM_BOARD_SUPPORT_PRICE,
-          accessoryProfileSize: '3030',
+          shelfSupportType: supportType,
+          accessoryPrice: supportPrice,
+          accessoryProfileSize: supportProfileSize,
           autoGenerated: true,
           lockedPosition: true,
           attachedProfileIds: [board.id, rail.id],
           attachmentKey: `${board.id}:SUPPORT:${side}:${x}:${z}`,
-          remark: '18mm层板托套装；每板8套；2.5元/套',
+          remark: supportRemark,
           ...(supportDeltaZ
             ? {
                 wardrobeDoorClearance: {
@@ -863,118 +947,31 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
   });
 
   // Add bottom pull-out 18mm birch drawers + paired ball-bearing drawer slides in each column
-  const slideCatalog = DISPLAY_RACK_COMPONENT_CATALOG.DRAWER_SLIDE_PAIR;
-  const slideOption =
-    slideCatalog.lengthOptions.find((option) => option.lengthMm <= depthMm - 70) ||
-    slideCatalog.lengthOptions[slideCatalog.lengthOptions.length - 1];
-  const slideLength = slideOption.lengthMm;
-
-  boundaryXs.slice(0, -1).forEach((startX, colIdx) => {
-    const endX = boundaryXs[colIdx + 1];
-    const centerX = Number(((startX + endX) / 2).toFixed(3));
-    const colOuterWidth = Math.round(endX - startX + 30);
-
-    drawerCenterYs.forEach((centerHeight, drawerIdx) => {
-      const level = drawerIdx + 1;
-      const bottomY = Math.round(centerHeight - drawerFaceHeight / 2 + 9);
-      const boxInnerWidth = Math.max(120, colOuterWidth - 122);
-      const frontWidth = Math.max(160, colOuterWidth - 66);
-      const boxDepth = Math.max(180, depthMm - 76);
-
-      // 5-part 18mm birch marine board drawer box (clears both front/rear 3030 posts and side slide envelopes)
-      items.push({
-        id: id('drawer-bottom'),
-        kind: 'marine_board',
-        name: `第${level}层抽屉底板`,
-        position: [centerX, bottomY, 0],
-        rotation: [90, 0, 0],
-        colorId: 'wood_natural',
-        quantity: 1,
-        width: boxInnerWidth,
-        height: boxDepth - 36,
-        thickness: 18,
-        autoGenerated: true,
-        lockedPosition: true,
-        remark: `3D打印机架底部第${colIdx + 1}列第${level}层抽屉底板`,
-      });
-      items.push({
-        id: id('drawer-front'),
-        kind: 'marine_board',
-        name: `第${level}层抽屉前板`,
-        position: [centerX, centerHeight, depthMm / 2 - 9],
-        rotation: [0, 0, 0],
-        colorId: 'wood_natural',
-        quantity: 1,
-        width: frontWidth,
-        height: drawerFaceHeight,
-        thickness: 18,
-        autoGenerated: true,
-        lockedPosition: true,
-        remark: `3D打印机架底部第${colIdx + 1}列第${level}层抽屉面板`,
-      });
-      items.push({
-        id: id('drawer-back'),
-        kind: 'marine_board',
-        name: `第${level}层抽屉后板`,
-        position: [centerX, centerHeight, -boxDepth / 2 + 9],
-        rotation: [0, 0, 0],
-        colorId: 'wood_natural',
-        quantity: 1,
-        width: boxInnerWidth,
-        height: drawerFaceHeight,
-        thickness: 18,
-        autoGenerated: true,
-        lockedPosition: true,
-        remark: `3D打印机架底部第${colIdx + 1}列第${level}层抽屉后板`,
-      });
-      [-1, 1].forEach((side, sideIdx) => {
-        items.push({
-          id: id(`drawer-side-${sideIdx + 1}`),
-          kind: 'marine_board',
-          name: `第${level}层抽屉侧板-${sideIdx + 1}`,
-          position: [Number((centerX + side * (colOuterWidth / 2 - 52)).toFixed(2)), centerHeight, 0],
-          rotation: [0, 90, 0],
-          colorId: 'wood_natural',
-          quantity: 1,
-          width: boxDepth,
-          height: drawerFaceHeight,
-          thickness: 18,
-          autoGenerated: true,
-          lockedPosition: true,
-          remark: `3D打印机架底部第${colIdx + 1}列第${level}层抽屉${side < 0 ? '左' : '右'}侧板`,
-        });
-      });
-
-      items.push({
-        id: id('drawer-slide'),
-        kind: 'shelf_support',
-        name: `第${level}层抽屉滑轨套装`,
-        position: [centerX, drawerRailYs[drawerIdx], Math.round(depthMm / 2 - 32 - slideLength / 2)],
-        rotation: [0, 0, 0],
-        colorId: 'natural',
-        quantity: 1,
-        length: slideLength,
-        width: Math.max(80, colOuterWidth - 73),
-        height: slideCatalog.railHeightMm,
-        thickness: slideLength,
-        shelfSupportType: 'drawer_slide_pair',
-        accessoryPrice: slideOption.unitPriceCny,
-        accessoryProfileSize: '3030',
-        autoGenerated: true,
-        lockedPosition: true,
-        remark: `3D打印机架第${level}层三节滚珠抽屉滑轨套装（标准长度${slideLength}mm）`,
-      });
-    });
+  const { slideCatalog, slideOption, slideLength } = selectDrawerSlideOption(depthMm);
+  appendDrawerBoxes({
+    items,
+    id,
+    boundaryXs,
+    depthMm,
+    drawerCenterYs,
+    drawerFaceHeight,
+    drawerRailYs,
+    slideLength,
+    slideUnitPriceCny: slideOption.unitPriceCny,
+    railHeightMm: slideCatalog.railHeightMm,
+    accessoryProfileSize: supportProfileSize,
+    namePrefix: '3D打印机架底部',
   });
 
   // Apply base lift and attach M8 leveling cup feet or swivel casters flush to the post bottoms
   const posts = items.filter((item) => item.kind === 'profile' && item.rotation[2] === 90);
-  const maxX = Math.max(...posts.map((item) => Math.abs(item.position[0])));
   items.forEach((item) => {
     item.position[1] = Number((item.position[1] + lift).toFixed(3));
   });
   if (baseOption !== 'none') {
-    const targets = posts.filter((item) => baseOption === 'foot' || Math.abs(Math.abs(item.position[0]) - maxX) < 0.01);
+    // Every post gets a foot; switching to casters keeps the same count so the
+    // wheel count always equals the support-foot count (no longer fixed at 4).
+    const targets = posts;
     targets.forEach((post) => {
       post.tappingLeft = true;
       post.remark = (post.remark || '') + '；底端中心孔攻M8安装底部配件';
@@ -1001,7 +998,7 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
   }
 
   const summary: Record<string, number | string> = {
-    frameOption: '3030',
+    frameOption: is2047 ? '2047_2020' : '3030',
     baseOption,
     lengthMm: widthMm,
     widthMm,
@@ -1123,6 +1120,7 @@ export function buildLightCustomTemplatePayload(
               config.frameOption || '3030',
               config.baseOption || (config.frameOption === '3030' ? 'foot' : config.frameOption === '2047_2020' ? 'caster' : 'none'),
               config.frameOption === '2047_2020' ? 'sealed' : 'open',
+              config.presetId === 'open-rack' ? (config.bottomDrawerLevels ?? 0) : 0,
             );
 
   payload.items = payload.items.map((item) => {
@@ -1141,7 +1139,7 @@ export function buildLightCustomTemplatePayload(
         ...boardSurfacePatch,
       };
     }
-    if (item.kind === 'connector') {
+    if (item.kind === 'connector' || (item.kind === 'shelf_support' && ['board_12mm', 'board_18mm'].includes(item.shelfSupportType || ''))) {
       return {
         ...item,
         colorId: accessoryColorId,
@@ -1166,7 +1164,7 @@ export function buildLightCustomTemplatePayload(
     sidePanelLeft: config.sidePanels?.left ? 1 : 0,
     sidePanelRight: config.sidePanels?.right ? 1 : 0,
     sidePanelBack: config.sidePanels?.back ? 1 : 0,
-    sidePanelType: config.sidePanelType || 'marine',
+    sidePanelType: config.sidePanelType || 'pegboard',
     withDoors: config.withDoors ? 1 : 0,
     doorLeafMode: config.doorLeafMode || 'double',
     doorOverlay: config.doorOverlay || 'half',
@@ -1191,7 +1189,7 @@ const estimateDoorHingeCount = (heightMm: number) => {
 
 /**
  * Estimated cost of the left / right / back enclosure panels (12mm marine board
- * or 5mm marine pegboard + No.3 brackets). Shared by every preset kind that
+ * or 2mm aluminum pegboard + No.3 brackets). Shared by every preset kind that
  * supports side/back panels, including `display_rack_3_0` which returns early
  * from its own price path.
  */
@@ -1200,14 +1198,13 @@ const estimateSidePanelCostCny = (
   coloredBoard: boolean,
   coloredAccessory: boolean,
   allowBack = true,
+  isVipPlus = false,
 ): number => {
   const sidePanels = config.sidePanels;
   if (!sidePanels || !(sidePanels.left || sidePanels.right || (allowBack && sidePanels.back))) return 0;
   const isPeg = config.sidePanelType === 'pegboard';
   const sideRate = isPeg
-    ? (MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[5] || (155 / 12) * 5) +
-      (coloredBoard ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0) +
-      MARINE_PEGBOARD_SURCHARGE_PER_SQM
+    ? (isVipPlus ? VIP_PLUS_PEGBOARD_PRICE_PER_SQM[2] : PEGBOARD_PRICE_PER_SQM[2])
     : (MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[12] || 155) +
       (coloredBoard ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0);
   const no3Unit = coloredAccessory ? 3.5 : 2.5;
@@ -1255,7 +1252,7 @@ export function estimateLightCustomPriceCny(
     const coloredBoard = boardColorId !== 'wood_natural' && boardColorId !== 'natural';
     const accessoryColorId = resolveLightCustomAccessoryColorId(config, catalog, 'accessory');
     const coloredAccessory = accessoryColorId !== 'natural';
-    return basePrice + estimateSidePanelCostCny(config, coloredBoard, coloredAccessory, false);
+    return basePrice + estimateSidePanelCostCny(config, coloredBoard, coloredAccessory, false, isVipPlus);
   }
 
   const payload = buildLightCustomTemplatePayload(config, catalog);
@@ -1339,7 +1336,7 @@ export function estimateLightCustomPriceCny(
   const frameHeightMm = Math.max(300, config.heightMm - lift);
 
   // Side & back panel pricing when enabled (12mm marine board or 5mm marine pegboard + No.3 brackets)
-  total += estimateSidePanelCostCny(config, coloredBoard, coloredAccessory);
+  total += estimateSidePanelCostCny(config, coloredBoard, coloredAccessory, true, isVipPlus);
 
   // Cabinet door pricing when enabled (e.g. default on `wardrobe-closet`)
   if (config.withDoors) {

@@ -1103,3 +1103,15 @@ Changing a profile color, including batch selection, chooses a permitted process
 - **干涉检查与一键修复增强**：
   - 干涉检测与修复引擎纳入 `tee_connector` 实体包络，消除 `0.4–1.5 mm` 空气间隙死区误锁与派生连接件反向锁死宿主型材的问题，并枚举多分离轴候选求解；当纯平移因型材过长被两端夹死时，AI 助手自动生成需确认的端面齐平裁切修复方案。
   - 支持「修复干涉」「一键干涉还原」「自动不干涉」等自然语言指令，并在 3D 画布顶部红色干涉横幅内直接提供「一键修复干涉」快捷入口。
+
+## 2026-12-24 轻定制家具多项修正
+
+- **开放架**：默认宽度 1800 mm、3 列（修复从首页进入被重建为最小宽度 450 mm 的问题，宽度读取改为优先 `lengthMm`）；拖动宽度/高度时横向列数与中间层板数按 600 mm 列距、500 mm 层距自动重算（仅在面板交互，不改 `normalize` 的独立列/层语义）；最下面一排默认生成与 3D 打印机架同源的 18 mm 抽屉箱 + 三节滚珠滑轨（`bottomDrawerLevels`，开放架默认 1）。
+- **底部支撑**：文案「底部支承」统一改为「底部支撑」；从杯脚切到轮子时轮子数量跟随支撑脚数量（每根立柱一个），不再固定 4 个（`buildWardrobeTemplateLayout` 与 `buildPrinterRackTemplate` 同步）。
+- **配件颜色**：默认「跟随框架同色」（`follow_profile`，全部预设）；跟随同色时螺丝与层板托（`board_12mm`/`board_18mm`）也一并改为同色（材质化阶段把 `screw` 与板层板托纳入配件改色）；层板托的表面工艺为「阳极氧化 + 水性漆」两类（`anodizable_accessory`），不支持砂纹。
+- **全铝衣柜**：默认 `baseOption: 'none'`（接地，无支撑）。
+- **3D 打印机架**：新增 `2047_2020` 骨架选项（归一化与面板下拉），2047 版用 2047 立柱 + 2020-N1 前/后横梁 + 2020 深度梁，12 mm 板，并按 2047 衣柜规则在各层立柱-横梁接点自动生成 1 号角码（顶层封顶沿用衣柜做法、不装 1 号角码）；默认仍 3030。
+- **宜家舒法特柜**：新增柜门选项，全盖/半盖/内嵌（大弯）均可选。
+- **侧板/背板**：默认材质改为 2 mm 铝合金洞洞板（`sidePanelType: 'pegboard'`，材质化时由 5 mm 海洋洞洞板转为铝洞洞板，计价改用 2 mm 铝洞洞板单价，生命周期同步/删除同步识别 `pegboard` 自动板件）。
+
+回归：`npm run test:light-custom`、`npm run test:wardrobe-options`、`npm run test:wardrobe-door-clearance`、`npm run test:corner-wardrobe`、`npm run test:designer-panels`、`npx tsc --noEmit`、`npx vite build`。
