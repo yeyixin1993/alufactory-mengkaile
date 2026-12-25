@@ -15,6 +15,7 @@ export type ParametricItemKind =
   | 'marine_board'
   | 'shelf_support'
   | 'connector'
+  | 'l_connector'
   | 'imported_component'
   | 'caster'
   | 'foot'

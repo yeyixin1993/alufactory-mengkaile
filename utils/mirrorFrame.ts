@@ -124,11 +124,11 @@ const COUNTERSUNK_SCREW_BY_PROFILE: Record<MirrorProfileId, string> = {
   '3030': '10_3030_m8x20_cs',
 };
 
-/** L 型角码：2020/3030 用 1 号外置角码（含螺丝），1515 用 7 号 L 型连接片。 */
+/** L 型角码统一用 7 号 L 型连接片（含螺丝）。 */
 const CORNER_BRACKET_BY_PROFILE: Record<MirrorProfileId, string> = {
   '1515': '7L',
-  '2020': '1',
-  '3030': '1',
+  '2020': '7L',
+  '3030': '7L',
 };
 
 export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult {
@@ -214,9 +214,9 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
   bom.push({
     id: 'bracket',
     name: {
-      cn: input.profileId === '1515' ? 'L 型连接片（7 号，含螺丝）' : 'L 型角码（1 号，含螺丝）',
-      en: input.profileId === '1515' ? 'L connecting plate (No.7, screws incl.)' : 'L corner bracket (No.1, screws incl.)',
-      jp: 'L字ブラケット（ねじ付き）',
+      cn: 'L 型角码（7 号连接片，含螺丝）',
+      en: 'L corner bracket (No.7 connecting plate, screws incl.)',
+      jp: 'L字角金物（7番接続プレート・ねじ付）',
     },
     spec: {
       cn: '四角各 1 个，L 型件与螺丝可做同色',

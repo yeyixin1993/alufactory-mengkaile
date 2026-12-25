@@ -1378,7 +1378,7 @@ export function buildLightCustomTemplatePayload(
     ];
 
     const accessoryColorIdPending = config.mirrorColored ? config.profileColorId : 'natural';
-    // 四角 L 型角码（2020/3030 用 1 号外置角码，含螺丝；随框同色）。
+    // 四角 L 型角码 = 7号 L 型连接片（含螺丝；随框同色）。
     const bracketPrice = result.bom.find((line) => line.id === 'bracket')?.unitPrice ?? 0;
     [-1, 1].forEach((xSign) => {
       [-1, 1].forEach((ySign) => {
@@ -1386,19 +1386,16 @@ export function buildLightCustomTemplatePayload(
         const longBarId = xSign < 0 ? 'mirror-long-left' : 'mirror-long-right';
         items.push({
           id: `mirror-bracket-${xSign}-${ySign}`,
-          kind: 'connector',
-          name: 'No.1 corner bracket',
+          kind: 'l_connector',
+          name: 'No.7 L connecting plate',
           position: [xSign * (outerW / 2 - s / 2), ySign < 0 ? s / 2 : outerH - s / 2, 0],
           rotation: [0, 0, 0],
           colorId: accessoryColorIdPending,
           quantity: 1,
-          width: 20,
-          height: 28,
-          thickness: 3.2,
           accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
           accessoryPrice: bracketPrice,
           attachedProfileIds: [shortBarId, longBarId],
-          remark: '镜框四角 L 型角码（含螺丝），可与型材同色',
+          remark: '镜框四角 7号 L 型连接片（含螺丝），可与型材同色',
         });
       });
     });
