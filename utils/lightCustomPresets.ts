@@ -25,7 +25,7 @@ import type { DrillHole, Language, ProfileFinish, ProfileSide } from '../types';
 import { build3030CabinetFrame } from './parametricCabinetFrame';
 import { evenlySpacedShelfTops, planCornerWardrobe } from './parametricCornerWardrobe';
 import { normalizeMembershipLevel } from './membership';
-import { calculateMirrorFrame } from './mirrorFrame';
+import { calculateMirrorFrame, MIRROR_PROFILE_SPECS } from './mirrorFrame';
 import {
   buildDisplayRack3Template,
   calculateDisplayRack3Price,
@@ -49,6 +49,7 @@ import {
   TV_STAND_BOTTOM_CLEARANCE_MM,
   TV_STAND_MIN_SIDE_COLUMN_MM,
   getTvStandMiddleColumnCount,
+  getTvStandMinWidth,
   WARDROBE_12MM_BOARD_SUPPORT_PRICE,
   WARDROBE_18MM_BOARD_SUPPORT_PRICE,
   type CalligraphyOpeningSide,
@@ -548,6 +549,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       mirrorProfileId: '2020',
       mirrorThicknessMm: 5,
       mirrorColored: false,
+      marineBoardColorId: 'sky_blue',
     },
     limits: { widthMin: 100, widthMax: 3000, heightMin: 100, heightMax: 3000, depthMin: 0, depthMax: 0 },
   },
@@ -757,9 +759,8 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     const screen = TV_STAND_SCREEN_SIZE_MM[tvSize];
     const tvOpenWidth = screen.width + TV_STAND_MARGIN_MM * 2;
     const tvOpenHeight = screen.height + TV_STAND_MARGIN_MM + TV_STAND_BOTTOM_CLEARANCE_MM;
-    const railHalf = frame === '3030' ? 15 : 10;
     // Keep two flanking columns wide enough for the frame joints to connect.
-    const minWidth = tvOpenWidth + railHalf * 2 + TV_STAND_MIN_SIDE_COLUMN_MM * 2;
+    const minWidth = getTvStandMinWidth(tvSize, frame);
     const widthMm = Math.max(minWidth, Math.min(preset.limits.widthMax, Math.round(config.widthMm || minWidth)));
     const minHeight = tvPlacement === 'wrapped' ? tvOpenHeight + 700 : 500;
     const heightMm = Math.max(
@@ -1276,8 +1277,85 @@ export function buildLightCustomTemplatePayload(
   const surface = resolveLightCustomSurface(config.profileColorId, maxMemberLength, catalog);
   const surfacePatch = surface ? surfaceSnapshotFields(surface) : {};
 
-  // 镜框没有 3D 件，只出一张空 payload；BOM/估价全部走 calculateMirrorFrame。
+  // 镜框：4 根真实下料长度的型材 + 1 块演示用「镜面」板（sky_blue 板件渲染成镜子）。
   if (config.kind === 'mirror') {
+    const profileId = config.mirrorProfileId || '2020';
+    const spec = MIRROR_PROFILE_SPECS[profileId];
+    const result = calculateMirrorFrame({
+      widthMm: config.widthMm,
+      heightMm: config.heightMm,
+      thicknessMm: config.mirrorThicknessMm ?? 5,
+      profileId,
+      colored: Boolean(config.mirrorColored),
+    });
+    const s = spec.sectionMm;
+    const items: ParametricSceneItem[] = [
+      {
+        id: 'mirror-glass',
+        kind: 'marine_board',
+        name: 'Mirror glass (preview)',
+        position: [0, 0, 0],
+        rotation: [0, 0, 0],
+        colorId: resolveLightCustomBoardColorId(config.marineBoardColorId, catalog),
+        quantity: 1,
+        width: config.widthMm,
+        height: config.heightMm,
+        thickness: config.mirrorThicknessMm ?? 5,
+        remark: '演示用镜面板（客户自备镜片，非制造件）',
+      },
+      {
+        id: 'mirror-long-left',
+        kind: 'profile',
+        name: `${profileId} 长边（左）`,
+        variantId: profileId,
+        position: [-(config.widthMm / 2 + s / 2), 0, 0],
+        rotation: [0, 0, 0],
+        colorId: config.profileColorId,
+        quantity: 1,
+        length: result.longBarLengthMm,
+        holes: [],
+        remark: '两端攻丝，不打孔',
+      },
+      {
+        id: 'mirror-long-right',
+        kind: 'profile',
+        name: `${profileId} 长边（右）`,
+        variantId: profileId,
+        position: [config.widthMm / 2 + s / 2, 0, 0],
+        rotation: [0, 0, 0],
+        colorId: config.profileColorId,
+        quantity: 1,
+        length: result.longBarLengthMm,
+        holes: [],
+        remark: '两端攻丝，不打孔',
+      },
+      {
+        id: 'mirror-short-top',
+        kind: 'profile',
+        name: `${profileId} 短边（上）`,
+        variantId: profileId,
+        position: [0, config.heightMm / 2 + s / 2, 0],
+        rotation: [0, 0, 90],
+        colorId: config.profileColorId,
+        quantity: 1,
+        length: result.shortBarLengthMm,
+        holes: [],
+        remark: `两端沉头孔 ${spec.countersunkOffsetMm}mm 处各 2，端盖 ×2`,
+      },
+      {
+        id: 'mirror-short-bottom',
+        kind: 'profile',
+        name: `${profileId} 短边（下）`,
+        variantId: profileId,
+        position: [0, -(config.heightMm / 2 + s / 2), 0],
+        rotation: [0, 0, 90],
+        colorId: config.profileColorId,
+        quantity: 1,
+        length: result.shortBarLengthMm,
+        holes: [],
+        remark: `两端沉头孔 ${spec.countersunkOffsetMm}mm 处各 2，端盖 ×2`,
+      },
+    ];
     return {
       schemaVersion: 1,
       source: 'wardrobe',
@@ -1286,9 +1364,9 @@ export function buildLightCustomTemplatePayload(
         preset: 'mirror',
         mirrorWidthMm: config.widthMm,
         mirrorHeightMm: config.heightMm,
-        mirrorProfileId: config.mirrorProfileId || '2020',
+        mirrorProfileId: profileId,
       },
-      items: [],
+      items,
     };
   }
 
