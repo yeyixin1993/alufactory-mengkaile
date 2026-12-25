@@ -1428,7 +1428,8 @@ export function buildLightCustomTemplatePayload(
     const nutPrice = result.bom.find((line) => line.id === 'nut')?.unitPrice ?? 0.5;
     const holeScrewPrice = result.bom.find((line) => line.id === 'holeScrew')?.unitPrice ?? 0.5;
     const frontZ = s / 2 + 0.1;
-    const bracketOutsetMm = 10;
+    // 2020 外移 10mm 刚好盖住型材；3030 截面更宽，需要 15mm 才既不露型材也不出框。
+    const bracketOutsetMm = spec.bracketOutsetMm;
 
     (['mirror-short-bottom', 'mirror-short-top'] as const).forEach((barId, barIndex) => {
       const barY = barIndex === 0 ? s / 2 : outerH - s / 2;

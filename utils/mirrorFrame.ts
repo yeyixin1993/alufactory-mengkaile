@@ -39,10 +39,12 @@ export const MIRROR_PROFILE_SPECS: Record<MirrorProfileId, {
   endCapThicknessMm: number;
   /** 型材截面宽（20/30），用于外框总尺寸展示。 */
   sectionMm: number;
+  /** L 型角码沿两个朝外方向的额外外移量（让片盖住型材端面又不露出框外）。 */
+  bracketOutsetMm: number;
 }> = {
-  '1515': { grooveWidthMm: 6, grooveDepthMm: 4, countersunkOffsetMm: 7, endCapThicknessMm: 4, sectionMm: 15 },
-  '2020': { grooveWidthMm: 6, grooveDepthMm: 6, countersunkOffsetMm: 6, endCapThicknessMm: 4, sectionMm: 20 },
-  '3030': { grooveWidthMm: 8, grooveDepthMm: 8, countersunkOffsetMm: 11, endCapThicknessMm: 4, sectionMm: 30 },
+  '1515': { grooveWidthMm: 6, grooveDepthMm: 4, countersunkOffsetMm: 7, endCapThicknessMm: 4, sectionMm: 15, bracketOutsetMm: 10 },
+  '2020': { grooveWidthMm: 6, grooveDepthMm: 6, countersunkOffsetMm: 6, endCapThicknessMm: 4, sectionMm: 20, bracketOutsetMm: 10 },
+  '3030': { grooveWidthMm: 8, grooveDepthMm: 8, countersunkOffsetMm: 11, endCapThicknessMm: 4, sectionMm: 30, bracketOutsetMm: 15 },
 };
 
 export const DEFAULT_MIRROR_PROFILE: MirrorProfileId = '2020';
