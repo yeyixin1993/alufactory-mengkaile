@@ -1308,7 +1308,8 @@ export function buildLightCustomTemplatePayload(
         width: config.widthMm,
         height: config.heightMm,
         thickness: config.mirrorThicknessMm ?? MIRROR_MAX_THICKNESS_MM[profileId],
-        remark: '演示用镜面板（客户自备镜片，非制造件）',
+        catalogPreviewOnly: true,
+        remark: '演示用镜面板（客户自备镜片，非制造件，不计价）',
       },
       {
         id: 'mirror-long-left',
@@ -1375,6 +1376,32 @@ export function buildLightCustomTemplatePayload(
         remark: `两端攻丝；端面 ${spec.countersunkOffsetMm}mm 处沉头孔各 2，端盖 ×2`,
       },
     ];
+
+    const accessoryColorIdPending = config.mirrorColored ? config.profileColorId : 'natural';
+    // 四角 L 型角码（2020/3030 用 1 号外置角码，含螺丝；随框同色）。
+    const bracketPrice = result.bom.find((line) => line.id === 'bracket')?.unitPrice ?? 0;
+    [-1, 1].forEach((xSign) => {
+      [-1, 1].forEach((ySign) => {
+        const shortBarId = ySign < 0 ? 'mirror-short-bottom' : 'mirror-short-top';
+        const longBarId = xSign < 0 ? 'mirror-long-left' : 'mirror-long-right';
+        items.push({
+          id: `mirror-bracket-${xSign}-${ySign}`,
+          kind: 'connector',
+          name: 'No.1 corner bracket',
+          position: [xSign * (outerW / 2 - s / 2), ySign < 0 ? s / 2 : outerH - s / 2, 0],
+          rotation: [0, 0, 0],
+          colorId: accessoryColorIdPending,
+          quantity: 1,
+          width: 20,
+          height: 28,
+          thickness: 3.2,
+          accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
+          accessoryPrice: bracketPrice,
+          attachedProfileIds: [shortBarId, longBarId],
+          remark: '镜框四角 L 型角码（含螺丝），可与型材同色',
+        });
+      });
+    });
 
     // 端盖 ×4（短边两端）与沉头螺丝 ×8（短边每端 2 颗），同色渲染。
     const accessoryColorId = config.mirrorColored ? config.profileColorId : 'natural';

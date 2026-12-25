@@ -337,6 +337,8 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
       colored: Boolean(normalized.mirrorColored),
     };
     const mirrorEstimate = estimateLightCustomPriceCny(config, undefined, processCatalog);
+    // 购物车口径优先（items 实际计价），为空时回退到镜框估算。
+    const mirrorGoods = hasItems && productTotal > 0 ? productTotal : mirrorEstimate;
     const updateMirror = (next: MirrorFrameInput) => {
       onChangeConfig({
         ...normalized,
@@ -493,14 +495,14 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             </span>
             <span className="text-3xl font-black tracking-tight text-brand-600" data-testid="diy-light-landed-price">
               {currency}
-              {Math.round(shippingEstimate ? mirrorEstimate + shippingEstimate.fee : mirrorEstimate).toLocaleString()}
+              {Math.round(shippingEstimate ? mirrorGoods + shippingEstimate.fee : mirrorGoods).toLocaleString()}
             </span>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#6A7771]">
             <span>
               {L('商品', 'Goods', '商品')} {currency}
-              {Math.round(mirrorEstimate).toLocaleString()}
+              {Math.round(mirrorGoods).toLocaleString()}
               {shippingEstimate
                 ? `  +  ${L('运费', 'Shipping', '送料')} ${currency}${Math.round(shippingEstimate.fee)} (${SHIPPING_METHOD_NAMES[shippingEstimate.cheapest][language]}${shippingEstimate.hasOverlength ? ` · ${L('超长', 'overlength', '長尺')}` : ''})`
                 : ''}
@@ -521,11 +523,27 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             </select>
           </div>
 
-          <p className="text-xs font-bold text-[#6A7771]">
+          <div className="grid grid-cols-12 gap-2.5 pt-1">
+            <NumericActionButton
+              type="button"
+              disabled={!hasItems}
+              onClick={onAddToCart}
+              className="col-span-12 inline-flex items-center justify-center gap-2 rounded-2xl bg-brand-600 px-4 py-3.5 text-sm font-black text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+            >
+              <ShoppingBag className="h-4 w-4 shrink-0" />
+              <span>
+                {inCart
+                  ? L('更新购物车方案', 'Update Cart', 'カートを更新')
+                  : L('加入购物车', 'Add to Cart', 'カートに追加')}
+              </span>
+            </NumericActionButton>
+          </div>
+
+          <p className="text-[11px] font-bold text-[#828F89]">
             {L(
-              '镜子款暂不支持在线加购，确认方案后联系客服报价下单。',
-              'Mirror frames are quoted via customer service for now.',
-              'ミラーフレームは現在オンラインカート未対応。お問い合わせください。',
+              '购物车含型材、端盖、角码与螺丝；镜面仅为示意，镜子本体不含。',
+              'Cart covers profiles, end caps, brackets and screws; the mirror glass is a preview only and not included.',
+              'カートは型材・端キャップ・金具・ねじ。鏡面はイメージで本体は含みません。',
             )}
           </p>
         </div>

@@ -1,6 +1,7 @@
 import type { Language } from '../types';
 import { getProfilePricePerMeter } from './profileMaterialPricing';
 import { ACCESSORY_DEFINITIONS, type AccessoryProfileSize } from '../data/accessoryCatalog';
+import { PROFILE_MACHINING_RATES } from '../data/profilePricing';
 
 /**
  * 型材配镜子（镜框）计算。
@@ -245,6 +246,28 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
     qty: 8,
     unitPrice: screwPrice,
     subtotal: screwPrice != null ? Number((screwPrice * 8).toFixed(1)) : 0,
+  });
+
+  // 加工费：沉头孔按 countersunk 单价、攻丝端按 end_tapping 单价。
+  const machiningTotal = Number(
+    (countersunkHoleCount * PROFILE_MACHINING_RATES.countersunk_count
+      + tappedEndCount * PROFILE_MACHINING_RATES.end_tapping).toFixed(1),
+  );
+  bom.push({
+    id: 'machining',
+    name: {
+      cn: '型材加工费（沉头孔 + 攻丝）',
+      en: 'Profile machining (countersinks + tapping)',
+      jp: '加工費（沈頭穴＋タップ）',
+    },
+    spec: {
+      cn: `沉头孔 ${countersunkHoleCount} 个 × ¥${PROFILE_MACHINING_RATES.countersunk_count} + 攻丝端 ${tappedEndCount} 个 × ¥${PROFILE_MACHINING_RATES.end_tapping}`,
+      en: `${countersunkHoleCount} countersinks × ¥${PROFILE_MACHINING_RATES.countersunk_count} + ${tappedEndCount} tapped ends × ¥${PROFILE_MACHINING_RATES.end_tapping}`,
+      jp: `皿穴${countersunkHoleCount}×¥${PROFILE_MACHINING_RATES.countersunk_count}＋タップ${tappedEndCount}×¥${PROFILE_MACHINING_RATES.end_tapping}`,
+    },
+    qty: countersunkHoleCount + tappedEndCount,
+    unitPrice: machiningTotal,
+    subtotal: machiningTotal,
   });
 
   const totalPriceCny = Number(bom.reduce((sum, line) => sum + line.subtotal, 0).toFixed(1));

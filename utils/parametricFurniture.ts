@@ -82,6 +82,8 @@ export interface ParametricSceneItem {
   remark?: string;
   sourceMesh?: ImportedSourceMesh;
   partCatalogRef?: UnifiedPartReference;
+  /** Visual-only catalog preview part (excluded from BOM / pricing / checks). */
+  catalogPreviewOnly?: boolean;
   /** Accessory extras used by mirror-frame preview parts. */
   attachedEnd?: 'left' | 'right';
   screwHead?: 'socket_cylinder' | 'button_socket' | 'flat_socket';

@@ -80,6 +80,9 @@ export const designerSceneWeightKg = (
     if (item.catalogPreviewOnly && item.originalCartItem?.product) {
       return sum + marineBoardShippingWeightKg({ ...item.originalCartItem, quantity: item.quantity });
     }
+    // Pure visual preview parts (e.g. the mirror glass in the mirror frame
+    // preset) are not shipped at all, so they must not add shipping weight.
+    if (item.catalogPreviewOnly) return sum;
     if (item.kind !== 'marine_board') return sum;
     const weightPerSqm = MARINE_BOARD_WEIGHT_PER_SQM[item.thickness || 18] || 0;
     const areaSqm = ((item.width || 0) * (item.height || 0)) / 1_000_000;
