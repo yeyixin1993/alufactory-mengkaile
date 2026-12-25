@@ -37,7 +37,7 @@ import {
   type LightCustomConfig,
 } from '../utils/lightCustomPresets';
 import MirrorFrameConfigurator from './MirrorFrameConfigurator';
-import type { MirrorFrameInput } from '../utils/mirrorFrame';
+import { mirrorColorSupportsPaintedScrews, type MirrorFrameInput } from '../utils/mirrorFrame';
 import type { TvStandPlacement, TvStandSize, WardrobeBaseOption, WardrobeFrameOption } from '../utils/parametricFurniture';
 import { TV_STAND_BOTTOM_CLEARANCE_MM, TV_STAND_MARGIN_MM, TV_STAND_MIN_SIDE_COLUMN_MM, TV_STAND_SCREEN_SIZE_MM, getTvStandMiddleColumnCount, getTvStandMinWidth } from '../utils/parametricFurniture';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
@@ -335,6 +335,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
       thicknessMm: normalized.mirrorThicknessMm ?? 6,
       profileId: normalized.mirrorProfileId ?? '2020',
       colored: Boolean(normalized.mirrorColored),
+      colorId: normalized.profileColorId,
     };
     const mirrorEstimate = estimateLightCustomPriceCny(config, undefined, processCatalog);
     // 购物车口径优先（items 实际计价），为空时回退到镜框估算。
@@ -349,13 +350,17 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
         mirrorColored: next.colored,
       });
     };
-    // 镜框颜色 = 型材色（L 角码与螺丝默认同色），色板与其他预设完全一致。
+    // 镜框颜色 = 型材色（L 角码同色；仅氧化色的螺丝保持银白），色板与其他预设一致。
+    const mirrorScrewsMatchable = !normalized.mirrorColored
+      || mirrorColorSupportsPaintedScrews(normalized.profileColorId, processCatalog);
     const mirrorColorSection = (
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs">
           <span className="font-black text-[#14211D]">{L('框架颜色', 'Frame Color', 'フレーム色')}</span>
           <span className="truncate font-bold text-[#5C6A64]">
-            {activeColorName} · {L('角码与螺丝同色', 'brackets & screws matched', '金具・ねじ同色')}
+            {activeColorName} · {mirrorScrewsMatchable
+              ? L('角码与螺丝同色', 'brackets & screws matched', '金具・ねじ同色')
+              : L('仅氧化 · 角码同色、螺丝银白', 'anodized only · screws silver', 'アルマイトのみ・ねじはシルバー')}
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -2,6 +2,7 @@ import type { Language } from '../types';
 import { getProfilePricePerMeter } from './profileMaterialPricing';
 import { ACCESSORY_DEFINITIONS, type AccessoryProfileSize } from '../data/accessoryCatalog';
 import { PROFILE_MACHINING_RATES } from '../data/profilePricing';
+import { availableSurfaceColors, getColorProcessCatalog, type ColorProcessCatalog } from '../data/profileColorProcesses';
 
 /**
  * 型材配镜子（镜框）计算。
@@ -66,6 +67,20 @@ export const MIRROR_PROFILE_LABELS: Record<MirrorProfileId, { label: Record<Lang
  */
 export const MIRROR_PROFILE_UI_OPTIONS: MirrorProfileId[] = ['2020', '3030'];
 
+/**
+ * 该颜色能否做同色螺丝：只有支持喷漆（水性漆 / 砂纹喷涂）的颜色可以；
+ * 仅阳极氧化的颜色（例如橙色）螺丝保持银白，型材与 L 型配件仍可同色。
+ */
+export const mirrorColorSupportsPaintedScrews = (
+  colorId?: string | null,
+  catalog: ColorProcessCatalog = getColorProcessCatalog(),
+): boolean => {
+  if (!colorId || colorId === 'natural') return true;
+  const color = availableSurfaceColors(catalog).find(entry => entry.id === colorId);
+  if (!color) return true;
+  return color.allowedProcesses.some(process => process !== 'anodized');
+};
+
 export interface MirrorFrameInput {
   /** 镜子短边（横向）尺寸 mm。 */
   widthMm: number;
@@ -74,8 +89,10 @@ export interface MirrorFrameInput {
   /** 镜厚 mm（界面不再让客户选，默认取该型号最大可装厚 = 槽深）。 */
   thicknessMm: MirrorThicknessMm;
   profileId: MirrorProfileId;
-  /** false = 银白（阳极氧化），true = 彩色喷涂（L 件与螺丝同色）。 */
+  /** false = 银白（阳极氧化），true = 彩色（L 件同色，螺丝视颜色工艺而定）。 */
   colored: boolean;
+  /** 所选型材颜色 id，用于判断螺丝能否同色（仅氧化色 = 螺丝银白）。 */
+  colorId?: string;
 }
 
 export interface MirrorBomLine {
@@ -270,9 +287,19 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
   });
 
   const rule = MIRROR_FASTENER_RULES[input.profileId];
+  // 仅阳极氧化的颜色（如橙色）不能喷螺丝：螺丝回到银白价，只有型材与 L 型配件同色。
+  const screwsColorMatchable = !input.colored || mirrorColorSupportsPaintedScrews(input.colorId);
+  const screwColorMode = input.colored && screwsColorMatchable;
+  if (input.colored && !screwsColorMatchable) {
+    unpricedNotes.push({
+      cn: '该颜色只做阳极氧化、不喷漆，所以螺丝保持银白，只有型材和 L 型配件做同色。',
+      en: 'This color is anodized only (no paint), so screws stay silver; only the profiles and L plates are color-matched.',
+      jp: 'この色はアルマイトのみで塗装不可。ねじはシルバーのまま、型材とL字金物だけ同色になります。',
+    });
+  }
 
   // 沉头孔螺丝：每孔 1 颗（共 4），拧进长边攻丝端。
-  const holeScrewPrice = findAccessoryPrice(rule.holeScrewId, input.profileId, colored, bulk) ?? 0.5;
+  const holeScrewPrice = findAccessoryPrice(rule.holeScrewId, input.profileId, screwColorMode, bulk) ?? 0.5;
   bom.push({
     id: 'holeScrew',
     name: {
@@ -292,7 +319,7 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
 
   // L 型配件螺丝：每片 4 颗。
   const plateScrewCount = 4 * rule.plateScrewsPerBracket;
-  const plateScrewPrice = findAccessoryPrice(rule.plateScrewId, input.profileId, colored, bulk) ?? 0.5;
+  const plateScrewPrice = findAccessoryPrice(rule.plateScrewId, input.profileId, screwColorMode, bulk) ?? 0.5;
   bom.push({
     id: 'plateScrew',
     name: {
@@ -312,7 +339,7 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
 
   // 梯形螺母：每片 L 型配件 4 个。
   const nutCount = 4 * rule.nutsPerBracket;
-  const nutPrice = findAccessoryPrice(rule.nutId, input.profileId, colored, bulk) ?? 0.5;
+  const nutPrice = findAccessoryPrice(rule.nutId, input.profileId, screwColorMode, bulk) ?? 0.5;
   bom.push({
     id: 'nut',
     name: {

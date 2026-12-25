@@ -25,7 +25,7 @@ import type { DrillHole, Language, ProfileFinish, ProfileSide } from '../types';
 import { build3030CabinetFrame } from './parametricCabinetFrame';
 import { evenlySpacedShelfTops, planCornerWardrobe } from './parametricCornerWardrobe';
 import { normalizeMembershipLevel } from './membership';
-import { calculateMirrorFrame, MIRROR_BRACKET_SCREW_OFFSETS_MM, MIRROR_FASTENER_RULES, MIRROR_MAX_THICKNESS_MM, MIRROR_PROFILE_SPECS } from './mirrorFrame';
+import { calculateMirrorFrame, MIRROR_BRACKET_SCREW_OFFSETS_MM, MIRROR_FASTENER_RULES, MIRROR_MAX_THICKNESS_MM, MIRROR_PROFILE_SPECS, mirrorColorSupportsPaintedScrews } from './mirrorFrame';
 import {
   buildDisplayRack3Template,
   calculateDisplayRack3Price,
@@ -1291,6 +1291,7 @@ export function buildLightCustomTemplatePayload(
       thicknessMm: config.mirrorThicknessMm ?? MIRROR_MAX_THICKNESS_MM[config.mirrorProfileId ?? '2020'],
       profileId,
       colored: Boolean(config.mirrorColored),
+      colorId: config.profileColorId,
     });
     const s = spec.sectionMm;
     const outerW = result.outerWidthMm;
@@ -1414,6 +1415,10 @@ export function buildLightCustomTemplatePayload(
     const accessoryColorIdPending = config.mirrorColored ? config.profileColorId : 'natural';
     // 端盖 ×4、L 型角码 ×4（外移 10mm 贴外角）、L 片螺丝+梯形螺母、沉头孔螺丝。
     const accessoryColorId = config.mirrorColored ? config.profileColorId : 'natural';
+    // 仅氧化色（如橙色）不喷漆：螺丝与螺母保持银白，只有型材和 L 型配件同色。
+    const screwColorId = config.mirrorColored && mirrorColorSupportsPaintedScrews(config.profileColorId, catalog)
+      ? config.profileColorId
+      : 'natural';
     const rule = MIRROR_FASTENER_RULES[profileId];
     const endCapPrice = result.bom.find((line) => line.id === 'endcap')?.unitPrice ?? 0;
     const bracketPrice = result.bom.find((line) => line.id === 'bracket')?.unitPrice ?? 0;
@@ -1493,7 +1498,7 @@ export function buildLightCustomTemplatePayload(
             variantId: rule.plateScrewId,
             position: [px, py, Number((bracket.z + 1.1).toFixed(2))],
             rotation: [0, 0, 0],
-            colorId: accessoryColorId,
+            colorId: screwColorId,
             quantity: 1,
             width: head,
             height: rule.plateScrewLengthMm,
@@ -1513,7 +1518,7 @@ export function buildLightCustomTemplatePayload(
             variantId: rule.nutId,
             position: [px, py, 0],
             rotation: [0, 0, 0],
-            colorId: accessoryColorId,
+            colorId: screwColorId,
             quantity: 1,
             width: rule.nutAcrossFlatsMm,
             height: rule.nutThicknessMm,
@@ -1748,6 +1753,7 @@ export function estimateLightCustomPriceCny(
       thicknessMm: config.mirrorThicknessMm ?? MIRROR_MAX_THICKNESS_MM[config.mirrorProfileId ?? '2020'],
       profileId: config.mirrorProfileId ?? '2020',
       colored: Boolean(config.mirrorColored),
+      colorId: config.profileColorId,
     }).totalPriceCny;
   }
 
