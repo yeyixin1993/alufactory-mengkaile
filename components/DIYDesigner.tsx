@@ -249,6 +249,8 @@ export interface DIYSceneItem extends StoolSceneItem {
   originalCartItem?: CartItem;
   originalDesignerSpec?: string;
   catalogPreviewOnly?: boolean;
+  /** Keep the part in BOM / pricing but out of the 3D scene. */
+  hiddenInScene?: boolean;
   cabinetFrameLevel?: 'bottom' | 'top' | 'storage';
   wardrobeFrontSetbackMm?: number;
   wardrobeDoorClearance?: WardrobeDoorClearance;
@@ -11834,6 +11836,11 @@ const ThreeAssembly: React.FC<{
     const showMultiSelectionOutline = selectedIds.length > 1;
     items.forEach((item) => {
       if (hasImportedSourceMesh(item) && (item.importedBomOnly || item.sourceMesh?.source.visible === false)) {
+        sourceStats.hidden += 1;
+        return;
+      }
+      // BOM-only parts (mirror-frame screws & nuts) stay priced but unrendered.
+      if (item.hiddenInScene) {
         sourceStats.hidden += 1;
         return;
       }

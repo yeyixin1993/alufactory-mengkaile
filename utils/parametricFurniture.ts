@@ -85,6 +85,8 @@ export interface ParametricSceneItem {
   partCatalogRef?: UnifiedPartReference;
   /** Visual-only catalog preview part (excluded from BOM / pricing / checks). */
   catalogPreviewOnly?: boolean;
+  /** Keep the part in BOM / pricing but out of the 3D scene. */
+  hiddenInScene?: boolean;
   /** Accessory extras used by mirror-frame preview parts. */
   attachedEnd?: 'left' | 'right';
   screwHead?: 'socket_cylinder' | 'button_socket' | 'flat_socket';

@@ -1503,6 +1503,7 @@ export function buildLightCustomTemplatePayload(
             accessoryThreadSize: rule.plateScrewThread === 'M5' ? 'M6' : 'M8',
             accessoryPrice: plateScrewPrice,
             attachedProfileIds: [bracket.id],
+            hiddenInScene: true,
             remark: 'L 型配件固定螺丝（头贴在连接片上）',
           });
           items.push({
@@ -1521,39 +1522,14 @@ export function buildLightCustomTemplatePayload(
             accessoryThreadSize: rule.nutThread === 'M5' ? 'M6' : 'M8',
             accessoryPrice: nutPrice,
             attachedProfileIds: [bracket.id],
+            hiddenInScene: true,
             remark: '梯形螺母（与 L 片螺丝配对，置于型材槽内）',
           });
         });
       });
     });
 
-    // 沉头孔螺丝：每根短边两端各 1 颗，拧进长边攻丝端。
-    (['mirror-short-bottom', 'mirror-short-top'] as const).forEach((barId, barIndex) => {
-      const barY = barIndex === 0 ? s / 2 : outerH - s / 2;
-      const barZ = barIndex === 0 ? -frontZ : frontZ;
-      [spec.countersunkOffsetMm, result.shortBarLengthMm - spec.countersunkOffsetMm].forEach((along, index) => {
-        const px = Number((-result.shortBarLengthMm / 2 + along).toFixed(2));
-        items.push({
-          id: `mirror-hole-screw-${barIndex}-${index}`,
-          kind: 'screw',
-          name: rule.holeScrewLabel,
-          variantId: rule.holeScrewId,
-          position: [px, barY, Number(barZ.toFixed(2))],
-          rotation: [0, 0, 0],
-          colorId: accessoryColorId,
-          quantity: 1,
-          width: Number((rule.holeScrewThread.slice(1) === '6' ? 11.1 : 14.8).toFixed(2)),
-          height: rule.holeScrewLengthMm,
-          thickness: Number((rule.holeScrewThread.slice(1) === '6' ? 11.1 : 14.8).toFixed(2)),
-          screwHead: 'socket_cylinder',
-          accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
-          accessoryThreadSize: rule.holeScrewThread === 'M6' ? 'M6' : 'M8',
-          accessoryPrice: holeScrewPrice,
-          attachedProfileIds: [barId],
-          remark: '沉头孔螺丝（穿过短边沉头孔拧入长边攻丝端）',
-        });
-      });
-    });
+    // 沉头孔螺丝由设计器自动补齐（auto-filled，位置就在沉头孔上），此处不再重复放件。
 
     return {
       schemaVersion: 1,
