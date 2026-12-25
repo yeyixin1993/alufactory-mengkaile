@@ -1445,7 +1445,7 @@ export function buildLightCustomTemplatePayload(
           quantity: 1,
           width: spec.endCapThicknessMm,
           height: s,
-          thickness: s,
+          thickness: spec.endCapThicknessMm,
           accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
           accessoryPrice: endCapPrice,
           attachedProfileIds: [barId],

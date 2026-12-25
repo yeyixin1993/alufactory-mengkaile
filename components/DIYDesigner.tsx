@@ -359,6 +359,8 @@ function pegFields(item: DIYSceneItem, language: Language) {
 }
 const FOOT_UNIT_PRICE = 10;
 const END_CAP_FALLBACK_ESTIMATED_PRICE = { natural: 6, colored: 8 };
+/** 端盖轴向厚度 mm（与镜框下料公式里的端盖扣减量一致）。 */
+const END_CAP_THICKNESS_MM = 4;
 const DOOR_HINGE_UNIT_PRICE = 10;
 const VIP_PLUS_ALUMINUM_DOOR_PRICE = 420;
 const VIP_PLUS_PEGBOARD_DOOR_PRICE = 520;
@@ -1752,7 +1754,7 @@ export const normalizeDesignItems = (source: DIYSceneItem[]): DIYSceneItem[] => 
       accessoryPrice: FOOT_UNIT_PRICE,
     } : {}),
     ...(item.kind === 'end_cap' ? {
-      thickness: 3,
+      thickness: Math.max(2, item.thickness || END_CAP_THICKNESS_MM),
       accessoryPrice: getEndCapUnitPrice(item),
     } : {}),
     ...(item.kind === 'cabinet_door' ? {
@@ -2773,7 +2775,7 @@ const createItem = (kind: DIYItemKind, index = 0, variantId?: string): DIYSceneI
       colorId: 'natural',
       width: 20,
       height: 20,
-      thickness: 3,
+      thickness: END_CAP_THICKNESS_MM,
       price: END_CAP_FALLBACK_ESTIMATED_PRICE.natural,
     },
   };
@@ -5043,7 +5045,7 @@ const syncAttachedAccessory = (
       accessoryProfileSize: profileAccessorySeriesFromVariant(profile.variantId),
       width,
       height,
-      thickness: 3,
+      thickness: END_CAP_THICKNESS_MM,
       position: placement.position,
       rotation: placement.rotation,
       attachmentKey: placement.key,
@@ -13995,7 +13997,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           ...createItem('end_cap', items.length + endIndex, selected.variantId),
           width,
           height,
-          thickness: 3,
+          thickness: END_CAP_THICKNESS_MM,
           colorId: selected.colorId,
           accessoryPrice: getEndCapUnitPrice({
             variantId: selected.variantId,
