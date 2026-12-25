@@ -200,9 +200,9 @@ export default function MirrorFrameConfigurator({ language, value, onChange, hid
         </div>
         <p className="text-xs text-[#6B7263]">
           {t(L(
-            '每个短边配 2 个端盖（遮住露外的端面），四个角各 1 个 L 型角码，L 型件和螺丝可做同色。',
-            'Each short bar gets 2 end caps (hiding the exposed cut face); one L bracket per corner, color-matched on request.',
-            '短辺にエンドキャップ各2、四隅にL字ブラケット。同色対応可。',
+            `外框总尺寸 ${result.outerWidthMm} × ${result.outerHeightMm}mm（四根型材拼成闭合长方形，镜子四边各卡进凹槽）。每个短边配 2 个端盖（遮住露外的端面），四个角各 1 个 L 型角码，L 型件和螺丝可做同色。`,
+            `Overall frame ${result.outerWidthMm} × ${result.outerHeightMm} mm — four bars form a closed rectangle and the mirror seats in all four grooves. 2 end caps per short bar, one L bracket per corner, color-matched on request.`,
+            `外フレーム全体 ${result.outerWidthMm} × ${result.outerHeightMm}mm。4本で閉じた長方形を作り、鏡は四辺とも溝に収まります。端キャップ・L字ブラケット同色対応可。`,
           ))}
         </p>
       </section>

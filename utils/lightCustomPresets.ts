@@ -50,6 +50,7 @@ import {
   TV_STAND_MIN_SIDE_COLUMN_MM,
   getTvStandMiddleColumnCount,
   getTvStandMinWidth,
+  getTvStandColumnCount,
   WARDROBE_12MM_BOARD_SUPPORT_PRICE,
   WARDROBE_18MM_BOARD_SUPPORT_PRICE,
   type CalligraphyOpeningSide,
@@ -166,8 +167,11 @@ export interface LightCustomConfig {
   doorMaterial?: 'aluminum' | 'marine' | 'pegboard';
   /** Single-door hinge side (left/right opening). Ignored for double doors. */
   doorOpeningSide?: 'left' | 'right';
-  /** Per-column single-door hinge sides, aligned with the front bays left-to-right. */
-  doorOpeningSides?: Array<'left' | 'right'>;
+  /** Per-bay opening mode, aligned with the front bays left-to-right:
+   * `'double'` (pair of leaves), `'left'` (single leaf, left hinge) or
+   * `'right'` (single leaf, right hinge). Empty entries fall back to
+   * `doorLeafMode` + `doorOpeningSide`. */
+  doorOpeningSides?: Array<'left' | 'right' | 'double'>;
   /** Door color ID (any anodized/powder profile color). Defaults to the frame color for aluminum doors. */
   doorColorId?: string;
   /** TV stand door mode: `'all'` covers every bay, `'expose_tv'` leaves the TV bay open. */
@@ -779,7 +783,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
       heightMm,
       depthMm,
       layers,
-      columns: 2 + getTvStandMiddleColumnCount(tvSize),
+      columns: getTvStandColumnCount(tvSize, frame, widthMm),
       frameOption: frame,
       baseOption,
       bottomDrawerLevels: Math.max(1, Math.round(config.bottomDrawerLevels ?? 1)),
@@ -1289,12 +1293,15 @@ export function buildLightCustomTemplatePayload(
       colored: Boolean(config.mirrorColored),
     });
     const s = spec.sectionMm;
+    const outerW = result.outerWidthMm;
+    const outerH = result.outerHeightMm;
+    // 闭合相框：横向两根通长（含端盖缺口），纵向两根顶在横梁内侧；框底贴地（y=0）。
     const items: ParametricSceneItem[] = [
       {
         id: 'mirror-glass',
         kind: 'marine_board',
         name: 'Mirror glass (preview)',
-        position: [0, 0, 0],
+        position: [0, outerH / 2, 0],
         rotation: [0, 0, 0],
         colorId: resolveLightCustomBoardColorId(config.marineBoardColorId, catalog),
         quantity: 1,
@@ -1308,7 +1315,7 @@ export function buildLightCustomTemplatePayload(
         kind: 'profile',
         name: `${profileId} 长边（左）`,
         variantId: profileId,
-        position: [-(config.widthMm / 2 + s / 2), 0, 0],
+        position: [-(outerW / 2 - s / 2), outerH / 2, 0],
         rotation: [0, 0, 0],
         colorId: config.profileColorId,
         quantity: 1,
@@ -1321,7 +1328,7 @@ export function buildLightCustomTemplatePayload(
         kind: 'profile',
         name: `${profileId} 长边（右）`,
         variantId: profileId,
-        position: [config.widthMm / 2 + s / 2, 0, 0],
+        position: [outerW / 2 - s / 2, outerH / 2, 0],
         rotation: [0, 0, 0],
         colorId: config.profileColorId,
         quantity: 1,
@@ -1334,7 +1341,7 @@ export function buildLightCustomTemplatePayload(
         kind: 'profile',
         name: `${profileId} 短边（上）`,
         variantId: profileId,
-        position: [0, config.heightMm / 2 + s / 2, 0],
+        position: [0, outerH - s / 2, 0],
         rotation: [0, 0, 90],
         colorId: config.profileColorId,
         quantity: 1,
@@ -1347,7 +1354,7 @@ export function buildLightCustomTemplatePayload(
         kind: 'profile',
         name: `${profileId} 短边（下）`,
         variantId: profileId,
-        position: [0, -(config.heightMm / 2 + s / 2), 0],
+        position: [0, s / 2, 0],
         rotation: [0, 0, 90],
         colorId: config.profileColorId,
         quantity: 1,
@@ -1688,8 +1695,14 @@ export function estimateLightCustomPriceCny(
   if (config.withDoors) {
     const doorHeightMm =
       config.kind === 'printer_rack' ? Math.max(400, Math.round(frameHeightMm * 0.62)) : frameHeightMm;
-    const leafCountPerBay = config.doorLeafMode === 'single' ? 1 : 2;
-    const totalLeaves = Math.max(1, config.columns) * leafCountPerBay;
+    const leafCountPerBay = (bayIndex: number) => {
+      const explicit = config.doorOpeningSides?.[bayIndex];
+      if (explicit === 'double') return 2;
+      if (explicit === 'left' || explicit === 'right') return 1;
+      return config.doorLeafMode === 'single' ? 1 : 2;
+    };
+    const totalLeaves = Array.from({ length: Math.max(1, config.columns) }, (_, bayIndex) => leafCountPerBay(bayIndex))
+      .reduce((sum, count) => sum + count, 0);
     const leafWidthMm = Math.max(120, Math.floor(config.widthMm / totalLeaves) - 4);
     const doorMat = config.doorMaterial || 'aluminum';
     const doorRate =

@@ -5,12 +5,16 @@ import { ACCESSORY_DEFINITIONS, type AccessoryProfileSize } from '../data/access
 /**
  * 型材配镜子（镜框）计算。
  *
- * 结构：两根短边型材（横向，端面露外）+ 两根长边型材（纵向），镜子 5/6mm
- * 卡进四根型材的凹槽里。四角用 L 型角码，短边两端打沉头孔、长边两端攻丝。
+ * 结构：像相框一样四根型材互相连接成闭合长方形，把镜子四边全部包住。
+ * 横向两根（短边方向）通长，两端各让 4mm 给端盖；纵向两根顶在两根横梁的
+ * 内侧面之间，两端攻丝、不打孔；短边两端打沉头孔拧进长边。四角加 L 型角码。
+ * 镜子四边各插进型材凹槽 凹槽深 mm。
  *
- * 尺寸公式（老板给定，以 2020 为例）：
- *   短边型材长 = 镜宽 + 20 + 20 − 凹槽宽×2 − 端盖厚×2 = 600+40−12−8 = 620
- *   长边型材长 = 镜高 − 凹槽深×2 = 1650 − 6×2 = 1638（长边无端盖、两端攻丝）
+ * 尺寸公式（以 2020 + 镜宽 600 × 镜高 1650 为例，截面 20、槽宽 6、槽深 6、端盖 4）：
+ *   外框宽 = 镜宽 + 截面×2 − 槽深×2 = 600+40−12 = 628
+ *   外框高 = 镜高 + 截面×2 − 槽深×2 = 1650+40−12 = 1678
+ *   短边（横）= 外框宽 − 端盖×2 = 镜宽 + 截面×2 − 槽深×2 − 8 = 620
+ *   长边（竖）= 外框高 − 截面×2 = 镜高 − 槽深×2 = 1638
  *
  * 凹槽规格：
  *   1515 凹槽 6mm 宽 × 4mm 深
@@ -122,19 +126,21 @@ const CORNER_BRACKET_BY_PROFILE: Record<MirrorProfileId, string> = {
 
 export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult {
   const spec = MIRROR_PROFILE_SPECS[input.profileId];
-  const { grooveWidthMm: g, endCapThicknessMm: cap, countersunkOffsetMm: holeOffset } = spec;
+  const { grooveDepthMm: d, endCapThicknessMm: cap, sectionMm: s, countersunkOffsetMm: holeOffset } = spec;
 
-  const shortBarLengthMm = input.widthMm + spec.sectionMm * 2 - g * 2 - cap * 2;
-  // 长边无端盖、两端攻丝；下料 = 镜高 − 凹槽深×2。
-  const longBarLengthMm = input.heightMm - spec.grooveDepthMm * 2;
+  // 外框 = 镜子四边各入槽 d，四周各加一根截面宽 s 的型材。
+  const outerWidthMm = input.widthMm + s * 2 - d * 2;
+  const outerHeightMm = input.heightMm + s * 2 - d * 2;
 
-  const outerWidthMm = input.widthMm + spec.sectionMm * 2;
-  const outerHeightMm = input.heightMm + spec.sectionMm * 2;
+  // 短边（横）通长，两端各让 4mm 给端盖。
+  const shortBarLengthMm = outerWidthMm - cap * 2;
+  // 长边（竖）顶在两根横梁内侧面之间，无端盖、两端攻丝。
+  const longBarLengthMm = outerHeightMm - s * 2;
 
   const shortFormulaText =
-    `${input.widthMm}+${spec.sectionMm}×2−${g}×2(凹槽)−${cap}×2(端盖)=${shortBarLengthMm}`;
+    `${input.widthMm}+${s}×2−${d}×2(入槽)−${cap}×2(端盖)=${shortBarLengthMm}`;
   const longFormulaText =
-    `${input.heightMm}−${spec.grooveDepthMm}×2(凹槽深)=${longBarLengthMm}`;
+    `${input.heightMm}+${s}×2−${d}×2(入槽)−${s}×2(接横梁)=${longBarLengthMm}`;
 
   // 每根短边 4 颗沉头孔（两端各 2），共 8；长边 2 根 × 两端攻丝 = 4 个攻丝端。
   const countersunkHoleCount = 8;
