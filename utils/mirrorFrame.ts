@@ -207,7 +207,7 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
   const shortFormulaText =
     `${input.widthMm}+${s}×2−${d}×2(入槽)−${cap}×2(端盖)=${shortBarLengthMm}`;
   const longFormulaText =
-    `${input.heightMm}+${s}×2−${d}×2(入槽)−${s}×2(接横梁)=${longBarLengthMm}`;
+    `${input.heightMm}−${d}×2(入槽)=${longBarLengthMm}`;
 
   // 每根短边两端各 1 个沉头孔（距端面 holeOffset），共 4；四根型材全部两端攻丝 = 8 个攻丝端。
   const countersunkHoleCount = 4;
