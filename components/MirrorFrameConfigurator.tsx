@@ -7,6 +7,7 @@ import {
   MIRROR_MAX_THICKNESS_MM,
   MIRROR_PROFILE_LABELS,
   MIRROR_PROFILE_SPECS,
+  MIRROR_FASTENER_RULES,
   MIRROR_PROFILE_UI_OPTIONS,
   type MirrorFrameInput,
   type MirrorProfileId,
@@ -196,13 +197,13 @@ export default function MirrorFrameConfigurator({ language, value, onChange, hid
               label: t(L('短边 ×2（横）', 'Short ×2 (top/bottom)', '短辺×2（横）')),
               length: result.shortBarLengthMm,
               formula: result.shortFormulaText,
-              extra: t(L(`两端攻丝；端面 ${spec.countersunkOffsetMm}mm 处各打 2 个沉头孔，两端各配 1 个端盖`, `Tapped both ends; 2 countersunk holes per end (${spec.countersunkOffsetMm} mm in), 1 end cap per end`, `両端タップ、端面${spec.countersunkOffsetMm}mmに皿穴各2、端キャップ各1`)),
+              extra: t(L(`两端攻丝；端面 ${spec.countersunkOffsetMm}mm 处各 1 个沉头孔（配 ${MIRROR_FASTENER_RULES[effProfileId].holeScrewLabel} ×1），两端各配 1 个端盖`, `Tapped both ends; 1 countersunk hole per end (${spec.countersunkOffsetMm} mm in) with ${MIRROR_FASTENER_RULES[effProfileId].holeScrewLabel} ×1, plus an end cap`, `両端タップ、端面${spec.countersunkOffsetMm}mmに皿穴各1（${MIRROR_FASTENER_RULES[effProfileId].holeScrewLabel}×1）、端キャップ各1`)),
             },
             {
               label: t(L('长边 ×2（竖）', 'Long ×2 (left/right)', '長辺×2（縦）')),
               length: result.longBarLengthMm,
               formula: result.longFormulaText,
-              extra: t(L('两端攻丝，不打孔；四角配 L 型角码，可与型材同色', 'Tapped both ends, no holes; four L corner brackets, color-matched', `両端タップ、穴なし。四隅にL字ブラケット（同色可）`)),
+              extra: t(L(`两端攻丝，不打孔；四角 7号 L 型片各配 ${MIRROR_FASTENER_RULES[effProfileId].plateScrewsPerBracket}×${MIRROR_FASTENER_RULES[effProfileId].plateScrewLabel} + ${MIRROR_FASTENER_RULES[effProfileId].nutsPerBracket}×${MIRROR_FASTENER_RULES[effProfileId].nutLabel}，可与型材同色`, `Tapped both ends, no holes; each No.7 L plate takes ${MIRROR_FASTENER_RULES[effProfileId].plateScrewsPerBracket}× ${MIRROR_FASTENER_RULES[effProfileId].plateScrewLabel} + ${MIRROR_FASTENER_RULES[effProfileId].nutsPerBracket}× ${MIRROR_FASTENER_RULES[effProfileId].nutLabel}, color-matched`, `両端タップ・穴なし。L字金物1枚に${MIRROR_FASTENER_RULES[effProfileId].plateScrewLabel}×${MIRROR_FASTENER_RULES[effProfileId].plateScrewsPerBracket}＋${MIRROR_FASTENER_RULES[effProfileId].nutLabel}×${MIRROR_FASTENER_RULES[effProfileId].nutsPerBracket}（同色可）`)),
             },
           ].map((bar) => (
             <div key={bar.label} className="rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] p-3.5">

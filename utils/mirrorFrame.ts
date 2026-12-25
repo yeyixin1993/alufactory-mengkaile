@@ -22,7 +22,7 @@ import { PROFILE_MACHINING_RATES } from '../data/profilePricing';
  *   2020 凹槽 6mm 宽 × 6mm 深
  *   3030 凹槽 8mm 宽 × 8mm 深
  *
- * 沉头孔位（从型材端面起算，每端 2 颗、共 4 颗/短边）：
+ * 沉头孔位（从型材端面起算，每端 1 个、每根短边 2 个）：
  *   1515 → 7mm；2020 → 6mm；3030 → 11mm
  */
 
@@ -117,12 +117,53 @@ const findAccessoryPrice = (defId: string, series: AccessoryProfileSize, colored
   return bulk ? (colored ? tier.coloredBulk : tier.naturalBulk) : (colored ? tier.colored : tier.natural);
 };
 
-/** 短边沉头孔配的螺丝（与角码/攻丝端配套）：1515→M4×10 沉头，2020→M6×20 沉头，3030→M8×20 沉头。 */
-const COUNTERSUNK_SCREW_BY_PROFILE: Record<MirrorProfileId, string> = {
-  '1515': '10_1515_m4x10_cs',
-  '2020': '10_2020_m6x20_cs',
-  '3030': '10_3030_m8x20_cs',
+/**
+ * 每个型号的连接件规则（老板给定）：
+ *   2020：1 个沉头孔 → 1 颗 M6×30 圆柱头内六角；1 个 L 型配件 → 4 颗 M5×8 圆柱头内六角 + 4 个 2020 M5 梯形螺母
+ *   3030：1 个沉头孔 → 1 颗 M8×45 圆柱头内六角；1 个 L 型配件 → 4 颗 M6×10 圆柱头内六角 + 4 个 3030 M6 梯形螺母
+ */
+export interface MirrorFastenerRule {
+  holeScrewId: string;
+  holeScrewLabel: string;
+  holeScrewThread: 'M6' | 'M8';
+  holeScrewLengthMm: number;
+  plateScrewId: string;
+  plateScrewLabel: string;
+  plateScrewThread: 'M5' | 'M6';
+  plateScrewLengthMm: number;
+  nutId: string;
+  nutLabel: string;
+  nutThread: 'M5' | 'M6';
+  plateScrewsPerBracket: number;
+  nutsPerBracket: number;
+  /** 梯形螺母在设计器里的示意尺寸（对边 / 厚）。 */
+  nutAcrossFlatsMm: number;
+  nutThicknessMm: number;
+}
+
+export const MIRROR_FASTENER_RULES: Record<MirrorProfileId, MirrorFastenerRule> = {
+  '1515': {
+    holeScrewId: '10_1515_m4x10_cs', holeScrewLabel: 'M4×10 沉头内六角', holeScrewThread: 'M6', holeScrewLengthMm: 10,
+    plateScrewId: '10_1515_m4x6_cap', plateScrewLabel: 'M4×6 圆柱头内六角', plateScrewThread: 'M5', plateScrewLengthMm: 6,
+    nutId: '10_1515_m4_tnut', nutLabel: '1515 M4 梯形螺母', nutThread: 'M5',
+    plateScrewsPerBracket: 4, nutsPerBracket: 4, nutAcrossFlatsMm: 9, nutThicknessMm: 4,
+  },
+  '2020': {
+    holeScrewId: '10_2020_m6x30_cap', holeScrewLabel: 'M6×30 圆柱头内六角', holeScrewThread: 'M6', holeScrewLengthMm: 30,
+    plateScrewId: '10_2020_m5x8_cap', plateScrewLabel: 'M5×8 圆柱头内六角', plateScrewThread: 'M5', plateScrewLengthMm: 8,
+    nutId: '10_2020_m5_tnut', nutLabel: '2020 M5 梯形螺母', nutThread: 'M5',
+    plateScrewsPerBracket: 4, nutsPerBracket: 4, nutAcrossFlatsMm: 9, nutThicknessMm: 4,
+  },
+  '3030': {
+    holeScrewId: '10_3030_m8x45_cap', holeScrewLabel: 'M8×45 圆柱头内六角', holeScrewThread: 'M8', holeScrewLengthMm: 45,
+    plateScrewId: '10_3030_m6x10_cap', plateScrewLabel: 'M6×10 圆柱头内六角', plateScrewThread: 'M6', plateScrewLengthMm: 10,
+    nutId: '10_3030_m6_tnut', nutLabel: '3030 M6 梯形螺母', nutThread: 'M6',
+    plateScrewsPerBracket: 4, nutsPerBracket: 4, nutAcrossFlatsMm: 10, nutThicknessMm: 4,
+  },
 };
+
+/** 每个 L 型配件两条臂上的螺丝位（距贴合角起点，mm）。 */
+export const MIRROR_BRACKET_SCREW_OFFSETS_MM = [10, 30];
 
 /** L 型角码统一用 7 号 L 型连接片（含螺丝）。 */
 const CORNER_BRACKET_BY_PROFILE: Record<MirrorProfileId, string> = {
@@ -149,8 +190,8 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
   const longFormulaText =
     `${input.heightMm}+${s}×2−${d}×2(入槽)−${s}×2(接横梁)=${longBarLengthMm}`;
 
-  // 每根短边 4 颗沉头孔（两端各 2），共 8；四根型材全部两端攻丝 = 8 个攻丝端。
-  const countersunkHoleCount = 8;
+  // 每根短边两端各 1 个沉头孔（距端面 holeOffset），共 4；四根型材全部两端攻丝 = 8 个攻丝端。
+  const countersunkHoleCount = 4;
   const tappedEndCount = 8;
 
   const colored = input.colored;
@@ -172,9 +213,9 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
     id: 'profile',
     name: profileName,
     spec: {
-      cn: `下料 ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2；四根均两端攻丝，短边端面 ${holeOffset}mm 处各打 2 沉头孔`,
-      en: `Cut ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2; all four bars tapped both ends, short bars with 2 countersunk holes per end at ${holeOffset} mm`,
-      jp: `切断 ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2。4本とも両端タップ、短辺は端面${holeOffset}mmに皿穴各2`,
+      cn: `下料 ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2；四根均两端攻丝，短边两端 ${holeOffset}mm 处各打 1 沉头孔`,
+      en: `Cut ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2; all four bars tapped both ends, 1 countersunk hole per short-bar end at ${holeOffset} mm`,
+      jp: `切断 ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2。4本とも両端タップ、短辺両端${holeOffset}mmに皿穴各1`,
     },
     qty: 4,
     unitPrice: Number((perMeter * (shortBarLengthMm + longBarLengthMm) / 2 / 1000).toFixed(1)),
@@ -228,24 +269,65 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
     subtotal: bracketPrice != null ? Number((bracketPrice * 4).toFixed(1)) : 0,
   });
 
-  // 沉头螺丝 ×8（配短边沉头孔，接到攻丝端）。
-  const screwDefId = COUNTERSUNK_SCREW_BY_PROFILE[input.profileId];
-  const screwPrice = findAccessoryPrice(screwDefId, input.profileId, colored, bulk);
+  const rule = MIRROR_FASTENER_RULES[input.profileId];
+
+  // 沉头孔螺丝：每孔 1 颗（共 4），拧进长边攻丝端。
+  const holeScrewPrice = findAccessoryPrice(rule.holeScrewId, input.profileId, colored, bulk) ?? 0.5;
   bom.push({
-    id: 'screw',
+    id: 'holeScrew',
     name: {
-      cn: '沉头内六角螺丝（配隐形孔位）',
-      en: 'Countersunk screws (for the hidden holes)',
-      jp: '皿ネジ（隠し穴用）',
+      cn: `${rule.holeScrewLabel} 螺丝（沉头孔用）`,
+      en: `${rule.holeScrewLabel} screws (countersunk holes)`,
+      jp: `${rule.holeScrewLabel} ねじ（皿穴用）`,
     },
     spec: {
-      cn: `共 8 颗：每根短边两端 ${holeOffset}mm 处各 2 颗，拧进长边攻丝端`,
-      en: `8 pcs: 2 per short-bar end at ${holeOffset} mm, into the tapped long-bar ends`,
-      jp: `計8本：短辺両端${holeOffset}mm位置に各2本`,
+      cn: `共 ${countersunkHoleCount} 颗：每根短边两端 ${holeOffset}mm 处各 1 颗`,
+      en: `${countersunkHoleCount} pcs: 1 per short-bar end at ${holeOffset} mm`,
+      jp: `計${countersunkHoleCount}本：短辺両端${holeOffset}mm位置に各1本`,
     },
-    qty: 8,
-    unitPrice: screwPrice,
-    subtotal: screwPrice != null ? Number((screwPrice * 8).toFixed(1)) : 0,
+    qty: countersunkHoleCount,
+    unitPrice: holeScrewPrice,
+    subtotal: Number((holeScrewPrice * countersunkHoleCount).toFixed(1)),
+  });
+
+  // L 型配件螺丝：每片 4 颗。
+  const plateScrewCount = 4 * rule.plateScrewsPerBracket;
+  const plateScrewPrice = findAccessoryPrice(rule.plateScrewId, input.profileId, colored, bulk) ?? 0.5;
+  bom.push({
+    id: 'plateScrew',
+    name: {
+      cn: `${rule.plateScrewLabel} 螺丝（L 型配件用）`,
+      en: `${rule.plateScrewLabel} screws (L plates)`,
+      jp: `${rule.plateScrewLabel} ねじ（L字金物用）`,
+    },
+    spec: {
+      cn: `共 ${plateScrewCount} 颗：每片 L 型配件 4 颗`,
+      en: `${plateScrewCount} pcs: 4 per L plate`,
+      jp: `計${plateScrewCount}本：L字金物1枚につき4本`,
+    },
+    qty: plateScrewCount,
+    unitPrice: plateScrewPrice,
+    subtotal: Number((plateScrewPrice * plateScrewCount).toFixed(1)),
+  });
+
+  // 梯形螺母：每片 L 型配件 4 个。
+  const nutCount = 4 * rule.nutsPerBracket;
+  const nutPrice = findAccessoryPrice(rule.nutId, input.profileId, colored, bulk) ?? 0.5;
+  bom.push({
+    id: 'nut',
+    name: {
+      cn: rule.nutLabel,
+      en: rule.nutLabel.replace(/^\d+\s/, '') + ' T-nut',
+      jp: 'Tナット',
+    },
+    spec: {
+      cn: `共 ${nutCount} 个：每片 L 型配件 4 个`,
+      en: `${nutCount} pcs: 4 per L plate`,
+      jp: `計${nutCount}個：L字金物1枚につき4個`,
+    },
+    qty: nutCount,
+    unitPrice: nutPrice,
+    subtotal: Number((nutPrice * nutCount).toFixed(1)),
   });
 
   // 加工费：沉头孔按 countersunk 单价、攻丝端按 end_tapping 单价。

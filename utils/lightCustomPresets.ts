@@ -25,7 +25,7 @@ import type { DrillHole, Language, ProfileFinish, ProfileSide } from '../types';
 import { build3030CabinetFrame } from './parametricCabinetFrame';
 import { evenlySpacedShelfTops, planCornerWardrobe } from './parametricCornerWardrobe';
 import { normalizeMembershipLevel } from './membership';
-import { calculateMirrorFrame, MIRROR_MAX_THICKNESS_MM, MIRROR_PROFILE_SPECS } from './mirrorFrame';
+import { calculateMirrorFrame, MIRROR_BRACKET_SCREW_OFFSETS_MM, MIRROR_FASTENER_RULES, MIRROR_MAX_THICKNESS_MM, MIRROR_PROFILE_SPECS } from './mirrorFrame';
 import {
   buildDisplayRack3Template,
   calculateDisplayRack3Price,
@@ -1354,10 +1354,27 @@ export function buildLightCustomTemplatePayload(
         ...surfacePatch,
         quantity: 1,
         length: result.shortBarLengthMm,
-        holes: [],
+        holes: [
+          {
+            id: 'mirror-short-top-hole-left',
+            side: 'A' as const,
+            positionMm: spec.countersunkOffsetMm,
+            type: 'countersunk' as const,
+            grooveIndex: 0,
+            physicalGrooveIndex: 0,
+          },
+          {
+            id: 'mirror-short-top-hole-right',
+            side: 'A' as const,
+            positionMm: result.shortBarLengthMm - spec.countersunkOffsetMm,
+            type: 'countersunk' as const,
+            grooveIndex: 0,
+            physicalGrooveIndex: 0,
+          },
+        ],
         tappingLeft: true,
         tappingRight: true,
-        remark: `两端攻丝；端面 ${spec.countersunkOffsetMm}mm 处沉头孔各 2，端盖 ×2`,
+        remark: `两端攻丝；端面 ${spec.countersunkOffsetMm}mm 处各 1 沉头孔（A面），端盖 ×2`,
       },
       {
         id: 'mirror-short-bottom',
@@ -1370,56 +1387,45 @@ export function buildLightCustomTemplatePayload(
         ...surfacePatch,
         quantity: 1,
         length: result.shortBarLengthMm,
-        holes: [],
+        holes: [
+          {
+            id: 'mirror-short-bottom-hole-left',
+            side: 'C' as const,
+            positionMm: spec.countersunkOffsetMm,
+            type: 'countersunk' as const,
+            grooveIndex: 0,
+            physicalGrooveIndex: 0,
+          },
+          {
+            id: 'mirror-short-bottom-hole-right',
+            side: 'C' as const,
+            positionMm: result.shortBarLengthMm - spec.countersunkOffsetMm,
+            type: 'countersunk' as const,
+            grooveIndex: 0,
+            physicalGrooveIndex: 0,
+          },
+        ],
         tappingLeft: true,
         tappingRight: true,
-        remark: `两端攻丝；端面 ${spec.countersunkOffsetMm}mm 处沉头孔各 2，端盖 ×2`,
+        remark: `两端攻丝；端面 ${spec.countersunkOffsetMm}mm 处各 1 沉头孔（C面），端盖 ×2`,
       },
     ];
 
     const accessoryColorIdPending = config.mirrorColored ? config.profileColorId : 'natural';
-    // 四角 L 型角码 = 7号 L 型连接片（含螺丝；随框同色）。
-    const bracketPrice = result.bom.find((line) => line.id === 'bracket')?.unitPrice ?? 0;
-    [-1, 1].forEach((xSign) => {
-      [-1, 1].forEach((ySign) => {
-        const shortBarId = ySign < 0 ? 'mirror-short-bottom' : 'mirror-short-top';
-        const longBarId = xSign < 0 ? 'mirror-long-left' : 'mirror-long-right';
-        items.push({
-          id: `mirror-bracket-${xSign}-${ySign}`,
-          kind: 'l_connector',
-          name: 'No.7 L connecting plate',
-          // L 片两条臂从贴合角起点沿 +X/+Y 展开：起点放在内贴角，四片全部
-          // 贴在型材正面外侧（+0.1mm 防穿面闪烁），再按角位绕 Z 翻转，
-          // 让两条臂分别贴住横梁与立柱的边。
-          position: [
-            xSign < 0 ? -outerW / 2 + s : outerW / 2 - s,
-            ySign < 0 ? s : outerH - s,
-            s / 2 + 0.1,
-          ],
-          rotation: [0, 0, xSign < 0 ? (ySign < 0 ? 0 : -90) : ySign < 0 ? 90 : 180],
-          colorId: accessoryColorIdPending,
-          quantity: 1,
-          accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
-          accessoryPrice: bracketPrice,
-          attachedProfileIds: [shortBarId, longBarId],
-          remark: '镜框四角 7号 L 型连接片（含螺丝），可与型材同色',
-        });
-      });
-    });
-
-    // 端盖 ×4（短边两端）与沉头螺丝 ×8（短边每端 2 颗），同色渲染。
+    // 端盖 ×4、L 型角码 ×4（外移 10mm 贴外角）、L 片螺丝+梯形螺母、沉头孔螺丝。
     const accessoryColorId = config.mirrorColored ? config.profileColorId : 'natural';
+    const rule = MIRROR_FASTENER_RULES[profileId];
     const endCapPrice = result.bom.find((line) => line.id === 'endcap')?.unitPrice ?? 0;
-    const screwPrice = result.bom.find((line) => line.id === 'screw')?.unitPrice ?? 0;
-    const screwSpecByProfile: Record<string, { name: string; thread: 'M6' | 'M8'; length: number; defId: string }> = {
-      '1515': { name: 'M4×10 沉头内六角', thread: 'M6', length: 10, defId: '10_1515_m4x10_cs' },
-      '2020': { name: 'M6×20 沉头内六角', thread: 'M6', length: 20, defId: '10_2020_m6x20_cs' },
-      '3030': { name: 'M8×20 沉头内六角', thread: 'M8', length: 20, defId: '10_3030_m8x20_cs' },
-    };
-    const screwSpec = screwSpecByProfile[profileId];
+    const bracketPrice = result.bom.find((line) => line.id === 'bracket')?.unitPrice ?? 0;
+    const plateScrewPrice = result.bom.find((line) => line.id === 'plateScrew')?.unitPrice ?? 0.5;
+    const nutPrice = result.bom.find((line) => line.id === 'nut')?.unitPrice ?? 0.5;
+    const holeScrewPrice = result.bom.find((line) => line.id === 'holeScrew')?.unitPrice ?? 0.5;
+    const frontZ = s / 2 + 0.1;
+    const bracketOutsetMm = 10;
+
     (['mirror-short-bottom', 'mirror-short-top'] as const).forEach((barId, barIndex) => {
       const barY = barIndex === 0 ? s / 2 : outerH - s / 2;
-      ([ 'left', 'right'] as const).forEach((side, sideIndex) => {
+      (['left', 'right'] as const).forEach((side, sideIndex) => {
         const sign = sideIndex === 0 ? -1 : 1;
         items.push({
           id: `mirror-cap-${barIndex}-${side}`,
@@ -1439,27 +1445,112 @@ export function buildLightCustomTemplatePayload(
           attachedEnd: side,
           remark: '短边端面端盖',
         });
-        // 每端 2 颗沉头螺丝，沿型材宽度方向错开。
-        [-1, 1].forEach((zSide) => {
+      });
+    });
+
+    const brackets: Array<{ id: string; x: number; y: number; z: number; angleDeg: number }> = [];
+    [-1, 1].forEach((xSign) => {
+      [-1, 1].forEach((ySign) => {
+        const shortBarId = ySign < 0 ? 'mirror-short-bottom' : 'mirror-short-top';
+        const longBarId = xSign < 0 ? 'mirror-long-left' : 'mirror-long-right';
+        const id = `mirror-bracket-${xSign}-${ySign}`;
+        // 贴合角起点，再沿两个朝外方向各外移 10mm。
+        const x = (xSign < 0 ? -outerW / 2 + s : outerW / 2 - s) + xSign * bracketOutsetMm;
+        const y = (ySign < 0 ? s : outerH - s) + ySign * bracketOutsetMm;
+        const angleDeg = xSign < 0 ? (ySign < 0 ? 0 : -90) : ySign < 0 ? 90 : 180;
+        brackets.push({ id, x, y, z: frontZ, angleDeg });
+        items.push({
+          id,
+          kind: 'l_connector',
+          name: 'No.7 L connecting plate',
+          position: [x, y, frontZ],
+          rotation: [0, 0, angleDeg],
+          colorId: accessoryColorId,
+          quantity: 1,
+          accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
+          accessoryPrice: bracketPrice,
+          attachedProfileIds: [shortBarId, longBarId],
+          remark: `镜框四角 7号 L 型连接片，两臂贴型材边、向外各移 ${bracketOutsetMm}mm；配 ${rule.plateScrewsPerBracket}×${rule.plateScrewLabel} + ${rule.nutsPerBracket}×${rule.nutLabel}`,
+        });
+      });
+    });
+
+    // L 片螺丝 + 螺母：两条臂各 2 颗（距贴合角 10 / 30mm），螺母在型材槽内对应位置。
+    const rad = (deg: number) => (deg * Math.PI) / 180;
+    brackets.forEach((bracket) => {
+      const theta = rad(bracket.angleDeg);
+      const armX: [number, number] = [Math.cos(theta), Math.sin(theta)];
+      const armY: [number, number] = [-Math.sin(theta), Math.cos(theta)];
+      [armX, armY].forEach((arm, armIndex) => {
+        MIRROR_BRACKET_SCREW_OFFSETS_MM.forEach((along, offsetIndex) => {
+          const px = Number((bracket.x + arm[0] * along).toFixed(2));
+          const py = Number((bracket.y + arm[1] * along).toFixed(2));
+          const head = Number((rule.plateScrewThread.slice(1) === '5' ? 9.25 : 11.1).toFixed(2));
           items.push({
-            id: `mirror-screw-${barIndex}-${side}-${zSide}`,
+            id: `mirror-plate-screw-${bracket.id}-${armIndex}-${offsetIndex}`,
             kind: 'screw',
-            name: screwSpec.name,
-            variantId: screwSpec.defId,
-            position: [sign * (result.shortBarLengthMm / 2 - spec.countersunkOffsetMm), barY, (zSide * s) / 4],
+            name: rule.plateScrewLabel,
+            variantId: rule.plateScrewId,
+            position: [px, py, Number((bracket.z + 1.1).toFixed(2))],
             rotation: [0, 0, 0],
             colorId: accessoryColorId,
             quantity: 1,
-            width: 6,
-            height: screwSpec.length,
-            thickness: 6,
-            screwHead: 'flat_socket',
+            width: head,
+            height: rule.plateScrewLengthMm,
+            thickness: head,
+            screwHead: 'socket_cylinder',
             accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
-            accessoryThreadSize: screwSpec.thread,
-            accessoryPrice: screwPrice,
-            attachedProfileIds: [barId],
-            remark: '短边沉头孔螺丝（拧入长边攻丝端）',
+            accessoryThreadSize: rule.plateScrewThread === 'M5' ? 'M6' : 'M8',
+            accessoryPrice: plateScrewPrice,
+            attachedProfileIds: [bracket.id],
+            remark: 'L 型配件固定螺丝（头贴在连接片上）',
           });
+          items.push({
+            id: `mirror-nut-${bracket.id}-${armIndex}-${offsetIndex}`,
+            kind: 'screw',
+            name: rule.nutLabel,
+            variantId: rule.nutId,
+            position: [px, py, 0],
+            rotation: [0, 0, 0],
+            colorId: accessoryColorId,
+            quantity: 1,
+            width: rule.nutAcrossFlatsMm,
+            height: rule.nutThicknessMm,
+            thickness: rule.nutAcrossFlatsMm,
+            accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
+            accessoryThreadSize: rule.nutThread === 'M5' ? 'M6' : 'M8',
+            accessoryPrice: nutPrice,
+            attachedProfileIds: [bracket.id],
+            remark: '梯形螺母（与 L 片螺丝配对，置于型材槽内）',
+          });
+        });
+      });
+    });
+
+    // 沉头孔螺丝：每根短边两端各 1 颗，拧进长边攻丝端。
+    (['mirror-short-bottom', 'mirror-short-top'] as const).forEach((barId, barIndex) => {
+      const barY = barIndex === 0 ? s / 2 : outerH - s / 2;
+      const barZ = barIndex === 0 ? -frontZ : frontZ;
+      [spec.countersunkOffsetMm, result.shortBarLengthMm - spec.countersunkOffsetMm].forEach((along, index) => {
+        const px = Number((-result.shortBarLengthMm / 2 + along).toFixed(2));
+        items.push({
+          id: `mirror-hole-screw-${barIndex}-${index}`,
+          kind: 'screw',
+          name: rule.holeScrewLabel,
+          variantId: rule.holeScrewId,
+          position: [px, barY, Number(barZ.toFixed(2))],
+          rotation: [0, 0, 0],
+          colorId: accessoryColorId,
+          quantity: 1,
+          width: Number((rule.holeScrewThread.slice(1) === '6' ? 11.1 : 14.8).toFixed(2)),
+          height: rule.holeScrewLengthMm,
+          thickness: Number((rule.holeScrewThread.slice(1) === '6' ? 11.1 : 14.8).toFixed(2)),
+          screwHead: 'socket_cylinder',
+          accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
+          accessoryThreadSize: rule.holeScrewThread === 'M6' ? 'M6' : 'M8',
+          accessoryPrice: holeScrewPrice,
+          attachedProfileIds: [barId],
+          remark: '沉头孔螺丝（穿过短边沉头孔拧入长边攻丝端）',
         });
       });
     });

@@ -43,7 +43,7 @@ export { completeStoolConnectionSystem, inspectGuidedConnectionSystem };
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import DesignerShelfTool, { PanelSplitDialog } from './DesignerShelfTool';
 import DesignerScrewTool, { ScrewModelSelect } from './DesignerScrewTool';
-import { designerScrewOrderSpec, findManualScrew, manualScrewFields, manualScrewLabel } from '../utils/designerManualScrews';
+import { designerScrewOrderSpec, findManualScrew, manualNutFields, manualScrewFields, manualScrewLabel } from '../utils/designerManualScrews';
 import { planMarineSplit, splitLoosePanel, withinMarineSheet, type PanelSplit } from '../utils/marinePanelSplit';
 import { buildAluminumSidePanel, buildShelfAssembly, detectShelfFrames, detectSideFrames, expandAutoShelfRemovalIds, mergeSideOverlays, syncAutoShelves } from '../utils/designerShelves';
 import DesignerAssistant from './DesignerAssistant';
@@ -168,6 +168,7 @@ import {
   getShelfSupportUnitPrice,
   TV_STAND_SCREEN_SIZE_MM,
   TV_STAND_BOTTOM_CLEARANCE_MM,
+  getTvStandMiddleColumnCount,
   WARDROBE_12MM_BOARD_SUPPORT_PRICE,
   WARDROBE_18MM_BOARD_SUPPORT_PRICE,
   type FinishedFurnitureQuote,
@@ -6060,22 +6061,50 @@ export const materializeLightCustomScene = (
       ? undefined
       : doorSurface?.finish || (doorColorId === 'natural' ? 'oxidized' : 'powder');
     const exposeTv = normalized.kind === 'tv_stand' && normalized.tvDoorMode === 'expose_tv' && normalized.tvPlacement !== 'on_top';
+    const tvMiddleCount = getTvStandMiddleColumnCount(normalized.tvSize || '55');
+    const tvHasFlanking = (normalized.columns || tvMiddleCount) > tvMiddleCount;
+    const tvFlankStart = tvHasFlanking ? 1 : 0;
     const isTvBay = (index: number) => {
       if (normalized.kind !== 'tv_stand') return false;
-      const middleCount = Math.max(2, (normalized.columns || 4) - 2);
-      return index >= 1 && index < 1 + middleCount;
+      return index >= tvFlankStart && index < tvFlankStart + tvMiddleCount;
+    };
+    const resolveDoorMode = (bayIndex: number, widthMm: number): { leafMode: 'single' | 'double'; side: 'left' | 'right' } => {
+      const explicit = normalized.doorOpeningSides?.[bayIndex];
+      let leafMode: 'single' | 'double';
+      let side: 'left' | 'right';
+      if (explicit === 'double') { leafMode = 'double'; side = normalized.doorOpeningSide || 'left'; }
+      else if (explicit === 'left' || explicit === 'right') { leafMode = 'single'; side = explicit; }
+      else {
+        leafMode = normalized.doorLeafMode || 'double';
+        // Position-aware default hinge: the rightmost bay hinges on its outer
+        // (right) edge so a single leaf opens inward instead of off the end.
+        const isRightmost = bayIndex === (normalized.columns || 1) - 1;
+        side = normalized.doorOpeningSide || (isRightmost ? 'right' : 'left');
+      }
+      // Enforce the width limits regardless of the requested mode: no double
+      // below 300mm and no single above 500mm.
+      if (widthMm < 300) leafMode = 'single';
+      else if (widthMm > 500) leafMode = 'double';
+      return { leafMode, side };
     };
     const openings = detectCabinetDoorOpenings(working);
     openings.forEach((opening, index) => {
-      if (exposeTv && isTvBay(index)) return; // leave the TV bays open
+      if (exposeTv && isTvBay(opening.columnIndex)) return; // leave the TV bays open
+      // `detectCabinetDoorOpenings` numbers columns by front-post spans, so with
+      // segmented middle posts the rightmost bay can report an index past the
+      // real column count — remap it back to the last actual bay.
+      const bayIndex = opening.columnIndex === opening.columnCount - 1
+        ? (normalized.columns || opening.columnCount) - 1
+        : opening.columnIndex;
+      const mode = resolveDoorMode(bayIndex, opening.outer.right - opening.outer.left);
       const template: DIYSceneItem = {
         ...createItem('cabinet_door', working.length),
         doorMaterial,
         thickness: doorMaterial === 'marine' ? 18 : CABINET_DOOR_ALUMINUM_DEPTH_MM,
         doorOverlay: normalized.doorOverlay || 'full',
-        doorLeafMode: normalized.doorLeafMode || 'double',
-        openingSide: normalized.doorOpeningSides?.[index] || normalized.doorOpeningSide || 'left',
-        colorId: doorMaterial === 'pegboard' ? 'natural' : doorColorId,
+        doorLeafMode: mode.leafMode,
+        openingSide: mode.side,
+        colorId: doorColorId,
         ...(doorMaterial === 'pegboard' ? { pegHolePattern: 'ikea' as const } : {}),
         ...(doorFinish ? { finish: doorFinish } : {}),
       };
@@ -6083,6 +6112,57 @@ export const materializeLightCustomScene = (
       if (!doors.length) { warnings.push('door:size'); return; }
       working = [...working, ...doors];
     });
+
+    // TV stand "expose_tv": the segmented middle posts leave the shelf band
+    // above the TV open, so cover that band with one small door per middle bay.
+    if (exposeTv) {
+      const summary = payload.summary as Record<string, number | string>;
+      const tvLeft = Number(summary.tvPanelLeftMm);
+      const middleCount = Math.max(1, Number(summary.middleColumnCount) || 1);
+      const middleWidth = Number(summary.middleColumnWidthMm)
+        || (Number(summary.tvPanelRightMm) - tvLeft) / middleCount;
+      const bandBottom = Number(summary.tvGapTopMm);
+      const bandTop = Number(summary.heightMm);
+      const railHalf = (normalized.frameOption || '3030') === '3030' ? 15 : 10;
+      const frontZ = normalized.depthMm / 2;
+      for (let bay = 0; bay < middleCount; bay++) {
+        const left = tvLeft + bay * middleWidth;
+        const right = tvLeft + (bay + 1) * middleWidth;
+        const leftPost = working.find((item) => item.kind === 'profile'
+          && item.rotation[2] === 90 && item.position[2] > 0 && Math.abs(item.position[0] - left) < 0.5);
+        const rightPost = working.find((item) => item.kind === 'profile'
+          && item.rotation[2] === 90 && item.position[2] > 0 && Math.abs(item.position[0] - right) < 0.5);
+        const topRail = working.find((item) => item.kind === 'profile'
+          && item.rotation[2] === 0 && item.position[2] > 0
+          && Math.abs((item.position[1] || 0) - (bandTop - railHalf)) < 12
+          && item.position[0] > left && item.position[0] < right);
+        const bandOpening: CabinetDoorOpening = {
+          has3030Frame: (normalized.frameOption || '3030') === '3030',
+          profileIds: [leftPost?.id, rightPost?.id, topRail?.id].filter((id): id is string => Boolean(id)),
+          outer: { left: left - railHalf, right: right + railHalf, bottom: bandBottom - railHalf, top: bandTop },
+          inner: { left: left + railHalf, right: right - railHalf, bottom: bandBottom + railHalf, top: bandTop - railHalf },
+          boundaryCenters: { left, right },
+          columnIndex: 0,
+          columnCount: 1,
+          frontZ,
+          key: `tv-stand-top-band:${bay}:${left.toFixed(1)}:${right.toFixed(1)}`,
+        };
+        const mode = resolveDoorMode(tvFlankStart + bay, bandOpening.outer.right - bandOpening.outer.left);
+        const bandTemplate: DIYSceneItem = {
+          ...createItem('cabinet_door', working.length),
+          doorMaterial,
+          thickness: doorMaterial === 'marine' ? 18 : CABINET_DOOR_ALUMINUM_DEPTH_MM,
+          doorOverlay: normalized.doorOverlay || 'full',
+          doorLeafMode: mode.leafMode,
+          openingSide: mode.side,
+          colorId: doorColorId,
+          ...(doorMaterial === 'pegboard' ? { pegHolePattern: 'ikea' as const } : {}),
+          ...(doorFinish ? { finish: doorFinish } : {}),
+        };
+        const bandDoors = buildSheetSizedCabinetDoors(bandOpening, { ...bandTemplate, id: makeId() });
+        if (bandDoors.length) working = [...working, ...bandDoors];
+      }
+    }
   }
 
   const accessoryColorId = resolveLightCustomAccessoryColorId(normalized, processCatalog, 'accessory');
@@ -14391,7 +14471,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           doorOpeningSide: summaryAny.doorOpeningSide === 'right' ? 'right' : (baseDefaults.doorOpeningSide || 'left'),
           doorOpeningSides:
             typeof summaryAny.doorOpeningSides === 'string' && summaryAny.doorOpeningSides
-              ? summaryAny.doorOpeningSides.split(',').map((side: string) => (side === 'right' ? 'right' : 'left'))
+              ? summaryAny.doorOpeningSides.split(',').map((side: string) => (side === 'double' || side === 'right' ? side : 'left') as 'left' | 'right' | 'double')
               : baseDefaults.doorOpeningSides,
           doorColorId: summaryAny.doorColorId ? String(summaryAny.doorColorId) : baseDefaults.doorColorId,
           tvDoorMode: summaryAny.tvDoorMode === 'expose_tv' ? 'expose_tv' : (baseDefaults.tvDoorMode || 'all'),
@@ -15595,7 +15675,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                   language={language} currency={currency} membershipLevel={user?.membershipLevel}
                   fixedPriceIncluded={finishedFurnitureQuote?.pricingModel === 'display_rack_3_0'}
                   preferredSeries={profileAccessorySeriesFromVariant(libraryProfileVariantId)}
-                  onAdd={(model, quantity) => {
+                  onAdd={(model, quantity, nut) => {
                     restorePointerMode();
                     setProjectPanelCollapsed(false);
                     const screw = {
@@ -15603,7 +15683,13 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                       ...selectProductSurface('accessory', 'natural', undefined, undefined, processCatalog),
                       position: looseScrewPosition(items),
                     };
-                    commit([...items, screw], screw.id);
+                    // 加螺丝螺母：螺母与螺丝同数量，放在螺丝旁边的空位上。
+                    const nutItem = nut ? {
+                      ...createItem('screw'), ...manualNutFields(nut), quantity, autoGenerated: false,
+                      ...selectProductSurface('accessory', 'natural', undefined, undefined, processCatalog),
+                      position: looseScrewPosition([...items, screw]),
+                    } : null;
+                    commit(nutItem ? [...items, screw, nutItem] : [...items, screw], screw.id);
                   }}
                 />}
                 {paletteGroup.id === 'materials' && <DesignerShelfTool

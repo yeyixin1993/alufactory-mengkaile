@@ -57,3 +57,52 @@ export const designerScrewOrderSpec = (
   series = item.accessoryProfileSize,
 ): DiyScrewOrderSpec => findManualScrew(item.variantId)
   ?? getDiyScrewOrderSpec(series, item.screwHead, Math.max(1, Math.round(item.height || 35)));
+
+/** 梯形螺母（No.10 T-Nut）：设计器「加螺丝螺母」里的螺母清单。 */
+export interface ManualNut {
+  id: string;
+  profileSize: AccessoryProfileSize;
+  threadSize: ThreadSize;
+  name: Record<Language, string>;
+  imageKey: string;
+  acrossFlatsMm: number;
+  thicknessMm: number;
+}
+
+const NUT_BY_SERIES: Record<string, { acrossFlatsMm: number; thicknessMm: number }> = {
+  '1515': { acrossFlatsMm: 9, thicknessMm: 4 },
+  '2020': { acrossFlatsMm: 9, thicknessMm: 4 },
+  '3030': { acrossFlatsMm: 10, thicknessMm: 4 },
+  '4040': { acrossFlatsMm: 10, thicknessMm: 4 },
+};
+
+export const MANUAL_NUTS = CUSTOMER_ACCESSORY_ROWS.flatMap((row): ManualNut[] => {
+  const match = /^10_(\d+)_(m[4568])_tnut$/.exec(row.defId);
+  if (!match || match[1] !== row.series) return [];
+  const size = NUT_BY_SERIES[row.series] || NUT_BY_SERIES['2020'];
+  return [{
+    id: row.defId,
+    profileSize: row.series as AccessoryProfileSize,
+    threadSize: match[2].toUpperCase() as ThreadSize,
+    name: row.name,
+    imageKey: row.imageKey || row.defId,
+    ...size,
+  }];
+});
+
+const nutById = new Map(MANUAL_NUTS.map(nut => [nut.id, nut]));
+export const findManualNut = (id?: string | null) => (id ? nutById.get(id) : undefined);
+export const manualNutForSeries = (series?: string | null) =>
+  MANUAL_NUTS.find(nut => nut.profileSize === series) || MANUAL_NUTS[0];
+
+export const manualNutLabel = (nut: ManualNut, language: Language) => nut.name[language];
+
+export const manualNutFields = (nut: ManualNut) => ({
+  variantId: nut.id,
+  name: nut.name.cn,
+  accessoryProfileSize: nut.profileSize,
+  accessoryThreadSize: nut.threadSize,
+  width: nut.acrossFlatsMm,
+  thickness: nut.acrossFlatsMm,
+  height: nut.thicknessMm,
+});
