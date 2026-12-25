@@ -81,5 +81,8 @@ alufactory-backend/.env.*
 # Local backend test virtualenv; rebuild with python3.11 -m venv + requirements + pytest.
 alufactory-backend/.venv-tests/
 
+# Qoder 本地输入图片缓存
+.qoder-input-images/
+
 # 群聊原文（外包客服的个人发言），只作知识采集原料，不进版本库。
 outputs/chat-dump/

@@ -347,7 +347,7 @@ export function appendDrawerBoxes({
         colorId: 'natural',
         quantity: 1,
         length: slideLength,
-        width: Math.max(80, colOuterWidth - 73),
+        width: Math.max(80, colOuterWidth - 90),
         height: railHeightMm,
         thickness: slideLength,
         shelfSupportType: 'drawer_slide_pair',
@@ -988,6 +988,36 @@ const buildWardrobeFrameTemplate = (
     }
   });
 
+  // Bottom pull-out drawers (mirroring the 3030 open rack) sit between the
+  // bottom board and the first storage shelf. The 2020 depth rails at the
+  // slide stations give the paired slides a profile to mount onto.
+  if (bottomDrawerLevels > 0 && storageLayerYs.length > 0) {
+    const drawerCompartment = planDrawerCompartment(64, storageLayerYs[0] - 64, bottomDrawerLevels);
+    const { slideCatalog, slideOption, slideLength } = selectDrawerSlideOption(widthMm);
+    drawerCompartment.drawerRailYs.forEach((railY) => {
+      boundaryXs.forEach((x) => {
+        items.push(createProfile(id, {
+          variantId: '2020',
+          length: storageDepthRailLength,
+          position: [x, railY, 0],
+          rotation: [0, 90, 0],
+          remark: '衣柜底部抽屉滑轨承载深度梁2020；连接前后立柱并承载抽屉滑轨，两端攻丝',
+        }));
+      });
+    });
+    appendDrawerBoxes({
+      items, id, boundaryXs, depthMm: widthMm,
+      drawerCenterYs: drawerCompartment.drawerCenterYs,
+      drawerFaceHeight: drawerCompartment.drawerFaceHeight,
+      drawerRailYs: drawerCompartment.drawerRailYs,
+      slideLength,
+      slideUnitPriceCny: slideOption.unitPriceCny,
+      railHeightMm: slideCatalog.railHeightMm,
+      accessoryProfileSize: '2020',
+      namePrefix: '开放架底部',
+    });
+  }
+
   // Every column at every requested storage level is a complete four-sided
   // 2020 rectangle. Front/rear rails are split at divider posts so they cannot
   // pass through an intermediate 2040 solid; adjacent columns share their
@@ -1161,10 +1191,18 @@ const build3030Wardrobe = (lengthMm: number, widthMm: number, heightMm: number, 
     : Array.from({ length: storageLayers + 2 }, (_, index) => Math.round(15 + index * (postHeight - 30) / (storageLayers + 1)));
   const frontZ = widthMm / 2 - 15;
   const withBottomDrawers = bottomDrawerLevels > 0 && levels.length > 1;
+  // Slide-carrier depth rails sit at the drawer slide stations so the pull-out
+  // drawer boxes have 3030 profiles to mount onto, mirroring the printer rack.
+  const drawerLayout = withBottomDrawers
+    ? planDrawerCompartment(64, levels[1] - 64, bottomDrawerLevels)
+    : { drawerCenterYs: [] as number[], drawerRailYs: [] as number[], drawerFaceHeight: 0 };
+  const depthLevels = withBottomDrawers
+    ? [levels[0], ...drawerLayout.drawerRailYs, ...levels.slice(1)]
+    : levels;
   const items = build3030CabinetFrame({
     boundaryXs, frontZ, backZ: -frontZ,
     frontPostHeight: postHeight, backPostHeight: postHeight,
-    depthLevels: levels,
+    depthLevels,
     widthLevels: levels.flatMap((y, level) => [frontZ, -frontZ].map((z, side) => ({ y, z: side === 0 && level > 0 && level < levels.length - 1 ? z - frontSetbackMm : z, label: `第${level + 1}层${side === 0 ? '前' : '后'}横梁` }))),
     createProfile: (start, end, label) => {
       const axis = start.findIndex((value, index) => Math.abs(value - end[index]) > 0.001);
@@ -1223,16 +1261,9 @@ const build3030Wardrobe = (lengthMm: number, widthMm: number, heightMm: number, 
   }));
 
   if (withBottomDrawers) {
-    // Clear the bottom 1号角码 brackets and the first-shelf rail+bracket,
-    // mirroring the printer-rack drawer bay clearance so the drawer front
-    // never collides with the bottom rail's corner brackets.
-    const drawerClearBottom = 64;
-    const drawerClearTop = levels[1] - 64;
-    const { drawerCenterYs, drawerRailYs, drawerFaceHeight } = planDrawerCompartment(
-      drawerClearBottom,
-      drawerClearTop,
-      bottomDrawerLevels,
-    );
+    // Drawer slide carrier depth rails were added to `depthLevels` above; the
+    // drawer boxes + paired slides mount onto them at the same stations.
+    const { drawerCenterYs, drawerRailYs, drawerFaceHeight } = drawerLayout;
     const { slideCatalog, slideOption, slideLength } = selectDrawerSlideOption(widthMm);
     appendDrawerBoxes({
       items,
@@ -1377,4 +1408,252 @@ export const buildWardrobeTemplate = (
     };
   });
   return payload;
+};
+
+/** 16:9 TV screen dimensions (mm) for the 55" / 65" / 75" options. */
+export const TV_STAND_SCREEN_SIZE_MM: Record<'55' | '65' | '75', { width: number; height: number }> = {
+  '55': { width: 1218, height: 685 },
+  '65': { width: 1448, height: 815 },
+  '75': { width: 1660, height: 933 },
+};
+
+export const TV_STAND_MARGIN_MM = 20;
+/** Extra clearance under the TV for its legs/stand (top and sides stay 20 mm). */
+export const TV_STAND_BOTTOM_CLEARANCE_MM = 80;
+/** Minimum usable flanking column width so the frame joints still connect. */
+export const TV_STAND_MIN_SIDE_COLUMN_MM = 200;
+/** Soft upper limit (mm) for a single middle drawer front width. Past this the
+ * middle bay is split into more columns instead of warning the customer. */
+export const TV_STAND_MAX_MIDDLE_DRAWER_MM = 800;
+
+/** Number of middle bays that together host the TV (kept >= 2 so the screen
+ * never sits behind a single over-wide drawer). */
+export const getTvStandMiddleColumnCount = (tvSize: TvStandSize): number => {
+  const screen = TV_STAND_SCREEN_SIZE_MM[tvSize];
+  const tvOpenWidth = screen.width + TV_STAND_MARGIN_MM * 2;
+  return Math.max(2, Math.ceil(tvOpenWidth / TV_STAND_MAX_MIDDLE_DRAWER_MM));
+};
+export type TvStandSize = '55' | '65' | '75';
+export type TvStandPlacement = 'wrapped' | 'on_top';
+
+/**
+ * TV stand built on the 3030 open-rack skeleton. The middle column is widened
+ * to fit the selected TV (screen + 20 mm breathing room on every side) and the
+ * TV sits centred on a full-overlay shelf. `wrapped` keeps shelves above and
+ * below the set so the screen is surrounded by the frame; `on_top` puts the TV
+ * on the top shelf with nothing above it.
+ */
+export const buildTvStandTemplate = (
+  length: number,
+  depth: number,
+  height: number,
+  tvSize: TvStandSize,
+  tvPlacement: TvStandPlacement,
+  frame: WardrobeFrameOption = '3030',
+  base: WardrobeBaseOption = 'foot',
+  storageLayers = 2,
+  bottomDrawerLevels = 1,
+  hollowTv = true,
+): ParametricTemplatePayload => {
+  const id = createIdFactory(`tv-stand-${frame}`);
+  const screen = TV_STAND_SCREEN_SIZE_MM[tvSize];
+  const margin = TV_STAND_MARGIN_MM;
+  const lift = base === 'caster' ? 80 : base === 'foot' ? 50 : 0;
+  const cabinetHeight = height - lift;
+  const is3030 = frame === '3030';
+  const is2047 = frame === '2047_2020';
+  // Rail/post half-width in the cabinet X direction (3030 is 30 mm wide;
+  // every non-3030 variant carries a 20 mm face across the width).
+  const railHalf = is3030 ? 15 : 10;
+  const postDepthHalf = is3030 ? 15 : is2047 ? 23.5 : 20;
+  const boardThickness = is3030 ? 18 : 12;
+  const tvOpenWidth = screen.width + margin * 2;
+  // 20 mm above the screen + 80 mm below for the TV stand/legs.
+  const tvOpenHeight = screen.height + margin + TV_STAND_BOTTOM_CLEARANCE_MM;
+
+  // Two flanking columns + N middle bays that together span the TV. The middle
+  // dividers are segmented posts (bottom drawers + top shelves only, hollowed
+  // at the TV height) so the screen is never blocked, and N grows so no single
+  // middle drawer exceeds the 800 mm soft limit.
+  const sideWidth = Math.max(TV_STAND_MIN_SIDE_COLUMN_MM, Math.round((length - 2 * railHalf - tvOpenWidth) / 2));
+  const left0 = Number((-length / 2 + railHalf).toFixed(3));
+  const middleColumnCount = getTvStandMiddleColumnCount(tvSize);
+  const middleColumnWidth = Number((tvOpenWidth / middleColumnCount).toFixed(3));
+  const boundaryXs = [
+    left0,
+    Number((left0 + sideWidth).toFixed(3)),
+    ...Array.from({ length: middleColumnCount - 1 }, (_, index) => Number((left0 + sideWidth + middleColumnWidth * (index + 1)).toFixed(3))),
+    Number((left0 + sideWidth + tvOpenWidth).toFixed(3)),
+    Number((left0 + sideWidth + tvOpenWidth + sideWidth).toFixed(3)),
+  ];
+  const columns = boundaryXs.length - 1;
+  const tvPanelLeft = boundaryXs[1];
+  const tvPanelRight = boundaryXs[1 + middleColumnCount];
+  const tvMiddleX = (tvPanelLeft + tvPanelRight) / 2;
+  const middleDividerXs = boundaryXs.slice(2, 1 + middleColumnCount);
+
+  // Shelf-top Y positions using the open-rack 500 mm pitch, plus the TV seat.
+  const pitch = 500;
+  const shelfBase = is3030 ? 30 : 20;
+  const tops = new Set<number>();
+  let tvShelfTop = 0;
+  let tvGapTopY = 0;
+  let tvBoardCenterY = 0;
+  if (tvPlacement === 'on_top') {
+    // The TV sits on the frame's own top board (which we widen below).
+    tvBoardCenterY = cabinetHeight - (is3030 ? 9 : 6);
+    tvShelfTop = cabinetHeight - shelfBase;
+    for (let y = cabinetHeight - shelfBase - pitch; y > shelfBase + 250; y -= pitch) tops.add(Math.round(y));
+  } else {
+    tvShelfTop = Math.round(shelfBase + (cabinetHeight - tvOpenHeight - shelfBase * 2) * 0.5);
+    tops.add(tvShelfTop);
+    for (let y = tvShelfTop - pitch; y > shelfBase + 250; y -= pitch) tops.add(Math.round(y));
+    const gapTop = tvShelfTop + tvOpenHeight + 40;
+    // Keep the gap-top shelf only; any further shelf would crowd the top frame,
+    // so stop at least 200 mm below the top.
+    for (let y = gapTop; y < cabinetHeight - shelfBase - 200; y += pitch) tops.add(Math.round(y));
+    tvGapTopY = gapTop;
+    tvBoardCenterY = tvShelfTop - (is3030 ? 9 : 6);
+  }
+  const orderedTops = [...tops].sort((a, b) => a - b);
+
+  // Build the full frame (all frame options) + per-column inset shelves +
+  // bottom pull-out drawers via the shared wardrobe skeleton.
+  const payload = buildWardrobeFrameTemplate(
+    length, depth, cabinetHeight, orderedTops.length, columns, frame, 0,
+    { shelfTops: orderedTops, boundaryXs },
+    bottomDrawerLevels,
+  );
+
+  // Replace the two middle inset boards at the TV level with one full-overlay
+  // board covering the flanking posts so the screen has a solid centred seat.
+  const insetTvBoards = payload.items.filter((item) => item.kind === 'marine_board'
+    && Math.abs((item.position[1] || 0) - tvBoardCenterY) < 8
+    && item.position[0] > tvPanelLeft - 1 && item.position[0] < tvPanelRight + 1);
+  if (insetTvBoards.length >= 2) {
+    const boardIds = insetTvBoards.map((item) => item.id);
+    const supportIds = new Set(payload.items
+      .filter((item) => item.kind === 'shelf_support' && boardIds.some((bid) => item.attachedProfileIds?.includes(bid)))
+      .map((item) => item.id));
+    payload.items = payload.items.filter((item) => !boardIds.includes(item.id) && !supportIds.has(item.id));
+
+    const left = tvPanelLeft - railHalf;
+    const right = tvPanelRight + railHalf;
+    const boardWidth = Math.round(right - left);
+    const board: ParametricSceneItem = {
+      id: id('board'), kind: 'marine_board',
+      name: is3030 ? '18mm TV stand overlay board' : '12mm TV stand overlay board',
+      position: [tvMiddleX, tvBoardCenterY, 0], rotation: [90, 0, 0],
+      colorId: 'wood_natural', quantity: 1,
+      width: boardWidth, height: depth - (is3030 ? 62 : 40), thickness: boardThickness,
+      autoGenerated: true, lockedPosition: true,
+      remark: `电视柜TV层全盖${boardThickness}mm海洋板；盖住中间立柱，电视居中放置`,
+    };
+    payload.items.push(board);
+    const frontZ = depth / 2 - postDepthHalf;
+    const supportType = is3030 ? 'board_18mm' as const : 'board_12mm' as const;
+    const supportPrice = is3030 ? WARDROBE_18MM_BOARD_SUPPORT_PRICE : WARDROBE_12MM_BOARD_SUPPORT_PRICE;
+    const supportProfileSize = is3030 ? '3030' as const : '2020' as const;
+    const supportName = is3030 ? '18mm层板托套装' : '12mm板专用层板托套装';
+    const railProfiles = payload.items.filter((item) => item.kind === 'profile' && Math.abs((item.position[1] || 0) - tvShelfTop) < 18);
+    const addSupport = (x: number, z: number, side: string, rotated: boolean, anchorX: number) => {
+      const rail = railProfiles.find((item) => rotated
+        ? item.rotation[1] === 90 && Math.abs(item.position[0] - anchorX) < 0.5
+        : item.rotation[1] === 0 && Math.sign(item.position[2]) === Math.sign(z)
+          && Math.abs(item.position[0] - x) < (item.length || 0) / 2 + 0.5);
+      if (!rail) return;
+      payload.items.push({
+        id: id('shelf-support'), kind: 'shelf_support', name: supportName,
+        position: [x, tvBoardCenterY - (boardThickness / 2 + 3), z], rotation: [0, rotated ? 90 : 0, 0],
+        colorId: 'natural', quantity: 1, width: 18, height: 6, thickness: 12,
+        finish: 'oxidized', shelfSupportType: supportType,
+        accessoryPrice: supportPrice, accessoryProfileSize: supportProfileSize,
+        autoGenerated: true, lockedPosition: true, attachedProfileIds: [board.id, rail.id],
+        attachmentKey: `${board.id}:SUPPORT:${side}:${x}:${z}`,
+        remark: supportName,
+      });
+    };
+    [-1, 1].forEach((sign) => {
+      const x = board.position[0] + sign * boardWidth * 0.3;
+      const z = sign * (depth - (is3030 ? 62 : 40)) * 0.3;
+      addSupport(x, frontZ - 16, 'front', false, tvMiddleX);
+      addSupport(x, -frontZ + 16, 'back', false, tvMiddleX);
+      addSupport(tvPanelLeft + railHalf, z, 'left', true, tvPanelLeft);
+      addSupport(tvPanelRight - railHalf, z, 'right', true, tvPanelRight);
+    });
+  }
+
+  // Segmented middle dividers (wrapped only): each interior front post stops at
+  // the TV shelf and resumes above the screen, leaving the TV opening clear.
+  // When the doors cover the whole cabinet the TV is hidden anyway, so keep the
+  // posts full-height to give every column a door hinge (matching the wardrobe).
+  if (tvPlacement === 'wrapped' && hollowTv) {
+    const frontMiddlePosts = middleDividerXs
+      .map((x) => payload.items.find((item) => item.kind === 'profile'
+        && Math.abs(item.position[0] - x) < 0.5 && item.position[2] > 0
+        && item.rotation[2] === 90))
+      .filter((item): item is ParametricSceneItem => Boolean(item));
+    frontMiddlePosts.forEach((frontMiddlePost) => {
+      const postX = frontMiddlePost.position[0];
+      const postZ = frontMiddlePost.position[2];
+      const postBottomY = frontMiddlePost.position[1] - (frontMiddlePost.length || 0) / 2;
+      const postTopY = frontMiddlePost.position[1] + (frontMiddlePost.length || 0) / 2;
+      const bottomLength = Math.max(0, tvShelfTop - postBottomY);
+      // Start the top segment a full shelfBase below the gap-top shelf so the
+      // gap-top rails land on the segment's side rather than its bottom end
+      // (an end would demote the post to a branch in the 3030 joint system).
+      const topStartY = tvGapTopY - shelfBase;
+      const topLength = Math.max(0, postTopY - topStartY);
+      payload.items = payload.items.filter((item) => item.id !== frontMiddlePost.id);
+      if (bottomLength > 100) {
+        payload.items.push({ ...frontMiddlePost, id: frontMiddlePost.id, length: bottomLength, position: [postX, postBottomY + bottomLength / 2, postZ] });
+      }
+      if (topLength > 100) {
+        payload.items.push({ ...frontMiddlePost, id: `${frontMiddlePost.id}-top`, length: topLength, position: [postX, topStartY + topLength / 2, postZ] });
+      }
+    });
+  }
+
+  // Base accessories on every post, matching the open rack.
+  let items = payload.items;
+  if (base !== 'none') {
+    const posts = items.filter((item) => item.kind === 'profile' && item.rotation[2] === 90);
+    items = items.map((item) => ({ ...item, position: [item.position[0], item.position[1] + lift, item.position[2]] as [number, number, number] }));
+    posts.forEach((post) => {
+      post.position[1] += lift;
+      post.tappingLeft = true;
+      post.remark = (post.remark || '') + '；底端中央孔攻M8安装底部配件';
+      items.push({
+        id: `${post.id}-${base}`, kind: base as 'caster' | 'foot',
+        name: base === 'caster' ? 'M8 threaded-stem caster' : 'M8 adjustable foot',
+        position: [post.position[0], 0, post.position[2]], rotation: [0, 0, 0],
+        colorId: base === 'caster' ? 'black' : 'natural', quantity: 1,
+        width: base === 'caster' ? 50 : 40, height: base === 'caster' ? 80 : 50,
+        thickness: base === 'caster' ? 45 : 40, accessoryThreadSize: 'M8',
+        ...(base === 'caster' ? { hasBrake: false, wheelGrade: 'standard' as const } : {}),
+        autoGenerated: true, lockedPosition: true, attachedProfileIds: [post.id],
+        attachmentKey: `${post.id}:M8-${base.toUpperCase()}`,
+        remark: base === 'caster' ? '每根立柱底部M8轮子；总高度含80mm轮子' : '每根立柱底部M8调整脚；立柱抬高50mm',
+      });
+    });
+  }
+
+  const shelfBoardCount = items.filter((item) => item.kind === 'marine_board').length;
+  const boardShelfSupportCount = items.filter((item) => item.kind === 'shelf_support').length;
+  const horizontalProfile = is3030 ? '3030' : '2020';
+  const verticalProfile = is2047 ? '2047' : is3030 ? '3030' : '2040';
+  return {
+    schemaVersion: 1, source: 'wardrobe', createdAt: new Date().toISOString(),
+    finishedFurniture: { category: 'finished_furniture', source: 'wardrobe', productId: 'p8', pricingModel: 'component_total' },
+    summary: {
+      frameOption: frame, lengthMm: length, widthMm: depth, heightMm: height, columns,
+      storageLayers: orderedTops.length, tvSize, tvPlacement,
+      columnWidthMm: Number(middleColumnWidth.toFixed(2)),
+      profileCount: items.filter((item) => item.kind === 'profile').length,
+      shelfBoardCount, boardShelfSupportCount,
+      horizontalProfile, verticalProfile, panelThicknessMm: boardThickness,
+      baseOption: base, baseHeightMm: lift, heightBasis: 'overall_including_base_accessories',
+    },
+    items,
+  };
 };

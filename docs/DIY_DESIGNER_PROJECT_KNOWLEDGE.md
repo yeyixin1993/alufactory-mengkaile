@@ -1106,12 +1106,15 @@ Changing a profile color, including batch selection, chooses a permitted process
 
 ## 2026-12-24 轻定制家具多项修正
 
-- **开放架**：默认宽度 1800 mm、3 列（修复从首页进入被重建为最小宽度 450 mm 的问题，宽度读取改为优先 `lengthMm`）；拖动宽度/高度时横向列数与中间层板数按 600 mm 列距、500 mm 层距自动重算（仅在面板交互，不改 `normalize` 的独立列/层语义）；最下面一排默认生成与 3D 打印机架同源的 18 mm 抽屉箱 + 三节滚珠滑轨（`bottomDrawerLevels`，开放架默认 1）。
+- **开放架**：默认宽度 1800 mm、3 列（修复从首页进入被重建为最小宽度 450 mm 的问题，宽度读取改为优先 `lengthMm`）；拖动宽度/高度时横向列数与中间层板数按 600 mm 列距、500 mm 层距自动重算（仅在面板交互，不改 `normalize` 的独立列/层语义）；最下面一排默认生成与 3D 打印机架同源的 18 mm 抽屉箱 + 三节滚珠滑轨（`bottomDrawerLevels`，开放架默认 1），并在抽屉滑轨工位补装滑轨承载深度梁（3030 用 3030、2040/2047/2020 用 2020，与 3D 打印机架、3.0 模块化展示架一致）。2026-12-25 修正：底部抽屉此前只在 3030 骨架生成，现已同步到 2040+2020、2047+2020、纯 2020 骨架（非 3030 路径在底框与首个收纳层之间按同一 `planDrawerCompartment` + `appendDrawerBoxes` 生成抽屉箱与滑轨，滑轨 `accessoryProfileSize: '2020'`）。
 - **底部支撑**：文案「底部支承」统一改为「底部支撑」；从杯脚切到轮子时轮子数量跟随支撑脚数量（每根立柱一个），不再固定 4 个（`buildWardrobeTemplateLayout` 与 `buildPrinterRackTemplate` 同步）。
 - **配件颜色**：默认「跟随框架同色」（`follow_profile`，全部预设）；跟随同色时螺丝与层板托（`board_12mm`/`board_18mm`）也一并改为同色（材质化阶段把 `screw` 与板层板托纳入配件改色）；层板托的表面工艺为「阳极氧化 + 水性漆」两类（`anodizable_accessory`），不支持砂纹。
 - **全铝衣柜**：默认 `baseOption: 'none'`（接地，无支撑）。
-- **3D 打印机架**：新增 `2047_2020` 骨架选项（归一化与面板下拉），2047 版用 2047 立柱 + 2020-N1 前/后横梁 + 2020 深度梁，12 mm 板，并按 2047 衣柜规则在各层立柱-横梁接点自动生成 1 号角码（顶层封顶沿用衣柜做法、不装 1 号角码）；默认仍 3030。
+- **3D 打印机架**：新增 `2047_2020` 骨架选项（归一化与面板下拉），2047 版用 2047 立柱 + 2020-N1 前/后横梁 + 2020 深度梁，12 mm 板，并按 2047 衣柜规则在各层立柱-横梁接点自动生成 1 号角码；顶层封顶按衣柜做法改用顶部压柱螺丝（顶层深度梁全长 + 顶面沉头孔、顶层前/后横梁全长 + 边界沉头孔，立柱顶端攻丝），不装 1 号角码；默认仍 3030。
 - **宜家舒法特柜**：新增柜门选项，全盖/半盖/内嵌（大弯）均可选。
-- **侧板/背板**：默认材质改为 2 mm 铝合金洞洞板（`sidePanelType: 'pegboard'`，材质化时由 5 mm 海洋洞洞板转为铝洞洞板，计价改用 2 mm 铝洞洞板单价，生命周期同步/删除同步识别 `pegboard` 自动板件）。
+- **正面柜门开门方向**：轻定制单开门新增「左开/右开」切换（`doorOpeningSide`，默认左开；对开门左右铰链固定，不显示此选项），并随模板、摘要、购物车与重新打开保存。
+- **侧板/背板**：默认材质改为 2 mm 铝合金洞洞板（`sidePanelType: 'pegboard'`，材质化时由 5 mm 海洋洞洞板转为铝洞洞板，计价改用 2 mm 铝洞洞板单价，生命周期同步/删除同步识别 `pegboard` 自动板件）。新增 `2mm 铝板` 选项（`sidePanelType: 'aluminum'`，无孔 `plate`，洞洞板为可选项）。金属侧板（铝板/洞洞板）四角各开一个角孔，2020 系开 6.2 mm、3030 系开 8.4 mm，配 M6/M8 圆柱头内六角螺丝与四个角攻丝的型材锁紧；木板侧板不配角孔。背板新增「全盖/内嵌」两种安装方式（`backPanelOverlay`，默认全盖），全盖时同一面合并成一整块板（超出 1500×3000 mm 铝板才按板幅分块）。`sidePanelType`（含 `aluminum`）与 `backPanelOverlay` 随摘要保存并重建；金属板计价改用铝板/洞洞板单价 + 4 颗角螺丝（不再按海洋板或 3 号角码计价）；金属板（`pegboard`/`plate`）不进海洋板 `syncAutoShelves` 重建路径，避免误报 `support_span`。
+- **侧/背板全高与合并（2026-12-25 修正）**：`detectSideFrames` 恢复全盖时 `fullSide=true`（整面从底到顶通高，不再被中间水平梁截断），并把跨列合并拆到轻定制专用 `mergeSideOverlays`（仅合并共线同面的分列 bay，不合并 L 型转角的两支垂直臂）；因此全盖侧/背板现在是一整块通高板，L 型转角仍按臂各出一板。舒法特柜（`calligraphy_cabinet`）背板内嵌时，背面横梁的 1 号角码自动换成 2 号挤压角码（`extruded_connector`，50×50，2020 本色 ¥4），计价同步按 2 号角码。木板背板内嵌舒法特柜会因收纳篓承托型材（深度方向贯穿到背立柱内面）与 12 mm 板真实干涉而报 `obstructed`；2 mm 铝板仅 2 mm 重叠量，故不做干涉校验。
+- **电视柜（新增轻定制预设 `tv-stand`）**：以开放架骨架为基础（3030/2040+2020/2047+2020 三档可选），中列按电视尺寸加宽（`TV_STAND_SCREEN_SIZE_MM` 55"/65"/75" = 1218×685 / 1448×815 / 1660×933 mm），电视四周各留 20 mm 余量，电视居中坐在中列**全盖**海洋板上（盖住两侧立柱），两侧列仍为内嵌层板。两种摆放：`wrapped`（包裹在架内，电视上下都有层板/架子）与 `on_top`（电视放在架顶、上方留空）。底层与开放架一致生成通宽大抽屉（`bottomDrawerLevels`，电视柜默认 1），收纳层按开放架 500 mm 层距排布。`buildTvStandTemplate` 复用 `buildWardrobeFrameTemplate` 骨架 + 后处理把中列 TV 层板加宽为全盖；材质化时额外生成一个 `catalogPreviewOnly` 的黑色电视视觉板（非制造件，55"/65"/75" 屏幕尺寸，站在 TV 层板上居中）。`tvSize`/`tvPlacement`/`frameOption` 随摘要与重新打开保存；切换摆放/尺寸时面板自动重设宽高（`onTvPlacementChange`/`onTvSizeChange`）。
 
 回归：`npm run test:light-custom`、`npm run test:wardrobe-options`、`npm run test:wardrobe-door-clearance`、`npm run test:corner-wardrobe`、`npm run test:designer-panels`、`npx tsc --noEmit`、`npx vite build`。

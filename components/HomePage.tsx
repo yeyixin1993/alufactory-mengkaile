@@ -63,6 +63,8 @@ import {
 import { normalizeMembershipLevel } from '../utils/membership';
 import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
 import { DraftNumberInput } from './DraftNumberInput';
+import HomeRackPreview3D from './HomeRackPreview3D';
+import PresetRenderThumb from './PresetRenderThumb';
 import { useColorProcessCatalog } from './ProfileSurfaceSelector';
 import { useProfileMaterialPricing } from './useProfileMaterialPricing';
 
@@ -157,167 +159,8 @@ const tapThreadForModel = (variantId: string) => {
 const QUICK_CUT_MODELS = ['1515', '2020', '2040', '3030', '4040'] as const;
 const FEATURED_COLOR_IDS = ['green', 'red', 'sky_blue', 'pink', 'apple_gold', 'indigo_blue', 'natural', 'black'] as const;
 
-const InteractiveRackSilhouetteSvg: React.FC<{
-  widthMm: number;
-  heightMm: number;
-  columns: number;
-  layers: number;
-  frameHex: string;
-  withDrawers?: boolean;
-}> = ({ widthMm, heightMm, columns, layers, frameHex, withDrawers = true }) => {
-  // Proportional scale where 1750mm human & up to 3150x2800mm rack fit comfortably
-  const maxWorldH = Math.max(2150, heightMm + 120);
-  const scale = Math.min(182 / maxWorldH, 236 / Math.max(1100, widthMm));
-  const floorY = 212;
-  const humanH = 1750 * scale;
-  const humanTopY = floorY - humanH;
-  const rackW = Math.max(68, widthMm * scale);
-  const rackH = Math.max(68, heightMm * scale);
-  const rackX = 128;
-  const rackTopY = floorY - rackH;
-  const dx = 16;
-  const dy = -11;
-  const cols = Math.max(1, Math.min(5, columns));
-  const bayW = rackW / cols;
-  const shelfCount = Math.max(2, layers + 1);
-  const strokeW = Math.max(2.4, Math.min(4.2, 30 * scale * 1.25));
-  const drawerH = withDrawers ? Math.min(rackH * 0.23, 38) : 0;
-
-  const shelfYs = Array.from({ length: shelfCount + 1 }, (_, idx) => {
-    if (idx === 0) return rackTopY;
-    if (idx === shelfCount) return floorY - 4;
-    const usableTop = rackTopY;
-    const usableBottom = withDrawers ? floorY - 4 - drawerH : floorY - 4;
-    return usableTop + ((usableBottom - usableTop) * idx) / shelfCount;
-  });
-
-  return (
-    <svg
-      viewBox="0 0 420 236"
-      className="h-56 w-full select-none sm:h-60"
-      role="img"
-      aria-label={`175cm human scale comparison with ${widthMm}×${heightMm}mm rack`}
-    >
-      {/* Floor shadow */}
-      <ellipse
-        cx={rackX + rackW / 2 + dx * 0.45}
-        cy={floorY + 3}
-        rx={rackW * 0.54 + 12}
-        ry={7}
-        fill="#14211D"
-        opacity="0.10"
-      />
-      <line x1="28" y1={floorY} x2="396" y2={floorY} stroke="#D7DCD4" strokeWidth="1" />
-
-      {/* 175 cm architectural human silhouette */}
-      <g transform={`translate(74, ${humanTopY})`}>
-        <text
-          x="0"
-          y="-8"
-          textAnchor="middle"
-          fontSize="10.5"
-          fontWeight="700"
-          fill="#7A867F"
-        >
-          175 cm
-        </text>
-        <g transform={`scale(${humanH / 175})`} fill="#C5CBC4">
-          <circle cx="0" cy="13.5" r="11" />
-          <path d="M-7,26 C-15,27 -20,34 -21,47 L-22,82 C-22,86 -17,87 -16,82 L-14,50 L-12,50 L-14,96 L-13,168 C-13,173 -5,173 -4,168 L-1,103 L1,103 L4,168 C5,173 13,173 13,168 L14,96 L12,50 L14,50 L16,82 C17,87 22,86 22,82 L21,47 C20,34 15,27 7,26 Z" />
-        </g>
-      </g>
-
-      {/* Rear verticals & rear rails */}
-      <g stroke={frameHex} strokeWidth={strokeW * 0.88} strokeLinecap="round" opacity="0.78">
-        {Array.from({ length: cols + 1 }, (_, i) => {
-          const x = rackX + i * bayW + dx;
-          return <line key={`rv-${i}`} x1={x} y1={rackTopY + dy} x2={x} y2={floorY + dy} />;
-        })}
-        {shelfYs.map((y, idx) => (
-          <line key={`rh-${idx}`} x1={rackX + dx} y1={y + dy} x2={rackX + rackW + dx} y2={y + dy} />
-        ))}
-      </g>
-
-      {/* Birch shelves & optional bottom drawers (back-to-front painter's order) */}
-      {[...shelfYs].reverse().map((y, idx) => (
-        <g key={`shelf-${idx}`}>
-          <polygon
-            points={`${rackX},${y} ${rackX + dx},${y + dy} ${rackX + rackW + dx},${y + dy} ${rackX + rackW},${y}`}
-            fill="#E2C79E"
-            stroke="#C7A97B"
-            strokeWidth="0.9"
-          />
-          <rect
-            x={rackX}
-            y={y}
-            width={rackW}
-            height={3.2}
-            fill="#D3B284"
-          />
-        </g>
-      ))}
-
-      {/* Bottom birch drawer fronts */}
-      {withDrawers && drawerH > 14 && (
-        <g>
-          {Array.from({ length: cols }, (_, colIdx) => {
-            const bx = rackX + colIdx * bayW + strokeW * 0.55;
-            const bw = Math.max(10, bayW - strokeW * 1.1);
-            const by = floorY - 4 - drawerH + 2.5;
-            const bh = Math.max(10, drawerH - 3.5);
-            return (
-              <g key={`drawer-${colIdx}`}>
-                <rect
-                  x={bx}
-                  y={by}
-                  width={bw}
-                  height={bh}
-                  rx="1.8"
-                  fill="#DFC298"
-                  stroke="#B9996D"
-                  strokeWidth="1"
-                />
-                <line
-                  x1={bx + bw * 0.36}
-                  y1={by + 6.5}
-                  x2={bx + bw * 0.64}
-                  y2={by + 6.5}
-                  stroke={frameHex}
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                />
-              </g>
-            );
-          })}
-          {/* Right side panel of rightmost drawer */}
-          <polygon
-            points={`${rackX + rackW},${floorY - 4 - drawerH + 2} ${rackX + rackW + dx},${floorY - 4 - drawerH + 2 + dy} ${rackX + rackW + dx},${floorY - 4 + dy} ${rackX + rackW},${floorY - 4}`}
-            fill="#C8A97E"
-            stroke="#B49468"
-            strokeWidth="0.8"
-          />
-        </g>
-      )}
-
-      {/* Depth side connectors & front frame */}
-      <g stroke={frameHex} strokeWidth={strokeW} strokeLinecap="round" strokeLinejoin="round">
-        {Array.from({ length: cols + 1 }, (_, i) => {
-          const x = rackX + i * bayW;
-          return (
-            <g key={`fv-${i}`}>
-              <line x1={x} y1={rackTopY} x2={x + dx} y2={rackTopY + dy} strokeWidth={strokeW * 0.85} />
-              <line x1={x} y1={floorY - 4} x2={x + dx} y2={floorY - 4 + dy} strokeWidth={strokeW * 0.85} />
-              <line x1={x} y1={rackTopY} x2={x} y2={floorY} />
-            </g>
-          );
-        })}
-        {shelfYs.map((y, idx) => (
-          <line key={`fh-${idx}`} x1={rackX} y1={y} x2={rackX + rackW} y2={y} />
-        ))}
-      </g>
-    </svg>
-  );
-};
+// 已交付案例区块开关：拿到真实实拍图后，把这里改成 true 即可在首页显示。
+const SHOW_DELIVERED_CASES = false;
 
 const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ language, user }) => {
   const navigate = useNavigate();
@@ -375,7 +218,6 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
     processCatalog.colors.find((c) => c.id === normalizedRack.profileColorId)?.name[language] ||
     normalizedRack.profileColorId;
   const rackFrameHex = PROFILE_COLOR_HEX[normalizedRack.profileColorId] || '#5a7d4c';
-  const recommendedCeilingCm = Math.ceil((normalizedRack.heightMm + 100) / 10);
 
   // Profile cutter state (shared between Section 2B `切一根型材` and Section 3 `32-BC` floating strip)
   const allConfirmedColors = useMemo(() => availableSurfaceColors(processCatalog), [processCatalog]);
@@ -746,8 +588,10 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                     { id: 'wardrobe', label: L('全铝衣柜', 'Wardrobe', 'ワードローブ') },
                     { id: 'l-corner', label: L('L型开放架', 'L-Corner Rack', 'L字ラック') },
                     { id: 'printer', label: L('3D打印机架', '3D Printer Stand', '3Dプリンター架台') },
-                    { id: 'display-rack', label: L('3.0 展示架', '3.0 Display Rack', '3.0 展示棚') },
+                    { id: 'display-rack', label: L('斜板展示架', 'Tilted Display Rack', '斜板展示ラック') },
+                    { id: 'tv-stand', label: L('电视柜', 'TV Stand', 'テレビスタンド') },
                     { id: 'trofast', label: L('舒法特柜', 'TROFAST', 'トロファスト') },
+                    { id: 'mirror', label: L('镜子', 'Mirror', 'ミラー') },
                   ] as const
                 ).map((tab) => {
                   const active = presetCategory === tab.id;
@@ -784,13 +628,15 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                     key={preset.id}
                     className="group flex flex-col overflow-hidden rounded-[1.75rem] border border-[#E3E6DF] bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-xl"
                   >
-                    <div className="relative aspect-[16/13] w-full overflow-hidden bg-[#F3F4F1]">
-                      <img
-                        src={preset.imageUrl}
+                    <div className="relative aspect-[16/13] w-full overflow-hidden bg-[linear-gradient(180deg,#F7F8F5_0%,#EDEFE9_60%,#E2E6DD_100%)]">
+                      {/* Soft contact shadow to ground the product */}
+                      <div className="pointer-events-none absolute inset-x-0 bottom-5 mx-auto h-7 w-1/2 rounded-[50%] bg-[#14211D]/10 blur-md" />
+                      <PresetRenderThumb
+                        config={preset.defaults}
+                        catalog={processCatalog}
+                        fallbackSrc={preset.imageUrl}
                         alt={preset.title[language]}
-                        loading="lazy"
-                        decoding="async"
-                        className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                        className="relative h-full w-full object-contain p-2 transition duration-500 group-hover:scale-[1.03]"
                       />
                       {preset.badge && (
                         <span className="absolute left-4 top-4 rounded-full bg-brand-100 px-3 py-1 text-[11px] font-black text-brand-600 shadow-sm">
@@ -812,8 +658,10 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                       </div>
 
                       <p className="mt-1 text-xs font-bold text-[#6C7A74]">
-                        {L('宽 × 高 × 深', 'W × H × D', '幅 × 高 × 奥行')} &nbsp;
-                        {preset.defaults.widthMm} × {preset.defaults.heightMm} × {preset.defaults.depthMm} mm
+                        {preset.kind === 'mirror'
+                          ? <>镜子尺寸&nbsp; {preset.defaults.widthMm} × {preset.defaults.heightMm} mm</>
+                          : <>{L('宽 × 高 × 深', 'W × H × D', '幅 × 高 × 奥行')} &nbsp;
+                        {preset.defaults.widthMm} × {preset.defaults.heightMm} × {preset.defaults.depthMm} mm</>}
                       </p>
                       <p className="mt-1.5 line-clamp-2 text-xs font-medium text-[#5C6A64]">
                         {preset.subtitle[language]}
@@ -831,19 +679,21 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTrialRackConfig(preset.defaults);
-                              setTrialTab('rack');
-                              setMobileTrialExpanded(true);
-                              jumpTo('home-trial');
-                            }}
-                            className="rounded-full border border-[#DCE0D8] px-3 py-2 text-xs font-bold text-[#4A5852] transition hover:border-brand-600 hover:text-brand-600"
-                            title={L('在下方快速试算', 'Quick trial below', '下で簡易試算')}
-                          >
-                            {L('试算', 'Trial', '試算')}
-                          </button>
+                          {preset.kind !== 'mirror' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTrialRackConfig(preset.defaults);
+                                setTrialTab('rack');
+                                setMobileTrialExpanded(true);
+                                jumpTo('home-trial');
+                              }}
+                              className="rounded-full border border-[#DCE0D8] px-3 py-2 text-xs font-bold text-[#4A5852] transition hover:border-brand-600 hover:text-brand-600"
+                              title={L('在下方快速试算', 'Quick trial below', '下で簡易試算')}
+                            >
+                              {L('试算', 'Trial', '試算')}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openLightCustomInDesigner(preset.defaults, { catalog: processCatalog })}
@@ -874,7 +724,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                   {L('L 型转角八百库配置器 →', 'L-Corner Wardrobe →', 'L字型ワードローブ →')}
                 </Link>
                 <Link to="/product/p9" className="font-black text-brand-600 hover:underline">
-                  {L('3.0 展示架工程配置页 →', '3.0 Rack Full Specs →', '3.0 展示棚詳細設定 →')}
+                  {L('斜板展示架工程配置页 →', 'Tilted Display Rack Full Specs →', '斜板展示ラック詳細設定 →')}
                 </Link>
                 <Link to="/product/p7" className="font-black text-brand-600 hover:underline">
                   {L('舒法特柜上限反推工具 →', 'TROFAST Space-Cap Calculator →', 'トロファスト寸法逆算 →')}
@@ -1077,18 +927,17 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                           </div>
                         </div>
 
-                        <InteractiveRackSilhouetteSvg
-                          widthMm={normalizedRack.widthMm}
-                          heightMm={normalizedRack.heightMm}
-                          columns={normalizedRack.columns}
-                          layers={
-                            normalizedRack.kind === 'display_rack_3_0' || normalizedRack.kind === 'printer_rack'
-                              ? (normalizedRack.upperLevels ?? 1) + 1
-                              : normalizedRack.layers
-                          }
-                          frameHex={rackFrameHex}
-                          withDrawers={normalizedRack.kind === 'display_rack_3_0' || normalizedRack.kind === 'printer_rack'}
-                        />
+                        <div className="relative mt-3 h-64 overflow-hidden rounded-2xl border border-[#ECEFEA] bg-[#F7F8F5] sm:h-72">
+                          <HomeRackPreview3D config={normalizedRack} catalog={processCatalog} />
+                          {/* Live badge — updates with the width/height sliders & colour dots */}
+                          <div className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-2 rounded-full bg-white/92 px-3 py-1 text-[11px] font-black text-[#14211D] shadow-sm backdrop-blur">
+                            <span className="h-3 w-3 rounded-full border border-black/15" style={{ backgroundColor: rackFrameHex }} />
+                            <span>{normalizedRack.widthMm} × {normalizedRack.depthMm} × {normalizedRack.heightMm} mm</span>
+                          </div>
+                          <span className="pointer-events-none absolute right-2.5 top-2.5 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold text-[#6B7872]">
+                            {L('可拖动旋转', 'Drag to rotate', 'ドラッグで回転')}
+                          </span>
+                        </div>
                       </div>
 
                       {/* Width & Height Sliders + Exact Inputs */}
@@ -1206,9 +1055,9 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                           <span className="inline-flex items-center gap-1 text-xs font-medium text-[#6B7872]">
                             <Info className="h-3.5 w-3.5 text-brand-600" />
                             {L(
-                              `建议层高至少 ${recommendedCeilingCm} cm · ${normalizedRack.columns} 列结构`,
-                              `Min ceiling ${recommendedCeilingCm} cm · ${normalizedRack.columns} bays`,
-                              `推奨天井高 ${recommendedCeilingCm} cm以上 · ${normalizedRack.columns}列`,
+                              `${normalizedRack.columns} 列结构`,
+                              `${normalizedRack.columns} bays`,
+                              `${normalizedRack.columns}列`,
                             )}
                           </span>
                         </div>
@@ -1706,9 +1555,6 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                 {L('一块洞洞板，把墙面变成收纳系统。', 'Custom Pegboards & Russian Birch Marine Boards.', '壁面を美しい収納に変える、特注ペグボードとマリンボード。')}
               </h2>
             </div>
-            <Link to="/pegboard-cad" className="inline-flex items-center gap-1.5 text-sm font-black text-brand-600 hover:underline">
-              <span>{L('在线绘制洞洞板 CAD 图纸 →', 'Open Online Pegboard CAD →', '有孔ボードCAD作図ツール →')}</span>
-            </Link>
           </div>
 
           {/* 2 Featured Lead Cards */}
@@ -1795,13 +1641,12 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                     <span>{L('定制零切 / 整张选购', 'Cut-to-Size or Full Sheet', '寸法カット・原板購入')}</span>
                     <ArrowRight className="h-4 w-4" />
                   </Link>
-                  <button
-                    type="button"
-                    onClick={() => jumpTo('home-colors')}
+                  <Link
+                    to="/pegboard-cad"
                     className="inline-flex items-center gap-1.5 rounded-2xl border border-[#D8DDD5] bg-[#FAFBF9] px-4 py-3 text-xs font-black text-[#14211D] transition hover:border-brand-600 hover:text-brand-600 sm:text-sm"
                   >
-                    <span>{L('寄 300×200 海洋板小样', 'Order Wood Samples', '板サンプルを見る')}</span>
-                  </button>
+                    <span>{L('在线 CAD 出图', 'Online CAD Layout', 'CAD作図')}</span>
+                  </Link>
                 </div>
               </div>
             </div>
@@ -2046,9 +1891,9 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                     </div>
                     <p className="mt-1 text-xs font-medium leading-relaxed text-[#62706A]">
                       {L(
-                        '含 11 色喷砂阳极氧化 + 6 色高定水性漆铝样板 · 后续下单正品满 ¥500 可抵扣样品费',
-                        '11 anodized + 6 custom water-based paint plates · Credited back on orders over ¥500',
-                        'アルマイト11色＋水性塗装6色プレート · ¥500以上のご注文でサンプル代相殺',
+                        '含 11 色喷砂阳极氧化 + 6 色高定水性漆铝样板',
+                        '11 anodized + 6 custom water-based paint plates',
+                        'アルマイト11色＋水性塗装6色プレート',
                       )}
                     </p>
                   </div>
@@ -2154,6 +1999,53 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
           </div>
         </div>
       </section>
+
+      {/* =====================================================================
+          Delivered-cases gallery — hidden until real photos are supplied.
+          Flip SHOW_DELIVERED_CASES (top of this file) to true to activate.
+      ===================================================================== */}
+      {SHOW_DELIVERED_CASES && (
+      <section id="home-delivered" className="scroll-mt-20 bg-white py-14 sm:py-20 border-b border-[#E6E8E2]">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="mb-8">
+            <h2 className="text-2xl font-black tracking-tight text-[#14211D] sm:text-3xl">
+              {L('已交付实拍案例', 'Delivered & Built', '納品実例')}
+            </h2>
+            <p className="mt-1 text-sm font-medium text-[#5C6A64]">
+              {L('真实客户到货安装后的成品，尺寸与配色可供参考。', 'Real customer builds with dimensions and finishes for reference.', '実際のお客様の納品後の完成例です。')}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-6">
+            {([
+              { name: L('三列开放架 · 松绿', '3-bay open rack · pine green', '3列オープンラック'), size: '1200×400×2000 mm', img: '' },
+              { name: L('八百库衣柜 · 直排', '800-ku wardrobe · straight', '八百庫ワードローブ'), size: '2000×600×2400 mm', img: '' },
+              { name: L('书桌洞洞板墙', 'Pegboard desk wall', '有孔ボードデスク壁'), size: '1500×900 mm', img: '' },
+              { name: L('移动推车 · 白', 'Rolling cart · white', '移動ワゴン'), size: '600×400×900 mm', img: '' },
+              { name: L('L 型转角衣柜', 'L-corner wardrobe', 'L字ワードローブ'), size: '1600+900×600×2400 mm', img: '' },
+              { name: L('客厅整墙书架', 'Living room wall shelf', 'リビング壁面書棚'), size: '2800×320×2200 mm', img: '' },
+            ]).map((c, i) => (
+              <figure key={i} className="group overflow-hidden rounded-2xl border border-[#E6E8E2] bg-[#FAFBF8]">
+                <div className="flex aspect-[4/5] w-full items-center justify-center overflow-hidden bg-[#EEF1EC]">
+                  {c.img ? (
+                    <img src={c.img} alt={c.name} loading="lazy" decoding="async" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
+                  ) : (
+                    <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 border-2 border-dashed border-[#D8DED6] text-center text-[#A9B3AC]">
+                      <span className="text-[11px] font-black">{L('待填实拍图', 'Photo TBD', '写真待ち')}</span>
+                      <span className="text-[10px] font-bold">{c.size}</span>
+                    </div>
+                  )}
+                </div>
+                <figcaption className="p-3">
+                  <div className="truncate text-xs font-black text-[#14211D]">{c.name}</div>
+                  <div className="mt-0.5 text-[10px] font-bold text-[#828F89]">{c.size}</div>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        </div>
+      </section>
+      )}
 
       {/* 3-Step Direct-to-Workshop Process */}
       <section id="home-workflow" className="bg-[#EAECE7] py-14 sm:py-18">

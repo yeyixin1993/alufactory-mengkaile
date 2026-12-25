@@ -8,9 +8,9 @@ import { ACCESSORY_DEFINITIONS, type AccessoryProfileSize } from '../data/access
  * 结构：两根短边型材（横向，端面露外）+ 两根长边型材（纵向），镜子 5/6mm
  * 卡进四根型材的凹槽里。四角用 L 型角码，短边两端打沉头孔、长边两端攻丝。
  *
- * 尺寸公式（老板口头给定，以 2020 + 镜宽 600 为例）：
+ * 尺寸公式（老板给定，以 2020 为例）：
  *   短边型材长 = 镜宽 + 20 + 20 − 凹槽宽×2 − 端盖厚×2 = 600+40−12−8 = 620
- *   长边型材长 = 镜高 + 20 + 20 − 凹槽宽×2（长边无端盖；同扣凹槽嵌入量）
+ *   长边型材长 = 镜高 − 凹槽深×2 = 1650 − 6×2 = 1638（长边无端盖、两端攻丝）
  *
  * 凹槽规格：
  *   1515 凹槽 6mm 宽 × 4mm 深
@@ -49,6 +49,12 @@ export const MIRROR_PROFILE_LABELS: Record<MirrorProfileId, { label: Record<Lang
   '2020': { label: { cn: '标准边框', en: 'Standard frame', jp: 'スタンダードフレーム' }, subLabel: '2020' },
   '3030': { label: { cn: '宽边框', en: 'Wide frame', jp: 'ワイドフレーム' }, subLabel: '3030' },
 };
+
+/**
+ * 消费者界面可选的边框。1515 计算逻辑保留，但暂不上架（凹槽 4mm 装不下
+ * 5/6mm 镜片，且端盖无确认价）——老板要求先隐藏。
+ */
+export const MIRROR_PROFILE_UI_OPTIONS: MirrorProfileId[] = ['2020', '3030'];
 
 export interface MirrorFrameInput {
   /** 镜子短边（横向）尺寸 mm。 */
@@ -119,16 +125,16 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
   const { grooveWidthMm: g, endCapThicknessMm: cap, countersunkOffsetMm: holeOffset } = spec;
 
   const shortBarLengthMm = input.widthMm + spec.sectionMm * 2 - g * 2 - cap * 2;
-  // 长边无端盖、两端攻丝；端部同样嵌进转角凹槽，同扣凹槽宽。
-  const longBarLengthMm = input.heightMm + spec.sectionMm * 2 - g * 2;
+  // 长边无端盖、两端攻丝；下料 = 镜高 − 凹槽深×2。
+  const longBarLengthMm = input.heightMm - spec.grooveDepthMm * 2;
 
-  const outerWidthMm = shortBarLengthMm + cap * 2 + g * 2;
-  const outerHeightMm = longBarLengthMm + g * 2 + cap * 2;
+  const outerWidthMm = input.widthMm + spec.sectionMm * 2;
+  const outerHeightMm = input.heightMm + spec.sectionMm * 2;
 
   const shortFormulaText =
     `${input.widthMm}+${spec.sectionMm}×2−${g}×2(凹槽)−${cap}×2(端盖)=${shortBarLengthMm}`;
   const longFormulaText =
-    `${input.heightMm}+${spec.sectionMm}×2−${g}×2(凹槽)=${longBarLengthMm}`;
+    `${input.heightMm}−${spec.grooveDepthMm}×2(凹槽深)=${longBarLengthMm}`;
 
   // 每根短边 4 颗沉头孔（两端各 2），共 8；长边 2 根 × 两端攻丝 = 4 个攻丝端。
   const countersunkHoleCount = 8;

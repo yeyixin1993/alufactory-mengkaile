@@ -24,6 +24,7 @@ import { availableSurfaceColors, type ColorProcessCatalog } from '../data/profil
 import type { Language } from '../types';
 import { DESIGNER_SHIPPING_PROVINCES } from '../utils/designerLandedEstimate';
 import {
+  estimateLightCustomPriceCny,
   getLightCustomPreset,
   LIGHT_CUSTOM_PRESETS,
   naturalWardrobeColumns,
@@ -35,7 +36,10 @@ import {
   resolveLightCustomSurface,
   type LightCustomConfig,
 } from '../utils/lightCustomPresets';
-import type { WardrobeBaseOption, WardrobeFrameOption } from '../utils/parametricFurniture';
+import MirrorFrameConfigurator from './MirrorFrameConfigurator';
+import type { MirrorFrameInput } from '../utils/mirrorFrame';
+import type { TvStandPlacement, TvStandSize, WardrobeBaseOption, WardrobeFrameOption } from '../utils/parametricFurniture';
+import { TV_STAND_BOTTOM_CLEARANCE_MM, TV_STAND_MARGIN_MM, TV_STAND_MIN_SIDE_COLUMN_MM, TV_STAND_SCREEN_SIZE_MM, getTvStandMiddleColumnCount } from '../utils/parametricFurniture';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 
 export interface DesignerBomSummaryRow {
@@ -101,6 +105,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   const [showCustomAccessorySwatches, setShowCustomAccessorySwatches] = useState(false);
   const [showAllBoardColors, setShowAllBoardColors] = useState(false);
   const [showBomModal, setShowBomModal] = useState(false);
+  const [widthLocked, setWidthLocked] = useState(false);
+  const [heightLocked, setHeightLocked] = useState(false);
+  const [depthLocked, setDepthLocked] = useState(false);
 
   const allColors = useMemo(() => availableSurfaceColors(processCatalog), [processCatalog]);
   const accessorySurfaceColors = useMemo(
@@ -172,12 +179,13 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     normalized.kind === 'display_rack_3_0' ||
     normalized.kind === 'calligraphy_cabinet';
   const supportsDoors =
-    normalized.kind === 'wardrobe' || normalized.kind === 'printer_rack' || normalized.kind === 'calligraphy_cabinet';
+    normalized.kind === 'wardrobe' || normalized.kind === 'printer_rack' || normalized.kind === 'calligraphy_cabinet' || normalized.kind === 'tv_stand';
   // The 3.0 display rack already has drawer backs in its lower cabinet and an
   // open display area above, so a full-height back panel cannot be fitted.
   const supportsBackPanel = normalized.kind !== 'display_rack_3_0';
   const has3030Frame =
-    normalized.kind === 'printer_rack' || (normalized.frameOption || '3030') === '3030';
+    normalized.kind === 'printer_rack'
+    || (normalized.kind === 'wardrobe' && (normalized.frameOption || '3030') === '3030');
   const fullDoorDisabled = has3030Frame && (normalized.doorMaterial || 'aluminum') !== 'marine';
 
   const updatePatch = (patch: Partial<LightCustomConfig>) => {
@@ -206,6 +214,37 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
         [side]: !current[side],
       },
     });
+  };
+
+  const onTvPlacementChange = (placement: TvStandPlacement) => {
+    const screen = TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'];
+    const tvOpenHeight = screen.height + TV_STAND_MARGIN_MM + TV_STAND_BOTTOM_CLEARANCE_MM;
+    updatePatch({
+      tvPlacement: placement,
+      ...(heightLocked ? {} : {
+        heightMm: placement === 'wrapped' ? Math.max(2000, tvOpenHeight + 1200) : 900,
+      }),
+    });
+  };
+
+  const onTvSizeChange = (size: TvStandSize) => {
+    const screen = TV_STAND_SCREEN_SIZE_MM[size];
+    const railHalf = (normalized.frameOption || '3030') === '3030' ? 15 : 10;
+    const tvOpenWidth = screen.width + TV_STAND_MARGIN_MM * 2;
+    const tvOpenHeight = screen.height + TV_STAND_MARGIN_MM + TV_STAND_BOTTOM_CLEARANCE_MM;
+    const minWidth = tvOpenWidth + railHalf * 2 + TV_STAND_MIN_SIDE_COLUMN_MM * 2;
+    const minHeight = (normalized.tvPlacement || 'wrapped') === 'wrapped' ? tvOpenHeight + 700 : 500;
+    updatePatch({
+      tvSize: size,
+      ...(widthLocked ? {} : { widthMm: Math.max(normalized.widthMm, minWidth) }),
+      ...(heightLocked ? {} : { heightMm: Math.max(normalized.heightMm, minHeight) }),
+    });
+  };
+
+  const onDoorOpeningSideChange = (index: number, side: 'left' | 'right') => {
+    const sides = [...(normalized.doorOpeningSides || [])];
+    sides[index] = side;
+    updatePatch({ doorOpeningSides: sides });
   };
 
   const dimensionRows =
@@ -263,6 +302,95 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             max: preset.limits.depthMax,
           },
         ];
+
+  // 镜框预设：没有 3D 场景，直接渲染镜子计算器，估价走 calculateMirrorFrame。
+  if (normalized.kind === 'mirror') {
+    const mirrorInput: MirrorFrameInput = {
+      widthMm: normalized.widthMm,
+      heightMm: normalized.heightMm,
+      thicknessMm: normalized.mirrorThicknessMm ?? 5,
+      profileId: normalized.mirrorProfileId ?? '2020',
+      colored: Boolean(normalized.mirrorColored),
+    };
+    const mirrorEstimate = estimateLightCustomPriceCny(config, undefined, processCatalog);
+    const updateMirror = (next: MirrorFrameInput) => {
+      onChangeConfig({
+        ...normalized,
+        widthMm: next.widthMm,
+        heightMm: next.heightMm,
+        mirrorThicknessMm: next.thicknessMm,
+        mirrorProfileId: next.profileId,
+        mirrorColored: next.colored,
+      });
+    };
+    return (
+      <div className="flex h-full flex-col justify-between gap-4 text-[#14211D]" data-testid="diy-light-custom-panel">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-1.5 pb-1">
+            {LIGHT_CUSTOM_PRESETS.map((p) => {
+              const active = p.id === normalized.presetId;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  data-testid={`diy-light-preset-${p.id}`}
+                  onClick={() => onChangeConfig(p.defaults)}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-black transition ${
+                    active
+                      ? 'bg-brand-600 text-white shadow-sm'
+                      : 'border border-[#DCE1D9] bg-[#F7F8F5] text-[#52605A] hover:border-brand-600 hover:text-brand-600'
+                  }`}
+                >
+                  {p.title[language]}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-start justify-between gap-3 border-b border-[#ECEFEA] pb-3">
+            <div>
+              <h2 className="text-xl font-black tracking-tight text-[#14211D]">{preset.title[language]}</h2>
+              <p className="mt-0.5 text-xs font-bold text-[#6A7771]">{preset.materialTag[language]}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onChangeConfig(preset.defaults)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold text-[#6A7771] transition hover:bg-[#F2F4F0] hover:text-[#14211D]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>{L('恢复默认', 'Reset', '初期値に戻す')}</span>
+            </button>
+          </div>
+
+          <MirrorFrameConfigurator
+            language={language}
+            value={mirrorInput}
+            onChange={updateMirror}
+            hideHeader
+          />
+        </div>
+
+        <div className="space-y-3 border-t border-[#E6E9E3] pt-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-sm font-black text-[#14211D]">
+              {L('材料与配件估算', 'Materials & fittings estimate', '材料・部品の概算')}
+            </span>
+            <span className="text-3xl font-black tracking-tight text-brand-600" data-testid="diy-light-landed-price">
+              {currency}
+              {Math.round(mirrorEstimate).toLocaleString()}
+            </span>
+          </div>
+          <p className="text-xs font-bold text-[#6A7771]">
+            {L(
+              '镜子款暂不支持在线加购，确认方案后联系客服报价下单；运费另计。',
+              'Mirror frames are quoted via customer service for now; shipping excluded.',
+              'ミラーフレームは現在オンラインカート未対応。お問い合わせください。',
+            )}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col justify-between gap-4 text-[#14211D]" data-testid="diy-light-custom-panel">
@@ -369,7 +497,18 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {dimensionRows.map((dim) => (
+              {dimensionRows.map((dim) => {
+                const lockState =
+                  dim.key === 'widthMm' ? widthLocked
+                    : dim.key === 'heightMm' ? heightLocked
+                      : dim.key === 'depthMm' ? depthLocked
+                        : undefined;
+                const setLock =
+                  dim.key === 'widthMm' ? setWidthLocked
+                    : dim.key === 'heightMm' ? setHeightLocked
+                      : dim.key === 'depthMm' ? setDepthLocked
+                        : undefined;
+                return (
                 <div key={dim.key} className="flex items-center gap-2.5">
                   <span className="w-12 shrink-0 text-xs font-black text-[#37453F]">{dim.label}</span>
                   <input
@@ -393,8 +532,125 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                     />
                     <span className="ml-1 text-[11px] font-bold text-[#7D8A84]">mm</span>
                   </div>
+                  {normalized.kind === 'tv_stand' && setLock && (
+                    <button
+                      type="button"
+                      onClick={() => setLock((v) => !v)}
+                      title={lockState ? L('已锁定该尺寸', 'Locked', 'ロック中') : L('解锁后切电视可自动改该尺寸', 'Unlock to auto-fit', 'ロック解除で自動調整')}
+                      className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-black transition ${
+                        lockState
+                          ? 'bg-brand-600 text-white'
+                          : 'border border-[#DCE1D9] bg-white text-[#52605A] hover:border-brand-600'
+                      }`}
+                    >
+                      {lockState ? '🔒' : '🔓'}
+                    </button>
+                  )}
                 </div>
-              ))}
+                );
+              })}
+              {(() => {
+                const depthDim = dimensionRows.find((row) => row.key === 'depthMm');
+                if (!depthDim) return null;
+                const depthPresets = Array.from(
+                  new Set([300, 400, 500, 600].filter((v) => v >= depthDim.min && v <= depthDim.max)),
+                );
+                if (!depthPresets.length) return null;
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span className="text-[11px] font-bold text-[#828F89]">{L('常用深度', 'Quick depth', 'よく使う奥行')}</span>
+                    {depthPresets.map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => onDimensionChange('depthMm', v)}
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-black transition ${
+                          normalized.depthMm === v
+                            ? 'border-brand-600 bg-brand-600 text-white'
+                            : 'border-[#DCE1D9] bg-white text-[#52605A] hover:border-brand-600'
+                        }`}
+                      >
+                        {v} mm
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* TV stand: placement + screen size */}
+          {normalized.kind === 'tv_stand' && (
+            <div className="space-y-2.5 rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] p-3.5">
+              <div className="text-xs font-bold text-[#52605A]">
+                {L('电视摆放方式', 'TV Placement', 'テレビ配置')}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: 'wrapped', label: L('包裹在架内', 'Wrapped inside', '架内に収納') },
+                    { id: 'on_top', label: L('放在架顶', 'On top', '天板上に配置') },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onTvPlacementChange(opt.id)}
+                    className={`rounded-xl border px-3 py-2 text-xs font-black transition ${
+                      (normalized.tvPlacement || 'wrapped') === opt.id
+                        ? 'border-brand-600 bg-brand-50 text-brand-600'
+                        : 'border-[#DCE1D9] bg-white text-[#52605A]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="text-xs font-bold text-[#52605A]">
+                {L('电视尺寸（四周留 20mm 余量）', 'TV Size (20mm clearance)', 'テレビサイズ（20mm余裕）')}
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: '55', label: '55"' },
+                    { id: '65', label: '65"' },
+                    { id: '75', label: '75"' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onTvSizeChange(opt.id)}
+                    className={`rounded-xl border px-3 py-2 text-xs font-black transition ${
+                      (normalized.tvSize || '55') === opt.id
+                        ? 'border-brand-600 bg-brand-50 text-brand-600'
+                        : 'border-[#DCE1D9] bg-white text-[#52605A]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="pt-1 text-xs font-black text-brand-600">
+                {L('电视开口：', 'TV opening: ', 'テレビ開口：')}
+                {TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'].width + TV_STAND_MARGIN_MM * 2}
+                {' × '}
+                {TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'].height + TV_STAND_MARGIN_MM * 2}
+                {' mm'}
+              </div>
+              <div className="pt-1 text-[11px] font-bold text-[#62706A]">
+                {(() => {
+                  const middleCount = getTvStandMiddleColumnCount(normalized.tvSize || '55');
+                  const drawerWidth = Math.round(
+                    (TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'].width + TV_STAND_MARGIN_MM * 2) / middleCount - 36,
+                  );
+                  return L(
+                    `电视下方拆成 ${middleCount} 个抽屉，各约 ${drawerWidth}mm 宽`,
+                    `Split into ${middleCount} drawers under the TV, ~${drawerWidth}mm each`,
+                    `テレビ下を${middleCount}個の引出しに分割（各約${drawerWidth}mm）`,
+                  );
+                })()}
+              </div>
             </div>
           )}
 
@@ -427,30 +683,51 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(showAllColors ? allColors.map((c) => c.id) : QUICK_COLOR_IDS).map((cid) => {
-                  const selected = normalized.profileColorId === cid;
-                  const label =
-                    allColors.find((c) => c.id === cid)?.name[language] ||
-                    PROFILE_COLORS.find((c) => c.id === cid)?.name[language] ||
-                    cid;
-                  return (
-                    <button
-                      key={cid}
-                      type="button"
-                      title={label}
-                      aria-label={label}
-                      onClick={() => updatePatch({ profileColorId: cid })}
-                      className={`h-6 w-6 rounded-full border transition ${
-                        selected
-                          ? 'scale-110 ring-2 ring-brand-600 ring-offset-2 border-white'
-                          : 'border-black/15 hover:scale-105'
-                      }`}
-                      style={{ backgroundColor: PROFILE_COLOR_HEX[cid] || '#ccc' }}
-                    />
-                  );
-                })}
-              </div>
+              {showAllColors ? (
+                <div className="grid w-full grid-cols-3 gap-1.5 sm:grid-cols-4">
+                  {allColors.map((c) => {
+                    const selected = normalized.profileColorId === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => updatePatch({ profileColorId: c.id })}
+                        className={`flex items-center gap-1.5 rounded-lg border px-1.5 py-1 text-left transition ${
+                          selected ? 'border-brand-600 bg-brand-50' : 'border-[#ECEFEA] bg-white hover:border-brand-600'
+                        }`}
+                      >
+                        <span className="h-4 w-4 shrink-0 rounded-full border border-black/15" style={{ backgroundColor: PROFILE_COLOR_HEX[c.id] || '#ccc' }} />
+                        <span className="truncate text-[10px] font-bold text-[#37453F]">{c.name[language]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {QUICK_COLOR_IDS.map((cid) => {
+                    const selected = normalized.profileColorId === cid;
+                    const label =
+                      allColors.find((c) => c.id === cid)?.name[language] ||
+                      PROFILE_COLORS.find((c) => c.id === cid)?.name[language] ||
+                      cid;
+                    return (
+                      <button
+                        key={cid}
+                        type="button"
+                        title={label}
+                        aria-label={label}
+                        onClick={() => updatePatch({ profileColorId: cid })}
+                        className={`h-6 w-6 rounded-full border transition ${
+                          selected
+                            ? 'scale-110 ring-2 ring-brand-600 ring-offset-2 border-white'
+                            : 'border-black/15 hover:scale-105'
+                        }`}
+                        style={{ backgroundColor: PROFILE_COLOR_HEX[cid] || '#ccc' }}
+                      />
+                    );
+                  })}
+                </div>
+              )}
 
               <button
                 type="button"
@@ -565,35 +842,53 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
               <span className="truncate font-bold text-[#5C6A64]">{boardColorLabel}</span>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(showAllBoardColors
-                  ? boardSurfaceColors.map((c) => c.id)
-                  : QUICK_BOARD_COLOR_IDS.filter((cid) => cid === 'wood_natural' || boardSurfaceColors.some((c) => c.id === cid))
-                ).map((cid) => {
-                  const selected = resolvedBoardColorId === cid;
-                  const label =
-                    cid === 'wood_natural'
-                      ? L('桦木原色', 'Natural Birch', 'バーチ原色')
-                      : boardSurfaceColors.find((c) => c.id === cid)?.name[language] ||
-                        MARINE_BOARD_COLORS.find((c) => c.id === cid)?.name[language] ||
-                        cid;
-                  return (
-                    <button
-                      key={cid}
-                      type="button"
-                      title={label}
-                      aria-label={`Board ${label}`}
-                      onClick={() => updatePatch({ marineBoardColorId: cid })}
-                      className={`h-6 w-6 rounded-full border transition ${
-                        selected
-                          ? 'scale-110 ring-2 ring-brand-600 ring-offset-1 border-white'
-                          : 'border-black/15 hover:scale-105'
-                      }`}
-                      style={{ backgroundColor: PROFILE_COLOR_HEX[cid] || '#d9b382' }}
-                    />
-                  );
-                })}
-              </div>
+              {showAllBoardColors ? (
+                <div className="grid w-full grid-cols-3 gap-1.5 sm:grid-cols-4">
+                  {boardSurfaceColors.map((c) => {
+                    const selected = resolvedBoardColorId === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => updatePatch({ marineBoardColorId: c.id })}
+                        className={`flex items-center gap-1.5 rounded-lg border px-1.5 py-1 text-left transition ${
+                          selected ? 'border-brand-600 bg-brand-50' : 'border-[#ECEFEA] bg-white hover:border-brand-600'
+                        }`}
+                      >
+                        <span className="h-4 w-4 shrink-0 rounded-full border border-black/15" style={{ backgroundColor: PROFILE_COLOR_HEX[c.id] || '#d9b382' }} />
+                        <span className="truncate text-[10px] font-bold text-[#37453F]">{c.name[language]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {QUICK_BOARD_COLOR_IDS.filter((cid) => cid === 'wood_natural' || boardSurfaceColors.some((c) => c.id === cid)).map((cid) => {
+                    const selected = resolvedBoardColorId === cid;
+                    const label =
+                      cid === 'wood_natural'
+                        ? L('桦木原色', 'Natural Birch', 'バーチ原色')
+                        : boardSurfaceColors.find((c) => c.id === cid)?.name[language] ||
+                          MARINE_BOARD_COLORS.find((c) => c.id === cid)?.name[language] ||
+                          cid;
+                    return (
+                      <button
+                        key={cid}
+                        type="button"
+                        title={label}
+                        aria-label={`Board ${label}`}
+                        onClick={() => updatePatch({ marineBoardColorId: cid })}
+                        className={`h-6 w-6 rounded-full border transition ${
+                          selected
+                            ? 'scale-110 ring-2 ring-brand-600 ring-offset-1 border-white'
+                            : 'border-black/15 hover:scale-105'
+                        }`}
+                        style={{ backgroundColor: PROFILE_COLOR_HEX[cid] || '#d9b382' }}
+                      />
+                    );
+                  })}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => setShowAllBoardColors((v) => !v)}
@@ -706,8 +1001,8 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   onChange={(e) => updatePatch({ frameOption: e.target.value as WardrobeFrameOption })}
                   className="rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                 >
-                  <option value="3030">{L('3030 重载 + 18mm 板', '3030 + 18mm', '3030 + 18mm板')}</option>
-                  <option value="2047_2020">{L('2047 封边 + 12mm 板', '2047 Sealed + 12mm', '2047封止 + 12mm板')}</option>
+                  <option value="3030">{L('承重加强 · 30×30·18mm板', 'Heavy-duty · 30×30 · 18mm', '高耐荷 · 30×30·18mm')}</option>
+                  <option value="2047_2020">{L('封边精装 · 平整面·宜装门', 'Sealed-edge · flush doors', '縁隠し · 扉向け')}</option>
                 </select>
               </div>
 
@@ -719,9 +1014,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   onChange={(e) => updatePatch({ baseOption: e.target.value as WardrobeBaseOption })}
                   className="rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                 >
-                  <option value="foot">{L('M8 减振调平杯脚（贴合立柱）', 'M8 Anti-Vibration Feet', 'M8防振アジャスター脚')}</option>
-                  <option value="caster">{L('M8 带刹万向脚轮', 'M8 Locking Casters', 'M8ストッパー付キャスター')}</option>
-                  <option value="none">{L('立柱平齐直接落地', 'Direct Floor Mount', '直置き')}</option>
+                  <option value="foot">{L('稳一点（可调平）', 'Stable (leveling)', '安定（レベル調整）')}</option>
+                  <option value="caster">{L('能推走（带锁轮）', 'Mobile (locking)', '移動（ストッパー付）')}</option>
+                  <option value="none">{L('直接落地', 'Floor standing', '直置き')}</option>
                 </select>
               </div>
             </div>
@@ -808,14 +1103,15 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   onChange={(e) => updatePatch({ frameOption: e.target.value as WardrobeFrameOption })}
                   className="rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                 >
-                  <option value="3030">{L('3030 重载 + 18mm 板', '3030 + 18mm', '3030 + 18mm')}</option>
-                  <option value="2040_2020">{L('2040 纤细 + 12mm 板', '2040 + 12mm', '2040 + 12mm')}</option>
-                  <option value="2047_2020">{L('2047 封边 + 12mm 板', '2047 + 12mm', '2047 + 12mm')}</option>
+                  <option value="3030">{L('承重加强 · 30×30·18mm板', 'Heavy-duty · 30×30 · 18mm', '高耐荷 · 30×30·18mm')}</option>
+                  <option value="2040_2020">{L('轻盈性价比 · 20系·12mm板', 'Value & light · 20 · 12mm', '軽量コスパ · 20系·12mm')}</option>
+                  <option value="2047_2020">{L('封边精装 · 平整面·宜装门', 'Sealed-edge · flush doors', '縁隠し · 扉向け')}</option>
                 </select>
               </div>
             </div>
           ) : (
             <div className="space-y-2.5">
+              {normalized.kind !== 'tv_stand' && (
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="rounded-xl border border-[#E4E7E0] bg-[#FAFBF9] p-2.5">
                   <div className="text-[11px] font-bold text-[#62706A]">{L('横向列数', 'Columns', '列数')}</div>
@@ -863,8 +1159,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   </div>
                 </div>
               </div>
+              )}
 
-              {normalized.kind === 'wardrobe' && (
+              {(normalized.kind === 'wardrobe' || normalized.kind === 'tv_stand') && (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
                   <label className="block">
                     <span className="mb-1 block text-[10px] font-black text-[#62706A]">{L('骨架与板厚', 'Frame Series', 'フレーム規格')}</span>
@@ -885,11 +1182,11 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       }}
                       className="w-full rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                     >
-                      <option value="3030">{L('3030 重载 + 18mm 板', '3030 + 18mm Birch', '3030 + 18mm板')}</option>
+                      <option value="3030">{L('承重加强 · 30×30·18mm板', 'Heavy-duty · 30×30 · 18mm', '高耐荷 · 30×30·18mm')}</option>
                       {normalized.presetId !== 'rolling-cart' && (
-                        <option value="2040_2020">{L('2040 纤细 + 12mm 板', '2040+2020 + 12mm', '2040 + 12mm板')}</option>
+                        <option value="2040_2020">{L('轻盈性价比 · 20系·12mm板', 'Value & light · 20 · 12mm', '軽量コスパ · 20系·12mm')}</option>
                       )}
-                      <option value="2047_2020">{L('2047 封边 + 12mm 板', '2047 Sealed + 12mm', '2047封止 + 12mm板')}</option>
+                      <option value="2047_2020">{L('封边精装 · 平整面·宜装门', 'Sealed-edge · flush doors', '縁隠し · 扉向け')}</option>
                     </select>
                   </label>
 
@@ -909,9 +1206,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                         onChange={(e) => updatePatch({ baseOption: e.target.value as WardrobeBaseOption })}
                         className="w-full rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                       >
-                        <option value="foot">{L('M8 调平杯脚（贴合立柱）', 'M8 Leveling Feet', 'M8アジャスター脚')}</option>
-                        <option value="caster">{L('M8 万向脚轮（推车/移动）', 'M8 Swivel Casters', 'M8キャスター')}</option>
-                        <option value="none">{L('无脚直接落地', 'Floor Standing', '直置き')}</option>
+                        <option value="foot">{L('稳一点（可调平）', 'Stable (leveling)', '安定（レベル調整）')}</option>
+                        <option value="caster">{L('能推走（带锁轮）', 'Mobile (locking)', '移動（ストッパー付）')}</option>
+                        <option value="none">{L('直接落地', 'Floor standing', '直置き')}</option>
                       </select>
                     </label>
                   )}
@@ -938,8 +1235,8 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   <div className="flex items-center gap-1.5">
                     {(
                       [
-                        { id: 'inset', label: L('内嵌层板', 'Inset', '内嵌め') },
-                        { id: 'full', label: L('全盖整层板', 'Full Span', '全かぶせ') },
+                        { id: 'inset', label: L('板在框内', 'Board inside', '板を内側') },
+                        { id: 'full', label: L('板盖住框', 'Board covers', '板で覆う') },
                       ] as const
                     ).map((modeOpt) => (
                       <button
@@ -993,12 +1290,14 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   </div>
                 </div>
                 {(normalized.sidePanels?.left || normalized.sidePanels?.right || normalized.sidePanels?.back) && (
+                  <>
                   <div className="flex items-center justify-between gap-2 border-t border-[#F0F2EE] pt-1.5 text-[11px]">
                     <span className="font-bold text-[#62706A]">{L('侧/背板材质', 'Panel Type', 'パネル種類')}</span>
                     <div className="flex items-center gap-1.5">
                       {(
                         [
                           { id: 'marine', label: L('12mm 实心海洋板', '12mm Marine', '12mmマリン板') },
+                          { id: 'aluminum', label: L('2mm 铝板', '2mm Aluminum', '2mmアルミ板') },
                           { id: 'pegboard', label: L('2mm 铝洞洞板(可挂物)', '2mm Aluminum Pegboard', '2mmアルミ有孔ボード') },
                         ] as const
                       ).map((pt) => (
@@ -1017,6 +1316,33 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       ))}
                     </div>
                   </div>
+                  {normalized.sidePanels?.back && (
+                    <div className="flex items-center justify-between gap-2 border-t border-[#F0F2EE] pt-1.5 text-[11px]">
+                      <span className="font-bold text-[#62706A]">{L('背板安装', 'Back Panel Fit', '背板取付')}</span>
+                      <div className="flex items-center gap-1.5">
+                        {(
+                          [
+                            { id: 'full', label: L('全盖', 'Full', '全かぶせ') },
+                            { id: 'inset', label: L('内嵌', 'Inset', 'インセット') },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updatePatch({ backPanelOverlay: opt.id })}
+                            className={`rounded-md px-2 py-0.5 text-[11px] font-black transition ${
+                              (normalized.backPanelOverlay || 'full') === opt.id
+                                ? 'bg-brand-100 text-brand-700'
+                                : 'text-[#62706A] hover:bg-[#F4F5F1]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  </>
                 )}
               </div>
 
@@ -1046,6 +1372,36 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                     </button>
                   </div>
 
+                  {normalized.kind === 'tv_stand' && normalized.withDoors && (
+                    <div className="flex items-center justify-between gap-2 border-t border-[#F0F2EE] pt-2 text-[11px]">
+                      <span className="font-black text-[#37453F]">{L('柜门覆盖', 'Door Coverage', '扉の範囲')}</span>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => updatePatch({ tvDoorMode: 'all' })}
+                          className={`rounded-lg border px-2.5 py-1 font-black transition ${
+                            (normalized.tvDoorMode || 'all') === 'all'
+                              ? 'border-brand-600 bg-brand-600 text-white'
+                              : 'border-[#DCE1D9] bg-[#FAFBF9] text-[#52605A] hover:border-brand-600'
+                          }`}
+                        >
+                          {L('全部盖完', 'All covered', '全カバー')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updatePatch({ tvDoorMode: 'expose_tv' })}
+                          className={`rounded-lg border px-2.5 py-1 font-black transition ${
+                            normalized.tvDoorMode === 'expose_tv'
+                              ? 'border-brand-600 bg-brand-600 text-white'
+                              : 'border-[#DCE1D9] bg-[#FAFBF9] text-[#52605A] hover:border-brand-600'
+                          }`}
+                        >
+                          {L('露出电视', 'Expose TV', 'テレビ露出')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {normalized.withDoors && (
                     <div className="grid grid-cols-3 gap-1.5 border-t border-[#F0F2EE] pt-2 text-[11px]">
                       <select
@@ -1059,7 +1415,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       </select>
                       <select
                         aria-label="Door overlay mode"
-                        value={fullDoorDisabled && normalized.doorOverlay === 'full' ? 'half' : normalized.doorOverlay || 'half'}
+                        value={fullDoorDisabled && normalized.doorOverlay === 'full' ? 'half' : normalized.doorOverlay || 'full'}
                         onChange={(e) => updatePatch({ doorOverlay: e.target.value as 'full' | 'half' | 'inset' })}
                         className="rounded-lg border border-[#D8DDD5] bg-[#FAFBF9] px-1.5 py-1 text-[11px] font-black text-[#14211D] outline-none"
                       >
@@ -1077,6 +1433,74 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                         <option value="marine">{L('海洋板门', 'Birch Wood', 'バーチ扉')}</option>
                         <option value="pegboard">{L('洞洞板门', 'Pegboard', '有孔ボード扉')}</option>
                       </select>
+                    </div>
+                  )}
+                  {normalized.withDoors && (
+                    <div className="space-y-2 border-t border-[#F0F2EE] pt-2 text-[11px]">
+                      {/* Door color — any anodized/powder profile color (or marine palette for wood doors). */}
+                      <div>
+                        <span className="font-black text-[#37453F]">{L('柜门颜色', 'Door Color', '扉色')}</span>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {(normalized.doorMaterial === 'marine' ? boardSurfaceColors : allColors).map((c) => {
+                            const selectedDoorColor =
+                              normalized.doorColorId || (normalized.doorMaterial === 'marine' ? resolvedBoardColorId : normalized.profileColorId);
+                            const selected = selectedDoorColor === c.id;
+                            return (
+                              <button
+                                key={c.id}
+                                type="button"
+                                title={c.name[language]}
+                                aria-label={`Door ${c.name[language]}`}
+                                onClick={() => updatePatch({ doorColorId: c.id })}
+                                className={`h-6 w-6 rounded-full border transition ${
+                                  selected
+                                    ? 'scale-110 ring-2 ring-brand-600 ring-offset-1 border-white'
+                                    : 'border-black/15 hover:scale-105'
+                                }`}
+                                style={{ backgroundColor: PROFILE_COLOR_HEX[c.id] || '#ccc' }}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                      {/* Per-door opening direction for single doors. */}
+                      {normalized.doorLeafMode === 'single' && (
+                        <div className="space-y-1.5">
+                          <span className="font-black text-[#37453F]">{L('每扇开门方向', 'Per-door Opening', '各扉の開き方向')}</span>
+                          {Array.from({ length: Math.max(1, normalized.columns || 1) }).map((_, i) => {
+                            const side = normalized.doorOpeningSides?.[i] || normalized.doorOpeningSide || 'left';
+                            return (
+                              <div key={i} className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-[#62706A]">{L('第', 'Bay', '')}{i + 1}{L('列', '', '')}</span>
+                                <div className="flex gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => onDoorOpeningSideChange(i, 'left')}
+                                    className={`rounded-lg border px-2.5 py-1 font-black transition ${
+                                      side === 'left'
+                                        ? 'border-brand-600 bg-brand-600 text-white'
+                                        : 'border-[#DCE1D9] bg-[#FAFBF9] text-[#52605A] hover:border-brand-600'
+                                    }`}
+                                  >
+                                    {L('左开', 'Left', '左開き')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onDoorOpeningSideChange(i, 'right')}
+                                    className={`rounded-lg border px-2.5 py-1 font-black transition ${
+                                      side === 'right'
+                                        ? 'border-brand-600 bg-brand-600 text-white'
+                                        : 'border-[#DCE1D9] bg-[#FAFBF9] text-[#52605A] hover:border-brand-600'
+                                    }`}
+                                  >
+                                    {L('右开', 'Right', '右開き')}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

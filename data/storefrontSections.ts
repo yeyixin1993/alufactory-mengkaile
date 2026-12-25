@@ -417,11 +417,6 @@ const SAMPLE_ITEMS: StorefrontItem[] = [
       { platform: '淘宝', price: '¥35' },
       { platform: '小红书', price: '¥35' },
     ],
-    note: {
-      cn: '下单正品满 500 元可抵扣样品费。',
-      en: 'Sample fee is credited against orders of ¥500 or more.',
-      jp: '¥500以上のご注文でサンプル代を相殺。',
-    },
   },
   {
     id: 'sf-sp-profile-2020',

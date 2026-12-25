@@ -206,6 +206,35 @@ export function detectSideFrames(items: ShelfSceneItem[], preferredIds?: Readonl
   });
 }
 
+/** Merge collinear per-column side/back bays into one spanning overlay per face.
+ * Used by the light-custom flow so a multi-column cabinet gets a single whole
+ * board instead of one piece per column. Only collinear runs sharing a real
+ * boundary rail are joined; perpendicular L-corner arms keep their own panels. */
+export function mergeSideOverlays(frames: ShelfFrame[]): ShelfFrame[] {
+  const bySide = new Map<string, ShelfFrame[]>();
+  for (const frame of frames) {
+    const key = frame.side || 'shelf';
+    bySide.set(key, [...(bySide.get(key) || []), frame]);
+  }
+  return [...bySide.entries()].flatMap(([side, group]) => {
+    for (const across of [true, false]) {
+      for (let i = 0; i < group.length; i += 1) {
+        for (let j = i + 1; j < group.length; j += 1) {
+          const joined = joinOverlay(group[i], group[j], across);
+          if (!joined) continue;
+          group[i] = joined;
+          group.splice(j--, 1);
+        }
+      }
+    }
+    return group.map(frame => ({
+      ...frame,
+      side: side as Side,
+      key: `side-${side}:${frame.key.replace(/^side-(?:left|right|back):/, '')}`,
+    }));
+  });
+}
+
 /** Inset boards need each clear bay. Overlays can span all levels between the same posts. */
 function detectPanelFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<string>, side?: Side, fullSide = false): ShelfFrame[] {
   const preferredProfiles = new Set(items.filter(item => item.kind === 'profile' && preferredIds?.has(item.id)).map(item => item.id));
@@ -526,6 +555,103 @@ export const buildShelfAssembly = (frame: ShelfFrame, options: BuildOptions & { 
   return frame.replacement ? { items, replaceIds: frame.replacement.ids } : { items };
 };
 
+const ALUMINUM_SHORT = 1500;
+const ALUMINUM_LONG = 3000;
+const withinAluminumSheet = (w: number, h: number) => Math.max(w, h) <= ALUMINUM_LONG && Math.min(w, h) <= ALUMINUM_SHORT;
+
+/** Same grid split as marine panels, but against the 1500×3000 aluminum envelope. */
+function planAluminumSplit(width: number, height: number): PanelSplit | undefined {
+  if (![width, height].every(n => Number.isSafeInteger(n) && n > 0) || withinAluminumSheet(width, height)) return undefined;
+  const grid = [[ALUMINUM_SHORT, ALUMINUM_LONG], [ALUMINUM_LONG, ALUMINUM_SHORT]]
+    .map(([w, h]) => ({ columns: Math.ceil(width / w), rows: Math.ceil(height / h) }))
+    .sort((a, b) => a.columns * a.rows - b.columns * b.rows || Math.min(a.columns, a.rows) - Math.min(b.columns, b.rows) || a.rows - b.rows)[0];
+  if (grid.columns * grid.rows > 1000) return undefined;
+  const counts = new Map<string, PanelSplit['sizes'][number]>();
+  const cuts = Array.from({ length: grid.columns * grid.rows }, (_, index) => {
+    const cut = panelCut(width, height, grid, index);
+    const key = `${cut.width}x${cut.height}`;
+    const size = counts.get(key) || { width: cut.width, height: cut.height, quantity: 0 };
+    size.quantity++;
+    counts.set(key, size);
+    return cut;
+  });
+  return { ...grid, cuts, sizes: [...counts.values()] };
+}
+
+export interface AluminumSidePanelOptions {
+  mode: ShelfMode;
+  isPeg: boolean;
+  id: () => string;
+  /** A real frame profile used as the corner-hole cutout source (geometry key owner). */
+  sourceProfile?: ShelfSceneItem;
+}
+
+/**
+ * 2 mm aluminum side/back panels (plain plate or IKEA pegboard). Unlike marine
+ * panels they mount with screws at the four corners — 6.2 mm holes on 2020
+ * series frames and 8.4 mm on 3030 — so each whole piece spans the aluminum
+ * envelope (1500 × 3000 mm) instead of the smaller marine sheet.
+ */
+export const buildAluminumSidePanel = (frame: ShelfFrame, options: AluminumSidePanelOptions): Assembly => {
+  const { mode, isPeg, id, sourceProfile } = options;
+  const bounds = mode === 'full' ? (frame.cover || frame.outer) : frame.inner;
+  const width = mode === 'full' ? Math.floor(bounds.right - bounds.left + 1e-7) : Math.round(bounds.right - bounds.left);
+  const height = mode === 'full' ? Math.floor(bounds.front - bounds.back + 1e-7) : Math.round(bounds.front - bounds.back);
+  if (width <= 0 || height <= 0 || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)) return { items: [], error: 'board_size' };
+  const thickness = 2;
+  const boardY = frame.topY + (mode === 'inset' ? -thickness : thickness) / 2;
+  const cx = (bounds.left + bounds.right) / 2;
+  const cz = (bounds.back + bounds.front) / 2;
+  const holeDia = frame.series === '3030' ? 8.4 : 6.2;
+  const holeInset = frame.series === '3030' ? 22 : 16;
+  const split = planAluminumSplit(width, height);
+
+  const items: ShelfSceneItem[] = [];
+  for (const cut of split?.cuts ?? [undefined]) {
+    const partW = cut?.width ?? width;
+    const partH = cut?.height ?? height;
+    const partCx = cx + (cut?.dx || 0);
+    const partCz = cz + (cut?.dy || 0);
+    const left = partCx - partW / 2, back = partCz - partH / 2;
+    const right = partCx + partW / 2, front = partCz + partH / 2;
+    const key = `${PREFIX}${mode}:${frame.key}${cut ? `:SPLIT-${cut.columns}x${cut.rows}-${cut.index}` : ''}`;
+    const board: ShelfSceneItem = {
+      id: id(), kind: isPeg ? 'pegboard' : 'plate',
+      name: isPeg ? '2mm铝洞洞板' : '2mm铝板',
+      position: [partCx, boardY, partCz], rotation: [90, 0, 0], colorId: 'natural', quantity: 1,
+      width: partW, height: partH, thickness, autoGenerated: true, lockedPosition: true,
+      attachedProfileIds: frame.profileIds.slice(), attachmentKey: `${key}:BOARD`,
+      ...(isPeg ? { pegHolePattern: 'ikea' as const } : {}),
+    };
+    // Four corner mounting holes appear on the pieces touching the outer corners.
+    const corners: Array<{ x: number; z: number }> = [];
+    if (Math.abs(left - bounds.left) < 0.01) corners.push({ x: left + holeInset, z: back + holeInset }, { x: left + holeInset, z: front - holeInset });
+    if (Math.abs(right - bounds.right) < 0.01) corners.push({ x: right - holeInset, z: back + holeInset }, { x: right - holeInset, z: front - holeInset });
+    if (corners.length) (board as ShelfSceneItem & { cornerMountHoleDiaMm?: number }).cornerMountHoleDiaMm = holeDia;
+    items.push(board);
+    // Corner mounting screws (one per corner hole).
+    corners.forEach(({ x, z }) => {
+      items.push({
+        id: id(), kind: 'screw',
+        name: frame.series === '3030' ? 'M8×12 圆柱头内六角螺丝' : 'M6×10 圆柱头内六角螺丝',
+        position: [x, boardY, z], rotation: [0, 0, 0], colorId: 'natural', quantity: 1,
+        width: 10, height: frame.series === '3030' ? 12 : 10,
+        threadSize: frame.series === '3030' ? 'M8' : 'M6',
+        fastenerLengthMm: frame.series === '3030' ? 12 : 10,
+        screwHead: 'socket_cylinder' as const,
+        accessoryProfileSize: frame.series,
+        autoGenerated: false, lockedPosition: true,
+        ...(sourceProfile ? { linkedProfileId: sourceProfile.id } : {}),
+        remark: `金属侧板四角固定螺丝，${frame.series === '3030' ? '8.4mm孔' : '6.2mm孔'}`,
+      });
+    });
+  }
+  if (!frame.side) return { items };
+  const world = panelRotation(frame.side);
+  return { items: items.map(item => rotatePart(item, world)) };
+};
+
+
 // A horizontal board's local X/Y start at the left rear corner. Clip each
 // post to the actual cut piece so a seam through a post yields two edge cuts.
 function applyOverlayCuts(board: ShelfSceneItem, reliefs: Obstacle[]) {
@@ -650,7 +776,7 @@ export const isAutoShelfItem = (item: Pick<ShelfSceneItem, 'attachmentKey'>) => 
 /** Delete a board and its owned hardware together; deleting only hardware stays local. */
 export const expandAutoShelfRemovalIds = (items: ShelfSceneItem[], requested: ReadonlySet<string>): Set<string> => {
   const ids = new Set(requested);
-  for (const board of items.filter(item => isAutoShelfItem(item) && (item.kind === 'marine_board' || item.kind === 'pegboard'))) {
+  for (const board of items.filter(item => isAutoShelfItem(item) && (item.kind === 'marine_board' || item.kind === 'pegboard' || item.kind === 'plate'))) {
     if (!ids.has(board.id) && !board.attachedProfileIds?.some(id => ids.has(id))) continue;
     ids.add(board.id);
     items.filter(item => isAutoShelfItem(item) && item.attachedProfileIds?.includes(board.id)).forEach(item => ids.add(item.id));
@@ -660,7 +786,10 @@ export const expandAutoShelfRemovalIds = (items: ShelfSceneItem[], requested: Re
 
 /** Frame edits reposition surviving pieces without recreating deliberately deleted hardware. */
 export const syncAutoShelves = <T extends ShelfSceneItem>(items: T[]): T[] => {
-  const boards = items.filter(item => isAutoShelfItem(item) && (item.kind === 'marine_board' || item.kind === 'pegboard') && item.lockedPosition);
+  // Metal side/back panels (pegboard/plate) mount with corner screws and are
+  // rebuilt by `buildAluminumSidePanel`, not the marine `buildShelfPiece` path
+  // below, so they are excluded from this marine-board sync.
+  const boards = items.filter(item => isAutoShelfItem(item) && item.kind === 'marine_board' && item.lockedPosition);
   if (!boards.length) return items;
   const boardIds = new Set(boards.map(board => board.id));
   // All attached shelves move as one scene transaction. Their old positions

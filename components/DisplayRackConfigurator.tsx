@@ -39,7 +39,7 @@ interface DisplayRackConfiguratorProps {
 
 const COPY = {
   cn: {
-    title: '3.0参数化展示架',
+    title: '斜板展示架',
     hint: '固定规格与灵活布置分开控制。修改尺寸时，右侧结构、层数、比例和构件统计会立即更新。',
     dimensions: '成品与地柜尺寸',
     width: '整体宽度 W',
@@ -82,7 +82,7 @@ const COPY = {
     generateHint: '生成型材、板件、光轴、固定库夹具、抽屉滑轨及经冲突校验的连接加工。',
   },
   en: {
-    title: '3.0 Parametric Display Rack',
+    title: 'Tilted Shelf Display Rack',
     hint: 'Fixed specifications and flexible placement are controlled separately. The structure, proportions and count update immediately.',
     dimensions: 'Product and base dimensions',
     width: 'Overall width W',
@@ -125,7 +125,7 @@ const COPY = {
     generateHint: 'Creates profiles, boards, shafts, registered supports, drawer slides and collision-checked connection machining.',
   },
   jp: {
-    title: '3.0パラメトリック展示棚',
+    title: '斜板展示ラック',
     hint: '固定仕様と可変配置を分離して管理します。寸法変更と同時に構造、段数、比率、部品数が更新されます。',
     dimensions: '製品・下台寸法',
     width: '全体幅 W',

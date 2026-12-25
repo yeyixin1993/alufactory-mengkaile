@@ -21,10 +21,11 @@ import {
   type SurfaceSelection,
 } from '../data/profileColorProcesses';
 import { PROFILE_MACHINING_RATES } from '../data/profilePricing';
-import type { Language, ProfileFinish } from '../types';
+import type { DrillHole, Language, ProfileFinish, ProfileSide } from '../types';
 import { build3030CabinetFrame } from './parametricCabinetFrame';
 import { evenlySpacedShelfTops, planCornerWardrobe } from './parametricCornerWardrobe';
 import { normalizeMembershipLevel } from './membership';
+import { calculateMirrorFrame } from './mirrorFrame';
 import {
   buildDisplayRack3Template,
   calculateDisplayRack3Price,
@@ -34,6 +35,7 @@ import {
 import {
   appendDrawerBoxes,
   buildCalligraphyCabinetTemplate,
+  buildTvStandTemplate,
   buildWardrobeTemplate,
   DIY_TEMPLATE_STORAGE_PREFIX,
   getCalligraphyCabinetDimensions,
@@ -42,11 +44,18 @@ import {
   getWardrobeStorageLayerLimit,
   planDrawerCompartment,
   selectDrawerSlideOption,
+  TV_STAND_SCREEN_SIZE_MM,
+  TV_STAND_MARGIN_MM,
+  TV_STAND_BOTTOM_CLEARANCE_MM,
+  TV_STAND_MIN_SIDE_COLUMN_MM,
+  getTvStandMiddleColumnCount,
   WARDROBE_12MM_BOARD_SUPPORT_PRICE,
   WARDROBE_18MM_BOARD_SUPPORT_PRICE,
   type CalligraphyOpeningSide,
   type ParametricSceneItem,
   type ParametricTemplatePayload,
+  type TvStandPlacement,
+  type TvStandSize,
   type WardrobeBaseOption,
   type WardrobeFrameOption,
 } from './parametricFurniture';
@@ -89,7 +98,9 @@ export type LightCustomPresetId =
   | 'wardrobe-closet'
   | 'printer-rack'
   | 'display-rack-3'
-  | 'trofast-cabinet';
+  | 'trofast-cabinet'
+  | 'tv-stand'
+  | 'mirror';
 
 export type LegacyLightCustomPresetId =
   | LightCustomPresetId
@@ -104,7 +115,9 @@ export type LightCustomCategoryFilter =
   | 'wardrobe'
   | 'printer'
   | 'display-rack'
-  | 'trofast';
+  | 'trofast'
+  | 'tv-stand'
+  | 'mirror';
 
 export interface LightCustomSidePanels {
   left?: boolean;
@@ -114,7 +127,7 @@ export interface LightCustomSidePanels {
 
 export interface LightCustomConfig {
   presetId: LightCustomPresetId;
-  kind: 'wardrobe' | 'l_corner_rack' | 'printer_rack' | 'display_rack_3_0' | 'calligraphy_cabinet';
+  kind: 'wardrobe' | 'l_corner_rack' | 'printer_rack' | 'display_rack_3_0' | 'calligraphy_cabinet' | 'tv_stand' | 'mirror';
   widthMm: number;
   heightMm: number;
   depthMm: number;
@@ -141,15 +154,35 @@ export interface LightCustomConfig {
   shelfOverlayMode?: 'inset' | 'full';
   /** Optional left / right / back enclosure panels available directly in Light Custom. */
   sidePanels?: LightCustomSidePanels;
-  /** Side/back panel type: `'marine'` solid board or `'pegboard'` perforated storage panel. */
-  sidePanelType?: 'marine' | 'pegboard';
+  /** Side/back panel type: `'marine'` solid board, `'aluminum'` 2mm plain plate, or `'pegboard'` 2mm perforated plate. */
+  sidePanelType?: 'marine' | 'aluminum' | 'pegboard';
+  /** Back panel mounting: `'inset'` inside the frame or `'full'` spanning the frame (default). */
+  backPanelOverlay?: 'inset' | 'full';
   /** Whether front cabinet doors are installed (pre-enabled on `wardrobe-closet`). */
   withDoors?: boolean;
   doorLeafMode?: 'single' | 'double';
   doorOverlay?: 'full' | 'half' | 'inset';
   doorMaterial?: 'aluminum' | 'marine' | 'pegboard';
+  /** Single-door hinge side (left/right opening). Ignored for double doors. */
+  doorOpeningSide?: 'left' | 'right';
+  /** Per-column single-door hinge sides, aligned with the front bays left-to-right. */
+  doorOpeningSides?: Array<'left' | 'right'>;
+  /** Door color ID (any anodized/powder profile color). Defaults to the frame color for aluminum doors. */
+  doorColorId?: string;
+  /** TV stand door mode: `'all'` covers every bay, `'expose_tv'` leaves the TV bay open. */
+  tvDoorMode?: 'all' | 'expose_tv';
   /** Number of pull-out drawer tiers in the bottom row (open rack; 0 = no drawers). */
   bottomDrawerLevels?: number;
+  /** TV stand: selected screen size (`'55'` / `'65'` / `'75'`). */
+  tvSize?: TvStandSize;
+  /** TV stand: `'wrapped'` puts the TV inside the frame, `'on_top'` on the top shelf. */
+  tvPlacement?: TvStandPlacement;
+  /** Mirror preset: frame profile (`'2020'` default; `'3030'` selectable, `'1515'` hidden). */
+  mirrorProfileId?: '1515' | '2020' | '3030';
+  /** Mirror preset: mirror thickness (5 or 6 mm). */
+  mirrorThicknessMm?: 5 | 6;
+  /** Mirror preset: colored finish (frame, L brackets & screws color-matched). */
+  mirrorColored?: boolean;
 }
 
 export interface LightCustomPresetMeta {
@@ -206,7 +239,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       sidePanelType: 'pegboard',
       withDoors: false,
       doorLeafMode: 'double',
-      doorOverlay: 'half',
+      doorOverlay: 'full',
       doorMaterial: 'aluminum',
       bottomDrawerLevels: 1,
     },
@@ -249,7 +282,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       sidePanelType: 'pegboard',
       withDoors: false,
       doorLeafMode: 'double',
-      doorOverlay: 'half',
+      doorOverlay: 'full',
       doorMaterial: 'aluminum',
     },
     limits: { widthMin: 800, widthMax: 3000, heightMin: 700, heightMax: 2800, depthMin: 280, depthMax: 600 },
@@ -288,7 +321,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       sidePanelType: 'pegboard',
       withDoors: false,
       doorLeafMode: 'double',
-      doorOverlay: 'half',
+      doorOverlay: 'full',
       doorMaterial: 'aluminum',
     },
     limits: { widthMin: 420, widthMax: 1800, heightMin: 550, heightMax: 1600, depthMin: 280, depthMax: 700 },
@@ -355,8 +388,8 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       heightMm: 1650,
       depthMm: 600,
       columns: 1,
-      layers: 2,
-      upperLevels: 1,
+      layers: 1,
+      upperLevels: 0,
       frameOption: '3030',
       baseOption: 'foot',
       profileColorId: 'black',
@@ -366,7 +399,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       sidePanelType: 'pegboard',
       withDoors: false,
       doorLeafMode: 'single',
-      doorOverlay: 'half',
+      doorOverlay: 'full',
       doorMaterial: 'aluminum',
     },
     limits: { widthMin: 500, widthMax: 1600, heightMin: 950, heightMax: 2400, depthMin: 450, depthMax: 750 },
@@ -375,7 +408,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
     id: 'display-rack-3',
     category: 'display-rack',
     badge: { cn: '斜装展层+抽屉', en: 'Display + Drawers', jp: '傾斜展示＋引出し' },
-    title: { cn: '3.0 参数化展示架', en: '3.0 Display & Drawer Rack', jp: '3.0 展示＆引出しラック' },
+    title: { cn: '斜板展示架', en: 'Tilted Shelf Display Rack', jp: '斜板展示ラック' },
     subtitle: {
       cn: '上部 20° 斜装展示层板 + 下部五层桦木抽屉地柜',
       en: '20° tilted upper display tiers + 5-drawer birch base cabinet',
@@ -439,10 +472,84 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       marineBoardColorId: 'wood_natural',
       withDoors: false,
       doorLeafMode: 'double',
-      doorOverlay: 'half',
+      doorOverlay: 'full',
       doorMaterial: 'aluminum',
     },
     limits: { widthMin: 340, widthMax: 3150, heightMin: 365, heightMax: 1600, depthMin: 340, depthMax: 460 },
+  },
+  {
+    id: 'tv-stand',
+    category: 'tv-stand',
+    badge: { cn: '电视居中', en: 'TV Centred', jp: 'TVセンター配置' },
+    title: { cn: '电视柜', en: 'TV Stand', jp: 'テレビスタンド' },
+    subtitle: {
+      cn: '中柱加宽让位 55/65/75 英寸电视，电视居中落在全盖层板上，四周留 20mm 余量',
+      en: 'Widened middle bay fits 55/65/75" TVs on a full-overlay shelf with 20mm clearance',
+      jp: '中央を拡幅して55/65/75インチTVを配置、全かぶせ棚板に20mm余裕でセンター設置',
+    },
+    materialTag: {
+      cn: '3030 铝型材 / 18mm 桦木海洋板',
+      en: '3030 Aluminum / 18mm Birch Marine Board',
+      jp: '3030 アルミ形材 / 18mm バーチマリンボード',
+    },
+    imageUrl: '/images/homepage/scene-rack.jpg',
+    defaults: {
+      presetId: 'tv-stand',
+      kind: 'tv_stand',
+      widthMm: 1800,
+      heightMm: 900,
+      depthMm: 400,
+      columns: 3,
+      layers: 2,
+      tvSize: '55',
+      tvPlacement: 'on_top',
+      tvDoorMode: 'all',
+      frameOption: '3030',
+      baseOption: 'foot',
+      bottomDrawerLevels: 1,
+      profileColorId: 'green',
+      accessoryColorId: 'follow_profile',
+      marineBoardColorId: 'wood_natural',
+      shelfOverlayMode: 'inset',
+      sidePanels: { left: false, right: false, back: false },
+      sidePanelType: 'pegboard',
+      withDoors: false,
+      doorLeafMode: 'double',
+      doorOverlay: 'full',
+      doorMaterial: 'aluminum',
+    },
+    limits: { widthMin: 1200, widthMax: 3150, heightMin: 500, heightMax: 2600, depthMin: 300, depthMax: 600 },
+  },
+  {
+    id: 'mirror',
+    category: 'mirror',
+    badge: { cn: '镜子卡槽安装', en: 'Groove-mount mirror', jp: '溝にはめ込む鏡' },
+    title: { cn: '铝型材镜框', en: 'Aluminum Mirror Frame', jp: 'アルミミラーフレーム' },
+    subtitle: {
+      cn: '输入镜子尺寸自动匹配型材下料，镜子直接卡进凹槽不用打胶，四角 L 型角码可同色',
+      en: 'Enter your mirror size — we match every profile cut; the mirror clicks into the grooves, no glue; color-matched L brackets',
+      jp: '鏡のサイズから切断寸法を自動計算。溝にはめ込むだけ、L字ブラケット同色対応',
+    },
+    materialTag: {
+      cn: '2020 / 3030 铝型材 · 5mm / 6mm 镜子卡槽',
+      en: '2020 / 3030 Aluminum · 5mm / 6mm mirror slot',
+      jp: '2020 / 3030 アルミ形材 · 5mm / 6mm 鏡スロット',
+    },
+    imageUrl: '/images/homepage/preset-mirror.jpg',
+    defaults: {
+      presetId: 'mirror',
+      kind: 'mirror',
+      widthMm: 600,
+      heightMm: 1650,
+      depthMm: 0,
+      columns: 1,
+      layers: 1,
+      profileColorId: 'natural',
+      mirrorProfileId: '2020',
+      mirrorThicknessMm: 5,
+      mirrorColored: false,
+    },
+    limits: { widthMin: 100, widthMax: 3000, heightMin: 100, heightMax: 3000, depthMin: 0, depthMax: 0 },
   },
 ];
 
@@ -524,6 +631,20 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     presetId,
   };
 
+  if (config.kind === 'mirror') {
+    const mirrorProfileId: '1515' | '2020' | '3030' =
+      config.mirrorProfileId === '3030' || config.mirrorProfileId === '1515' ? config.mirrorProfileId : '2020';
+    const mirrorThicknessMm: 5 | 6 = config.mirrorThicknessMm === 6 ? 6 : 5;
+    return {
+      ...config,
+      widthMm: Math.max(100, Math.min(3000, Math.round(config.widthMm || 600))),
+      heightMm: Math.max(100, Math.min(3000, Math.round(config.heightMm || 1650))),
+      mirrorProfileId,
+      mirrorThicknessMm,
+      mirrorColored: Boolean(config.mirrorColored),
+    };
+  }
+
   if (config.kind === 'calligraphy_cabinet') {
     const openingSide: CalligraphyOpeningSide = config.openingSide === 'long' ? 'long' : 'short';
     const maxCols = getCalligraphyColumnLimit(openingSide);
@@ -578,9 +699,9 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
       config.baseOption === 'caster' || config.baseOption === 'none' ? config.baseOption : 'foot';
     const lift = baseOption === 'foot' ? 50 : baseOption === 'caster' ? 80 : 0;
     const maxDrawers = Math.max(1, Math.min(4, Math.floor((heightMm - lift - 460) / 145)));
-    const layers = Math.max(1, Math.min(maxDrawers, Math.round(config.layers || 2)));
+    const layers = Math.max(1, Math.min(maxDrawers, Math.round(config.layers || 1)));
     const maxUpper = heightMm - lift >= 1150 ? 3 : heightMm - lift >= 900 ? 2 : 1;
-    const upperLevels = Math.max(0, Math.min(maxUpper, Math.round(config.upperLevels ?? 1)));
+    const upperLevels = Math.max(0, Math.min(maxUpper, Math.round(config.upperLevels ?? 0)));
     const frameOption: WardrobeFrameOption = config.frameOption === '2047_2020' ? '2047_2020' : '3030';
     return {
       ...config,
@@ -626,6 +747,46 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     };
   }
 
+  if (config.kind === 'tv_stand') {
+    const tvSize: TvStandSize = config.tvSize === '65' || config.tvSize === '75' ? config.tvSize : '55';
+    const tvPlacement: TvStandPlacement = config.tvPlacement === 'on_top' ? 'on_top' : 'wrapped';
+    const frame: WardrobeFrameOption =
+      config.frameOption === '2040_2020' || config.frameOption === '2047_2020' || config.frameOption === '3030'
+        ? config.frameOption
+        : '3030';
+    const screen = TV_STAND_SCREEN_SIZE_MM[tvSize];
+    const tvOpenWidth = screen.width + TV_STAND_MARGIN_MM * 2;
+    const tvOpenHeight = screen.height + TV_STAND_MARGIN_MM + TV_STAND_BOTTOM_CLEARANCE_MM;
+    const railHalf = frame === '3030' ? 15 : 10;
+    // Keep two flanking columns wide enough for the frame joints to connect.
+    const minWidth = tvOpenWidth + railHalf * 2 + TV_STAND_MIN_SIDE_COLUMN_MM * 2;
+    const widthMm = Math.max(minWidth, Math.min(preset.limits.widthMax, Math.round(config.widthMm || minWidth)));
+    const minHeight = tvPlacement === 'wrapped' ? tvOpenHeight + 700 : 500;
+    const heightMm = Math.max(
+      minHeight,
+      Math.min(preset.limits.heightMax, Math.round(config.heightMm || (tvPlacement === 'wrapped' ? Math.max(2000, tvOpenHeight + 1200) : 900))),
+    );
+    const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(config.depthMm || 400)));
+    const layers = Math.max(0, Math.min(6, Math.round(config.layers ?? 2)));
+    const baseOption: WardrobeBaseOption =
+      config.baseOption === 'caster' || config.baseOption === 'none' ? config.baseOption : 'foot';
+    return {
+      ...config,
+      tvSize,
+      tvPlacement,
+      widthMm,
+      heightMm,
+      depthMm,
+      layers,
+      columns: 2 + getTvStandMiddleColumnCount(tvSize),
+      frameOption: frame,
+      baseOption,
+      bottomDrawerLevels: Math.max(1, Math.round(config.bottomDrawerLevels ?? 1)),
+      shelfOverlayMode: 'inset',
+      tvDoorMode: config.tvDoorMode === 'expose_tv' ? 'expose_tv' : 'all',
+    };
+  }
+
   const requestedFrame: WardrobeFrameOption = config.frameOption || '3030';
   // Rolling carts are offered only on 3030 or 2047+2020, both on four M8 casters.
   const frame: WardrobeFrameOption =
@@ -651,7 +812,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
   const doorOverlay =
     frame === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' && config.doorOverlay === 'full'
       ? 'half'
-      : config.doorOverlay || (frame === '3030' ? 'half' : 'full');
+      : config.doorOverlay || 'full';
 
   return {
     ...config,
@@ -737,7 +898,21 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
   ]);
 
   const items: ParametricSceneItem[] = [];
-  const makeProfile = (start: [number, number, number], end: [number, number, number], label: string): ParametricSceneItem => {
+  const makeHole = (side: ProfileSide, positionMm: number, type: DrillHole['type'] = 'countersunk'): DrillHole => ({
+    id: id('hole'),
+    side,
+    positionMm: Math.round(positionMm),
+    type,
+    grooveIndex: 0,
+    physicalGrooveIndex: 0,
+  });
+  const boundaryHolePositions = boundaryXs.map((x) => Number((x + widthMm / 2).toFixed(3)));
+  const makeProfile = (
+    start: [number, number, number],
+    end: [number, number, number],
+    label: string,
+    overrides?: { holes?: DrillHole[]; tappingLeft?: boolean; tappingRight?: boolean },
+  ): ParametricSceneItem => {
     const axis = start.findIndex((value, index) => Math.abs(value - end[index]) > 0.001);
     const vertical = axis === 1;
     const widthRail = axis === 0;
@@ -756,9 +931,9 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
       rotation,
       colorId: 'natural',
       quantity: 1,
-      holes: [],
-      tappingLeft: false,
-      tappingRight: false,
+      holes: overrides?.holes ?? [],
+      tappingLeft: overrides?.tappingLeft ?? false,
+      tappingRight: overrides?.tappingRight ?? false,
       remark: `3D打印机架${label}；${is2047 ? '2047封边抗振骨架' : '3030重载抗振型材'}`,
     };
     items.push(profile);
@@ -786,33 +961,61 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
       remark: `3D打印机架${location}横杆—立柱1号角码；两条90°贴边分别紧贴横杆和立柱`,
     });
   };
-  // Posts
+  // Posts. For 2047 the top end is tapped to receive the top press-post screws.
   const postsByBoundary = new Map<string, ParametricSceneItem>();
   [backPostZ, frontPostZ].forEach((z, side) => boundaryXs.forEach((x, boundary) => {
-    const post = makeProfile([x, 0, z], [x, postVerticalLength, z], `${side === 0 ? '后' : '前'}立柱${boundary + 1}`);
+    const post = makeProfile([x, 0, z], [x, postVerticalLength, z], `${side === 0 ? '后' : '前'}立柱${boundary + 1}`, {
+      tappingRight: is2047 ? true : false,
+    });
     postsByBoundary.set(`${boundary}:${side}`, post);
   }));
-  // Depth rails
+  // Depth rails. The top level matches the 2047 wardrobe: full-depth rails press
+  // onto the posts via countersunk top-face screws instead of 1号角码.
+  const topDepthRailLength = depthMm - 40;
   depthLevels.forEach((y, level) => boundaryXs.forEach((x, boundary) => {
-    const rail = makeProfile([x, y, backPostZ + postHalf], [x, y, frontPostZ - postHalf], `第${level + 1}道深向梁-${boundary + 1}`);
-    if (is2047 && y !== yTop) {
+    const isTop = is2047 && y === yTop;
+    const rail = makeProfile(
+      [x, y, isTop ? backZ + railHalf : backPostZ + postHalf],
+      [x, y, isTop ? frontZ - railHalf : frontPostZ - postHalf],
+      `第${level + 1}道深向梁-${boundary + 1}`,
+      isTop
+        ? { holes: [makeHole('A', 17), makeHole('A', topDepthRailLength - 17)], tappingLeft: true, tappingRight: true }
+        : {},
+    );
+    if (is2047 && !isTop) {
       [0, 1].forEach((zIndex) => {
         const post = postsByBoundary.get(`${boundary}:${zIndex}`);
         if (post) addCornerBracket(rail, post, `第${boundary + 1}道边界${zIndex === 0 ? '后' : '前'}侧`);
       });
     }
   }));
-  // Width rails
-  widthLevels.forEach(({ z, y, label }) => boundaryXs.slice(0, -1).forEach((x, column) => {
-    const rail = makeProfile([x + railHalf, y, z], [boundaryXs[column + 1] - railHalf, y, z], `${label}${columns > 1 ? `第${column + 1}列` : ''}`);
-    if (is2047 && y !== yTop) {
-      const zIndex = z > 0 ? 1 : 0;
-      [column, column + 1].forEach((boundaryIndex) => {
-        const post = postsByBoundary.get(`${boundaryIndex}:${zIndex}`);
-        if (post) addCornerBracket(rail, post, `第${column + 1}列${zIndex === 0 ? '后' : '前'}侧${boundaryIndex === column ? '左' : '右'}端`);
-      });
+  // Width rails. The top level is a full-length rail with countersunk holes at
+  // each boundary (front face D / back face B) pressing onto the posts.
+  widthLevels.forEach(({ z, y, label }) => {
+    if (is2047 && y === yTop) {
+      makeProfile(
+        [-widthMm / 2, y, z],
+        [widthMm / 2, y, z],
+        label,
+        {
+          holes: boundaryHolePositions.map((positionMm) => makeHole(z > 0 ? 'D' : 'B', positionMm)),
+          tappingLeft: true,
+          tappingRight: true,
+        },
+      );
+      return;
     }
-  }));
+    boundaryXs.slice(0, -1).forEach((x, column) => {
+      const rail = makeProfile([x + railHalf, y, z], [boundaryXs[column + 1] - railHalf, y, z], `${label}${columns > 1 ? `第${column + 1}列` : ''}`);
+      if (is2047) {
+        const zIndex = z > 0 ? 1 : 0;
+        [column, column + 1].forEach((boundaryIndex) => {
+          const post = postsByBoundary.get(`${boundaryIndex}:${zIndex}`);
+          if (post) addCornerBracket(rail, post, `第${column + 1}列${zIndex === 0 ? '后' : '前'}侧${boundaryIndex === column ? '左' : '右'}端`);
+        });
+      }
+    });
+  });
 
   // Add 18mm/12mm inset birch marine boards + 8x board supports at bottom, printer deck, upper shelves, and top cap
   const boardInset = is2047 ? 20 : 32;
@@ -1072,6 +1275,23 @@ export function buildLightCustomTemplatePayload(
   );
   const surface = resolveLightCustomSurface(config.profileColorId, maxMemberLength, catalog);
   const surfacePatch = surface ? surfaceSnapshotFields(surface) : {};
+
+  // 镜框没有 3D 件，只出一张空 payload；BOM/估价全部走 calculateMirrorFrame。
+  if (config.kind === 'mirror') {
+    return {
+      schemaVersion: 1,
+      source: 'wardrobe',
+      createdAt: new Date().toISOString(),
+      summary: {
+        preset: 'mirror',
+        mirrorWidthMm: config.widthMm,
+        mirrorHeightMm: config.heightMm,
+        mirrorProfileId: config.mirrorProfileId || '2020',
+      },
+      items: [],
+    };
+  }
+
   const boardColorId = resolveLightCustomBoardColorId(config.marineBoardColorId, catalog);
   const boardSurface = selectProductSurface('marine_board', boardColorId, undefined, undefined, catalog);
   const boardSurfacePatch = boardSurface ? surfaceSnapshotFields(boardSurface) : {};
@@ -1109,19 +1329,34 @@ export function buildLightCustomTemplatePayload(
       ? buildCalligraphyCabinetTemplate(config.columns, config.layers, config.openingSide || 'short')
       : config.kind === 'printer_rack'
         ? buildPrinterRackTemplate(config)
-        : config.kind === 'l_corner_rack'
-          ? buildLCornerRackTemplate(config)
-          : buildWardrobeTemplate(
+        : config.kind === 'tv_stand'
+          ? buildTvStandTemplate(
               config.widthMm,
               config.depthMm,
               config.heightMm,
-              config.layers,
-              config.columns,
+              config.tvSize || '55',
+              config.tvPlacement || 'wrapped',
               config.frameOption || '3030',
-              config.baseOption || (config.frameOption === '3030' ? 'foot' : config.frameOption === '2047_2020' ? 'caster' : 'none'),
-              config.frameOption === '2047_2020' ? 'sealed' : 'open',
-              config.presetId === 'open-rack' ? (config.bottomDrawerLevels ?? 0) : 0,
-            );
+              config.baseOption || 'foot',
+              config.layers,
+              config.bottomDrawerLevels ?? 1,
+              // Only hollow the middle posts when the TV stays visible; fully
+              // covering the cabinet keeps full-height posts so doors can hang.
+              !(config.withDoors && (config.tvDoorMode || 'all') === 'all'),
+            )
+          : config.kind === 'l_corner_rack'
+            ? buildLCornerRackTemplate(config)
+            : buildWardrobeTemplate(
+                config.widthMm,
+                config.depthMm,
+                config.heightMm,
+                config.layers,
+                config.columns,
+                config.frameOption || '3030',
+                config.baseOption || (config.frameOption === '3030' ? 'foot' : config.frameOption === '2047_2020' ? 'caster' : 'none'),
+                config.frameOption === '2047_2020' ? 'sealed' : 'open',
+                config.presetId === 'open-rack' ? (config.bottomDrawerLevels ?? 0) : 0,
+              );
 
   payload.items = payload.items.map((item) => {
     if (item.kind === 'profile') {
@@ -1165,10 +1400,15 @@ export function buildLightCustomTemplatePayload(
     sidePanelRight: config.sidePanels?.right ? 1 : 0,
     sidePanelBack: config.sidePanels?.back ? 1 : 0,
     sidePanelType: config.sidePanelType || 'pegboard',
+    backPanelOverlay: config.backPanelOverlay || 'full',
     withDoors: config.withDoors ? 1 : 0,
     doorLeafMode: config.doorLeafMode || 'double',
-    doorOverlay: config.doorOverlay || 'half',
+    doorOverlay: config.doorOverlay || 'full',
     doorMaterial: config.doorMaterial || 'aluminum',
+    doorOpeningSide: config.doorOpeningSide || 'left',
+    doorOpeningSides: (config.doorOpeningSides || []).join(','),
+    doorColorId: config.doorColorId || '',
+    tvDoorMode: config.tvDoorMode || 'all',
     profileColorNameCn: surface?.colorNames?.cn || '',
     profileColorNameEn: surface?.colorNames?.en || '',
     profileColorNameJp: surface?.colorNames?.jp || '',
@@ -1188,10 +1428,9 @@ const estimateDoorHingeCount = (heightMm: number) => {
 };
 
 /**
- * Estimated cost of the left / right / back enclosure panels (12mm marine board
- * or 2mm aluminum pegboard + No.3 brackets). Shared by every preset kind that
- * supports side/back panels, including `display_rack_3_0` which returns early
- * from its own price path.
+ * Estimated cost of the left / right / back enclosure panels. Marine boards
+ * mount with No.3 brackets; 2 mm aluminum panels (plain or pegboard) mount with
+ * four corner screws (M6 on 2020 series, M8 on 3030) instead.
  */
 const estimateSidePanelCostCny = (
   config: LightCustomConfig,
@@ -1202,20 +1441,32 @@ const estimateSidePanelCostCny = (
 ): number => {
   const sidePanels = config.sidePanels;
   if (!sidePanels || !(sidePanels.left || sidePanels.right || (allowBack && sidePanels.back))) return 0;
-  const isPeg = config.sidePanelType === 'pegboard';
-  const sideRate = isPeg
-    ? (isVipPlus ? VIP_PLUS_PEGBOARD_PRICE_PER_SQM[2] : PEGBOARD_PRICE_PER_SQM[2])
-    : (MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[12] || 155) +
-      (coloredBoard ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0);
+  const panelType = config.sidePanelType || 'pegboard';
+  const isMetal = panelType === 'aluminum' || panelType === 'pegboard';
+  const sideRate =
+    panelType === 'pegboard'
+      ? (isVipPlus ? VIP_PLUS_PEGBOARD_PRICE_PER_SQM[2] : PEGBOARD_PRICE_PER_SQM[2])
+      : panelType === 'aluminum'
+        ? (isVipPlus ? VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM[2] : ALUMINUM_PLATE_PRICE_PER_SQM[2])
+        : (MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[12] || 155) +
+          (coloredBoard ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0);
   const no3Unit = coloredAccessory ? 3.5 : 2.5;
+  // Metal panels mount with four corner screws (M6 on 2020 series, M8 on 3030).
+  const screwSeries = config.kind === 'display_rack_3_0' || config.frameOption === '3030' ? '3030' : '2020';
+  const screwUnit = screwSeries === '3030' ? 0.75 : 0.5;
   const lift = config.baseOption === 'foot' ? 50 : config.baseOption === 'caster' ? 80 : 0;
   const frameHeightMm = Math.max(300, config.heightMm - lift);
   let total = 0;
   const addPanelEstimate = (wMm: number, hMm: number) => {
     const area = Math.max(MIN_BOARD_CHARGE_AREA_SQM, (wMm * hMm) / 1_000_000);
-    const longEdge = Math.max(wMm, hMm);
-    const no3Count = longEdge <= 800 ? 4 : longEdge <= 1600 ? 6 : 8;
-    total += roundMarineUnitPrice(area * sideRate) + no3Count * no3Unit;
+    const boardCost = roundMarineUnitPrice(area * sideRate);
+    if (isMetal) {
+      total += boardCost + 4 * screwUnit;
+    } else {
+      const longEdge = Math.max(wMm, hMm);
+      const no3Count = longEdge <= 800 ? 4 : longEdge <= 1600 ? 6 : 8;
+      total += boardCost + no3Count * no3Unit;
+    }
   };
   if (sidePanels.left) addPanelEstimate(config.depthMm, frameHeightMm);
   if (sidePanels.right) addPanelEstimate(config.depthMm, frameHeightMm);
@@ -1236,6 +1487,16 @@ export function estimateLightCustomPriceCny(
   const config = normalizeLightCustomConfig(rawConfig);
   const membership = normalizeMembershipLevel(membershipInput);
   const isVipPlus = membership === 'vip_plus';
+
+  if (config.kind === 'mirror') {
+    return calculateMirrorFrame({
+      widthMm: config.widthMm,
+      heightMm: config.heightMm,
+      thicknessMm: config.mirrorThicknessMm ?? 5,
+      profileId: config.mirrorProfileId ?? '2020',
+      colored: Boolean(config.mirrorColored),
+    }).totalPriceCny;
+  }
 
   if (config.kind === 'display_rack_3_0') {
     const basePrice = calculateDisplayRack3Price({
@@ -1271,8 +1532,15 @@ export function estimateLightCustomPriceCny(
         ? (config.columns + 1) * (config.layers + 2) * 2
         : 0;
   const bulkConnector = isVipPlus || estimatedConnectorCount >= 20;
-  const connectorUnit =
-    connectorSeries === '3030'
+  // TROFAST inset back swaps the No.1 rear-tie brackets for flush No.2 extruded
+  // brackets (2020 natural ¥4 / colored ¥5; bulk ¥3.2 / ¥4).
+  const useNo2Connector =
+    config.kind === 'calligraphy_cabinet' && config.sidePanels?.back && config.backPanelOverlay === 'inset';
+  const connectorUnit = useNo2Connector
+    ? coloredAccessory
+      ? bulkConnector ? 4 : 5
+      : bulkConnector ? 3.2 : 4
+    : connectorSeries === '3030'
       ? coloredAccessory
         ? bulkConnector ? 3.1 : 4
         : bulkConnector ? 1.5 : 2
@@ -1373,6 +1641,11 @@ export function openLightCustomInDesigner(
   const config = normalizeLightCustomConfig(rawConfig);
   const payload = buildLightCustomTemplatePayload(config, options?.catalog);
   const token = `${payload.source}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  // Recycle stale light-custom templates so repeated previews don't fill localStorage.
+  for (let i = window.localStorage.length - 1; i >= 0; i -= 1) {
+    const key = window.localStorage.key(i);
+    if (key && key.startsWith(DIY_TEMPLATE_STORAGE_PREFIX)) window.localStorage.removeItem(key);
+  }
   window.localStorage.setItem(`${DIY_TEMPLATE_STORAGE_PREFIX}${token}`, JSON.stringify(payload));
   const query = `template=${encodeURIComponent(token)}&mode=light&preset=${encodeURIComponent(config.presetId)}`;
   if (options?.newTab === false) {

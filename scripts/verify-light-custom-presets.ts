@@ -27,12 +27,19 @@ const checkBase = (label: string, items: any[], base: 'foot' | 'caster' | 'none'
     `${label}: ${base} must reach post bottom (${parts.map(p => p.height).join(',')})`);
 };
 
-assert.equal(LIGHT_CUSTOM_PRESETS.length, 7);
+assert.equal(LIGHT_CUSTOM_PRESETS.length, 9);
 for (const legacy of ['rack-3col', 'rack-2col-low', 'rack-3col-open'] as const) {
   assert.equal(normalizeLightCustomPresetId(legacy), 'open-rack');
 }
 
 for (const preset of LIGHT_CUSTOM_PRESETS) {
+  if (preset.id === 'mirror') {
+    // 镜框没有 3D 件：估价走 calculateMirrorFrame，只验证价格有限且为正。
+    const mirrorPrice = estimateLightCustomPriceCny(preset.defaults, 'standard');
+    assert.ok(Number.isFinite(mirrorPrice) && mirrorPrice > 0, `mirror invalid price: ${mirrorPrice}`);
+    assert.ok(estimateLightCustomPriceCny(preset.defaults, 'vip_plus') <= mirrorPrice);
+    continue;
+  }
   const result = materializeLightCustomScene(preset.defaults);
   assert.equal(result.check.valid, true, `${preset.id}: ${result.check.issues.join('; ')}`);
   assert.ok(result.items.length > 0, `${preset.id} produced no items`);
@@ -96,4 +103,4 @@ for (const cornerSide of ['left', 'right'] as const) {
 assert.equal(resolveLightCustomSurface('green', 1200)?.surfaceProcess, 'anodized');
 assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_based');
 
-console.log('PASS: 7 light presets, 50mm cup-foot lift, rolling-cart casters on 3030/2047, printer drawers + doors, panels, colors.');
+console.log('PASS: 9 light presets, 50mm cup-foot lift, rolling-cart casters on 3030/2047, printer drawers + doors, TV stand, panels, colors.');

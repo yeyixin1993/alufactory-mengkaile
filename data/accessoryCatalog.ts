@@ -52,6 +52,8 @@ export interface AccessoryDefinition {
    */
   designerInternalOnly?: boolean;
   imageKey?: string;
+  /** Install-video URL for fixed-install accessories (No.1/2/3/5/7L/7T/9 …). */
+  installVideoUrl?: string;
   prices: Partial<Record<AccessoryProfileSize, AccessoryPrice>>;
 }
 
@@ -99,6 +101,26 @@ export const ACCESSORY_CODE_IMAGE_MAP: Record<string, string> = {
   '10_3030_m8x20_cs': '/images/accessory/10_3030_m8x20_cs.jpg',
   '10_3030_m6_tnut': '/images/accessory/10_3030_m6_tnut.jpg',
 };
+
+/**
+ * Install-video references, keyed by accessory definition id. Fixed-install
+ * brackets (1/2/3/5/7L/7T/9) each map to their own "N 号配件安装视频" URL. Fill
+ * the URL in once the video is filmed — the accessory page then shows a
+ * "看 N 号配件安装视频" link automatically.
+ */
+export const ACCESSORY_INSTALL_VIDEO_URLS: Record<string, string> = {
+  '1': '',
+  '2': '',
+  '3': '',
+  '5': '',
+  '7L': '',
+  '7T': '',
+  '9': '',
+};
+
+/** Resolve a definition id to its install-video URL, if one is published. */
+export const getAccessoryInstallVideo = (defId: string): string | undefined =>
+  ACCESSORY_INSTALL_VIDEO_URLS[defId] || undefined;
 
 // No.3 temporarily shares every No.7 price tier.
 const NO3_AND_NO7_PRICES: AccessoryDefinition['prices'] = {
@@ -360,6 +382,7 @@ export interface AccessoryRow {
   /** Identity the designer resolves against, but not a customer-facing line. */
   designerInternalOnly?: boolean;
   imageKey?: string;
+  installVideoUrl?: string;
   price: AccessoryPrice;
 }
 
@@ -388,6 +411,7 @@ export const ACCESSORY_ROWS: AccessoryRow[] = ACCESSORY_DEFINITIONS.flatMap((def
       naturalOnly: true,
       designerInternalOnly: def.designerInternalOnly,
       imageKey: def.imageKey,
+      installVideoUrl: getAccessoryInstallVideo(def.id),
       price: def.prices[source]!,
     }];
   }
@@ -402,6 +426,7 @@ export const ACCESSORY_ROWS: AccessoryRow[] = ACCESSORY_DEFINITIONS.flatMap((def
     lengthPriced: def.lengthPriced,
     designerInternalOnly: def.designerInternalOnly,
     imageKey: def.imageKey,
+    installVideoUrl: getAccessoryInstallVideo(def.id),
     price: def.prices[series]!,
   }));
 });

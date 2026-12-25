@@ -5,6 +5,7 @@ import {
   DEFAULT_MIRROR_PROFILE,
   MIRROR_PROFILE_LABELS,
   MIRROR_PROFILE_SPECS,
+  MIRROR_PROFILE_UI_OPTIONS,
   MIRROR_THICKNESS_OPTIONS,
   type MirrorFrameInput,
   type MirrorProfileId,
@@ -15,6 +16,11 @@ const L = (cn: string, en: string, jp: string) => ({ cn, en, jp });
 
 interface Props {
   language: Language;
+  /** 受控模式：传入后输入完全由该值驱动（轻定制面板复用）。 */
+  value?: MirrorFrameInput;
+  onChange?: (next: MirrorFrameInput) => void;
+  /** 隐藏页头（内嵌到轻定制面板时）。 */
+  hideHeader?: boolean;
 }
 
 const numberFrom = (raw: string, fallback: number) => {
@@ -25,22 +31,41 @@ const numberFrom = (raw: string, fallback: number) => {
 /**
  * 型材配镜子（镜框）计算器：输入镜子尺寸 → 匹配型材下料、孔位、配件与估价。
  */
-export default function MirrorFrameConfigurator({ language }: Props) {
+export default function MirrorFrameConfigurator({ language, value, onChange, hideHeader }: Props) {
   const [widthRaw, setWidthRaw] = useState('600');
   const [heightRaw, setHeightRaw] = useState('1650');
   const [thicknessMm, setThicknessMm] = useState<MirrorThicknessMm>(5);
   const [profileId, setProfileId] = useState<MirrorProfileId>(DEFAULT_MIRROR_PROFILE);
   const [colored, setColored] = useState(false);
 
+  // 受控模式下，数值输入框直接显示外部值。
+  const effWidth = value ? String(value.widthMm) : widthRaw;
+  const effHeight = value ? String(value.heightMm) : heightRaw;
+  const effThickness = value?.thicknessMm ?? thicknessMm;
+  const effProfileId = value?.profileId ?? profileId;
+  const effColored = value?.colored ?? colored;
+
+  const update = (patch: Partial<MirrorFrameInput>) => {
+    if (onChange && value) {
+      onChange({ ...value, ...patch });
+      return;
+    }
+    if (patch.thicknessMm !== undefined) setThicknessMm(patch.thicknessMm);
+    if (patch.profileId !== undefined) setProfileId(patch.profileId);
+    if (patch.colored !== undefined) setColored(patch.colored);
+    if (patch.widthMm !== undefined) setWidthRaw(String(patch.widthMm));
+    if (patch.heightMm !== undefined) setHeightRaw(String(patch.heightMm));
+  };
+
   const t = (text: { cn: string; en: string; jp: string }) => text[language];
 
-  const input: MirrorFrameInput = useMemo(() => ({
+  const input: MirrorFrameInput = value ?? {
     widthMm: numberFrom(widthRaw, 600),
     heightMm: numberFrom(heightRaw, 1650),
     thicknessMm,
     profileId,
     colored,
-  }), [widthRaw, heightRaw, thicknessMm, profileId, colored]);
+  };
 
   const result = useMemo(() => calculateMirrorFrame(input), [input]);
 
@@ -50,19 +75,21 @@ export default function MirrorFrameConfigurator({ language }: Props) {
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5 text-[#2B2F28]">
-      <header className="space-y-1.5">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#8A9282]">
-          {t(L('铝型材镜框', 'Aluminum mirror frame', 'アルミミラーフレーム'))}
-        </p>
-        <h2 className="text-2xl font-bold">{t(L('给镜子配一个铝框', 'Frame your mirror with aluminum', '鏡にアルミフレームを'))}</h2>
-        <p className="text-sm text-[#6B7263]">
-          {t(L(
-            '输入镜子尺寸，我们算好每根型材下料、孔位和配件。镜子直接卡进型材凹槽，不用打胶。',
-            'Enter your mirror size and we work out every cut, hole and fitting. The mirror clicks into the frame grooves — no glue.',
-            '鏡のサイズを入れると、切断寸法・穴位置・部品を計算します。鏡は溝にはめ込むだけ。',
-          ))}
-        </p>
-      </header>
+      {!hideHeader && (
+        <header className="space-y-1.5">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#8A9282]">
+            {t(L('铝型材镜框', 'Aluminum mirror frame', 'アルミミラーフレーム'))}
+          </p>
+          <h2 className="text-2xl font-bold">{t(L('给镜子配一个铝框', 'Frame your mirror with aluminum', '鏡にアルミフレームを'))}</h2>
+          <p className="text-sm text-[#6B7263]">
+            {t(L(
+              '输入镜子尺寸，我们算好每根型材下料、孔位和配件。镜子直接卡进型材凹槽，不用打胶。',
+              'Enter your mirror size and we work out every cut, hole and fitting. The mirror clicks into the frame grooves — no glue.',
+              '鏡のサイズを入れると、切断寸法・穴位置・部品を計算します。鏡は溝にはめ込むだけ。',
+            ))}
+          </p>
+        </header>
+      )}
 
       {/* 输入区 */}
       <section className="space-y-4 rounded-2xl border border-[#ECEFEA] bg-white p-4">
@@ -71,7 +98,7 @@ export default function MirrorFrameConfigurator({ language }: Props) {
             <span className="mb-1 block text-sm font-medium">{t(L('镜子宽（短边）mm', 'Mirror width (short) mm', '鏡の幅（短辺）mm'))}</span>
             <input
               type="number" inputMode="numeric" min={100} max={3000} value={widthRaw}
-              onChange={e => setWidthRaw(e.target.value)}
+              onChange={e => update({ widthMm: numberFrom(e.target.value, input.widthMm) })}
               className="w-full rounded-lg border border-[#D8DED1] px-3 py-2 text-sm outline-none focus:border-[#2F6F3E]"
             />
           </label>
@@ -79,7 +106,7 @@ export default function MirrorFrameConfigurator({ language }: Props) {
             <span className="mb-1 block text-sm font-medium">{t(L('镜子高（长边）mm', 'Mirror height (long) mm', '鏡の高さ（長辺）mm'))}</span>
             <input
               type="number" inputMode="numeric" min={100} max={3000} value={heightRaw}
-              onChange={e => setHeightRaw(e.target.value)}
+              onChange={e => update({ heightMm: numberFrom(e.target.value, input.heightMm) })}
               className="w-full rounded-lg border border-[#D8DED1] px-3 py-2 text-sm outline-none focus:border-[#2F6F3E]"
             />
           </label>
@@ -92,7 +119,7 @@ export default function MirrorFrameConfigurator({ language }: Props) {
               <button
                 key={mm}
                 type="button"
-                onClick={() => setThicknessMm(mm)}
+                onClick={() => update({ thicknessMm: mm })}
                 className={`rounded-full px-4 py-1.5 text-sm ${thicknessMm === mm
                   ? 'bg-[#2F6F3E] text-white'
                   : 'border border-[#D8DED1] bg-white text-[#4B5344]'}`}
@@ -106,11 +133,11 @@ export default function MirrorFrameConfigurator({ language }: Props) {
         <div>
           <span className="mb-1.5 block text-sm font-medium">{t(L('边框款式', 'Frame style', 'フレームタイプ'))}</span>
           <div className="flex flex-wrap gap-2">
-            {(Object.keys(MIRROR_PROFILE_SPECS) as MirrorProfileId[]).map(id => (
+            {MIRROR_PROFILE_UI_OPTIONS.map(id => (
               <button
                 key={id}
                 type="button"
-                onClick={() => setProfileId(id)}
+                onClick={() => update({ profileId: id })}
                 title={MIRROR_PROFILE_LABELS[id].subLabel}
                 className={`rounded-full px-4 py-1.5 text-sm ${profileId === id
                   ? 'bg-[#2F6F3E] text-white'
@@ -130,7 +157,7 @@ export default function MirrorFrameConfigurator({ language }: Props) {
               <button
                 key={String(isColored)}
                 type="button"
-                onClick={() => setColored(isColored)}
+                onClick={() => update({ colored: isColored })}
                 className={`rounded-full px-4 py-1.5 text-sm ${colored === isColored
                   ? 'bg-[#2F6F3E] text-white'
                   : 'border border-[#D8DED1] bg-white text-[#4B5344]'}`}

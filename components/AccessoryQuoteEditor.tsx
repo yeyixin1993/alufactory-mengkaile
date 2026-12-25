@@ -561,6 +561,21 @@ const AccessoryQuoteEditor: React.FC<{
                       {row.naturalOnly && <div className="text-[11px] text-slate-500">{language === 'cn' ? '原色 · 不按型材系列区分' : language === 'jp' ? '原色・シリーズ共通' : 'Natural · all series'}</div>}
                       <AccessoryKitOption defId={row.defId} series={row.series} language={language} enabled={kitEnabled[row.key] !== false} onChange={enabled => setKitEnabled(previous => ({ ...previous, [row.key]: enabled }))} />
                       {row.note && <div className="text-[11px] text-slate-500">{row.note}</div>}
+                      {row.installVideoUrl && (
+                        <a
+                          href={row.installVideoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-1 inline-flex items-center gap-1 rounded-lg bg-brand-50 px-2 py-1 text-[11px] font-black text-brand-700 hover:bg-brand-100"
+                        >
+                          <span aria-hidden="true">▶</span>
+                          {language === 'cn'
+                            ? `看 ${row.code}号 配件安装视频`
+                            : language === 'jp'
+                              ? `${row.code}番 取り付け動画を見る`
+                              : `Watch No.${row.code} install video`}
+                        </a>
+                      )}
                     </td>
                     <td className="p-2 border border-slate-100">
                       <span className={`inline-flex items-center rounded-lg px-2 py-1 text-xs font-black ${startsGroup ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
