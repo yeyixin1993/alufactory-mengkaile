@@ -1388,8 +1388,14 @@ export function buildLightCustomTemplatePayload(
           id: `mirror-bracket-${xSign}-${ySign}`,
           kind: 'l_connector',
           name: 'No.7 L connecting plate',
-          position: [xSign * (outerW / 2 - s / 2), ySign < 0 ? s / 2 : outerH - s / 2, 0],
-          rotation: [0, 0, 0],
+          // L 片两条臂从贴合角起点沿 +X/+Y 展开：起点放在内贴角、贴前面，
+          // 再按角位绕 Z 翻转，让两条臂分别贴住横梁与立柱的边。
+          position: [
+            xSign < 0 ? -outerW / 2 + s : outerW / 2 - s,
+            ySign < 0 ? s : outerH - s,
+            s / 2 - 1,
+          ],
+          rotation: [0, 0, xSign < 0 ? (ySign < 0 ? 0 : -90) : ySign < 0 ? 90 : 180],
           colorId: accessoryColorIdPending,
           quantity: 1,
           accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
