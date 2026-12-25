@@ -64,7 +64,6 @@ import { normalizeMembershipLevel } from '../utils/membership';
 import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
 import { DraftNumberInput } from './DraftNumberInput';
 import HomeRackPreview3D from './HomeRackPreview3D';
-import PresetRenderThumb from './PresetRenderThumb';
 import { useColorProcessCatalog } from './ProfileSurfaceSelector';
 import { useProfileMaterialPricing } from './useProfileMaterialPricing';
 
@@ -628,18 +627,16 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                     key={preset.id}
                     className="group flex flex-col overflow-hidden rounded-[1.75rem] border border-[#E3E6DF] bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-xl"
                   >
-                    <div className="relative aspect-[16/13] w-full overflow-hidden bg-[linear-gradient(180deg,#F7F8F5_0%,#EDEFE9_60%,#E2E6DD_100%)]">
-                      {/* Soft contact shadow to ground the product */}
-                      <div className="pointer-events-none absolute inset-x-0 bottom-5 mx-auto h-7 w-1/2 rounded-[50%] bg-[#14211D]/10 blur-md" />
-                      <PresetRenderThumb
-                        config={preset.defaults}
-                        catalog={processCatalog}
-                        fallbackSrc={preset.imageUrl}
+                    <div className="relative aspect-[16/13] w-full overflow-hidden bg-[#EFECE4]">
+                      <img
+                        src={preset.imageUrl}
                         alt={preset.title[language]}
-                        className="relative h-full w-full object-contain p-2 transition duration-500 group-hover:scale-[1.03]"
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                       />
                       {preset.badge && (
-                        <span className="absolute left-4 top-4 rounded-full bg-brand-100 px-3 py-1 text-[11px] font-black text-brand-600 shadow-sm">
+                        <span className="absolute left-4 top-4 rounded-full bg-white/95 px-3 py-1 text-[11px] font-black text-brand-600 shadow-sm backdrop-blur-sm">
                           {preset.badge[language]}
                         </span>
                       )}

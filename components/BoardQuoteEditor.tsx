@@ -279,7 +279,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
     try {
       return { plan: buildPegboardPlan({
         material: boardMaterial, thickness, width, height, ...pegHoles,
-        mount: { type: boardMaterial === 'marine' ? 'panel' : 'none' },
+        mount: boardMaterial === 'marine' ? { type: 'panel' } : { type: 'through', offset: 100 },
       }) };
     } catch (error) {
       return { error: (error as Error).message };

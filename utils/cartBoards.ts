@@ -15,7 +15,7 @@ export function isPegboardPart(item: CartItem) {
 export function pegMountLabel(mount: PegMount, language: Language): string {
   switch (mount.type) {
     case 'panel': return { cn: '无框，仅加工挂件孔', en: 'Unframed, pattern only', jp: '枠なし、掛け穴のみ' }[language];
-    case 'none': return { cn: '不另开安装孔', en: 'No extra mounting holes', jp: '取付穴なし' }[language];
+    case 'none': return { cn: '柜门面板 · 随门框安装', en: 'Door panel · mounted in door frame', jp: '扉パネル · 扉枠に取付' }[language];
     case 'through': return { cn: '左右通孔', en: 'Through holes', jp: '左右貫通穴' }[language]
       + ` 4 × Ø${THROUGH_DIAMETER} · ` + { cn: '上下端距', en: 'End offset', jp: '上下端距離' }[language] + ` ${mount.offset} mm`;
     case 'side': return { cn: '左右侧框安装孔', en: 'Side rail holes', jp: '側面取付穴' }[language]
@@ -82,6 +82,8 @@ export function cartPegboardSpec(item: CartItem): PegSpec {
   return {
     material, ...holes,
     width: Number(cfg.width), height: Number(cfg.height), thickness: Number(thickness),
-    mount: material === 'marine' ? { type: 'panel' } : door ? { type: 'none' } : cfg.pegMount ?? { type: 'none' },
+    // Loose metal pegboards always carry mounting holes; only door panels hang on their frame.
+    mount: material === 'marine' ? { type: 'panel' } : door ? { type: 'none' }
+      : cfg.pegMount && cfg.pegMount.type !== 'none' && cfg.pegMount.type !== 'panel' ? cfg.pegMount : { type: 'through', offset: 100 },
   };
 }

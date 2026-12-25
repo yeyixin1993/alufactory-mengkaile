@@ -61,7 +61,7 @@ export function createPegboardPdf(plan: PegboardPlan, meta: { quantity?: number;
   const { width, height, inset, back, mount, holes, holeWidth, holeHeight } = plan;
   const material = { aluminum: '铝合金', iron: '镀锌板', marine: '海洋板' }[plan.material];
   const pattern = { ikea: '宜家竖向长圆孔', square: '圆角方孔', round: '圆孔' }[plan.pattern];
-  const installation = { none: '无安装孔', panel: '单板 · 仅加工挂件孔', through: '正面通孔固定', keyhole: '背框葫芦孔挂装 · M6', side: '侧安装孔 · 连接型材' }[mount.type];
+  const installation = { none: '柜门面板 · 随门框安装', panel: '单板 · 仅加工挂件孔', through: '正面通孔固定', keyhole: '背框葫芦孔挂装 · M6', side: '侧安装孔 · 连接型材' }[mount.type];
   pdf.setProperties({ title: `${material}洞洞板加工图 ${size(width, height)} mm · ${pattern}`, author: 'Mengkaile' });
   const label = caption.bind(null, pdf);
   const pen = (color: string, weight = 0.24) => pdf.setDrawColor(color).setLineWidth(weight);
@@ -273,7 +273,7 @@ export function createPegboardPdf(plan: PegboardPlan, meta: { quantity?: number;
     label(`距底边 Y    ${pair(...bounds(sideHoles, 'y'))} mm     ·     仅钻左右侧壁，面板和背框不开安装孔`, 274, 252, 130, 3.8);
     label(`螺丝穿过侧框锁入型材槽螺母。Ø${THROUGH_DIAMETER} 对 M6 无公称间隙，使用前须试配。`, 274, 260, 130, 3.7, muted);
   } else {
-    label(back ? '不另开安装孔' : '四边净距至少 20 mm', 332, 203, 70, 4.1, rust, true);
+    label(mount.type === 'none' ? '柜门面板 · 随门框安装' : '四边净距至少 20 mm', 332, 203, 70, 4.1, rust, true);
     label('挂件孔定位', 274, 217, 43, 4, ink, true);
     label('首个挂件孔中心相对面板左下角', 274, 230, 82);
     text(`X  ${mm(holes[0].x - inset)}      Y  ${mm(holes[0].y - inset)}`, 351, 230, blue, 12, true);

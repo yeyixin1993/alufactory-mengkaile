@@ -225,7 +225,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       en: '3030 / 2040 Aluminum · 18mm / 12mm Birch Marine Board',
       jp: '3030 / 2040 アルミ形材 · 18mm / 12mm バーチマリンボード',
     },
-    imageUrl: '/images/homepage/preset-rack-3col.jpg',
+    imageUrl: '/images/homepage/scene-rack.jpg',
     defaults: {
       presetId: 'open-rack',
       kind: 'wardrobe',
@@ -265,7 +265,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       en: '3030 / 2040 L-Corner Frame · Birch Marine Shelves',
       jp: '3030 / 2040 L字アルミ骨格 · バーチ棚板',
     },
-    imageUrl: '/images/homepage/preset-rack-3col-open.jpg',
+    imageUrl: '/images/homepage/preset-l-corner-rack.jpg',
     defaults: {
       presetId: 'l-display-rack',
       kind: 'l_corner_rack',
@@ -307,7 +307,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       en: '3030 Aluminum / 18mm Birch Board / 4× M8 Swivel Casters',
       jp: '3030 アルミ形材 / 18mm バーチ板 / M8キャスター×4',
     },
-    imageUrl: '/images/homepage/scene-side-table.jpg',
+    imageUrl: '/images/homepage/preset-rolling-cart.jpg',
     defaults: {
       presetId: 'rolling-cart',
       kind: 'wardrobe',
@@ -346,7 +346,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       en: '2047+2020 Sealed Frame / Pre-fitted Doors / 12mm UV Birch',
       jp: '2047+2020 封止形材 / 両開き扉付き / 12mm UVバーチ板',
     },
-    imageUrl: '/images/homepage/scene-wardrobe.jpg',
+    imageUrl: '/images/homepage/preset-wardrobe-closet.jpg',
     defaults: {
       presetId: 'wardrobe-closet',
       kind: 'wardrobe',
@@ -385,7 +385,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       en: '3030 Heavy Aluminum / 18mm Birch Deck & Drawers / Ball-Bearing Slides',
       jp: '3030 高剛性形材 / 18mm バーチ天板＆引出し / スライドレール',
     },
-    imageUrl: '/images/homepage/preset-rack-2col-low.jpg',
+    imageUrl: '/images/homepage/preset-printer-rack.jpg',
     defaults: {
       presetId: 'printer-rack',
       kind: 'printer_rack',
@@ -424,7 +424,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       en: '3030 Aluminum / 18mm Marine Board / Ø8 Shaft',
       jp: '3030 アルミ形材 / 18mm マリンボード / Ø8 シャフト',
     },
-    imageUrl: '/images/homepage/scene-rack.jpg',
+    imageUrl: '/images/homepage/preset-display-rack.jpg',
     defaults: {
       presetId: 'display-rack-3',
       kind: 'display_rack_3_0',
@@ -462,7 +462,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       en: '2020 Aluminum / 12mm Birch Marine Top',
       jp: '2020 アルミ形材 / 12mm バーチマリンボード天板',
     },
-    imageUrl: '/images/homepage/scene-trofast.jpg',
+    imageUrl: '/images/homepage/preset-trofast-cabinet.jpg',
     defaults: {
       presetId: 'trofast-cabinet',
       kind: 'calligraphy_cabinet',
@@ -497,7 +497,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       en: '3030 Aluminum / 18mm Birch Marine Board',
       jp: '3030 アルミ形材 / 18mm バーチマリンボード',
     },
-    imageUrl: '/images/homepage/scene-rack.jpg',
+    imageUrl: '/images/homepage/preset-tv-stand.jpg',
     defaults: {
       presetId: 'tv-stand',
       kind: 'tv_stand',
@@ -540,7 +540,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       en: '2020 / 3030 Aluminum · 5mm / 6mm mirror slot',
       jp: '2020 / 3030 アルミ形材 · 5mm / 6mm 鏡スロット',
     },
-    imageUrl: '/images/homepage/preset-mirror.jpg',
+    imageUrl: '/images/homepage/preset-mirror-frame.jpg',
     defaults: {
       presetId: 'mirror',
       kind: 'mirror',

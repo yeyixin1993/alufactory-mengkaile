@@ -113,10 +113,9 @@ export default function PegboardOrderReview({ cart, boards, language, action, on
                 : <label className="flex flex-wrap items-center gap-2 font-bold">
                   {t('安装孔', 'Mounting', '取付穴')}
                   <select value={mount.type} disabled={busy} className="min-w-0 flex-1 rounded-lg border p-2 font-normal" onChange={e => {
-                    const type = e.target.value as 'none' | 'through' | 'side' | 'keyhole';
+                    const type = e.target.value as 'through' | 'side' | 'keyhole';
                     change(i, type === 'through' ? { type, offset: 100 } : { type });
                   }}>
-                    <option value="none">{pegMountLabel({ type: 'none' }, language)}</option>
                     <option value="through">{t('正面通孔', 'Through holes', '正面貫通穴')} · 4 × Ø6</option>
                     <option value="keyhole">{pegMountLabel({ type: 'keyhole' }, language)}</option>
                     <option value="side">{pegMountLabel({ type: 'side' }, language)}</option>
