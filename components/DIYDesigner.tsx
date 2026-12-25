@@ -8018,11 +8018,25 @@ export const createAccessoryObject = (
     // square—so neither arm drifts half a width off its target extrusion.
     const armWidth = profileModule;
     const plateThickness = THREE.MathUtils.clamp((item.thickness || 2) / SCENE_SCALE, 0.02, 0.1);
-    const horizontal = new THREE.Mesh(new THREE.BoxGeometry(width, armWidth, plateThickness), material);
-    const vertical = new THREE.Mesh(new THREE.BoxGeometry(armWidth, height, plateThickness), material.clone());
-    horizontal.position.x = width / 2;
-    vertical.position.y = height / 2;
-    group.add(horizontal, vertical);
+    // The No.7 L plate is one flat blank with two arms at 90° in the same
+    // plane, so it must be a single extruded L polygon. Two crossed boxes left
+    // the outer corner square empty, which read as two separate strips butted
+    // together instead of one bent-free one-piece plate.
+    const halfArm = armWidth / 2;
+    const lShape = new THREE.Shape([
+      new THREE.Vector2(-halfArm, -halfArm),
+      new THREE.Vector2(width, -halfArm),
+      new THREE.Vector2(width, halfArm),
+      new THREE.Vector2(halfArm, halfArm),
+      new THREE.Vector2(halfArm, height),
+      new THREE.Vector2(-halfArm, height),
+    ]);
+    const lPlate = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(lShape, { depth: plateThickness, bevelEnabled: false }),
+      material,
+    );
+    lPlate.position.z = -plateThickness / 2;
+    group.add(lPlate);
     const faceZ = plateThickness / 2 + 0.008;
     const holeRadius = Math.min(0.065, armWidth * 0.13);
     const boltPoints = [
