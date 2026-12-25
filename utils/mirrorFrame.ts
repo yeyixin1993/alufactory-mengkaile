@@ -1,0 +1,266 @@
+import type { Language } from '../types';
+import { getProfilePricePerMeter } from './profileMaterialPricing';
+import { ACCESSORY_DEFINITIONS, type AccessoryProfileSize } from '../data/accessoryCatalog';
+
+/**
+ * 型材配镜子（镜框）计算。
+ *
+ * 结构：两根短边型材（横向，端面露外）+ 两根长边型材（纵向），镜子 5/6mm
+ * 卡进四根型材的凹槽里。四角用 L 型角码，短边两端打沉头孔、长边两端攻丝。
+ *
+ * 尺寸公式（老板口头给定，以 2020 + 镜宽 600 为例）：
+ *   短边型材长 = 镜宽 + 20 + 20 − 凹槽宽×2 − 端盖厚×2 = 600+40−12−8 = 620
+ *   长边型材长 = 镜高 + 20 + 20 − 凹槽宽×2（长边无端盖；同扣凹槽嵌入量）
+ *
+ * 凹槽规格：
+ *   1515 凹槽 6mm 宽 × 4mm 深
+ *   2020 凹槽 6mm 宽 × 6mm 深
+ *   3030 凹槽 8mm 宽 × 8mm 深
+ *
+ * 沉头孔位（从型材端面起算，每端 2 颗、共 4 颗/短边）：
+ *   1515 → 7mm；2020 → 6mm；3030 → 11mm
+ */
+
+export type MirrorProfileId = '1515' | '2020' | '3030';
+
+/** 每种型材的凹槽与加工参数（mm）。 */
+export const MIRROR_PROFILE_SPECS: Record<MirrorProfileId, {
+  grooveWidthMm: number;
+  grooveDepthMm: number;
+  /** 沉头孔中心距端面的距离（每个短边端打 2 颗沉头孔）。 */
+  countersunkOffsetMm: number;
+  /** 端盖厚度（短边两端各盖 4mm，从型材长度里扣掉）。 */
+  endCapThicknessMm: number;
+  /** 型材截面宽（20/30），用于外框总尺寸展示。 */
+  sectionMm: number;
+}> = {
+  '1515': { grooveWidthMm: 6, grooveDepthMm: 4, countersunkOffsetMm: 7, endCapThicknessMm: 4, sectionMm: 15 },
+  '2020': { grooveWidthMm: 6, grooveDepthMm: 6, countersunkOffsetMm: 6, endCapThicknessMm: 4, sectionMm: 20 },
+  '3030': { grooveWidthMm: 8, grooveDepthMm: 8, countersunkOffsetMm: 11, endCapThicknessMm: 4, sectionMm: 30 },
+};
+
+export const DEFAULT_MIRROR_PROFILE: MirrorProfileId = '2020';
+export const MIRROR_THICKNESS_OPTIONS = [5, 6] as const;
+export type MirrorThicknessMm = (typeof MIRROR_THICKNESS_OPTIONS)[number];
+
+/** 结果化命名，避免 3030/1515 这类型号词直接暴露给消费者；型号放 subLabel。 */
+export const MIRROR_PROFILE_LABELS: Record<MirrorProfileId, { label: Record<Language, string>; subLabel: string }> = {
+  '1515': { label: { cn: '细边框', en: 'Slim frame', jp: '細フレーム' }, subLabel: '1515' },
+  '2020': { label: { cn: '标准边框', en: 'Standard frame', jp: 'スタンダードフレーム' }, subLabel: '2020' },
+  '3030': { label: { cn: '宽边框', en: 'Wide frame', jp: 'ワイドフレーム' }, subLabel: '3030' },
+};
+
+export interface MirrorFrameInput {
+  /** 镜子短边（横向）尺寸 mm。 */
+  widthMm: number;
+  /** 镜子长边（纵向）尺寸 mm。 */
+  heightMm: number;
+  thicknessMm: MirrorThicknessMm;
+  profileId: MirrorProfileId;
+  /** false = 银白（阳极氧化），true = 彩色喷涂（L 件与螺丝同色）。 */
+  colored: boolean;
+}
+
+export interface MirrorBomLine {
+  id: string;
+  name: Record<Language, string>;
+  spec: Record<Language, string>;
+  qty: number;
+  /** 单价（元）。null 表示暂无确认价，走「按实报价」。 */
+  unitPrice: number | null;
+  subtotal: number;
+}
+
+export interface MirrorFrameResult {
+  profileId: MirrorProfileId;
+  /** 短边型材下料长（mm）。 */
+  shortBarLengthMm: number;
+  /** 长边型材下料长（mm）。 */
+  longBarLengthMm: number;
+  /** 外框外廓尺寸。 */
+  outerWidthMm: number;
+  outerHeightMm: number;
+  /** 给用户看的计算式（短边）。 */
+  shortFormulaText: string;
+  longFormulaText: string;
+  countersunkHoleCount: number;
+  tappedEndCount: number;
+  bom: MirrorBomLine[];
+  totalPriceCny: number;
+  /** 有确认价缺口的行 id（1515 端盖等），提示按实报价。 */
+  unpricedNotes: Record<Language, string>[];
+  /** 物理可行性提示（凹槽深 vs 镜厚等）。 */
+  warnings: Record<Language, string>[];
+}
+
+const findAccessoryPrice = (defId: string, series: AccessoryProfileSize, colored: boolean, bulk: boolean): number | null => {
+  const def = ACCESSORY_DEFINITIONS.find(d => d.id === defId);
+  const tier = def?.prices[series];
+  if (!tier) return null;
+  return bulk ? (colored ? tier.coloredBulk : tier.naturalBulk) : (colored ? tier.colored : tier.natural);
+};
+
+/** 短边沉头孔配的螺丝（与角码/攻丝端配套）：1515→M4×10 沉头，2020→M6×20 沉头，3030→M8×20 沉头。 */
+const COUNTERSUNK_SCREW_BY_PROFILE: Record<MirrorProfileId, string> = {
+  '1515': '10_1515_m4x10_cs',
+  '2020': '10_2020_m6x20_cs',
+  '3030': '10_3030_m8x20_cs',
+};
+
+/** L 型角码：2020/3030 用 1 号外置角码（含螺丝），1515 用 7 号 L 型连接片。 */
+const CORNER_BRACKET_BY_PROFILE: Record<MirrorProfileId, string> = {
+  '1515': '7L',
+  '2020': '1',
+  '3030': '1',
+};
+
+export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult {
+  const spec = MIRROR_PROFILE_SPECS[input.profileId];
+  const { grooveWidthMm: g, endCapThicknessMm: cap, countersunkOffsetMm: holeOffset } = spec;
+
+  const shortBarLengthMm = input.widthMm + spec.sectionMm * 2 - g * 2 - cap * 2;
+  // 长边无端盖、两端攻丝；端部同样嵌进转角凹槽，同扣凹槽宽。
+  const longBarLengthMm = input.heightMm + spec.sectionMm * 2 - g * 2;
+
+  const outerWidthMm = shortBarLengthMm + cap * 2 + g * 2;
+  const outerHeightMm = longBarLengthMm + g * 2 + cap * 2;
+
+  const shortFormulaText =
+    `${input.widthMm}+${spec.sectionMm}×2−${g}×2(凹槽)−${cap}×2(端盖)=${shortBarLengthMm}`;
+  const longFormulaText =
+    `${input.heightMm}+${spec.sectionMm}×2−${g}×2(凹槽)=${longBarLengthMm}`;
+
+  // 每根短边 4 颗沉头孔（两端各 2），共 8；长边 2 根 × 两端攻丝 = 4 个攻丝端。
+  const countersunkHoleCount = 8;
+  const tappedEndCount = 4;
+
+  const colored = input.colored;
+  const profileFinish = colored ? 'powder' as const : 'oxidized' as const;
+  const perMeter = getProfilePricePerMeter(input.profileId, profileFinish);
+  const bulk = false; // 单件定制按零售价，不走批量价。
+
+  const bom: MirrorBomLine[] = [];
+  const unpricedNotes: Record<Language, string>[] = [];
+
+  // 型材 4 根（短边×2 + 长边×2）。
+  const profileTotalMeters = (shortBarLengthMm * 2 + longBarLengthMm * 2) / 1000;
+  const profileName: Record<Language, string> = {
+    cn: `铝型材 ${input.profileId}（短边×2 + 长边×2）`,
+    en: `Aluminum profile ${input.profileId} (short ×2 + long ×2)`,
+    jp: `アルミフレーム ${input.profileId}（短辺×2＋長辺×2）`,
+  };
+  bom.push({
+    id: 'profile',
+    name: profileName,
+    spec: {
+      cn: `下料 ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2，沉头孔 ${holeOffset}mm 处各 2`,
+      en: `Cut ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2`,
+      jp: `切断 ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2`,
+    },
+    qty: 4,
+    unitPrice: Number((perMeter * (shortBarLengthMm + longBarLengthMm) / 2 / 1000).toFixed(1)),
+    subtotal: Number((perMeter * profileTotalMeters).toFixed(1)),
+  });
+
+  // 端盖：每个短边 2 个，共 4 个。1515 端盖暂无确认价。
+  const endCapDefId = input.profileId === '3030' ? 'end_cap_3030' : 'end_cap_2020';
+  const endCapPrice = input.profileId === '1515' ? null : findAccessoryPrice(endCapDefId, input.profileId, colored, bulk);
+  if (input.profileId === '1515') {
+    unpricedNotes.push({
+      cn: '细边框（1515）端盖暂无确认价，按实报价。',
+      en: 'Slim frame (1515) end caps not yet priced; quoted on request.',
+      jp: '細フレーム（1515）のエンドキャップは未定価。実費見積。',
+    });
+  }
+  bom.push({
+    id: 'endcap',
+    name: {
+      cn: '端盖（短边两端各 1 个）',
+      en: 'End caps (one per end of each short bar)',
+      jp: 'エンドキャップ（短辺両端各1）',
+    },
+    spec: {
+      cn: `共 4 个，厚 ${cap}mm，遮住露外的端面`,
+      en: `4 pcs, ${cap} mm thick, cover the exposed cut faces`,
+      jp: `計4個、厚さ${cap}mm`,
+    },
+    qty: 4,
+    unitPrice: endCapPrice,
+    subtotal: endCapPrice != null ? Number((endCapPrice * 4).toFixed(1)) : 0,
+  });
+
+  // L 型角码 ×4（含螺丝；彩色同色）。
+  const bracketDefId = CORNER_BRACKET_BY_PROFILE[input.profileId];
+  const bracketPrice = findAccessoryPrice(bracketDefId, input.profileId, colored, bulk);
+  bom.push({
+    id: 'bracket',
+    name: {
+      cn: input.profileId === '1515' ? 'L 型连接片（7 号，含螺丝）' : 'L 型角码（1 号，含螺丝）',
+      en: input.profileId === '1515' ? 'L connecting plate (No.7, screws incl.)' : 'L corner bracket (No.1, screws incl.)',
+      jp: 'L字ブラケット（ねじ付き）',
+    },
+    spec: {
+      cn: '四角各 1 个，L 型件与螺丝可做同色',
+      en: 'One per corner; L parts and screws can be color-matched.',
+      jp: '四隅に各1。Lパーツ・ねじ同色可。',
+    },
+    qty: 4,
+    unitPrice: bracketPrice,
+    subtotal: bracketPrice != null ? Number((bracketPrice * 4).toFixed(1)) : 0,
+  });
+
+  // 沉头螺丝 ×8（配短边沉头孔，接到攻丝端）。
+  const screwDefId = COUNTERSUNK_SCREW_BY_PROFILE[input.profileId];
+  const screwPrice = findAccessoryPrice(screwDefId, input.profileId, colored, bulk);
+  bom.push({
+    id: 'screw',
+    name: {
+      cn: '沉头内六角螺丝（配隐形孔位）',
+      en: 'Countersunk screws (for the hidden holes)',
+      jp: '皿ネジ（隠し穴用）',
+    },
+    spec: {
+      cn: `共 8 颗：每根短边两端 ${holeOffset}mm 处各 2 颗，拧进长边攻丝端`,
+      en: `8 pcs: 2 per short-bar end at ${holeOffset} mm, into the tapped long-bar ends`,
+      jp: `計8本：短辺両端${holeOffset}mm位置に各2本`,
+    },
+    qty: 8,
+    unitPrice: screwPrice,
+    subtotal: screwPrice != null ? Number((screwPrice * 8).toFixed(1)) : 0,
+  });
+
+  const totalPriceCny = Number(bom.reduce((sum, line) => sum + line.subtotal, 0).toFixed(1));
+
+  // 物理可行性提示：凹槽深是否吃得下镜厚。
+  const warnings: Record<Language, string>[] = [];
+  if (input.thicknessMm > spec.grooveDepthMm) {
+    warnings.push({
+      cn: `这个边框的槽深 ${spec.grooveDepthMm}mm，装不下 ${input.thicknessMm}mm 厚的镜子，镜子边缘只能搭在槽口上，建议改用标准或宽边框。`,
+      en: `The ${spec.grooveDepthMm} mm slot of this frame cannot seat a ${input.thicknessMm} mm mirror edge; choose the standard or wide frame.`,
+      jp: `スリット深さ${spec.grooveDepthMm}mmでは${input.thicknessMm}mm鏡を収められません。スタンダード／ワイドをご検討ください。`,
+    });
+  }
+  if (input.widthMm < 100 || input.heightMm < 100) {
+    warnings.push({
+      cn: '镜子尺寸太小，四角角码放不下，建议最小 100×100mm 起。',
+      en: 'Mirror too small for corner brackets; minimum 100×100 mm recommended.',
+      jp: '小さすぎてコーナーブラケットが収まりません。100×100mm以上を推奨。',
+    });
+  }
+
+  return {
+    profileId: input.profileId,
+    shortBarLengthMm,
+    longBarLengthMm,
+    outerWidthMm,
+    outerHeightMm,
+    shortFormulaText,
+    longFormulaText,
+    countersunkHoleCount,
+    tappedEndCount,
+    bom,
+    totalPriceCny,
+    unpricedNotes,
+    warnings,
+  };
+}
