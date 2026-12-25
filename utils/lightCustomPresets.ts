@@ -550,6 +550,8 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       columns: 1,
       layers: 1,
       profileColorId: 'natural',
+      // 连接件跟随框色，否则 materialize 阶段会把角码刷回银白。
+      accessoryColorId: 'follow_profile',
       mirrorProfileId: '2020',
       mirrorThicknessMm: 6,
       mirrorColored: false,
