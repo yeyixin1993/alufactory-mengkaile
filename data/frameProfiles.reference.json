@@ -1,0 +1,866 @@
+{
+  "schemaVersion": 1,
+  "status": "reference-only",
+  "reviewDate": "2026-12-06",
+  "classificationBasis": "按用户提供图纸中的压边、立边、台阶及连接槽进行视觉推断；原图未标明相框用途，全部待用途/供货确认。",
+  "sourceDocument": {
+    "originalFilename": "智真简图.pdf",
+    "path": "docs/references/zhizhen-profile-sections.pdf",
+    "sha256": "2cf5f42398d9a0c2e174f62979f9d86570f2243fc4ed181677124889d4e55a56",
+    "pageCount": 9,
+    "dimensionNotice": "sourceDimensionLabelsMm仅转录图上标注，不命名为正面框宽/槽深，不用于内外径或开料换算。",
+    "weightNotice": "原表为不含包装的理论米重，客户订货以实际过磅重量为准；不得直接用作运输重量。"
+  },
+  "unresolvedUserMentions": [
+    {
+      "mention": "350",
+      "exactMatchFound": false,
+      "comparisonModels": [
+        "GD350",
+        "L490350"
+      ],
+      "note": "简称未确认，不建立别名。"
+    },
+    {
+      "mention": "ZA57",
+      "exactMatchFound": false,
+      "comparisonModels": [
+        "ZA32",
+        "ZA33",
+        "ZA53"
+      ],
+      "note": "本文件仅找到这些ZA型号；不代表ZA57不存在，不自动替换。"
+    },
+    {
+      "mention": "350721",
+      "exactMatchFound": false,
+      "comparisonModels": [
+        "350621",
+        "FA-P350722",
+        "HS-X350717"
+      ],
+      "note": "这些只是核对候选，不是等价型号。"
+    }
+  ],
+  "profiles": [
+    {
+      "id": "zhizhen-l490325",
+      "model": "L490325",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "长立边、内侧台阶与底部开口槽，优先按相框核对。",
+      "wallThicknessMm": 1.39,
+      "theoreticalWeightKgPerM": 0.399,
+      "sourceDimensionLabelsMm": "49.4 / 29.1 / 16.4 / 9.6",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/L490325.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/L490325-source.png",
+      "source": {
+        "page": 2,
+        "row": 1,
+        "column": 2,
+        "cardBoundsNormalized": [
+          0.35589672,
+          0.08,
+          0.64410328,
+          0.297
+        ],
+        "sectionBoundsNormalized": [
+          0.35868807,
+          0.0825,
+          0.64131193,
+          0.2655
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-l490350",
+      "model": "L490350",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "窄压边、立边与底部槽，典型相框候选。",
+      "wallThicknessMm": 1.2,
+      "theoreticalWeightKgPerM": 0.226,
+      "sourceDimensionLabelsMm": "35 / 16 / 13.6 / 9.6 / 5.7",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/L490350.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/L490350-source.png",
+      "source": {
+        "page": 2,
+        "row": 1,
+        "column": 3,
+        "cardBoundsNormalized": [
+          0.64410328,
+          0.08,
+          0.93300768,
+          0.297
+        ],
+        "sectionBoundsNormalized": [
+          0.64689463,
+          0.0825,
+          0.93021633,
+          0.2655
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-jk360821",
+      "model": "JK360821",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "上部压边与背部空腔，疑似加强相框。",
+      "wallThicknessMm": 1.2,
+      "theoreticalWeightKgPerM": 0.306,
+      "sourceDimensionLabelsMm": "36 / 21.5 / 19.4 / 8.5 / 8",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/JK360821.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/JK360821-source.png",
+      "source": {
+        "page": 2,
+        "row": 2,
+        "column": 1,
+        "cardBoundsNormalized": [
+          0.06699232,
+          0.297,
+          0.35589672,
+          0.514
+        ],
+        "sectionBoundsNormalized": [
+          0.06978367,
+          0.2995,
+          0.35310537,
+          0.4825
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-fa-p350722",
+      "model": "FA-P350722",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "窄压边与较宽底边、连接槽；不等同于350721。",
+      "wallThicknessMm": 1.1,
+      "theoreticalWeightKgPerM": 0.246,
+      "sourceDimensionLabelsMm": "35 / 29.9 / 9.9 / 6.9",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/FA-P350722.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/FA-P350722-source.png",
+      "source": {
+        "page": 2,
+        "row": 3,
+        "column": 3,
+        "cardBoundsNormalized": [
+          0.64410328,
+          0.514,
+          0.93300768,
+          0.731
+        ],
+        "sectionBoundsNormalized": [
+          0.64689463,
+          0.5165,
+          0.93021633,
+          0.6995
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-nt-250814",
+      "model": "NT-250814",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "窄压边与底部折槽，轻型相框候选。",
+      "wallThicknessMm": 0.75,
+      "theoreticalWeightKgPerM": 0.092,
+      "sourceDimensionLabelsMm": "25 / 12.9 / 8.1 / 3",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/NT-250814.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/NT-250814-source.png",
+      "source": {
+        "page": 4,
+        "row": 1,
+        "column": 1,
+        "cardBoundsNormalized": [
+          0.06699232,
+          0.08,
+          0.35589672,
+          0.297
+        ],
+        "sectionBoundsNormalized": [
+          0.06978367,
+          0.0825,
+          0.35310537,
+          0.2655
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-xy-h350910",
+      "model": "XY-H350910",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "斜压边、立边及底部槽腔。",
+      "wallThicknessMm": 0.8,
+      "theoreticalWeightKgPerM": 0.21,
+      "sourceDimensionLabelsMm": "35 / 16.8 / 13.6 / 9.6 / 9.3",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/XY-H350910.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/XY-H350910-source.png",
+      "source": {
+        "page": 4,
+        "row": 1,
+        "column": 2,
+        "cardBoundsNormalized": [
+          0.35589672,
+          0.08,
+          0.64410328,
+          0.297
+        ],
+        "sectionBoundsNormalized": [
+          0.35868807,
+          0.0825,
+          0.64131193,
+          0.2655
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-508",
+      "model": "508",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "较深立边、窄压边及背部槽。",
+      "wallThicknessMm": 1.4,
+      "theoreticalWeightKgPerM": 0.308,
+      "sourceDimensionLabelsMm": "50.8 / 41.1 / 16.4 / 9.6 / 7",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/508.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/508-source.png",
+      "source": {
+        "page": 4,
+        "row": 1,
+        "column": 3,
+        "cardBoundsNormalized": [
+          0.64410328,
+          0.08,
+          0.93300768,
+          0.297
+        ],
+        "sectionBoundsNormalized": [
+          0.64689463,
+          0.0825,
+          0.93021633,
+          0.2655
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-350621",
+      "model": "350621",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "35标注立边、窄压边和底部槽；不等同于350721。",
+      "wallThicknessMm": 1,
+      "theoreticalWeightKgPerM": 0.18,
+      "sourceDimensionLabelsMm": "35 / 15.5 / 9.6 / 7 / 6.4 / 6.3",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/350621.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/350621-source.png",
+      "source": {
+        "page": 4,
+        "row": 2,
+        "column": 1,
+        "cardBoundsNormalized": [
+          0.06699232,
+          0.297,
+          0.35589672,
+          0.514
+        ],
+        "sectionBoundsNormalized": [
+          0.06978367,
+          0.2995,
+          0.35310537,
+          0.4825
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-gd350",
+      "model": "GD350",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "窄压边与闭合底腔；可能与用户简称350相关，尚未确认。",
+      "wallThicknessMm": 1.2,
+      "theoreticalWeightKgPerM": 0.283,
+      "sourceDimensionLabelsMm": "35 / 19.4 / 8 / 5.7",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/GD350.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/GD350-source.png",
+      "source": {
+        "page": 4,
+        "row": 2,
+        "column": 2,
+        "cardBoundsNormalized": [
+          0.35589672,
+          0.297,
+          0.64410328,
+          0.514
+        ],
+        "sectionBoundsNormalized": [
+          0.35868807,
+          0.2995,
+          0.64131193,
+          0.4825
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-gd508",
+      "model": "GD508",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "较深窄压边与闭合底腔。",
+      "wallThicknessMm": 1.4,
+      "theoreticalWeightKgPerM": 0.347,
+      "sourceDimensionLabelsMm": "50.5 / 19.4 / 8 / 7",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/GD508.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/GD508-source.png",
+      "source": {
+        "page": 4,
+        "row": 2,
+        "column": 3,
+        "cardBoundsNormalized": [
+          0.64410328,
+          0.297,
+          0.93300768,
+          0.514
+        ],
+        "sectionBoundsNormalized": [
+          0.64689463,
+          0.2995,
+          0.93021633,
+          0.4825
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-hs-x350717",
+      "model": "HS-X350717",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "斜压边、立边及底部连接槽。",
+      "wallThicknessMm": 1.2,
+      "theoreticalWeightKgPerM": 0.23,
+      "sourceDimensionLabelsMm": "35 / 16 / 9.6 / 7.9 / 7.1",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/HS-X350717.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/HS-X350717-source.png",
+      "source": {
+        "page": 4,
+        "row": 3,
+        "column": 1,
+        "cardBoundsNormalized": [
+          0.06699232,
+          0.514,
+          0.35589672,
+          0.731
+        ],
+        "sectionBoundsNormalized": [
+          0.06978367,
+          0.5165,
+          0.35310537,
+          0.6995
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-lt400821",
+      "model": "LT400821",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "窄压边、加强腔及底部连接槽。",
+      "wallThicknessMm": 1.2,
+      "theoreticalWeightKgPerM": 0.371,
+      "sourceDimensionLabelsMm": "40 / 25 / 9.6 / 8",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/LT400821.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/LT400821-source.png",
+      "source": {
+        "page": 9,
+        "row": 2,
+        "column": 2,
+        "cardBoundsNormalized": [
+          0.35589672,
+          0.297,
+          0.64410328,
+          0.514
+        ],
+        "sectionBoundsNormalized": [
+          0.35868807,
+          0.2995,
+          0.64131193,
+          0.4825
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-za32",
+      "model": "ZA32",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "压边、立边及双底槽，宽底相框候选。",
+      "wallThicknessMm": 1.4,
+      "theoreticalWeightKgPerM": 0.449,
+      "sourceDimensionLabelsMm": "50 / 33 / 9.6 / 8",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/ZA32.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/ZA32-source.png",
+      "source": {
+        "page": 9,
+        "row": 3,
+        "column": 2,
+        "cardBoundsNormalized": [
+          0.35589672,
+          0.514,
+          0.64410328,
+          0.731
+        ],
+        "sectionBoundsNormalized": [
+          0.35868807,
+          0.5165,
+          0.64131193,
+          0.6995
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-za33",
+      "model": "ZA33",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "压边、立边及底部槽。",
+      "wallThicknessMm": 1.3,
+      "theoreticalWeightKgPerM": 0.305,
+      "sourceDimensionLabelsMm": "40 / 29.8 / 9.6 / 8.3",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/ZA33.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/ZA33-source.png",
+      "source": {
+        "page": 9,
+        "row": 3,
+        "column": 3,
+        "cardBoundsNormalized": [
+          0.64410328,
+          0.514,
+          0.93300768,
+          0.731
+        ],
+        "sectionBoundsNormalized": [
+          0.64689463,
+          0.5165,
+          0.93021633,
+          0.6995
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-za53",
+      "model": "ZA53",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "长立边与窄压边的深框候选；不等同于ZA57。",
+      "wallThicknessMm": 1.4,
+      "theoreticalWeightKgPerM": 0.428,
+      "sourceDimensionLabelsMm": "80 / 16 / 10 / 9.6 / 8",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/ZA53.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/ZA53-source.png",
+      "source": {
+        "page": 9,
+        "row": 4,
+        "column": 1,
+        "cardBoundsNormalized": [
+          0.06699232,
+          0.731,
+          0.35589672,
+          0.948
+        ],
+        "sectionBoundsNormalized": [
+          0.06978367,
+          0.7335,
+          0.35310537,
+          0.9165
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-zxw350612",
+      "model": "ZXW350612",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "窄压边与加高闭合底腔；原表未填写壁厚。",
+      "wallThicknessMm": null,
+      "theoreticalWeightKgPerM": 0.266,
+      "sourceDimensionLabelsMm": "35 / 19.4 / 12.9 / 10 / 6",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/ZXW350612.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/ZXW350612-source.png",
+      "source": {
+        "page": 9,
+        "row": 4,
+        "column": 2,
+        "cardBoundsNormalized": [
+          0.35589672,
+          0.731,
+          0.64410328,
+          0.948
+        ],
+        "sectionBoundsNormalized": [
+          0.35868807,
+          0.7335,
+          0.64131193,
+          0.9165
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-zxw350912",
+      "model": "ZXW350912",
+      "classification": "likely",
+      "saleEnabled": false,
+      "reason": "斜压边与加高闭合底腔。",
+      "wallThicknessMm": 1,
+      "theoreticalWeightKgPerM": 0.274,
+      "sourceDimensionLabelsMm": "35 / 19.4 / 12.9 / 9.7",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/ZXW350912.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/ZXW350912-source.png",
+      "source": {
+        "page": 9,
+        "row": 4,
+        "column": 3,
+        "cardBoundsNormalized": [
+          0.64410328,
+          0.731,
+          0.93300768,
+          0.948
+        ],
+        "sectionBoundsNormalized": [
+          0.64689463,
+          0.7335,
+          0.93021633,
+          0.9165
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-fa-wmb948",
+      "model": "FA-WMB948",
+      "classification": "possible",
+      "saleEnabled": false,
+      "reason": "浅阶梯截面带压边/折槽，像窄边相框；需确认画芯安装方向。",
+      "wallThicknessMm": 1,
+      "theoreticalWeightKgPerM": 0.198,
+      "sourceDimensionLabelsMm": "35 / 15.7 / 9.7 / 9.4 / 7.6 / 5.6",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/FA-WMB948.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/FA-WMB948-source.png",
+      "source": {
+        "page": 2,
+        "row": 4,
+        "column": 1,
+        "cardBoundsNormalized": [
+          0.06699232,
+          0.731,
+          0.35589672,
+          0.948
+        ],
+        "sectionBoundsNormalized": [
+          0.06978367,
+          0.7335,
+          0.35310537,
+          0.9165
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-fa-tp400732aj",
+      "model": "FA-TP400732AJ",
+      "classification": "possible",
+      "saleEnabled": false,
+      "reason": "浅阶梯截面带两端折边，像窄边相框；需确认画芯安装方向。",
+      "wallThicknessMm": 0.85,
+      "theoreticalWeightKgPerM": 0.157,
+      "sourceDimensionLabelsMm": "39.8 / 15.3 / 9.7 / 7 / 6.9",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/FA-TP400732AJ.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/FA-TP400732AJ-source.png",
+      "source": {
+        "page": 2,
+        "row": 4,
+        "column": 2,
+        "cardBoundsNormalized": [
+          0.35589672,
+          0.731,
+          0.64410328,
+          0.948
+        ],
+        "sectionBoundsNormalized": [
+          0.35868807,
+          0.7335,
+          0.64131193,
+          0.9165
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-fa-tp351023aj",
+      "model": "FA-TP351023AJ",
+      "classification": "possible",
+      "saleEnabled": false,
+      "reason": "浅阶梯截面带压边/折槽，像窄边相框；需确认画芯安装方向。",
+      "wallThicknessMm": 0.8,
+      "theoreticalWeightKgPerM": 0.153,
+      "sourceDimensionLabelsMm": "34.8 / 15.2 / 9.9 / 9.6 / 6.9 / 4.3",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/FA-TP351023AJ.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/FA-TP351023AJ-source.png",
+      "source": {
+        "page": 2,
+        "row": 4,
+        "column": 3,
+        "cardBoundsNormalized": [
+          0.64410328,
+          0.731,
+          0.93300768,
+          0.948
+        ],
+        "sectionBoundsNormalized": [
+          0.64689463,
+          0.7335,
+          0.93021633,
+          0.9165
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-gd22yb",
+      "model": "GD22YB",
+      "classification": "possible",
+      "saleEnabled": false,
+      "reason": "与GD22YK可能成套；也可能为门框/隐边系统，单独相框用途把握较低。",
+      "wallThicknessMm": 2.4,
+      "theoreticalWeightKgPerM": 0.412,
+      "sourceDimensionLabelsMm": "22.45 / 21.15 / 18",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/GD22YB.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/GD22YB-source.png",
+      "source": {
+        "page": 4,
+        "row": 3,
+        "column": 2,
+        "cardBoundsNormalized": [
+          0.35589672,
+          0.514,
+          0.64410328,
+          0.731
+        ],
+        "sectionBoundsNormalized": [
+          0.35868807,
+          0.5165,
+          0.64131193,
+          0.6995
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-gd22yk",
+      "model": "GD22YK",
+      "classification": "possible",
+      "saleEnabled": false,
+      "reason": "带外侧台阶与方腔，可能用于浮框，也可能是成套门框；用途待确认。",
+      "wallThicknessMm": 2.4,
+      "theoreticalWeightKgPerM": 0.567,
+      "sourceDimensionLabelsMm": "38.9 / 21.15 / 18 / 10",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/GD22YK.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/GD22YK-source.png",
+      "source": {
+        "page": 4,
+        "row": 3,
+        "column": 3,
+        "cardBoundsNormalized": [
+          0.64410328,
+          0.514,
+          0.93300768,
+          0.731
+        ],
+        "sectionBoundsNormalized": [
+          0.64689463,
+          0.5165,
+          0.93021633,
+          0.6995
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-gd530742",
+      "model": "GD530742",
+      "classification": "possible",
+      "saleEnabled": false,
+      "reason": "宽托底、单侧高边及折边，疑似浮框/深框；需确认用途与装配。",
+      "wallThicknessMm": 1.5,
+      "theoreticalWeightKgPerM": 0.431,
+      "sourceDimensionLabelsMm": "53.8 / 42.4 / 8.6 / 7 / 4.6",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/GD530742.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/GD530742-source.png",
+      "source": {
+        "page": 8,
+        "row": 3,
+        "column": 3,
+        "cardBoundsNormalized": [
+          0.64410328,
+          0.514,
+          0.93300768,
+          0.731
+        ],
+        "sectionBoundsNormalized": [
+          0.64689463,
+          0.5165,
+          0.93021633,
+          0.6995
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-xn251205",
+      "model": "XN251205",
+      "classification": "possible",
+      "saleEnabled": false,
+      "reason": "阶梯压边与槽形截面，像窄边相框；XN系列源表需核对。",
+      "wallThicknessMm": 1,
+      "theoreticalWeightKgPerM": 0.147,
+      "sourceDimensionLabelsMm": "25 / 15.4 / 13.5 / 7.1 / 5.5",
+      "sourceWarnings": [],
+      "sectionImage": "/images/frame-profiles/zhizhen/XN251205.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/XN251205-source.png",
+      "source": {
+        "page": 9,
+        "row": 1,
+        "column": 1,
+        "cardBoundsNormalized": [
+          0.06699232,
+          0.08,
+          0.35589672,
+          0.297
+        ],
+        "sectionBoundsNormalized": [
+          0.06978367,
+          0.0825,
+          0.35310537,
+          0.2655
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-xn352106",
+      "model": "XN352106",
+      "classification": "possible",
+      "saleEnabled": false,
+      "reason": "图示阶梯压边与槽形截面；图中25与型号35疑似不对应，保留原配对。",
+      "wallThicknessMm": 1.1,
+      "theoreticalWeightKgPerM": 1.254,
+      "sourceDimensionLabelsMm": "25 / 15.4 / 9.5 / 7.1 / 5.5",
+      "sourceWarnings": [
+        "原图型号与尺寸存在疑似错配；保留同一表格单元内原始图号配对，未经供应商确认不得交换。",
+        "原表米重1.254 kg/m与相近截面差异较大，疑似录入问题；此值仅原文转录，不用于价格或运费。"
+      ],
+      "sectionImage": "/images/frame-profiles/zhizhen/XN352106.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/XN352106-source.png",
+      "source": {
+        "page": 9,
+        "row": 1,
+        "column": 2,
+        "cardBoundsNormalized": [
+          0.35589672,
+          0.08,
+          0.64410328,
+          0.297
+        ],
+        "sectionBoundsNormalized": [
+          0.35868807,
+          0.0825,
+          0.64131193,
+          0.2655
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-xn251205-0.7",
+      "model": "XN251205-0.7",
+      "classification": "possible",
+      "saleEnabled": false,
+      "reason": "图中35与型号25疑似不对应；不得根据型号自行互换图或厚度。",
+      "wallThicknessMm": 0.93,
+      "theoreticalWeightKgPerM": 0.137,
+      "sourceDimensionLabelsMm": "35 / 16 / 9.5 / 7.6 / 6.2",
+      "sourceWarnings": [
+        "原图型号与尺寸存在疑似错配；保留同一表格单元内原始图号配对，未经供应商确认不得交换。",
+        "型号后缀-0.7不等于原表壁厚；分别保留型号和壁厚栏原值。"
+      ],
+      "sectionImage": "/images/frame-profiles/zhizhen/XN251205-0.7.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/XN251205-0.7-source.png",
+      "source": {
+        "page": 9,
+        "row": 1,
+        "column": 3,
+        "cardBoundsNormalized": [
+          0.64410328,
+          0.08,
+          0.93300768,
+          0.297
+        ],
+        "sectionBoundsNormalized": [
+          0.64689463,
+          0.0825,
+          0.93021633,
+          0.2655
+        ]
+      }
+    },
+    {
+      "id": "zhizhen-xn352106-0.7",
+      "model": "XN352106-0.7",
+      "classification": "possible",
+      "saleEnabled": false,
+      "reason": "阶梯压边与槽形截面，像窄边相框；厚度与米重需要核实。",
+      "wallThicknessMm": 1.1,
+      "theoreticalWeightKgPerM": 1.254,
+      "sourceDimensionLabelsMm": "35 / 16 / 9.5 / 7.6 / 6.2",
+      "sourceWarnings": [
+        "原表米重1.254 kg/m与相近截面差异较大，疑似录入问题；此值仅原文转录，不用于价格或运费。",
+        "型号后缀-0.7不等于原表壁厚；分别保留型号和壁厚栏原值。"
+      ],
+      "sectionImage": "/images/frame-profiles/zhizhen/XN352106-0.7.png",
+      "sourceCardImage": "/images/frame-profiles/zhizhen/XN352106-0.7-source.png",
+      "source": {
+        "page": 9,
+        "row": 2,
+        "column": 1,
+        "cardBoundsNormalized": [
+          0.06699232,
+          0.297,
+          0.35589672,
+          0.514
+        ],
+        "sectionBoundsNormalized": [
+          0.06978367,
+          0.2995,
+          0.35310537,
+          0.4825
+        ]
+      }
+    }
+  ]
+}
