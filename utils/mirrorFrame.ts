@@ -44,8 +44,13 @@ export const MIRROR_PROFILE_SPECS: Record<MirrorProfileId, {
 };
 
 export const DEFAULT_MIRROR_PROFILE: MirrorProfileId = '2020';
-export const MIRROR_THICKNESS_OPTIONS = [5, 6] as const;
-export type MirrorThicknessMm = (typeof MIRROR_THICKNESS_OPTIONS)[number];
+/** 各边框型号最大可装镜厚 = 凹槽深（对客户只说这一句，不再让客户选厚度）。 */
+export const MIRROR_MAX_THICKNESS_MM: Record<MirrorProfileId, number> = {
+  '1515': 4,
+  '2020': 6,
+  '3030': 8,
+};
+export type MirrorThicknessMm = number;
 
 /** 结果化命名，避免 3030/1515 这类型号词直接暴露给消费者；型号放 subLabel。 */
 export const MIRROR_PROFILE_LABELS: Record<MirrorProfileId, { label: Record<Language, string>; subLabel: string }> = {
@@ -65,6 +70,7 @@ export interface MirrorFrameInput {
   widthMm: number;
   /** 镜子长边（纵向）尺寸 mm。 */
   heightMm: number;
+  /** 镜厚 mm（界面不再让客户选，默认取该型号最大可装厚 = 槽深）。 */
   thicknessMm: MirrorThicknessMm;
   profileId: MirrorProfileId;
   /** false = 银白（阳极氧化），true = 彩色喷涂（L 件与螺丝同色）。 */

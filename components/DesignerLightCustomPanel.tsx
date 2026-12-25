@@ -39,7 +39,7 @@ import {
 import MirrorFrameConfigurator from './MirrorFrameConfigurator';
 import type { MirrorFrameInput } from '../utils/mirrorFrame';
 import type { TvStandPlacement, TvStandSize, WardrobeBaseOption, WardrobeFrameOption } from '../utils/parametricFurniture';
-import { TV_STAND_BOTTOM_CLEARANCE_MM, TV_STAND_MARGIN_MM, TV_STAND_MIN_SIDE_COLUMN_MM, TV_STAND_SCREEN_SIZE_MM, getTvStandMiddleColumnCount } from '../utils/parametricFurniture';
+import { TV_STAND_BOTTOM_CLEARANCE_MM, TV_STAND_MARGIN_MM, TV_STAND_MIN_SIDE_COLUMN_MM, TV_STAND_SCREEN_SIZE_MM, getTvStandMiddleColumnCount, getTvStandMinWidth } from '../utils/parametricFurniture';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 
 export interface DesignerBomSummaryRow {
@@ -177,7 +177,8 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     normalized.kind === 'l_corner_rack' ||
     normalized.kind === 'printer_rack' ||
     normalized.kind === 'display_rack_3_0' ||
-    normalized.kind === 'calligraphy_cabinet';
+    normalized.kind === 'calligraphy_cabinet' ||
+    normalized.kind === 'tv_stand';
   const supportsDoors =
     normalized.kind === 'wardrobe' || normalized.kind === 'printer_rack' || normalized.kind === 'calligraphy_cabinet' || normalized.kind === 'tv_stand';
   // The 3.0 display rack already has drawer backs in its lower cabinet and an
@@ -187,6 +188,27 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     normalized.kind === 'printer_rack'
     || (normalized.kind === 'wardrobe' && (normalized.frameOption || '3030') === '3030');
   const fullDoorDisabled = has3030Frame && (normalized.doorMaterial || 'aluminum') !== 'marine';
+
+  // Approximate full-overlay door width per front bay, left-to-right, used to
+  // gate the per-door double / single choices (no double below 300mm, no single
+  // above 500mm).
+  const doorBayWidths = useMemo(() => {
+    const railHalf = (normalized.frameOption || '3030') === '3030' ? 15 : 10;
+    if (normalized.kind === 'tv_stand') {
+      const screen = TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'];
+      const tvOpenWidth = screen.width + TV_STAND_MARGIN_MM * 2;
+      const availableExtra = normalized.widthMm - 2 * railHalf - tvOpenWidth;
+      const sideWidth = availableExtra >= 2 * TV_STAND_MIN_SIDE_COLUMN_MM ? Math.round(availableExtra / 2) : 0;
+      const middleCount = getTvStandMiddleColumnCount(normalized.tvSize || '55');
+      const middleWidth = tvOpenWidth / middleCount;
+      const middleBays = Array.from({ length: middleCount }, () => middleWidth + 2 * railHalf);
+      return sideWidth > 0
+        ? [sideWidth + 2 * railHalf, ...middleBays, sideWidth + 2 * railHalf]
+        : middleBays;
+    }
+    const bayWidth = (normalized.widthMm - 2 * railHalf) / normalized.columns + 2 * railHalf;
+    return Array.from({ length: Math.max(1, normalized.columns || 1) }, () => bayWidth);
+  }, [normalized]);
 
   const updatePatch = (patch: Partial<LightCustomConfig>) => {
     onChangeConfig(normalizeLightCustomConfig({ ...normalized, ...patch }));
@@ -241,7 +263,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     });
   };
 
-  const onDoorOpeningSideChange = (index: number, side: 'left' | 'right') => {
+  const onDoorOpeningSideChange = (index: number, side: 'left' | 'right' | 'double') => {
     const sides = [...(normalized.doorOpeningSides || [])];
     sides[index] = side;
     updatePatch({ doorOpeningSides: sides });
@@ -284,7 +306,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             key: 'widthMm' as const,
             label: L('宽度', 'Width', '幅'),
             value: normalized.widthMm,
-            min: preset.limits.widthMin,
+            min: normalized.kind === 'tv_stand'
+              ? getTvStandMinWidth(normalized.tvSize || '55', normalized.frameOption || '3030')
+              : preset.limits.widthMin,
             max: preset.limits.widthMax,
           },
           {
@@ -308,7 +332,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     const mirrorInput: MirrorFrameInput = {
       widthMm: normalized.widthMm,
       heightMm: normalized.heightMm,
-      thicknessMm: normalized.mirrorThicknessMm ?? 5,
+      thicknessMm: normalized.mirrorThicknessMm ?? 6,
       profileId: normalized.mirrorProfileId ?? '2020',
       colored: Boolean(normalized.mirrorColored),
     };
@@ -1403,16 +1427,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   )}
 
                   {normalized.withDoors && (
-                    <div className="grid grid-cols-3 gap-1.5 border-t border-[#F0F2EE] pt-2 text-[11px]">
-                      <select
-                        aria-label="Door leaf mode"
-                        value={normalized.doorLeafMode || 'double'}
-                        onChange={(e) => updatePatch({ doorLeafMode: e.target.value as 'single' | 'double' })}
-                        className="rounded-lg border border-[#D8DDD5] bg-[#FAFBF9] px-1.5 py-1 text-[11px] font-black text-[#14211D] outline-none"
-                      >
-                        <option value="double">{L('对开门', 'Double', '両開き')}</option>
-                        <option value="single">{L('单开门', 'Single', '片開き')}</option>
-                      </select>
+                    <div className="grid grid-cols-2 gap-1.5 border-t border-[#F0F2EE] pt-2 text-[11px]">
                       <select
                         aria-label="Door overlay mode"
                         value={fullDoorDisabled && normalized.doorOverlay === 'full' ? 'half' : normalized.doorOverlay || 'full'}
@@ -1463,44 +1478,58 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                           })}
                         </div>
                       </div>
-                      {/* Per-door opening direction for single doors. */}
-                      {normalized.doorLeafMode === 'single' && (
-                        <div className="space-y-1.5">
-                          <span className="font-black text-[#37453F]">{L('每扇开门方向', 'Per-door Opening', '各扉の開き方向')}</span>
-                          {Array.from({ length: Math.max(1, normalized.columns || 1) }).map((_, i) => {
-                            const side = normalized.doorOpeningSides?.[i] || normalized.doorOpeningSide || 'left';
-                            return (
-                              <div key={i} className="flex items-center justify-between gap-2">
-                                <span className="font-bold text-[#62706A]">{L('第', 'Bay', '')}{i + 1}{L('列', '', '')}</span>
-                                <div className="flex gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => onDoorOpeningSideChange(i, 'left')}
-                                    className={`rounded-lg border px-2.5 py-1 font-black transition ${
-                                      side === 'left'
-                                        ? 'border-brand-600 bg-brand-600 text-white'
-                                        : 'border-[#DCE1D9] bg-[#FAFBF9] text-[#52605A] hover:border-brand-600'
-                                    }`}
-                                  >
-                                    {L('左开', 'Left', '左開き')}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => onDoorOpeningSideChange(i, 'right')}
-                                    className={`rounded-lg border px-2.5 py-1 font-black transition ${
-                                      side === 'right'
-                                        ? 'border-brand-600 bg-brand-600 text-white'
-                                        : 'border-[#DCE1D9] bg-[#FAFBF9] text-[#52605A] hover:border-brand-600'
-                                    }`}
-                                  >
-                                    {L('右开', 'Right', '右開き')}
-                                  </button>
-                                </div>
+                      {/* Per-door opening mode: double / left / right, individually. */}
+                      <div className="space-y-1.5">
+                        <span className="font-black text-[#37453F]">{L('每扇开合方式', 'Per-door Opening', '各扉の開閉')}</span>
+                        {doorBayWidths.map((width, i) => {
+                          const explicit = normalized.doorOpeningSides?.[i];
+                          let leafMode: 'single' | 'double';
+                          let side: 'left' | 'right';
+                          if (explicit === 'double') { leafMode = 'double'; side = normalized.doorOpeningSide || 'left'; }
+                          else if (explicit === 'left' || explicit === 'right') { leafMode = 'single'; side = explicit; }
+                          else {
+                            leafMode = normalized.doorLeafMode || 'double';
+                            const isRightmost = i === doorBayWidths.length - 1;
+                            side = normalized.doorOpeningSide || (isRightmost ? 'right' : 'left');
+                          }
+                          if (width < 300) leafMode = 'single';
+                          else if (width > 500) leafMode = 'double';
+                          const mode: 'double' | 'left' | 'right' = leafMode === 'double' ? 'double' : side;
+                          const disableDouble = width < 300;
+                          const disableSingle = width > 500;
+                          const optionBtn = (value: 'double' | 'left' | 'right', label: string, disabled: boolean) => (
+                            <button
+                              key={value}
+                              type="button"
+                              disabled={disabled}
+                              onClick={() => onDoorOpeningSideChange(i, value)}
+                              title={disabled ? (value === 'double' ? L('过窄，不宜对开', 'Too narrow for double', '狭すぎて両開き不可') : L('过宽，不宜单开', 'Too wide for single', '広すぎて片開き不可')) : undefined}
+                              className={`rounded-lg border px-2.5 py-1 font-black transition ${
+                                mode === value
+                                  ? 'border-brand-600 bg-brand-600 text-white'
+                                  : disabled
+                                    ? 'cursor-not-allowed border-[#E4E7E0] bg-[#F4F5F1] text-[#B4BDB8]'
+                                    : 'border-[#DCE1D9] bg-[#FAFBF9] text-[#52605A] hover:border-brand-600'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                          return (
+                            <div key={i} className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-[#62706A]">
+                                {L('第', 'Bay', '')}{i + 1}{L('列', '', '')}
+                                <span className="ml-1 font-normal text-[#9AA59F]">~{Math.round(width)}mm</span>
+                              </span>
+                              <div className="flex gap-1.5">
+                                {optionBtn('double', L('对开', 'Double', '両開き'), disableDouble)}
+                                {optionBtn('left', L('左开', 'Left', '左開き'), disableSingle)}
+                                {optionBtn('right', L('右开', 'Right', '右開き'), disableSingle)}
                               </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>

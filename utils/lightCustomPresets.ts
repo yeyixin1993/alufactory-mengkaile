@@ -25,7 +25,7 @@ import type { DrillHole, Language, ProfileFinish, ProfileSide } from '../types';
 import { build3030CabinetFrame } from './parametricCabinetFrame';
 import { evenlySpacedShelfTops, planCornerWardrobe } from './parametricCornerWardrobe';
 import { normalizeMembershipLevel } from './membership';
-import { calculateMirrorFrame, MIRROR_PROFILE_SPECS } from './mirrorFrame';
+import { calculateMirrorFrame, MIRROR_MAX_THICKNESS_MM, MIRROR_PROFILE_SPECS } from './mirrorFrame';
 import {
   buildDisplayRack3Template,
   calculateDisplayRack3Price,
@@ -184,8 +184,8 @@ export interface LightCustomConfig {
   tvPlacement?: TvStandPlacement;
   /** Mirror preset: frame profile (`'2020'` default; `'3030'` selectable, `'1515'` hidden). */
   mirrorProfileId?: '1515' | '2020' | '3030';
-  /** Mirror preset: mirror thickness (5 or 6 mm). */
-  mirrorThicknessMm?: 5 | 6;
+  /** Mirror preset: mirror thickness mm (defaults to the frame's max = groove depth). */
+  mirrorThicknessMm?: number;
   /** Mirror preset: colored finish (frame, L brackets & screws color-matched). */
   mirrorColored?: boolean;
 }
@@ -551,7 +551,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       layers: 1,
       profileColorId: 'natural',
       mirrorProfileId: '2020',
-      mirrorThicknessMm: 5,
+      mirrorThicknessMm: 6,
       mirrorColored: false,
       marineBoardColorId: 'sky_blue',
     },
@@ -640,7 +640,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
   if (config.kind === 'mirror') {
     const mirrorProfileId: '1515' | '2020' | '3030' =
       config.mirrorProfileId === '3030' || config.mirrorProfileId === '1515' ? config.mirrorProfileId : '2020';
-    const mirrorThicknessMm: 5 | 6 = config.mirrorThicknessMm === 6 ? 6 : 5;
+    const mirrorThicknessMm = Math.max(2, Math.min(MIRROR_MAX_THICKNESS_MM[mirrorProfileId], Math.round(config.mirrorThicknessMm || MIRROR_MAX_THICKNESS_MM[mirrorProfileId])));
     return {
       ...config,
       widthMm: Math.max(100, Math.min(3000, Math.round(config.widthMm || 600))),
@@ -1288,7 +1288,7 @@ export function buildLightCustomTemplatePayload(
     const result = calculateMirrorFrame({
       widthMm: config.widthMm,
       heightMm: config.heightMm,
-      thicknessMm: config.mirrorThicknessMm ?? 5,
+      thicknessMm: config.mirrorThicknessMm ?? MIRROR_MAX_THICKNESS_MM[config.mirrorProfileId ?? '2020'],
       profileId,
       colored: Boolean(config.mirrorColored),
     });
@@ -1307,7 +1307,7 @@ export function buildLightCustomTemplatePayload(
         quantity: 1,
         width: config.widthMm,
         height: config.heightMm,
-        thickness: config.mirrorThicknessMm ?? 5,
+        thickness: config.mirrorThicknessMm ?? MIRROR_MAX_THICKNESS_MM[profileId],
         remark: '演示用镜面板（客户自备镜片，非制造件）',
       },
       {
@@ -1577,7 +1577,7 @@ export function estimateLightCustomPriceCny(
     return calculateMirrorFrame({
       widthMm: config.widthMm,
       heightMm: config.heightMm,
-      thicknessMm: config.mirrorThicknessMm ?? 5,
+      thicknessMm: config.mirrorThicknessMm ?? MIRROR_MAX_THICKNESS_MM[config.mirrorProfileId ?? '2020'],
       profileId: config.mirrorProfileId ?? '2020',
       colored: Boolean(config.mirrorColored),
     }).totalPriceCny;
