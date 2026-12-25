@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import type { Language } from '../types';
 import {
   calculateMirrorFrame,
@@ -21,6 +22,8 @@ interface Props {
   onChange?: (next: MirrorFrameInput) => void;
   /** 隐藏页头（内嵌到轻定制面板时）。 */
   hideHeader?: boolean;
+  /** 外部注入的颜色选择区（面板色板），传入后替换内置的银白/彩色两键。 */
+  colorSection?: ReactNode;
 }
 
 const numberFrom = (raw: string, fallback: number) => {
@@ -32,7 +35,7 @@ const numberFrom = (raw: string, fallback: number) => {
  * 型材配镜子（镜框）计算器：输入镜子尺寸 → 匹配型材下料、孔位、配件与估价。
  * 排版与轻定制面板其余预设（开放架 / 电视柜等）保持一致。
  */
-export default function MirrorFrameConfigurator({ language, value, onChange, hideHeader }: Props) {
+export default function MirrorFrameConfigurator({ language, value, onChange, hideHeader, colorSection }: Props) {
   const [widthRaw, setWidthRaw] = useState('600');
   const [heightRaw, setHeightRaw] = useState('1650');
   const [profileId, setProfileId] = useState<MirrorProfileId>(DEFAULT_MIRROR_PROFILE);
@@ -164,15 +167,21 @@ export default function MirrorFrameConfigurator({ language, value, onChange, hid
 
       {/* 3. 颜色 */}
       <section className="space-y-2 border-t border-[#ECEFEA] pt-3">
-        {sectionHeader(t(L('颜色', 'Color', 'カラー')))}
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => update({ colored: false })} className={optionButton(!effColored)}>
-            {t(L('银白（阳极氧化）', 'Silver white', 'シルバー'))}
-          </button>
-          <button type="button" onClick={() => update({ colored: true })} className={optionButton(effColored)}>
-            {t(L('彩色（同色配件）', 'Colored (matched)', 'カラー（同色）'))}
-          </button>
-        </div>
+        {colorSection ? (
+          colorSection
+        ) : (
+          <>
+            {sectionHeader(t(L('颜色', 'Color', 'カラー')))}
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => update({ colored: false })} className={optionButton(!effColored)}>
+                {t(L('银白（阳极氧化）', 'Silver white', 'シルバー'))}
+              </button>
+              <button type="button" onClick={() => update({ colored: true })} className={optionButton(effColored)}>
+                {t(L('彩色（同色配件）', 'Colored (matched)', 'カラー（同色）'))}
+              </button>
+            </div>
+          </>
+        )}
       </section>
 
       {/* 4. 下料与加工 */}

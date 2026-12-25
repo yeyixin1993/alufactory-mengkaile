@@ -347,6 +347,97 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
         mirrorColored: next.colored,
       });
     };
+    // 镜框颜色 = 型材色（L 角码与螺丝默认同色），色板与其他预设完全一致。
+    const mirrorColorSection = (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-black text-[#14211D]">{L('框架颜色', 'Frame Color', 'フレーム色')}</span>
+          <span className="truncate font-bold text-[#5C6A64]">
+            {activeColorName} · {L('角码与螺丝同色', 'brackets & screws matched', '金具・ねじ同色')}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {showAllColors ? (
+            <div className="grid w-full grid-cols-3 gap-1.5 sm:grid-cols-4">
+              {allColors.map((c) => {
+                const selected = normalized.profileColorId === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() =>
+                      onChangeConfig({
+                        ...normalized,
+                        profileColorId: c.id,
+                        mirrorColored: c.id !== 'natural',
+                      })
+                    }
+                    className={`flex items-center gap-1.5 rounded-lg border px-1.5 py-1 text-left transition ${
+                      selected ? 'border-brand-600 bg-brand-50' : 'border-[#ECEFEA] bg-white hover:border-brand-600'
+                    }`}
+                  >
+                    <span className="h-4 w-4 shrink-0 rounded-full border border-black/15" style={{ backgroundColor: PROFILE_COLOR_HEX[c.id] || '#ccc' }} />
+                    <span className="truncate text-[10px] font-bold text-[#37453F]">{c.name[language]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {QUICK_COLOR_IDS.map((cid) => {
+                const selected = normalized.profileColorId === cid;
+                const label =
+                  allColors.find((c) => c.id === cid)?.name[language] ||
+                  PROFILE_COLORS.find((c) => c.id === cid)?.name[language] ||
+                  cid;
+                return (
+                  <button
+                    key={cid}
+                    type="button"
+                    title={label}
+                    aria-label={label}
+                    onClick={() =>
+                      onChangeConfig({
+                        ...normalized,
+                        profileColorId: cid,
+                        mirrorColored: cid !== 'natural',
+                      })
+                    }
+                    className={`h-6 w-6 rounded-full border transition ${
+                      selected
+                        ? 'scale-110 ring-2 ring-brand-600 ring-offset-2 border-white'
+                        : 'border-black/15 hover:scale-105'
+                    }`}
+                    style={{ backgroundColor: PROFILE_COLOR_HEX[cid] || '#ccc' }}
+                  />
+                );
+              })}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowAllColors((v) => !v)}
+            className="inline-flex items-center gap-0.5 text-xs font-black text-brand-600 hover:underline"
+          >
+            <span>{showAllColors ? L('收起', 'Less', '閉じる') : L('全部 17 色', 'All 17', '全17色')}</span>
+            {showAllColors ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+        {activeSwatchSrc && showAllColors && (
+          <div className="flex items-center gap-3 rounded-xl border border-[#E4E7E0] bg-[#FAFBF9] p-2">
+            <img
+              src={activeSwatchSrc}
+              alt={activeColorName}
+              loading="lazy"
+              className="h-10 w-8 rounded-lg border border-black/10 object-cover"
+            />
+            <div className="text-[11px]">
+              <div className="font-black text-[#14211D]">{activeColorName} · {L('实物铝样板', 'Real Swatch', '実物色見本')}</div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
     return (
       <div className="flex h-full flex-col justify-between gap-4 text-[#14211D]" data-testid="diy-light-custom-panel">
         <div className="space-y-4">
@@ -391,6 +482,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             value={mirrorInput}
             onChange={updateMirror}
             hideHeader
+            colorSection={mirrorColorSection}
           />
         </div>
 
