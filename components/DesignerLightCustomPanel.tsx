@@ -397,17 +397,42 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
         <div className="space-y-3 border-t border-[#E6E9E3] pt-4">
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-sm font-black text-[#14211D]">
-              {L('材料与配件估算', 'Materials & fittings estimate', '材料・部品の概算')}
+              {shippingEstimate ? L('预计到手价', 'Estimated Landed Total', '送料込み概算合計') : L('预计商品价', 'Product Total', '商品合計')}
             </span>
             <span className="text-3xl font-black tracking-tight text-brand-600" data-testid="diy-light-landed-price">
               {currency}
-              {Math.round(mirrorEstimate).toLocaleString()}
+              {Math.round(shippingEstimate ? mirrorEstimate + shippingEstimate.fee : mirrorEstimate).toLocaleString()}
             </span>
           </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#6A7771]">
+            <span>
+              {L('商品', 'Goods', '商品')} {currency}
+              {Math.round(mirrorEstimate).toLocaleString()}
+              {shippingEstimate
+                ? `  +  ${L('运费', 'Shipping', '送料')} ${currency}${Math.round(shippingEstimate.fee)} (${SHIPPING_METHOD_NAMES[shippingEstimate.cheapest][language]}${shippingEstimate.hasOverlength ? ` · ${L('超长', 'overlength', '長尺')}` : ''})`
+                : ''}
+            </span>
+
+            <select
+              aria-label="Shipping province"
+              value={estimateProvince}
+              onChange={(e) => onChangeProvince(e.target.value)}
+              className="rounded-lg border border-[#DCE1D9] bg-[#FAFBF9] px-2 py-1 text-xs font-black text-[#14211D] outline-none"
+            >
+              <option value="">{L('不含运费', 'No shipping', '送料別')}</option>
+              {DESIGNER_SHIPPING_PROVINCES.map((prov) => (
+                <option key={prov} value={prov}>
+                  {prov}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <p className="text-xs font-bold text-[#6A7771]">
             {L(
-              '镜子款暂不支持在线加购，确认方案后联系客服报价下单；运费另计。',
-              'Mirror frames are quoted via customer service for now; shipping excluded.',
+              '镜子款暂不支持在线加购，确认方案后联系客服报价下单。',
+              'Mirror frames are quoted via customer service for now.',
               'ミラーフレームは現在オンラインカート未対応。お問い合わせください。',
             )}
           </p>
