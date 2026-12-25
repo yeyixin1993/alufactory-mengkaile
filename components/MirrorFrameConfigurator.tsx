@@ -196,13 +196,13 @@ export default function MirrorFrameConfigurator({ language, value, onChange, hid
               label: t(L('短边 ×2（横）', 'Short ×2 (top/bottom)', '短辺×2（横）')),
               length: result.shortBarLengthMm,
               formula: result.shortFormulaText,
-              extra: t(L(`两端各打 2 个沉头孔（距端面 ${spec.countersunkOffsetMm}mm），各配 1 个端盖`, `2 countersunk holes per end (${spec.countersunkOffsetMm} mm from the end), 1 end cap each`, `端面から${spec.countersunkOffsetMm}mm位置に皿穴各2、端キャップ付`)),
+              extra: t(L(`两端攻丝；端面 ${spec.countersunkOffsetMm}mm 处各打 2 个沉头孔，两端各配 1 个端盖`, `Tapped both ends; 2 countersunk holes per end (${spec.countersunkOffsetMm} mm in), 1 end cap per end`, `両端タップ、端面${spec.countersunkOffsetMm}mmに皿穴各2、端キャップ各1`)),
             },
             {
               label: t(L('长边 ×2（竖）', 'Long ×2 (left/right)', '長辺×2（縦）')),
               length: result.longBarLengthMm,
               formula: result.longFormulaText,
-              extra: t(L('两端攻丝，不打孔；四角配 L 型角码，可与型材同色', 'Both ends tapped, no holes; four L corner brackets, color-matched on request', `両端タップ、穴なし。四隅にL字ブラケット（同色可）`)),
+              extra: t(L('两端攻丝，不打孔；四角配 L 型角码，可与型材同色', 'Tapped both ends, no holes; four L corner brackets, color-matched', `両端タップ、穴なし。四隅にL字ブラケット（同色可）`)),
             },
           ].map((bar) => (
             <div key={bar.label} className="rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] p-3.5">

@@ -148,9 +148,9 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
   const longFormulaText =
     `${input.heightMm}+${s}×2−${d}×2(入槽)−${s}×2(接横梁)=${longBarLengthMm}`;
 
-  // 每根短边 4 颗沉头孔（两端各 2），共 8；长边 2 根 × 两端攻丝 = 4 个攻丝端。
+  // 每根短边 4 颗沉头孔（两端各 2），共 8；四根型材全部两端攻丝 = 8 个攻丝端。
   const countersunkHoleCount = 8;
-  const tappedEndCount = 4;
+  const tappedEndCount = 8;
 
   const colored = input.colored;
   const profileFinish = colored ? 'powder' as const : 'oxidized' as const;
@@ -171,9 +171,9 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
     id: 'profile',
     name: profileName,
     spec: {
-      cn: `下料 ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2，沉头孔 ${holeOffset}mm 处各 2`,
-      en: `Cut ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2`,
-      jp: `切断 ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2`,
+      cn: `下料 ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2；四根均两端攻丝，短边端面 ${holeOffset}mm 处各打 2 沉头孔`,
+      en: `Cut ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2; all four bars tapped both ends, short bars with 2 countersunk holes per end at ${holeOffset} mm`,
+      jp: `切断 ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2。4本とも両端タップ、短辺は端面${holeOffset}mmに皿穴各2`,
     },
     qty: 4,
     unitPrice: Number((perMeter * (shortBarLengthMm + longBarLengthMm) / 2 / 1000).toFixed(1)),

@@ -17,7 +17,9 @@ export type ParametricItemKind =
   | 'connector'
   | 'imported_component'
   | 'caster'
-  | 'foot';
+  | 'foot'
+  | 'end_cap'
+  | 'screw';
 
 export type ParametricShelfSupportType =
   | 'linear'
@@ -80,6 +82,9 @@ export interface ParametricSceneItem {
   remark?: string;
   sourceMesh?: ImportedSourceMesh;
   partCatalogRef?: UnifiedPartReference;
+  /** Accessory extras used by mirror-frame preview parts. */
+  attachedEnd?: 'left' | 'right';
+  screwHead?: 'socket_cylinder' | 'button_socket' | 'flat_socket';
 }
 
 export interface ParametricTemplatePayload {
@@ -1433,6 +1438,27 @@ export const getTvStandMiddleColumnCount = (tvSize: TvStandSize): number => {
   const tvOpenWidth = screen.width + TV_STAND_MARGIN_MM * 2;
   return Math.max(2, Math.ceil(tvOpenWidth / TV_STAND_MAX_MIDDLE_DRAWER_MM));
 };
+
+/** Minimum cabinet width for a TV: just the screen opening plus the two outer
+ * posts. The flanking columns are optional — at this width the TV fills the
+ * whole cabinet with only the left/right profile supports left over. */
+export const getTvStandMinWidth = (tvSize: TvStandSize, frame: WardrobeFrameOption = '3030'): number => {
+  const screen = TV_STAND_SCREEN_SIZE_MM[tvSize];
+  const tvOpenWidth = screen.width + TV_STAND_MARGIN_MM * 2;
+  const railHalf = frame === '3030' ? 15 : 10;
+  return tvOpenWidth + railHalf * 2;
+};
+
+/** Total front column count for a TV stand at the given width. When there is
+ * enough extra width the two flanking columns are added, otherwise the middle
+ * TV bays span the full cabinet width. */
+export const getTvStandColumnCount = (tvSize: TvStandSize, frame: WardrobeFrameOption, widthMm: number): number => {
+  const screen = TV_STAND_SCREEN_SIZE_MM[tvSize];
+  const tvOpenWidth = screen.width + TV_STAND_MARGIN_MM * 2;
+  const railHalf = frame === '3030' ? 15 : 10;
+  const hasFlanking = widthMm - 2 * railHalf - tvOpenWidth >= 2 * TV_STAND_MIN_SIDE_COLUMN_MM;
+  return (hasFlanking ? 2 : 0) + getTvStandMiddleColumnCount(tvSize);
+};
 export type TvStandSize = '55' | '65' | '75';
 export type TvStandPlacement = 'wrapped' | 'on_top';
 
@@ -1471,26 +1497,28 @@ export const buildTvStandTemplate = (
   // 20 mm above the screen + 80 mm below for the TV stand/legs.
   const tvOpenHeight = screen.height + margin + TV_STAND_BOTTOM_CLEARANCE_MM;
 
-  // Two flanking columns + N middle bays that together span the TV. The middle
-  // dividers are segmented posts (bottom drawers + top shelves only, hollowed
-  // at the TV height) so the screen is never blocked, and N grows so no single
-  // middle drawer exceeds the 800 mm soft limit.
-  const sideWidth = Math.max(TV_STAND_MIN_SIDE_COLUMN_MM, Math.round((length - 2 * railHalf - tvOpenWidth) / 2));
+  // Two optional flanking columns + N middle bays that together span the TV.
+  // The middle dividers are segmented posts (bottom drawers + top shelves only,
+  // hollowed at the TV height) so the screen is never blocked, and N grows so no
+  // single middle drawer exceeds the 800 mm soft limit. When the cabinet is only
+  // as wide as the TV the flanking columns drop away and the middle bays span
+  // the full width (just the two outer posts remain).
+  const availableExtra = length - 2 * railHalf - tvOpenWidth;
+  const sideWidth = availableExtra >= 2 * TV_STAND_MIN_SIDE_COLUMN_MM ? Math.round(availableExtra / 2) : 0;
   const left0 = Number((-length / 2 + railHalf).toFixed(3));
   const middleColumnCount = getTvStandMiddleColumnCount(tvSize);
   const middleColumnWidth = Number((tvOpenWidth / middleColumnCount).toFixed(3));
-  const boundaryXs = [
-    left0,
-    Number((left0 + sideWidth).toFixed(3)),
-    ...Array.from({ length: middleColumnCount - 1 }, (_, index) => Number((left0 + sideWidth + middleColumnWidth * (index + 1)).toFixed(3))),
-    Number((left0 + sideWidth + tvOpenWidth).toFixed(3)),
-    Number((left0 + sideWidth + tvOpenWidth + sideWidth).toFixed(3)),
-  ];
+  const tvPanelLeft = Number((left0 + sideWidth).toFixed(3));
+  const tvPanelRight = Number((tvPanelLeft + tvOpenWidth).toFixed(3));
+  const middleDividerXs = Array.from(
+    { length: middleColumnCount - 1 },
+    (_, index) => Number((tvPanelLeft + middleColumnWidth * (index + 1)).toFixed(3)),
+  );
+  const boundaryXs = sideWidth > 0
+    ? [left0, tvPanelLeft, ...middleDividerXs, tvPanelRight, Number((tvPanelRight + sideWidth).toFixed(3))]
+    : [tvPanelLeft, ...middleDividerXs, tvPanelRight];
   const columns = boundaryXs.length - 1;
-  const tvPanelLeft = boundaryXs[1];
-  const tvPanelRight = boundaryXs[1 + middleColumnCount];
   const tvMiddleX = (tvPanelLeft + tvPanelRight) / 2;
-  const middleDividerXs = boundaryXs.slice(2, 1 + middleColumnCount);
 
   // Shelf-top Y positions using the open-rack 500 mm pitch, plus the TV seat.
   const pitch = 500;
@@ -1653,6 +1681,12 @@ export const buildTvStandTemplate = (
       shelfBoardCount, boardShelfSupportCount,
       horizontalProfile, verticalProfile, panelThicknessMm: boardThickness,
       baseOption: base, baseHeightMm: lift, heightBasis: 'overall_including_base_accessories',
+      tvPanelLeftMm: Number(tvPanelLeft.toFixed(2)),
+      tvPanelRightMm: Number(tvPanelRight.toFixed(2)),
+      tvShelfTopMm: Number((tvShelfTop + lift).toFixed(2)),
+      tvGapTopMm: Number(((tvPlacement === 'wrapped' ? tvGapTopY : cabinetHeight) + lift).toFixed(2)),
+      middleColumnCount,
+      middleColumnWidthMm: Number(middleColumnWidth.toFixed(2)),
     },
     items,
   };

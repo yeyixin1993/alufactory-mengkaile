@@ -1322,6 +1322,8 @@ export function buildLightCustomTemplatePayload(
         quantity: 1,
         length: result.longBarLengthMm,
         holes: [],
+        tappingLeft: true,
+        tappingRight: true,
         remark: '两端攻丝，不打孔',
       },
       {
@@ -1336,6 +1338,8 @@ export function buildLightCustomTemplatePayload(
         quantity: 1,
         length: result.longBarLengthMm,
         holes: [],
+        tappingLeft: true,
+        tappingRight: true,
         remark: '两端攻丝，不打孔',
       },
       {
@@ -1350,7 +1354,9 @@ export function buildLightCustomTemplatePayload(
         quantity: 1,
         length: result.shortBarLengthMm,
         holes: [],
-        remark: `两端沉头孔 ${spec.countersunkOffsetMm}mm 处各 2，端盖 ×2`,
+        tappingLeft: true,
+        tappingRight: true,
+        remark: `两端攻丝；端面 ${spec.countersunkOffsetMm}mm 处沉头孔各 2，端盖 ×2`,
       },
       {
         id: 'mirror-short-bottom',
@@ -1364,9 +1370,69 @@ export function buildLightCustomTemplatePayload(
         quantity: 1,
         length: result.shortBarLengthMm,
         holes: [],
-        remark: `两端沉头孔 ${spec.countersunkOffsetMm}mm 处各 2，端盖 ×2`,
+        tappingLeft: true,
+        tappingRight: true,
+        remark: `两端攻丝；端面 ${spec.countersunkOffsetMm}mm 处沉头孔各 2，端盖 ×2`,
       },
     ];
+
+    // 端盖 ×4（短边两端）与沉头螺丝 ×8（短边每端 2 颗），同色渲染。
+    const accessoryColorId = config.mirrorColored ? config.profileColorId : 'natural';
+    const endCapPrice = result.bom.find((line) => line.id === 'endcap')?.unitPrice ?? 0;
+    const screwPrice = result.bom.find((line) => line.id === 'screw')?.unitPrice ?? 0;
+    const screwSpecByProfile: Record<string, { name: string; thread: 'M6' | 'M8'; length: number; defId: string }> = {
+      '1515': { name: 'M4×10 沉头内六角', thread: 'M6', length: 10, defId: '10_1515_m4x10_cs' },
+      '2020': { name: 'M6×20 沉头内六角', thread: 'M6', length: 20, defId: '10_2020_m6x20_cs' },
+      '3030': { name: 'M8×20 沉头内六角', thread: 'M8', length: 20, defId: '10_3030_m8x20_cs' },
+    };
+    const screwSpec = screwSpecByProfile[profileId];
+    (['mirror-short-bottom', 'mirror-short-top'] as const).forEach((barId, barIndex) => {
+      const barY = barIndex === 0 ? s / 2 : outerH - s / 2;
+      ([ 'left', 'right'] as const).forEach((side, sideIndex) => {
+        const sign = sideIndex === 0 ? -1 : 1;
+        items.push({
+          id: `mirror-cap-${barIndex}-${side}`,
+          kind: 'end_cap',
+          name: `${profileId} 端盖`,
+          variantId: profileId,
+          position: [sign * (outerW / 2 - spec.endCapThicknessMm / 2), barY, 0],
+          rotation: [0, 0, 0],
+          colorId: accessoryColorId,
+          quantity: 1,
+          width: spec.endCapThicknessMm,
+          height: s,
+          thickness: s,
+          accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
+          accessoryPrice: endCapPrice,
+          attachedProfileIds: [barId],
+          attachedEnd: side,
+          remark: '短边端面端盖',
+        });
+        // 每端 2 颗沉头螺丝，沿型材宽度方向错开。
+        [-1, 1].forEach((zSide) => {
+          items.push({
+            id: `mirror-screw-${barIndex}-${side}-${zSide}`,
+            kind: 'screw',
+            name: screwSpec.name,
+            variantId: screwSpec.defId,
+            position: [sign * (result.shortBarLengthMm / 2 - spec.countersunkOffsetMm), barY, (zSide * s) / 4],
+            rotation: [0, 0, 0],
+            colorId: accessoryColorId,
+            quantity: 1,
+            width: 6,
+            height: screwSpec.length,
+            thickness: 6,
+            screwHead: 'flat_socket',
+            accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
+            accessoryThreadSize: screwSpec.thread,
+            accessoryPrice: screwPrice,
+            attachedProfileIds: [barId],
+            remark: '短边沉头孔螺丝（拧入长边攻丝端）',
+          });
+        });
+      });
+    });
+
     return {
       schemaVersion: 1,
       source: 'wardrobe',
