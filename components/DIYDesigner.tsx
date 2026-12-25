@@ -44,6 +44,7 @@ import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'rea
 import DesignerShelfTool, { PanelSplitDialog } from './DesignerShelfTool';
 import DesignerScrewTool, { ScrewModelSelect } from './DesignerScrewTool';
 import { designerScrewOrderSpec, findManualScrew, manualNutFields, manualScrewFields, manualScrewLabel } from '../utils/designerManualScrews';
+import { mirrorColorSupportsPaintedScrews } from '../utils/mirrorFrame';
 import { planMarineSplit, splitLoosePanel, withinMarineSheet, type PanelSplit } from '../utils/marinePanelSplit';
 import { buildAluminumSidePanel, buildShelfAssembly, detectShelfFrames, detectSideFrames, expandAutoShelfRemovalIds, mergeSideOverlays, syncAutoShelves } from '../utils/designerShelves';
 import DesignerAssistant from './DesignerAssistant';
@@ -6168,12 +6169,18 @@ export const materializeLightCustomScene = (
   }
 
   const accessoryColorId = resolveLightCustomAccessoryColorId(normalized, processCatalog, 'accessory');
+  // Screws are steel: anodized-only frame colors cannot be painted on them, so
+  // they stay natural while the profile and the L / corner plates match.
+  const screwAccessoryColorId = mirrorColorSupportsPaintedScrews(accessoryColorId, processCatalog)
+    ? accessoryColorId
+    : 'natural';
   working = working.map((item) => {
     if (item.kind === 'marine_board') {
       return { ...item, colorId: boardColorId, ...(selectProductSurface('marine_board', boardColorId, undefined, undefined, processCatalog) || {}) };
     }
     if (editable && (isConnectionAccessoryKind(item.kind) || isNo3ShelfBracket(item) || item.kind === 'screw' || isBoardShelfSupport(item))) {
-      return { ...item, ...fitDesignerColor(item, { colorId: accessoryColorId }, processCatalog) };
+      const targetColorId = item.kind === 'screw' ? screwAccessoryColorId : accessoryColorId;
+      return { ...item, ...fitDesignerColor(item, { colorId: targetColorId }, processCatalog) };
     }
     return item;
   });

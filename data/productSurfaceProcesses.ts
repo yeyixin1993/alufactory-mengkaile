@@ -35,7 +35,10 @@ export function canAnodizeAccessorySelection(rows: Array<{ code?: number | strin
 
 export function productSurfaceProcesses(kind: ProductSurfaceKind): SurfaceProcess[] {
   if (kind === 'veneered_frame') return [];
-  if (woodKinds.includes(kind) || kind === 'iron_board' || kind === 'accessory') return ['water_based'];
+  if (woodKinds.includes(kind) || kind === 'iron_board') return ['water_based'];
+  // Aluminum hardware (No.1/2/7L/7T/9 plates, brackets) can be anodized like
+  // the profile, so anodized-only frame colors still color-match them.
+  if (kind === 'accessory') return ['anodized', 'water_based'];
   if (kind === 'aluminum_frame') return ['anodized', 'water_based', 'textured'];
   return ['anodized', 'water_based'];
 }
