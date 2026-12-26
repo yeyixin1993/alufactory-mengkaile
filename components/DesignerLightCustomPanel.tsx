@@ -27,19 +27,30 @@ import {
   estimateLightCustomPriceCny,
   getLightCustomPreset,
   LIGHT_CUSTOM_PRESETS,
+  lightCustomFrameDimensions,
   naturalWardrobeColumns,
   naturalWardrobeLayers,
   normalizeLightCustomConfig,
   PROFILE_COLOR_HEX,
   resolveLightCustomAccessoryColorId,
   resolveLightCustomBoardColorId,
+  resolveLightCustomPanelThickness,
   resolveLightCustomSurface,
   type LightCustomConfig,
 } from '../utils/lightCustomPresets';
+import { productPegHoles } from '../utils/pegboardPlan';
 import MirrorFrameConfigurator from './MirrorFrameConfigurator';
 import { mirrorColorSupportsPaintedScrews, type MirrorFrameInput } from '../utils/mirrorFrame';
 import type { TvStandPlacement, TvStandSize, WardrobeBaseOption, WardrobeFrameOption } from '../utils/parametricFurniture';
-import { TV_STAND_BOTTOM_CLEARANCE_MM, TV_STAND_MARGIN_MM, TV_STAND_MIN_SIDE_COLUMN_MM, TV_STAND_SCREEN_SIZE_MM, getTvStandMiddleColumnCount, getTvStandMinWidth } from '../utils/parametricFurniture';
+import {
+  CALLIGRAPHY_PROFILE_MM,
+  TV_STAND_BOTTOM_CLEARANCE_MM,
+  TV_STAND_MARGIN_MM,
+  TV_STAND_MIN_SIDE_COLUMN_MM,
+  TV_STAND_SCREEN_SIZE_MM,
+  getTvStandMiddleColumnCount,
+  getTvStandMinWidth,
+} from '../utils/parametricFurniture';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 
 export interface DesignerBomSummaryRow {
@@ -99,6 +110,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
 }) => {
   const L = (cn: string, en: string, jp: string) => (language === 'cn' ? cn : language === 'jp' ? jp : en);
   const normalized = useMemo(() => normalizeLightCustomConfig(config), [config]);
+  const frame = useMemo(() => lightCustomFrameDimensions(normalized), [normalized]);
   const preset = getLightCustomPreset(normalized.presetId);
   const [mobileSection, setMobileSection] = useState<'size' | 'color' | 'structure'>('size');
   const [showAllColors, setShowAllColors] = useState(false);
@@ -120,10 +132,10 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   );
 
   const maxMemberLength = Math.max(
-    normalized.widthMm,
-    normalized.heightMm,
-    normalized.depthMm,
-    normalized.kind === 'l_corner_rack' ? normalized.returnSpanMm || 0 : 0,
+    frame.widthMm,
+    frame.heightMm,
+    frame.depthMm,
+    normalized.kind === 'l_corner_rack' ? frame.returnSpanMm : 0,
   );
   const activeSurface = useMemo(
     () => resolveLightCustomSurface(normalized.profileColorId, maxMemberLength, processCatalog),
@@ -184,31 +196,52 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   // The 3.0 display rack already has drawer backs in its lower cabinet and an
   // open display area above, so a full-height back panel cannot be fitted.
   const supportsBackPanel = normalized.kind !== 'display_rack_3_0';
+  const panelHoles = productPegHoles(normalized.sidePanelType === 'aluminum' ? 'aluminum' : 'marine');
   const has3030Frame =
     normalized.kind === 'printer_rack'
     || (normalized.kind === 'wardrobe' && (normalized.frameOption || '3030') === '3030');
   const fullDoorDisabled = has3030Frame && (normalized.doorMaterial || 'aluminum') !== 'marine';
+  const postWidth = normalized.kind === 'calligraphy_cabinet'
+    ? CALLIGRAPHY_PROFILE_MM
+    : (normalized.frameOption || '3030') === '3030' ? 30 : 20;
+  let clearanceNotice = '';
+  if (normalized.kind === 'calligraphy_cabinet' && (frame.widthMm < normalized.widthMm || frame.depthMm < normalized.depthMm)) {
+    const minWidth = Math.floor((frame.widthMm - postWidth) / normalized.columns) - postWidth;
+    const railLength = frame.depthMm - 2 * postWidth;
+    clearanceNotice = L(
+      `为保持外尺寸，框架已缩小。单格最小净宽 ${minWidth} mm，纵深梁长 ${railLength} mm，请核对收纳篓尺寸。`,
+      `The frame is smaller to keep the outer dimensions fixed. Check your bins against the minimum bay width of ${minWidth} mm and depth rail length of ${railLength} mm.`,
+      `外寸を保つためフレームを縮めました。各区画の最小内幅は ${minWidth} mm、奥行き方向の梁の長さは ${railLength} mm です。収納ボックスの寸法をご確認ください。`,
+    );
+  } else if (normalized.kind === 'tv_stand' && frame.widthMm < getTvStandMinWidth(normalized.tvSize || '55', normalized.frameOption)) {
+    const clearWidth = frame.widthMm - 2 * postWidth;
+    clearanceNotice = L(
+      `加装侧板后，电视位净宽为 ${clearWidth} mm。请核对电视宽度和两侧预留空间。`,
+      `The side panels leave ${clearWidth} mm of clear width. Check the TV width and clearance on both sides.`,
+      `側板を付けるとテレビ収納部の内幅は ${clearWidth} mm です。テレビの幅と左右の余裕をご確認ください。`,
+    );
+  }
 
   // Approximate full-overlay door width per front bay, left-to-right, used to
   // gate the per-door double / single choices (no double below 300mm, no single
   // above 500mm).
   const doorBayWidths = useMemo(() => {
-    const railHalf = (normalized.frameOption || '3030') === '3030' ? 15 : 10;
+    const span = frame.widthMm - postWidth;
     if (normalized.kind === 'tv_stand') {
       const screen = TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'];
       const tvOpenWidth = screen.width + TV_STAND_MARGIN_MM * 2;
-      const availableExtra = normalized.widthMm - 2 * railHalf - tvOpenWidth;
-      const sideWidth = availableExtra >= 2 * TV_STAND_MIN_SIDE_COLUMN_MM ? Math.round(availableExtra / 2) : 0;
+      const availableExtra = span - tvOpenWidth;
+      const sideWidth = availableExtra >= 2 * TV_STAND_MIN_SIDE_COLUMN_MM ? Math.floor(availableExtra / 2) : 0;
       const middleCount = getTvStandMiddleColumnCount(normalized.tvSize || '55');
-      const middleWidth = tvOpenWidth / middleCount;
-      const middleBays = Array.from({ length: middleCount }, () => middleWidth + 2 * railHalf);
+      const middleWidth = (span - 2 * sideWidth) / middleCount;
+      const middleBays = Array.from({ length: middleCount }, () => middleWidth + postWidth);
       return sideWidth > 0
-        ? [sideWidth + 2 * railHalf, ...middleBays, sideWidth + 2 * railHalf]
+        ? [sideWidth + postWidth, ...middleBays, sideWidth + postWidth]
         : middleBays;
     }
-    const bayWidth = (normalized.widthMm - 2 * railHalf) / normalized.columns + 2 * railHalf;
+    const bayWidth = span / normalized.columns + postWidth;
     return Array.from({ length: Math.max(1, normalized.columns || 1) }, () => bayWidth);
-  }, [normalized]);
+  }, [frame.widthMm, normalized, postWidth]);
 
   const updatePatch = (patch: Partial<LightCustomConfig>) => {
     onChangeConfig(normalizeLightCustomConfig({ ...normalized, ...patch }));
@@ -1392,6 +1425,12 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                 <span className="text-[10px] font-bold text-brand-700">{L('实时同步总价', 'Live priced', 'リアルタイム加算')}</span>
               </div>
 
+              {clearanceNotice && (
+                <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs font-bold leading-relaxed text-amber-900">
+                  {clearanceNotice}
+                </p>
+              )}
+
               {/* 4A. Shelf Style & Quick Layer Add */}
               {normalized.kind === 'wardrobe' && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-2 border border-[#E4E7E0]">
@@ -1439,6 +1478,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                         <button
                           key={side.key}
                           type="button"
+                          aria-pressed={active}
                           data-testid={`diy-light-side-${side.key}`}
                           onClick={() => toggleSidePanel(side.key)}
                           className={`rounded-lg border px-2.5 py-1 text-[11px] font-black transition ${
@@ -1455,57 +1495,75 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                 </div>
                 {(normalized.sidePanels?.left || normalized.sidePanels?.right || normalized.sidePanels?.back) && (
                   <>
-                  <div className="flex items-center justify-between gap-2 border-t border-[#F0F2EE] pt-1.5 text-[11px]">
-                    <span className="font-bold text-[#62706A]">{L('侧/背板材质', 'Panel Type', 'パネル種類')}</span>
-                    <div className="flex items-center gap-1.5">
-                      {(
-                        [
-                          { id: 'marine', label: L('12mm 实心海洋板', '12mm Marine', '12mmマリン板') },
-                          { id: 'aluminum', label: L('2mm 铝板', '2mm Aluminum', '2mmアルミ板') },
-                          { id: 'pegboard', label: L('2mm 铝洞洞板(可挂物)', '2mm Aluminum Pegboard', '2mmアルミ有孔ボード') },
-                        ] as const
-                      ).map((pt) => (
-                        <button
-                          key={pt.id}
-                          type="button"
-                          onClick={() => updatePatch({ sidePanelType: pt.id })}
-                          className={`rounded-md px-2 py-0.5 text-[11px] font-black transition ${
-                            (normalized.sidePanelType || 'pegboard') === pt.id
-                              ? 'bg-brand-100 text-brand-700'
-                              : 'text-[#62706A] hover:bg-[#F4F5F1]'
-                          }`}
-                        >
-                          {pt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  {normalized.sidePanels?.back && (
-                    <div className="flex items-center justify-between gap-2 border-t border-[#F0F2EE] pt-1.5 text-[11px]">
-                      <span className="font-bold text-[#62706A]">{L('背板安装', 'Back Panel Fit', '背板取付')}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F0F2EE] pt-1.5 text-[11px]">
+                      <span className="font-bold text-[#62706A]">{L('侧/背板材质', 'Panel Material', '側板・背板の材質')}</span>
                       <div className="flex items-center gap-1.5">
-                        {(
-                          [
-                            { id: 'full', label: L('全盖', 'Full', '全かぶせ') },
-                            { id: 'inset', label: L('内嵌', 'Inset', 'インセット') },
-                          ] as const
-                        ).map((opt) => (
+                        {([
+                          { id: 'marine', label: L('海洋板', 'Marine ply', 'マリン板') },
+                          { id: 'aluminum', label: L('铝板', 'Aluminum', 'アルミ板') },
+                        ] as const).map(({ id, label }) => (
                           <button
-                            key={opt.id}
+                            key={id}
                             type="button"
-                            onClick={() => updatePatch({ backPanelOverlay: opt.id })}
-                            className={`rounded-md px-2 py-0.5 text-[11px] font-black transition ${
-                              (normalized.backPanelOverlay || 'full') === opt.id
+                            data-testid={`diy-light-panel-${id}`}
+                            aria-pressed={normalized.sidePanelType === id}
+                            onClick={() => updatePatch({ sidePanelType: id })}
+                            className={`rounded-md px-2 py-1 font-black transition ${
+                              normalized.sidePanelType === id
                                 ? 'bg-brand-100 text-brand-700'
                                 : 'text-[#62706A] hover:bg-[#F4F5F1]'
                             }`}
                           >
-                            {opt.label}
+                            {resolveLightCustomPanelThickness({ ...normalized, sidePanelType: id })} mm {label}
                           </button>
                         ))}
                       </div>
                     </div>
-                  )}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 py-1 font-black text-[#37453F]">
+                        <input
+                          type="checkbox"
+                          data-testid="diy-light-panel-pegboard"
+                          checked={Boolean(normalized.sidePanelPegboard)}
+                          onChange={(e) => updatePatch({ sidePanelPegboard: e.target.checked })}
+                          className="h-4 w-4 cursor-pointer accent-brand-600"
+                        />
+                        {L('洞洞板', 'Pegboard', '有孔ボード')}
+                      </label>
+                      {normalized.sidePanelPegboard && (
+                        <span className="font-bold text-[#62706A]">
+                          {panelHoles.pattern === 'round'
+                            ? `${L('圆孔', 'Round', '丸穴')} Ø${panelHoles.diameter} mm`
+                            : L('宜家孔', 'IKEA slots', 'IKEA穴')}
+                          {' · '}{L('孔距', 'Pitch', 'ピッチ')} {panelHoles.pitch} mm
+                        </span>
+                      )}
+                    </div>
+                    {normalized.sidePanels?.back && (
+                      <div className="flex items-center justify-between gap-2 border-t border-[#F0F2EE] pt-1.5 text-[11px]">
+                        <span className="font-bold text-[#62706A]">{L('背板安装', 'Back Panel Fit', '背板取付')}</span>
+                        <div className="flex items-center gap-1.5">
+                          {([
+                            { id: 'full', label: L('全盖', 'Full', '全かぶせ') },
+                            { id: 'inset', label: L('内嵌', 'Inset', 'インセット') },
+                          ] as const).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-pressed={(normalized.backPanelOverlay || 'full') === opt.id}
+                              onClick={() => updatePatch({ backPanelOverlay: opt.id })}
+                              className={`rounded-md px-2 py-1 font-black transition ${
+                                (normalized.backPanelOverlay || 'full') === opt.id
+                                  ? 'bg-brand-100 text-brand-700'
+                                  : 'text-[#62706A] hover:bg-[#F4F5F1]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
               </div>

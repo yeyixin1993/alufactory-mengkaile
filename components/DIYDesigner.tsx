@@ -52,10 +52,13 @@ import DesignerLightCustomPanel, { type DesignerBomSummaryRow } from './Designer
 import {
   buildLightCustomTemplatePayload,
   getLightCustomPreset,
+  lightCustomFrameDimensions,
+  lightCustomMarineThickness,
   normalizeLightCustomConfig,
   normalizeLightCustomPresetId,
   resolveLightCustomAccessoryColorId,
   resolveLightCustomBoardColorId,
+  resolveLightCustomPanelThickness,
   resolveLightCustomSurface,
   type LegacyLightCustomPresetId,
   type LightCustomConfig,
@@ -165,6 +168,8 @@ import { ACCESSORY_BULK_THRESHOLD, getConfirmedEndCapUnitPrice, hasConfirmedEndC
 import { CONNECTION_ACCESSORY_IMAGE_KEY, getConnectionAccessoryImageSrc } from '../utils/designerAccessoryImages';
 import { ACCESSORY_ROWS, ACCESSORY_CODE_IMAGE_MAP, getAccessoryRowSeriesLabel } from '../data/accessoryCatalog';
 import {
+  CABINET_DOOR_DEPTH_MM,
+  CABINET_DOOR_FACE_GAP_MM,
   DIY_TEMPLATE_STORAGE_PREFIX,
   getShelfSupportUnitPrice,
   TV_STAND_SCREEN_SIZE_MM,
@@ -312,7 +317,6 @@ const VIEW_FIT_PADDING = 1.22;
 const MIN_PROFILE_LENGTH_MM = 21;
 const MAX_PROFILE_LENGTH_MM = 3150;
 const CABINET_DOOR_PERIMETER_GAP_MM = 3;
-const CABINET_DOOR_ALUMINUM_DEPTH_MM = 18;
 const PROFILE_CONTACT_TOLERANCE = 1.5 / SCENE_SCALE;
 const scenePositionToMm = (position: THREE.Vector3): Vec3 => [
   Number((position.x * SCENE_SCALE).toFixed(1)),
@@ -629,6 +633,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     templateLoaded: '参数化柜体已生成，可继续编辑并审核孔位',
     rackConnectionCheckPassed: '柜体连接自检通过',
     rackConnectionCheckFailed: '柜体连接自检未通过',
+    lightPanelFitFailed: '当前尺寸无法装下所选板件，请调整尺寸、层数或安装方式。',
     cartAdded: '设计清单已加入购物车',
     designImportConflictTitle: '当前设计已有内容',
     designImportConflictPrompt: '要把文件中的零件添加到当前设计，还是覆盖当前设计？',
@@ -964,6 +969,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     templateLoaded: 'Parametric cabinet generated; continue editing and review machining',
     rackConnectionCheckPassed: 'Cabinet connection check passed',
     rackConnectionCheckFailed: 'Cabinet connection check failed',
+    lightPanelFitFailed: 'The panels do not fit. Adjust the dimensions, levels or mounting style.',
     cartAdded: 'Design parts added to cart',
     designImportConflictTitle: 'This design already has parts',
     designImportConflictPrompt: 'Add the imported parts to the current design, or replace the current design?',
@@ -1300,6 +1306,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     templateLoaded: 'パラメトリック棚を生成しました。加工位置を確認・編集してください',
     rackConnectionCheckPassed: 'キャビネット接続チェックに合格しました',
     rackConnectionCheckFailed: 'キャビネット接続チェックに合格しませんでした',
+    lightPanelFitFailed: '選択した板が収まりません。寸法、段数、取付方法を調整してください。',
     cartAdded: 'カートに追加しました',
     designImportConflictTitle: '現在の設計にパーツがあります',
     designImportConflictPrompt: '読み込むパーツを現在の設計に追加しますか、現在の設計を置き換えますか？',
@@ -1771,7 +1778,7 @@ export const normalizeDesignItems = (source: DIYSceneItem[]): DIYSceneItem[] => 
         || 'left',
       thickness: item.doorMaterial === 'marine'
         ? (item.thickness || 18)
-        : CABINET_DOOR_ALUMINUM_DEPTH_MM,
+        : CABINET_DOOR_DEPTH_MM,
       quantity: item.originalCartItem && !item.attachmentKey ? Math.max(1, item.quantity || 1) : 1,
     } : {}),
     ...(item.kind === 'shelf_support' ? {
@@ -2646,7 +2653,7 @@ const createItem = (kind: DIYItemKind, index = 0, variantId?: string): DIYSceneI
       colorId: 'natural',
       width: 496,
       height: 1996,
-      thickness: CABINET_DOOR_ALUMINUM_DEPTH_MM,
+      thickness: CABINET_DOOR_DEPTH_MM,
       doorMaterial: 'aluminum',
       doorOverlay: 'full',
       doorLeafMode: 'single',
@@ -3740,7 +3747,7 @@ export const detectCabinetDoorOpenings = (
 const cabinetDoorRenderedThickness = (item: DIYSceneItem) => (
   item.doorMaterial === 'marine'
     ? Math.max(12, item.thickness || 18)
-    : CABINET_DOOR_ALUMINUM_DEPTH_MM
+    : CABINET_DOOR_DEPTH_MM
 );
 
 const cabinetDoorBounds = (opening: CabinetDoorOpening, overlay: DIYDoorOverlay) => {
@@ -3824,8 +3831,8 @@ export const fitCabinetDoorToOpening = (item: DIYSceneItem, opening: CabinetDoor
       : (bounds.left + bounds.right) / 2;
   const renderedThickness = cabinetDoorRenderedThickness(item);
   const frontOffset = overlay === 'inset'
-    ? -(renderedThickness / 2 + 2)
-    : renderedThickness / 2 + 2;
+    ? -(renderedThickness / 2 + CABINET_DOOR_FACE_GAP_MM)
+    : renderedThickness / 2 + CABINET_DOOR_FACE_GAP_MM;
   return {
     ...item,
     doorOverlay: overlay,
@@ -5975,6 +5982,7 @@ export const materializeLightCustomScene = (
     return { normalized, payload, items: [] as DIYSceneItem[], check: completed.check, warnings: [] as string[] };
   }
   const warnings: string[] = [];
+  if (normalized.kind === 'l_corner_rack' && payload.summary.layout !== 'corner') warnings.push('corner:missing-return');
   let working: DIYSceneItem[] = [...completed.items];
   // TROFAST inset back: the No.1 rear-tie corner brackets protrude into the
   // inset panel, so swap them for flush No.2 extruded brackets.
@@ -5995,65 +6003,57 @@ export const materializeLightCustomScene = (
   }
   const boardColorId = resolveLightCustomBoardColorId(normalized.marineBoardColorId, processCatalog);
   const editable = normalized.kind !== 'display_rack_3_0' && normalized.kind !== 'calligraphy_cabinet';
-  // Side/back enclosure panels are also available on the 3.0 display rack and
-  // TROFAST cabinet, even though those kinds stay non-editable for doors/shelves.
-  const supportsSidePanels = editable || normalized.kind === 'display_rack_3_0' || normalized.kind === 'calligraphy_cabinet';
 
-  if (editable && normalized.kind === 'wardrobe' && normalized.shelfOverlayMode === 'full') {
+  if (normalized.kind === 'wardrobe' && normalized.shelfOverlayMode === 'full') {
     for (const frame of detectShelfFrames(working, undefined, 'full')) {
       if (!frame.replacement) continue;
-      const assembly = buildShelfAssembly(frame, { mode: 'full', thickness: 12, confirmSplit: true, colorId: boardColorId, id: makeId });
+      const assembly = buildShelfAssembly(frame, {
+        mode: 'full', thickness: lightCustomMarineThickness(normalized), confirmSplit: true, colorId: boardColorId, id: makeId,
+      });
       if (assembly.error || !assembly.items.length) { warnings.push(`full-shelf:${assembly.error}`); continue; }
       const removed = new Set(assembly.replaceIds || []);
       working = [...working.filter((item) => !removed.has(item.id)), ...(assembly.items as DIYSceneItem[])];
     }
+    if (!working.some(item => item.kind === 'marine_board'
+      && Math.abs(item.position[1] + (item.thickness || 0) / 2 - normalized.heightMm) < 0.05)) {
+      warnings.push('full-shelf:missing-top');
+    }
   }
 
   const sides = normalized.sidePanels;
-  if (supportsSidePanels && sides && (sides.left || sides.right || sides.back)) {
-    const isMetal = normalized.sidePanelType === 'aluminum' || normalized.sidePanelType === 'pegboard';
-    const isPeg = normalized.sidePanelType === 'pegboard';
+  if (normalized.kind !== 'mirror' && sides && (sides.left || sides.right || sides.back)) {
+    const thickness = resolveLightCustomPanelThickness(normalized);
+    const isPeg = !!normalized.sidePanelPegboard;
     const backOverlay = normalized.backPanelOverlay || 'full';
-    const renderSideFrame = (frame: ReturnType<typeof detectSideFrames>[number]) => {
-      const mode: 'full' | 'inset' = frame.side === 'back' && backOverlay === 'inset' ? 'inset' : 'full';
-      if (isMetal) {
-        const sourceProfile = working.find((item) => item.kind === 'profile' && item.id === frame.profileIds[0]);
-        const assembly = buildAluminumSidePanel(frame, { mode, isPeg, id: makeId, sourceProfile });
-        if (assembly.error || !assembly.items.length) { warnings.push(`side-${frame.side}:${assembly.error}`); return; }
-        working = [...working, ...(assembly.items as DIYSceneItem[])];
-      } else {
-        const assembly = buildShelfAssembly(frame, {
-          mode, thickness: 12, confirmSplit: true, colorId: boardColorId, id: makeId,
-        });
-        if (assembly.error || !assembly.items.length) { warnings.push(`side-${frame.side}:${assembly.error}`); return; }
-        working = [...working, ...(assembly.items as DIYSceneItem[])];
-      }
-    };
-    // Left / right panels always span the full frame. Straight cabinets merge
-    // every column into a single whole board; L-corner arms stay separate.
-    const mergeColumns = normalized.kind !== 'l_corner_rack';
-    if (sides.left || sides.right) {
-      const leftRight = detectSideFrames(working, undefined, 'full');
-      for (const frame of (mergeColumns ? mergeSideOverlays(leftRight) : leftRight)) {
-        if (frame.side && (frame.side === 'left' || frame.side === 'right') && sides[frame.side] && !frame.occupied) {
-          renderSideFrame(frame);
-        }
-      }
-    }
-    // Back panel respects the inset / full overlay option. Both are detected
-    // full-height so the inset panel also spans each column top-to-bottom;
-    // only full overlay merges every column into a single whole board.
-    if (sides.back) {
-      const backs = detectSideFrames(working, undefined, 'full');
-      const mergeBack = mergeColumns && backOverlay !== 'inset';
-      for (const frame of (mergeBack ? mergeSideOverlays(backs) : backs)) {
-        if (frame.side === 'back' && !frame.occupied) renderSideFrame(frame);
+    const fullFrames = sides.left || sides.right || (sides.back && backOverlay === 'full')
+      ? detectSideFrames(working, undefined, 'full') : [];
+    // Merge collinear bays on straight cabinets. Keep the arms of an L separate.
+    const overlays = normalized.kind === 'l_corner_rack' ? fullFrames : mergeSideOverlays(fullFrames);
+    for (const side of ['left', 'right', 'back'] as const) {
+      if (!sides[side] || (side === 'back' && normalized.kind === 'display_rack_3_0')) continue;
+      // Inset backs fit between the rear crossbars, including any full shelf on top of each rail.
+      const mode = side === 'back' ? backOverlay : 'full';
+      const frames = (mode === 'full' ? overlays : detectSideFrames(working, undefined, 'inset'))
+        .filter(frame => frame.side === side && !frame.occupied);
+      if (!frames.length) warnings.push(`side-${side}:missing`);
+      for (const frame of frames) {
+        const assembly = thickness === 2
+          ? buildAluminumSidePanel(frame, {
+              mode, isPeg, id: makeId,
+              sourceProfile: working.find(item => item.kind === 'profile' && item.id === frame.profileIds[0]),
+            })
+          : buildShelfAssembly(frame, {
+              mode, thickness, sidePattern: isPeg ? 'round' : undefined,
+              confirmSplit: true, colorId: boardColorId, id: makeId,
+            });
+        if (assembly.error || !assembly.items.length) { warnings.push(`side-${side}:${assembly.error}`); continue; }
+        working.push(...assembly.items as DIYSceneItem[]);
       }
     }
   }
 
   const supportsDoors = normalized.kind === 'wardrobe' || normalized.kind === 'printer_rack' || normalized.kind === 'calligraphy_cabinet' || normalized.kind === 'tv_stand';
-  if (supportsDoors && normalized.withDoors && normalized.kind !== 'l_corner_rack') {
+  if (supportsDoors && normalized.withDoors) {
     const doorMaterial = normalized.doorMaterial || 'aluminum';
     // Aluminum/pegboard doors take any anodized/powder profile color (defaults to
     // the frame color); marine doors keep the marine-board palette.
@@ -6105,7 +6105,7 @@ export const materializeLightCustomScene = (
       const template: DIYSceneItem = {
         ...createItem('cabinet_door', working.length),
         doorMaterial,
-        thickness: doorMaterial === 'marine' ? 18 : CABINET_DOOR_ALUMINUM_DEPTH_MM,
+        thickness: CABINET_DOOR_DEPTH_MM,
         doorOverlay: normalized.doorOverlay || 'full',
         doorLeafMode: mode.leafMode,
         openingSide: mode.side,
@@ -6129,7 +6129,7 @@ export const materializeLightCustomScene = (
       const bandBottom = Number(summary.tvGapTopMm);
       const bandTop = Number(summary.heightMm);
       const railHalf = (normalized.frameOption || '3030') === '3030' ? 15 : 10;
-      const frontZ = normalized.depthMm / 2;
+      const frontZ = lightCustomFrameDimensions(normalized).depthMm / 2;
       for (let bay = 0; bay < middleCount; bay++) {
         const left = tvLeft + bay * middleWidth;
         const right = tvLeft + (bay + 1) * middleWidth;
@@ -6156,7 +6156,7 @@ export const materializeLightCustomScene = (
         const bandTemplate: DIYSceneItem = {
           ...createItem('cabinet_door', working.length),
           doorMaterial,
-          thickness: doorMaterial === 'marine' ? 18 : CABINET_DOOR_ALUMINUM_DEPTH_MM,
+          thickness: CABINET_DOOR_DEPTH_MM,
           doorOverlay: normalized.doorOverlay || 'full',
           doorLeafMode: mode.leafMode,
           openingSide: mode.side,
@@ -6166,8 +6166,10 @@ export const materializeLightCustomScene = (
         };
         const bandDoors = buildSheetSizedCabinetDoors(bandOpening, { ...bandTemplate, id: makeId() });
         if (bandDoors.length) working = [...working, ...bandDoors];
+        else warnings.push('door:size');
       }
     }
+    if (!working.some(item => item.kind === 'cabinet_door')) warnings.push('door:missing');
   }
 
   const accessoryColorId = resolveLightCustomAccessoryColorId(normalized, processCatalog, 'accessory');
@@ -7385,7 +7387,7 @@ const createCabinetDoorObject = (
   const panelThicknessMm = item.doorMaterial === 'marine'
     ? Math.max(12, item.thickness || 18)
     : item.doorMaterial === 'pegboard'
-      ? CABINET_DOOR_ALUMINUM_DEPTH_MM
+      ? CABINET_DOOR_DEPTH_MM
       : 2;
   const panel = createBoardObject({
     ...item,
@@ -7397,7 +7399,7 @@ const createCabinetDoorObject = (
 
   if (item.doorMaterial === 'aluminum') {
     const frameWidth = Math.min(0.55, Math.max(0.16, Math.min(width, height) * 0.07));
-    const frameDepth = CABINET_DOOR_ALUMINUM_DEPTH_MM / SCENE_SCALE;
+    const frameDepth = CABINET_DOOR_DEPTH_MM / SCENE_SCALE;
     const frameMaterial = makeMaterial(item.colorId, selected, 'profile');
     const addFrameBar = (barWidth: number, barHeight: number, x: number, y: number) => {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(barWidth, barHeight, frameDepth), frameMaterial);
@@ -12817,7 +12819,7 @@ const getCabinetDoorPricing = (item: DIYSceneItem, user?: User | null) => {
   const chargedArea = areaSqm > 0 && areaSqm < MIN_BOARD_AREA ? MIN_BOARD_AREA : areaSqm;
   const material = item.doorMaterial || 'aluminum';
   const materialThickness = material === 'marine' ? Math.max(12, item.thickness || 18) : 2;
-  const thickness = material === 'marine' ? materialThickness : CABINET_DOOR_ALUMINUM_DEPTH_MM;
+  const thickness = material === 'marine' ? materialThickness : CABINET_DOOR_DEPTH_MM;
   const unitRate = material === 'aluminum'
     ? (membership === 'vip_plus' ? VIP_PLUS_ALUMINUM_DOOR_PRICE : ALUMINUM_PLATE_PRICE[2])
     : material === 'pegboard'
@@ -14370,13 +14372,18 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
 
   const applyLightCustomConfig = (nextRawConfig: LightCustomConfig) => {
     const normalized = normalizeLightCustomConfig(nextRawConfig);
-    setLightCustomConfig(normalized);
     try {
-      const { payload, items: materializedItems, check: connectionCheck } = materializeLightCustomScene(normalized, processCatalog);
+      const { payload, items: materializedItems, check: connectionCheck, warnings } = materializeLightCustomScene(normalized, processCatalog);
       if (!connectionCheck.valid) {
         showNotice(`${t.rackConnectionCheckFailed}：${connectionCheck.issues[0]}`);
         return;
       }
+      // Commit controls and geometry together. A failed panel must never leave a smaller, bare frame in the cart.
+      if (warnings.length) {
+        showNotice(t.lightPanelFitFailed);
+        return;
+      }
+      setLightCustomConfig(normalized);
       setManufacturingAcknowledgement(null);
       setItems(materializedItems);
       const templateQuote = normalizeFinishedFurnitureQuote(payload.finishedFurniture);
@@ -14392,6 +14399,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       setSelectedIds([]);
     } catch (err) {
       console.warn('Unable to regenerate light-custom template', err);
+      showNotice(err instanceof Error ? err.message : t.lightPanelFitFailed);
     }
   };
 
@@ -14483,7 +14491,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           sidePanelType:
             summaryAny.sidePanelType === 'marine' || summaryAny.sidePanelType === 'aluminum' || summaryAny.sidePanelType === 'pegboard'
               ? summaryAny.sidePanelType
-              : (baseDefaults.sidePanelType || 'pegboard'),
+              : 'marine',
+          sidePanelPegboard: Boolean(Number(summaryAny.sidePanelPegboard)),
           backPanelOverlay:
             summaryAny.backPanelOverlay === 'inset' || summaryAny.backPanelOverlay === 'full'
               ? summaryAny.backPanelOverlay
@@ -14520,6 +14529,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         if (!materialized.check.valid) {
           console.warn('Cabinet connection self-check failed', materialized.check.issues);
           showNotice(`${t.rackConnectionCheckFailed}：${materialized.check.issues[0]}`);
+          return;
+        }
+        if (materialized.warnings.length) {
+          showNotice(t.lightPanelFitFailed);
           return;
         }
         const presetMeta = getLightCustomPreset(reconstructedConfig.presetId);
@@ -15047,7 +15060,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           marineSpecId: item.doorMaterial === 'marine' ? marineSpecForItem(item) : undefined,
           materialThicknessMm: pricing.materialThickness,
           frameThicknessMm: item.doorMaterial === 'aluminum' || item.doorMaterial === 'pegboard'
-            ? CABINET_DOOR_ALUMINUM_DEPTH_MM
+            ? CABINET_DOOR_DEPTH_MM
             : undefined,
           autoFitFrame: true,
           attachedProfileIds: item.attachedProfileIds,
@@ -16513,7 +16526,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                         const doorMaterial = event.target.value as DIYDoorMaterial;
                         updateSelectedDoor({
                           doorMaterial,
-                          thickness: doorMaterial === 'marine' ? 18 : CABINET_DOOR_ALUMINUM_DEPTH_MM,
+                          thickness: CABINET_DOOR_DEPTH_MM,
                           colorId: doorMaterial === 'marine' ? 'wood_natural' : 'natural',
                         });
                       }}

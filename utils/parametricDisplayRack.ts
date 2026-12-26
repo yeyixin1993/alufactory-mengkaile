@@ -417,10 +417,11 @@ const createShaftPassageHoles = (
 export const buildDisplayRack3Template = (
   parameters: DisplayRack3Parameters,
   catalog: ColorProcessCatalog = getColorProcessCatalog(),
+  // The configured width drives limits and fixed pricing. All cuts use the space between the panels.
+  width = parameters.widthMm,
 ): ParametricTemplatePayload => {
   const layout = calculateDisplayRack3Layout(parameters);
   const {
-    widthMm: width,
     heightMm: height,
     depthMm: depth,
     baseCabinetHeightMm,
@@ -709,7 +710,7 @@ export const buildDisplayRack3Template = (
     },
     summary: {
       template: 'YEZONG_DISPLAY_RACK_3_0',
-      widthMm: width,
+      widthMm: parameters.widthMm,
       heightMm: height,
       depthMm: depth,
       baseCabinetHeightMm,

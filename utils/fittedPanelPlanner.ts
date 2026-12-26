@@ -168,9 +168,11 @@ export const buildFittedPanelSolidCells = (
     return { cells: [] as FittedPanelSolidCell[], componentCount: 0, solidAreaRatio: 0 };
   }
   const cutouts = normalizeCutouts(widthMm, heightMm, rawCutouts).slice(0, 32);
-  const xs = [...new Set([0, widthMm, ...cutouts.flatMap((cutout) => [cutout.xMm, cutout.xMm + cutout.widthMm])])]
+  // Adjacent post and bracket cutouts must share one grid line. Round sums to
+  // the same precision as normalizeCutouts before deduplicating coordinates.
+  const xs = [...new Set([0, widthMm, ...cutouts.flatMap((cutout) => [cutout.xMm, round(cutout.xMm + cutout.widthMm)])])]
     .sort((a, b) => a - b);
-  const ys = [...new Set([0, heightMm, ...cutouts.flatMap((cutout) => [cutout.yMm, cutout.yMm + cutout.heightMm])])]
+  const ys = [...new Set([0, heightMm, ...cutouts.flatMap((cutout) => [cutout.yMm, round(cutout.yMm + cutout.heightMm)])])]
     .sort((a, b) => a - b);
   const cells: Array<FittedPanelSolidCell & { xi: number; yi: number }> = [];
   const occupied = new Set<string>();

@@ -114,6 +114,9 @@ export interface FinishedFurnitureQuote {
 export const DIY_TEMPLATE_STORAGE_PREFIX = 'mengkaile_diy_template_v1:';
 export const MAX_FURNITURE_PROFILE_MM = 3150;
 
+export const CABINET_DOOR_DEPTH_MM = 18;
+export const CABINET_DOOR_FACE_GAP_MM = 2;
+export const CALLIGRAPHY_TOP_BOARD_THICKNESS_MM = 12;
 export const CALLIGRAPHY_BASKET_WIDTH_MM = 300;
 export const CALLIGRAPHY_BASKET_DEPTH_MM = 420;
 export const CALLIGRAPHY_BASKET_HEIGHT_MM = 100;
@@ -181,11 +184,19 @@ export const getShelfSupportUnitPrice = (lengthMm: number, finish: ProfileFinish
   Number(((Math.max(0, lengthMm) / 1000) * SHELF_SUPPORT_PRICE_PER_METER[finish]).toFixed(2))
 );
 
-export const getWardrobeStorageLayerLimit = (heightInput: number) => {
+const DRAWER_MIN_PITCH_MM = 70;
+const BOTTOM_DRAWER_CLEARANCE_MM = 64;
+
+export const getWardrobeStorageLayerLimit = (heightInput: number, frame?: WardrobeFrameOption, bottomDrawerLevels = 0) => {
   const heightMm = clampInteger(heightInput, 100, MAX_FURNITURE_PROFILE_MM);
+  // With equally spaced shelves the first bay must fit the bottom drawer and
+  // slide carriers. Measure from the same rail centres used by the two frames.
+  const firstRail = frame === '3030' ? 15 : 20;
+  const minFirstShelf = 2 * BOTTOM_DRAWER_CLEARANCE_MM + DRAWER_MIN_PITCH_MM * bottomDrawerLevels;
   return Math.max(0, Math.min(
     WARDROBE_MAX_STORAGE_LAYERS,
     Math.floor((heightMm - 40) / WARDROBE_MIN_STORAGE_CLEARANCE_MM) - 1,
+    bottomDrawerLevels > 0 ? Math.floor((heightMm - 2 * firstRail) / (minFirstShelf - firstRail)) - 1 : Infinity,
   ));
 };
 
@@ -228,7 +239,7 @@ export function planDrawerCompartment(
   drawerLevels: number,
 ): DrawerCompartmentLayout {
   const interDrawerGap = 14;
-  const drawerWindow = Math.max(drawerLevels * 70, drawerClearTop - drawerClearBottom);
+  const drawerWindow = Math.max(drawerLevels * DRAWER_MIN_PITCH_MM, drawerClearTop - drawerClearBottom);
   const drawerFaceHeight = Math.max(
     54,
     Math.floor((drawerWindow - interDrawerGap * (drawerLevels - 1)) / drawerLevels),
@@ -491,15 +502,20 @@ export const buildCalligraphyCabinetTemplate = (
   columnsInput: number,
   layersInput: number,
   openingSideInput: CalligraphyOpeningSide | string = CALLIGRAPHY_DEFAULT_OPENING_SIDE,
+  frame?: { widthMm: number; heightMm: number; depthMm: number },
 ): ParametricTemplatePayload => {
   const dimensions = getCalligraphyCabinetDimensions(columnsInput, layersInput, openingSideInput);
-  const { columns, layers, lengthMm, heightMm, depthMm, openingSide, openingWidthMm } = dimensions;
-  const bayWidthMm = openingWidthMm;
-  // The depth rail always carries the basket's other plan dimension: 420mm
-  // behind a 300mm opening, and 300mm behind a 420mm opening.
-  const depthRailLengthMm = getCalligraphyInnerDepthMm(openingSide);
+  const { columns, layers, openingSide } = dimensions;
+  const lengthMm = frame?.widthMm ?? dimensions.lengthMm;
+  const heightMm = frame?.heightMm ?? dimensions.heightMm;
+  const depthMm = frame?.depthMm ?? dimensions.depthMm;
+  const bayPitch = (lengthMm - CALLIGRAPHY_PROFILE_MM) / columns;
+  const openingWidthMm = Math.floor(bayPitch) - CALLIGRAPHY_PROFILE_MM;
+  const depthRailLengthMm = depthMm - 2 * CALLIGRAPHY_PROFILE_MM;
   const supportLengthMm = depthRailLengthMm - CALLIGRAPHY_PROFILE_MM;
-  const openingLabel = openingSide === 'long' ? '长边420mm开口' : '短边300mm开口';
+  const openingLabel = openingWidthMm === dimensions.openingWidthMm
+    ? (openingSide === 'long' ? '长边420mm开口' : '短边300mm开口')
+    : `单格最小净宽${openingWidthMm}mm`;
   const id = createIdFactory(`calligraphy-${openingSide}-${columns}x${layers}`);
   const items: ParametricSceneItem[] = [];
   const halfLength = lengthMm / 2;
@@ -516,7 +532,7 @@ export const buildCalligraphyCabinetTemplate = (
   const boundaryXs = Array.from(
     { length: columns + 1 },
     (_, boundary) => -halfLength + CALLIGRAPHY_PROFILE_MM / 2
-      + boundary * (bayWidthMm + CALLIGRAPHY_PROFILE_MM),
+      + Math.round(boundary * bayPitch),
   );
   const boundaryHolePositions = boundaryXs.map((x) => x + halfLength);
 
@@ -626,7 +642,7 @@ export const buildCalligraphyCabinetTemplate = (
     boundaryXs.slice(0, -1).forEach((leftX, column) => {
       const rightX = boundaryXs[column + 1];
       const rail = createProfile(id, {
-        variantId: '2020', length: bayWidthMm,
+        variantId: '2020', length: rightX - leftX - CALLIGRAPHY_PROFILE_MM,
         position: [(leftX + rightX) / 2, y, backZ],
         remark: `舒法特柜第${layer + 1}层第${column + 1}列背面横梁；与中间承托型材同高，两端1号角码连接立柱，不打孔攻丝`,
       });
@@ -673,13 +689,13 @@ export const buildCalligraphyCabinetTemplate = (
       id: id('top-board'),
       kind: 'marine_board',
       name: '12mm marine-board top',
-      position: [-halfLength + piece.startMm + pieceLength / 2, heightMm + 6, 0],
+      position: [-halfLength + piece.startMm + pieceLength / 2, heightMm + CALLIGRAPHY_TOP_BOARD_THICKNESS_MM / 2, 0],
       rotation: [90, 0, 0],
       colorId: 'wood_natural',
       quantity: 1,
       width: pieceLength,
       height: depthMm,
-      thickness: 12,
+      thickness: CALLIGRAPHY_TOP_BOARD_THICKNESS_MM,
       remark: topBoardPieces.length === 1
         ? '12mm海洋板整片顶板，覆盖全部型材'
         : `12mm海洋板顶板第${pieceIndex + 1}/${topBoardPieces.length}片，在2020分隔型材中心拼接，单片不超过2440mm`,
@@ -704,6 +720,7 @@ export const buildCalligraphyCabinetTemplate = (
       depthMm,
       openingSide,
       openingWidthMm,
+      openingDepthMm: depthRailLengthMm,
       basketWidthMm: CALLIGRAPHY_BASKET_WIDTH_MM,
       basketDepthMm: CALLIGRAPHY_BASKET_DEPTH_MM,
       basketHeightMm: CALLIGRAPHY_BASKET_HEIGHT_MM,
@@ -1002,7 +1019,7 @@ const buildWardrobeFrameTemplate = (
   // bottom board and the first storage shelf. The 2020 depth rails at the
   // slide stations give the paired slides a profile to mount onto.
   if (bottomDrawerLevels > 0 && storageLayerYs.length > 0) {
-    const drawerCompartment = planDrawerCompartment(64, storageLayerYs[0] - 64, bottomDrawerLevels);
+    const drawerCompartment = planDrawerCompartment(BOTTOM_DRAWER_CLEARANCE_MM, storageLayerYs[0] - BOTTOM_DRAWER_CLEARANCE_MM, bottomDrawerLevels);
     const { slideCatalog, slideOption, slideLength } = selectDrawerSlideOption(widthMm);
     drawerCompartment.drawerRailYs.forEach((railY) => {
       boundaryXs.forEach((x) => {
@@ -1204,7 +1221,7 @@ const build3030Wardrobe = (lengthMm: number, widthMm: number, heightMm: number, 
   // Slide-carrier depth rails sit at the drawer slide stations so the pull-out
   // drawer boxes have 3030 profiles to mount onto, mirroring the printer rack.
   const drawerLayout = withBottomDrawers
-    ? planDrawerCompartment(64, levels[1] - 64, bottomDrawerLevels)
+    ? planDrawerCompartment(BOTTOM_DRAWER_CLEARANCE_MM, levels[1] - BOTTOM_DRAWER_CLEARANCE_MM, bottomDrawerLevels)
     : { drawerCenterYs: [] as number[], drawerRailYs: [] as number[], drawerFaceHeight: 0 };
   const depthLevels = withBottomDrawers
     ? [levels[0], ...drawerLayout.drawerRailYs, ...levels.slice(1)]
@@ -1509,12 +1526,14 @@ export const buildTvStandTemplate = (
   // as wide as the TV the flanking columns drop away and the middle bays span
   // the full width (just the two outer posts remain).
   const availableExtra = length - 2 * railHalf - tvOpenWidth;
-  const sideWidth = availableExtra >= 2 * TV_STAND_MIN_SIDE_COLUMN_MM ? Math.round(availableExtra / 2) : 0;
+  const sideWidth = availableExtra >= 2 * TV_STAND_MIN_SIDE_COLUMN_MM ? Math.floor(availableExtra / 2) : 0;
+  // A narrow stand has no flanking bays. The middle bays must then span the actual frame.
+  const middleSpan = length - 2 * railHalf - 2 * sideWidth;
   const left0 = Number((-length / 2 + railHalf).toFixed(3));
   const middleColumnCount = getTvStandMiddleColumnCount(tvSize);
-  const middleColumnWidth = Number((tvOpenWidth / middleColumnCount).toFixed(3));
+  const middleColumnWidth = Number((middleSpan / middleColumnCount).toFixed(3));
   const tvPanelLeft = Number((left0 + sideWidth).toFixed(3));
-  const tvPanelRight = Number((tvPanelLeft + tvOpenWidth).toFixed(3));
+  const tvPanelRight = -tvPanelLeft;
   const middleDividerXs = Array.from(
     { length: middleColumnCount - 1 },
     (_, index) => Number((tvPanelLeft + middleColumnWidth * (index + 1)).toFixed(3)),
