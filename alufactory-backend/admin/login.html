@@ -191,13 +191,25 @@
                         : { phone: account, password })
                 });
                 
-                const data = await response.json();
-                
-                if (!response.ok) {
-                    throw new Error(response.status === 401 ? '账号或密码错误。' :
-                        response.status === 403 ? '该账号无后台访问权限。' : '登录失败，请重试。');
+                // 后端宕机时 nginx 会返回 502 的 HTML 页面，直接 response.json() 会抛
+                // "Unexpected token '<'"，把解析异常甩给用户看。这里安全解析，拿不到 JSON 时
+                // 统一按「服务不可用」处理，登录逻辑本身不变。
+                let data = null;
+                try {
+                    data = await response.json();
+                } catch (_) {
+                    data = null;
                 }
-                
+
+                if (!response.ok) {
+                    if (response.status === 401) throw new Error('账号或密码错误。');
+                    if (response.status === 403) throw new Error('该账号无后台访问权限。');
+                    if (!data) throw new Error('服务暂时不可用，请稍后重试。');
+                    throw new Error('登录失败，请重试。');
+                }
+
+                if (!data) throw new Error('服务暂时不可用，请稍后重试。');
+
                 const target = destination(data.user);
                 if (!target || !data.access_token) {
                     throw new Error('仅管理员可访问后台系统');

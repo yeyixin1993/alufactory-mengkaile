@@ -45,6 +45,9 @@
 </div>
 </main>
 <script>
+/* __safe_json_shim__: 后端宕机时 nginx 返回 502 HTML，response.json() 会抛 "Unexpected token '<'"。统一兜底为解析失败返回 {}，交由各调用处已有的 response.ok / try-catch 处理，不改变正常登录与数据逻辑。 */
+(function(){try{if(window.Response&&Response.prototype&&!Response.prototype.__safeJsonPatched){var o=Response.prototype.json;Response.prototype.json=function(){return o.call(this).catch(function(){return {};});};Response.prototype.__safeJsonPatched=true;}}catch(e){}})();
+
 const el = id => document.getElementById(id);
 const STATUS = {pending:'处理中', completed:'已完成', invalid:'未识别', failed:'失败', reconcile:'待人工核对', closed:'已关闭'};
 let page = 1, pages = 0;

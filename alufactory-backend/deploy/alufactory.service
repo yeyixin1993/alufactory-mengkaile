@@ -1,0 +1,19 @@
+[Unit]
+Description=Alufactory Backend (gunicorn)
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+# 改成服务器上后端代码的实际绝对路径（里面有 run.py / app/ 的那一层）
+WorkingDirectory=/opt/alufactory/alufactory-backend
+# 如果用了虚拟环境，把 ExecStart 换成 <venv>/bin/gunicorn
+ExecStart=/usr/bin/gunicorn -w 4 -b 127.0.0.1:5000 --timeout 120 run:app
+Restart=always
+RestartSec=3
+
+# 关键：保持和现在手动启动时相同的环境变量，否则 JWT/数据库连接会变
+# 把 SECRET_KEY / JWT_SECRET_KEY / DATABASE_URL 等写进这个文件（权限 600）
+EnvironmentFile=/etc/alufactory/env
+
+[Install]
+WantedBy=multi-user.target

@@ -91,6 +91,9 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; max-height:50
 </dialog>
 
 <script>
+/* __safe_json_shim__: 后端宕机时 nginx 返回 502 HTML，response.json() 会抛 "Unexpected token '<'"。统一兜底为解析失败返回 {}，交由各调用处已有的 response.ok / try-catch 处理，不改变正常登录与数据逻辑。 */
+(function(){try{if(window.Response&&Response.prototype&&!Response.prototype.__safeJsonPatched){var o=Response.prototype.json;Response.prototype.json=function(){return o.call(this).catch(function(){return {};});};Response.prototype.__safeJsonPatched=true;}}catch(e){}})();
+
 const el = id => document.getElementById(id);
 const dialog = el('detail');
 const download = el('download');

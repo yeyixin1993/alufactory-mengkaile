@@ -28,6 +28,9 @@
 <section class="panel"><h2>测试匹配</h2><p class="muted">测试已保存且启用的规则。不会调用 API，也不会消耗消息次数。先保存修改再测试。</p><form id="previewForm" class="toolbar"><input id="previewInput" aria-label="测试问题" class="full" maxlength="2000" required placeholder="输入客户可能会问的问题"><button type="submit">测试这句话</button></form><div id="previewResult" aria-live="polite">等待测试。</div></section>
 </main>
 <script>
+/* __safe_json_shim__: 后端宕机时 nginx 返回 502 HTML，response.json() 会抛 "Unexpected token '<'"。统一兜底为解析失败返回 {}，交由各调用处已有的 response.ok / try-catch 处理，不改变正常登录与数据逻辑。 */
+(function(){try{if(window.Response&&Response.prototype&&!Response.prototype.__safeJsonPatched){var o=Response.prototype.json;Response.prototype.json=function(){return o.call(this).catch(function(){return {};});};Response.prototype.__safeJsonPatched=true;}}catch(e){}})();
+
 const el=id=>document.getElementById(id);
 // crypto.randomUUID only exists in a secure context; this console is commonly opened over
 // plain http://<ip>/admin/, where it is undefined and used to kill the whole script silently.
