@@ -1,6 +1,6 @@
 import { ProductType, type CartItem, type Language } from '../types';
 import { IRON_BOARD_WEIGHT_PER_SQM, MARINE_BOARD_WEIGHT_PER_SQM } from './quickQuoteCatalog';
-import { HANGER_END, THROUGH_DIAMETER, productPegHoles, type PegMaterial, type PegMount, type PegSpec } from './pegboardPlan';
+import { defaultThroughOffset, HANGER_END, THROUGH_DIAMETER, productPegHoles, type PegMaterial, type PegMount, type PegSpec } from './pegboardPlan';
 
 export function isPegboardDoor(item: CartItem) {
   const cfg = item.config || {};
@@ -79,11 +79,18 @@ export function cartPegboardSpec(item: CartItem): PegSpec {
   const door = isPegboardDoor(item);
   // A finished door depth of 18 mm is not the thickness of its metal face.
   const thickness = door ? cfg.panelThickness ?? cfg.materialThicknessMm ?? (material === 'iron' ? 1 : 2) : cfg.thickness;
+  const height = Number(cfg.height);
+  const rawMount = cfg.pegMount;
+  const metalMount: PegMount =
+    rawMount?.type === 'keyhole' || rawMount?.type === 'side'
+      ? rawMount
+      : rawMount?.type === 'through' && Number(rawMount.offset) >= 20 && 2 * Number(rawMount.offset) + THROUGH_DIAMETER < height
+        ? { type: 'through', offset: Number(rawMount.offset) }
+        : { type: 'through', offset: defaultThroughOffset(height) };
   return {
     material, ...holes,
-    width: Number(cfg.width), height: Number(cfg.height), thickness: Number(thickness),
+    width: Number(cfg.width), height, thickness: Number(thickness),
     // Loose metal pegboards always carry mounting holes; only door panels hang on their frame.
-    mount: material === 'marine' ? { type: 'panel' } : door ? { type: 'none' }
-      : cfg.pegMount && cfg.pegMount.type !== 'none' && cfg.pegMount.type !== 'panel' ? cfg.pegMount : { type: 'through', offset: 100 },
+    mount: material === 'marine' ? { type: 'panel' } : door ? { type: 'none' } : metalMount,
   };
 }

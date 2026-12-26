@@ -73,9 +73,20 @@ def expected_pegboard_spec(cfg, door=False):
     rows = math.floor((height - 40 - hole_h) / step + 1e-9) + 1
     if min(cols, rows) < 1 or cols * rows > 20000:
         raise ValueError('洞洞板挂件孔无法排布，请重新确认尺寸及孔距。')
-    mount = cfg.get('pegMount', {'type': 'panel' if wood else 'none'})
+    default_offset = min(100, max(20, (height - 7) // 2))
+    raw_mount = cfg.get('pegMount')
+    if wood:
+        mount = raw_mount if isinstance(raw_mount, dict) else {'type': 'panel'}
+    elif door:
+        mount = raw_mount if isinstance(raw_mount, dict) else {'type': 'none'}
+    else:
+        if not isinstance(raw_mount, dict) or raw_mount.get('type') in ('none', 'panel'):
+            mount = {'type': 'through', 'offset': default_offset}
+        else:
+            mount = raw_mount
     kind = mount.get('type') if isinstance(mount, dict) else None
-    if kind not in (('panel',) if wood else ('none', 'through', 'side', 'keyhole')) or (door and kind != 'none'):
+    allowed_kinds = ('panel',) if wood else ('none',) if door else ('through', 'side', 'keyhole')
+    if kind not in allowed_kinds:
         raise ValueError('洞洞板安装方式与材质不符。')
     expected_mount = {'type': kind}
     if kind == 'through':

@@ -43,7 +43,11 @@ import MirrorFrameConfigurator from './MirrorFrameConfigurator';
 import { mirrorColorSupportsPaintedScrews, type MirrorFrameInput } from '../utils/mirrorFrame';
 import type { TvStandPlacement, TvStandSize, WardrobeBaseOption, WardrobeFrameOption } from '../utils/parametricFurniture';
 import {
+  CALLIGRAPHY_BASKET_DEPTH_MM,
+  CALLIGRAPHY_BASKET_WIDTH_MM,
+  CALLIGRAPHY_LAYER_PITCH_MM,
   CALLIGRAPHY_PROFILE_MM,
+  getCalligraphyBayPitchMm,
   TV_STAND_BOTTOM_CLEARANCE_MM,
   TV_STAND_MARGIN_MM,
   TV_STAND_MIN_SIDE_COLUMN_MM,
@@ -117,9 +121,6 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   const [showCustomAccessorySwatches, setShowCustomAccessorySwatches] = useState(false);
   const [showAllBoardColors, setShowAllBoardColors] = useState(false);
   const [showBomModal, setShowBomModal] = useState(false);
-  const [widthLocked, setWidthLocked] = useState(false);
-  const [heightLocked, setHeightLocked] = useState(false);
-  const [depthLocked, setDepthLocked] = useState(false);
 
   const allColors = useMemo(() => availableSurfaceColors(processCatalog), [processCatalog]);
   const accessorySurfaceColors = useMemo(
@@ -198,28 +199,46 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   const supportsBackPanel = normalized.kind !== 'display_rack_3_0';
   const panelHoles = productPegHoles(normalized.sidePanelType === 'aluminum' ? 'aluminum' : 'marine');
   const has3030Frame =
-    normalized.kind === 'printer_rack'
-    || (normalized.kind === 'wardrobe' && (normalized.frameOption || '3030') === '3030');
+    (normalized.kind === 'printer_rack' && (normalized.frameOption || '3030') === '3030')
+    || ((normalized.kind === 'wardrobe' || normalized.kind === 'tv_stand') && (normalized.frameOption || '3030') === '3030');
   const fullDoorDisabled = has3030Frame && (normalized.doorMaterial || 'aluminum') !== 'marine';
+  const insetDoorDisabled =
+    (normalized.kind === 'wardrobe' && normalized.shelfOverlayMode === 'full')
+    || (normalized.kind === 'tv_stand' && (normalized.frameOption || '3030') !== '3030');
   const postWidth = normalized.kind === 'calligraphy_cabinet'
     ? CALLIGRAPHY_PROFILE_MM
     : (normalized.frameOption || '3030') === '3030' ? 30 : 20;
   let clearanceNotice = '';
-  if (normalized.kind === 'calligraphy_cabinet' && (frame.widthMm < normalized.widthMm || frame.depthMm < normalized.depthMm)) {
+  if (normalized.kind === 'calligraphy_cabinet') {
     const minWidth = Math.floor((frame.widthMm - postWidth) / normalized.columns) - postWidth;
     const railLength = frame.depthMm - 2 * postWidth;
-    clearanceNotice = L(
-      `为保持外尺寸，框架已缩小。单格最小净宽 ${minWidth} mm，纵深梁长 ${railLength} mm，请核对收纳篓尺寸。`,
-      `The frame is smaller to keep the outer dimensions fixed. Check your bins against the minimum bay width of ${minWidth} mm and depth rail length of ${railLength} mm.`,
-      `外寸を保つためフレームを縮めました。各区画の最小内幅は ${minWidth} mm、奥行き方向の梁の長さは ${railLength} mm です。収納ボックスの寸法をご確認ください。`,
-    );
-  } else if (normalized.kind === 'tv_stand' && frame.widthMm < getTvStandMinWidth(normalized.tvSize || '55', normalized.frameOption)) {
-    const clearWidth = frame.widthMm - 2 * postWidth;
-    clearanceNotice = L(
-      `加装侧板后，电视位净宽为 ${clearWidth} mm。请核对电视宽度和两侧预留空间。`,
-      `The side panels leave ${clearWidth} mm of clear width. Check the TV width and clearance on both sides.`,
-      `側板を付けるとテレビ収納部の内幅は ${clearWidth} mm です。テレビの幅と左右の余裕をご確認ください。`,
-    );
+    const targetOpenWidth = normalized.openingSide === 'long' ? CALLIGRAPHY_BASKET_DEPTH_MM : CALLIGRAPHY_BASKET_WIDTH_MM;
+    const targetDepthRail = normalized.openingSide === 'long' ? CALLIGRAPHY_BASKET_WIDTH_MM : CALLIGRAPHY_BASKET_DEPTH_MM;
+    if (minWidth !== targetOpenWidth || railLength !== targetDepthRail) {
+      clearanceNotice = L(
+        `已严格按您设定的长宽高调整框架：当前单格最小净宽 ${minWidth} mm，纵深梁长 ${railLength} mm（标准收纳篓为 ${targetOpenWidth} × ${targetDepthRail} mm）。`,
+        `Frame adapted to your exact outer W×H×D: clear bay width ${minWidth} mm, depth rail ${railLength} mm (standard bin ${targetOpenWidth}×${targetDepthRail} mm).`,
+        `ご指定の外寸を優先してフレームを調整しました：各区画の最小内幅 ${minWidth} mm、奥行梁 ${railLength} mm。`,
+      );
+    }
+  } else if (normalized.kind === 'tv_stand') {
+    const tvScreen = TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'];
+    const lift = normalized.baseOption === 'caster' ? 80 : normalized.baseOption === 'foot' ? 50 : 0;
+    const tvOpenH = tvScreen.height + TV_STAND_MARGIN_MM + TV_STAND_BOTTOM_CLEARANCE_MM;
+    if (frame.widthMm < getTvStandMinWidth(normalized.tvSize || '55', normalized.frameOption)) {
+      const clearWidth = frame.widthMm - 2 * postWidth;
+      clearanceNotice = L(
+        `为严格保持总宽 ${normalized.widthMm} mm，电视位当前净宽为 ${clearWidth} mm，请核对电视实际宽度。`,
+        `To preserve outer width ${normalized.widthMm} mm, clear TV width is ${clearWidth} mm.`,
+        `外幅 ${normalized.widthMm} mm を優先したため、テレビ部の内幅は ${clearWidth} mm です。`,
+      );
+    } else if ((normalized.tvPlacement || 'wrapped') === 'wrapped' && frame.heightMm - lift < tvOpenH + postWidth + 140) {
+      clearanceNotice = L(
+        `当前总高 ${normalized.heightMm} mm 低于 ${normalized.tvSize || '55'}" 电视内包所需高度，已保持总高不变并将电视自适应置于架顶；如需架内包裹请调高「高度」。`,
+        `Outer height ${normalized.heightMm} mm is kept fixed; TV placed on top until height is increased.`,
+        `全高 ${normalized.heightMm} mm を維持するためテレビを天板上に自動配置しました。`,
+      );
+    }
   }
 
   // Approximate full-overlay door width per front bay, left-to-right, used to
@@ -249,13 +268,25 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
 
   const onDimensionChange = (key: 'widthMm' | 'heightMm' | 'depthMm' | 'returnSpanMm', value: number) => {
     const patch: Partial<LightCustomConfig> = { [key]: value };
+    const candidateFrame = lightCustomFrameDimensions({ ...normalized, [key]: value });
+    const lift = normalized.baseOption === 'caster' ? 80 : normalized.baseOption === 'foot' ? 50 : 0;
     if (normalized.kind === 'wardrobe' || normalized.kind === 'l_corner_rack') {
       if (key === 'widthMm') {
-        patch.columns = naturalWardrobeColumns(value, normalized.frameOption || '3030');
+        patch.columns = naturalWardrobeColumns(candidateFrame.widthMm, normalized.frameOption || '3030');
       } else if (key === 'heightMm') {
-        patch.layers = naturalWardrobeLayers(value);
+        patch.layers = naturalWardrobeLayers(Math.max(100, candidateFrame.heightMm - lift));
       } else if (key === 'returnSpanMm' && normalized.kind === 'l_corner_rack') {
-        patch.returnColumns = naturalWardrobeColumns(value - normalized.depthMm, normalized.frameOption || '3030');
+        patch.returnColumns = naturalWardrobeColumns(
+          Math.max(180, candidateFrame.returnSpanMm - candidateFrame.depthMm),
+          normalized.frameOption || '3030',
+        );
+      }
+    } else if (normalized.kind === 'calligraphy_cabinet') {
+      const opening = normalized.openingSide || 'short';
+      if (key === 'widthMm') {
+        patch.columns = Math.max(1, Math.floor((candidateFrame.widthMm - CALLIGRAPHY_PROFILE_MM) / getCalligraphyBayPitchMm(opening)));
+      } else if (key === 'heightMm') {
+        patch.layers = Math.max(1, Math.min(11, Math.floor((candidateFrame.heightMm - 75) / CALLIGRAPHY_LAYER_PITCH_MM)));
       }
     }
     updatePatch(patch);
@@ -272,28 +303,11 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   };
 
   const onTvPlacementChange = (placement: TvStandPlacement) => {
-    const screen = TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'];
-    const tvOpenHeight = screen.height + TV_STAND_MARGIN_MM + TV_STAND_BOTTOM_CLEARANCE_MM;
-    updatePatch({
-      tvPlacement: placement,
-      ...(heightLocked ? {} : {
-        heightMm: placement === 'wrapped' ? Math.max(2000, tvOpenHeight + 1200) : 900,
-      }),
-    });
+    updatePatch({ tvPlacement: placement });
   };
 
   const onTvSizeChange = (size: TvStandSize) => {
-    const screen = TV_STAND_SCREEN_SIZE_MM[size];
-    const railHalf = (normalized.frameOption || '3030') === '3030' ? 15 : 10;
-    const tvOpenWidth = screen.width + TV_STAND_MARGIN_MM * 2;
-    const tvOpenHeight = screen.height + TV_STAND_MARGIN_MM + TV_STAND_BOTTOM_CLEARANCE_MM;
-    const minWidth = tvOpenWidth + railHalf * 2 + TV_STAND_MIN_SIDE_COLUMN_MM * 2;
-    const minHeight = (normalized.tvPlacement || 'wrapped') === 'wrapped' ? tvOpenHeight + 700 : 500;
-    updatePatch({
-      tvSize: size,
-      ...(widthLocked ? {} : { widthMm: Math.max(normalized.widthMm, minWidth) }),
-      ...(heightLocked ? {} : { heightMm: Math.max(normalized.heightMm, minHeight) }),
-    });
+    updatePatch({ tvSize: size });
   };
 
   const onDoorOpeningSideChange = (index: number, side: 'left' | 'right' | 'double') => {
@@ -309,14 +323,14 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             key: 'widthMm' as const,
             label: L('主段宽', 'Main W', '主幅'),
             value: normalized.widthMm,
-            min: Math.max(preset.limits.widthMin, normalized.depthMm + 360),
+            min: preset.limits.widthMin,
             max: preset.limits.widthMax,
           },
           {
             key: 'returnSpanMm' as const,
             label: L('转角长', 'L-Span', 'L字奥行'),
             value: normalized.returnSpanMm || 1400,
-            min: Math.max(preset.limits.widthMin, normalized.depthMm + 360),
+            min: preset.limits.widthMin,
             max: preset.limits.widthMax,
           },
           {
@@ -339,9 +353,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             key: 'widthMm' as const,
             label: L('宽度', 'Width', '幅'),
             value: normalized.widthMm,
-            min: normalized.kind === 'tv_stand'
-              ? getTvStandMinWidth(normalized.tvSize || '55', normalized.frameOption || '3030')
-              : preset.limits.widthMin,
+            min: preset.limits.widthMin,
             max: preset.limits.widthMax,
           },
           {
@@ -661,8 +673,64 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             <span className="font-bold text-[#828F89]">{L('毫米 mm', 'mm', 'ミリ mm')}</span>
           </div>
 
-          {normalized.kind === 'calligraphy_cabinet' ? (
-            <div className="space-y-2.5 rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] p-3.5">
+          <div className="space-y-2.5">
+            {dimensionRows.map((dim) => (
+              <div key={dim.key} className="flex items-center gap-2.5">
+                <span className="w-12 shrink-0 text-xs font-black text-[#37453F]">{dim.label}</span>
+                <input
+                  type="range"
+                  aria-label={dim.label}
+                  min={dim.min}
+                  max={dim.max}
+                  step={10}
+                  value={dim.value}
+                  onChange={(e) => onDimensionChange(dim.key, Number(e.target.value))}
+                  className="h-1.5 flex-1 cursor-pointer accent-brand-600"
+                />
+                <div className="flex w-24 shrink-0 items-center rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5">
+                  <DraftNumberInput
+                    type="number"
+                    min={dim.min}
+                    max={dim.max}
+                    value={dim.value}
+                    onChange={(e) => onDimensionChange(dim.key, Number(e.target.value) || dim.min)}
+                    className="w-full bg-transparent text-right text-xs font-black text-[#14211D] outline-none"
+                  />
+                  <span className="ml-1 text-[11px] font-bold text-[#7D8A84]">mm</span>
+                </div>
+              </div>
+            ))}
+            {(() => {
+              const depthDim = dimensionRows.find((row) => row.key === 'depthMm');
+              if (!depthDim) return null;
+              const depthPresets = Array.from(
+                new Set([300, 340, 400, 460, 500, 600].filter((v) => v >= depthDim.min && v <= depthDim.max)),
+              );
+              if (!depthPresets.length) return null;
+              return (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[11px] font-bold text-[#828F89]">{L('常用深度', 'Quick depth', 'よく使う奥行')}</span>
+                  {depthPresets.map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => onDimensionChange('depthMm', v)}
+                      className={`rounded-full border px-2 py-0.5 text-[11px] font-black transition ${
+                        normalized.depthMm === v
+                          ? 'border-brand-600 bg-brand-600 text-white'
+                          : 'border-[#DCE1D9] bg-white text-[#52605A] hover:border-brand-600'
+                      }`}
+                    >
+                      {v} mm
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
+
+          {normalized.kind === 'calligraphy_cabinet' && (
+            <div className="space-y-2 rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] p-3">
               <div className="text-xs font-bold text-[#52605A]">
                 {L('收纳篓开口方向', 'Basket Opening Face', 'ボックス開口向き')}
               </div>
@@ -676,7 +744,15 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => updatePatch({ openingSide: opt.id })}
+                    onClick={() =>
+                      updatePatch({
+                        openingSide: opt.id,
+                        columns: Math.max(
+                          1,
+                          Math.floor((frame.widthMm - CALLIGRAPHY_PROFILE_MM) / getCalligraphyBayPitchMm(opt.id)),
+                        ),
+                      })
+                    }
                     className={`rounded-xl border px-3 py-2 text-xs font-black transition ${
                       (normalized.openingSide || 'short') === opt.id
                         ? 'border-brand-600 bg-brand-50 text-brand-600'
@@ -687,92 +763,6 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="pt-1 text-xs font-black text-brand-600">
-                {L('实际生成外径：', 'Generated size: ', '完成寸法：')}
-                {normalized.widthMm} × {normalized.heightMm} × {normalized.depthMm} mm
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {dimensionRows.map((dim) => {
-                const lockState =
-                  dim.key === 'widthMm' ? widthLocked
-                    : dim.key === 'heightMm' ? heightLocked
-                      : dim.key === 'depthMm' ? depthLocked
-                        : undefined;
-                const setLock =
-                  dim.key === 'widthMm' ? setWidthLocked
-                    : dim.key === 'heightMm' ? setHeightLocked
-                      : dim.key === 'depthMm' ? setDepthLocked
-                        : undefined;
-                return (
-                <div key={dim.key} className="flex items-center gap-2.5">
-                  <span className="w-12 shrink-0 text-xs font-black text-[#37453F]">{dim.label}</span>
-                  <input
-                    type="range"
-                    aria-label={dim.label}
-                    min={dim.min}
-                    max={dim.max}
-                    step={10}
-                    value={dim.value}
-                    onChange={(e) => onDimensionChange(dim.key, Number(e.target.value))}
-                    className="h-1.5 flex-1 cursor-pointer accent-brand-600"
-                  />
-                  <div className="flex w-24 shrink-0 items-center rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5">
-                    <DraftNumberInput
-                      type="number"
-                      min={dim.min}
-                      max={dim.max}
-                      value={dim.value}
-                      onChange={(e) => onDimensionChange(dim.key, Number(e.target.value) || dim.min)}
-                      className="w-full bg-transparent text-right text-xs font-black text-[#14211D] outline-none"
-                    />
-                    <span className="ml-1 text-[11px] font-bold text-[#7D8A84]">mm</span>
-                  </div>
-                  {normalized.kind === 'tv_stand' && setLock && (
-                    <button
-                      type="button"
-                      onClick={() => setLock((v) => !v)}
-                      title={lockState ? L('已锁定该尺寸', 'Locked', 'ロック中') : L('解锁后切电视可自动改该尺寸', 'Unlock to auto-fit', 'ロック解除で自動調整')}
-                      className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-black transition ${
-                        lockState
-                          ? 'bg-brand-600 text-white'
-                          : 'border border-[#DCE1D9] bg-white text-[#52605A] hover:border-brand-600'
-                      }`}
-                    >
-                      {lockState ? '🔒' : '🔓'}
-                    </button>
-                  )}
-                </div>
-                );
-              })}
-              {(() => {
-                const depthDim = dimensionRows.find((row) => row.key === 'depthMm');
-                if (!depthDim) return null;
-                const depthPresets = Array.from(
-                  new Set([300, 400, 500, 600].filter((v) => v >= depthDim.min && v <= depthDim.max)),
-                );
-                if (!depthPresets.length) return null;
-                return (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    <span className="text-[11px] font-bold text-[#828F89]">{L('常用深度', 'Quick depth', 'よく使う奥行')}</span>
-                    {depthPresets.map((v) => (
-                      <button
-                        key={v}
-                        type="button"
-                        onClick={() => onDimensionChange('depthMm', v)}
-                        className={`rounded-full border px-2 py-0.5 text-[11px] font-black transition ${
-                          normalized.depthMm === v
-                            ? 'border-brand-600 bg-brand-600 text-white'
-                            : 'border-[#DCE1D9] bg-white text-[#52605A] hover:border-brand-600'
-                        }`}
-                      >
-                        {v} mm
-                      </button>
-                    ))}
-                  </div>
-                );
-              })()}
             </div>
           )}
 
@@ -1107,7 +1097,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                 <div className="mt-1.5 flex items-center justify-between">
                   <button
                     type="button"
-                    onClick={() => updatePatch({ upperLevels: Math.max(0, (normalized.upperLevels ?? 3) - 1) })}
+                    onClick={() => updatePatch({ upperLevels: Math.max(1, (normalized.upperLevels ?? 3) - 1) })}
                     className="h-7 w-7 rounded-lg border border-[#D8DDD5] bg-white font-black"
                   >
                     −
@@ -1634,7 +1624,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       >
                         <option value="full" disabled={fullDoorDisabled}>{L('全盖', 'Full', '全かぶせ')}</option>
                         <option value="half">{L('半盖', 'Half', '半かぶせ')}</option>
-                        <option value="inset">{L('内嵌', 'Inset', 'インセット')}</option>
+                        <option value="inset" disabled={insetDoorDisabled}>{L('内嵌', 'Inset', 'インセット')}</option>
                       </select>
                       <select
                         aria-label="Door material"

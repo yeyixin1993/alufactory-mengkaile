@@ -25,7 +25,7 @@ class ProductSurfacesTest(unittest.TestCase):
         return dict(item_index=index, production_index=None, confirmed=True, quantity=1,
                     dwg_base64=base64.b64encode(dwg).decode(), pdf_base64=base64.b64encode(pdf).decode(),
                     spec={**dict(material='aluminum', width=500, height=400, thickness=2, pattern='ikea',
-                                 pitch=40, diameter=6, mount={'type': 'none'}), **spec})
+                                 pitch=40, diameter=6, mount={'type': 'through', 'offset': 100}), **spec})
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -168,6 +168,7 @@ class ProductSurfacesTest(unittest.TestCase):
         upload = self.drawing(0)
         url = '/api/orders'
         for bad in [[], [dict(upload, confirmed=False)], [self.drawing(0, width=501)],
+                    [self.drawing(0, mount={'type': 'none'})],
                     [dict(upload, dwg_base64='')], [dict(upload, pdf_base64=None)],
                     [dict(upload, pdf_base64='invalid!')], [dict(upload, dwg_base64=upload['pdf_base64'])],
                     [dict(upload, pdf_base64=upload['dwg_base64'])],
@@ -275,15 +276,16 @@ class ProductSurfacesTest(unittest.TestCase):
                                   doorPanelType='pegboard', panelThickness=1,
                                   pegHolePattern='round', pegHolePitch=None))
         parent = dict(self.item('p8', {'productionItems': [nested]}), product_type='WARDROBE', quantity=2)
-        metal = dict(self.drawing(1, material='iron', thickness=1, pattern='round', pitch=25),
+        door_drawing = self.drawing(0, mount={'type': 'none'})
+        metal = dict(self.drawing(1, material='iron', thickness=1, pattern='round', pitch=25, mount={'type': 'none'}),
                      production_index=0, quantity=6)
         order = dict(items=[self.item('p1', cfg), parent], recipient_name='客户', phone='13900000852',
                      province='上海', address_detail='测试', total_amount=100)
-        for drawings in [[self.drawing(0, thickness=18), metal], [self.drawing(0), dict(metal, quantity=3)],
+        for drawings in [[self.drawing(0, thickness=18, mount={'type': 'none'}), metal], [door_drawing, dict(metal, quantity=3)],
                          [self.drawing(0, mount={'type': 'side'}), metal]]:
             response = self.client.post('/api/orders', headers=self.headers, json=dict(order, pegboard_drawings=drawings))
             self.assertEqual(response.status_code, 400, response.get_json())
-        order['pegboard_drawings'] = [self.drawing(0), metal]
+        order['pegboard_drawings'] = [door_drawing, metal]
         response = self.client.post('/api/orders', headers=self.headers, json=order)
         self.assertEqual(response.status_code, 201, response.get_json())
         self.assertCountEqual([(pair.spec['thickness'], pair.quantity) for pair in PegboardDrawing.query.all()],

@@ -69,12 +69,17 @@ export function productPegHoles(material: PegMaterial, pattern?: PegPattern, pit
   };
 }
 
+export function defaultThroughOffset(height: number): number {
+  const h = Math.max(101, Math.round(Number(height) || 400));
+  return Math.min(100, Math.max(PEG_EDGE, Math.floor((h - THROUGH_DIAMETER - 1) / 2)));
+}
+
 export function defaultPegSpec(material: PegMaterial): PegSpec {
   return {
     material, width: 500, height: 400,
     thickness: material === 'marine' ? 12 : PEG_THICKNESSES[material][0],
     ...productPegHoles(material),
-    mount: material === 'marine' ? { type: 'panel' } : { type: 'through', offset: 100 },
+    mount: material === 'marine' ? { type: 'panel' } : { type: 'through', offset: defaultThroughOffset(400) },
   };
 }
 

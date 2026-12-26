@@ -1,5 +1,5 @@
 import PegboardDrawingButton from './PegboardDrawingButton';
-import { buildPegboardGrid, buildPegboardPlan, productPegHoles, MARINE_PEG_THICKNESS_OPTIONS, PEG_EDGE, PEG_IKEA, PEG_THICKNESSES, type PegMaterial, type PegPattern } from '../utils/pegboardPlan';
+import { buildPegboardGrid, buildPegboardPlan, defaultThroughOffset, productPegHoles, MARINE_PEG_THICKNESS_OPTIONS, PEG_EDGE, PEG_IKEA, PEG_THICKNESSES, type PegMaterial, type PegPattern } from '../utils/pegboardPlan';
 import PegboardProductOptions, { pegPatternLabel } from './PegboardProductOptions';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 import React, { useMemo, useState } from 'react';
@@ -279,7 +279,7 @@ const BoardQuoteEditor: React.FC<BoardQuoteEditorProps> = ({ language, product, 
     try {
       return { plan: buildPegboardPlan({
         material: boardMaterial, thickness, width, height, ...pegHoles,
-        mount: boardMaterial === 'marine' ? { type: 'panel' } : { type: 'through', offset: 100 },
+        mount: boardMaterial === 'marine' ? { type: 'panel' } : { type: 'through', offset: defaultThroughOffset(height) },
       }) };
     } catch (error) {
       return { error: (error as Error).message };

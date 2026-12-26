@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import type { CartItem, Language } from '../types';
 import { isPegboardDoor, pegboardMaterialLabel, pegMountLabel } from '../utils/cartBoards';
-import { buildPegboardPlan, type PegMount } from '../utils/pegboardPlan';
+import { buildPegboardPlan, defaultThroughOffset, type PegMount } from '../utils/pegboardPlan';
 import { drawingKey, generateDrawing, prepareReviewedOrder, type PegboardPart, type ReviewedOrder } from '../utils/pegboardOrder';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 import PegboardDiagram from './PegboardDiagram';
@@ -114,7 +114,7 @@ export default function PegboardOrderReview({ cart, boards, language, action, on
                   {t('安装孔', 'Mounting', '取付穴')}
                   <select value={mount.type} disabled={busy} className="min-w-0 flex-1 rounded-lg border p-2 font-normal" onChange={e => {
                     const type = e.target.value as 'through' | 'side' | 'keyhole';
-                    change(i, type === 'through' ? { type, offset: 100 } : { type });
+                    change(i, type === 'through' ? { type, offset: defaultThroughOffset(spec.height) } : { type });
                   }}>
                     <option value="through">{t('正面通孔', 'Through holes', '正面貫通穴')} · 4 × Ø6</option>
                     <option value="keyhole">{pegMountLabel({ type: 'keyhole' }, language)}</option>

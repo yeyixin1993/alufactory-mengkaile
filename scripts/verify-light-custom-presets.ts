@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { Box3, Euler, MathUtils, Matrix4, Vector3 } from 'three';
 import { profileSize } from '../utils/stepGeometry';
-import { defaultPegSpec } from '../utils/pegboardPlan';
+import { buildPegboardPlan, defaultPegSpec, defaultThroughOffset } from '../utils/pegboardPlan';
+import { cartPegboardSpec, pegMountLabel } from '../utils/cartBoards';
+import { ProductType } from '../types';
 import { syncAutoShelves } from '../utils/designerShelves';
 import {
   buildLightCustomTemplatePayload,
@@ -189,8 +191,104 @@ checkPanels({ ...loaded, sidePanelPegboard: true, doorMaterial: 'marine', doorOv
 checkPanels({ ...getLightCustomPreset('printer-rack').defaults, frameOption: '2047_2020', sidePanels: allSides, withDoors: true }, 12);
 checkPanels({ ...getLightCustomPreset('trofast-cabinet').defaults, openingSide: 'long', sidePanelType: 'aluminum', sidePanels: { right: true } }, 2);
 checkPanels({ ...getLightCustomPreset('display-rack-3').defaults, widthMm: 400, sidePanels: { left: true, right: true } }, 18);
-for (const widthMm of [1400, 1733]) {
+for (const widthMm of [1200, 1400, 1733]) {
   checkPanels({ ...getLightCustomPreset('tv-stand').defaults, widthMm, sidePanels: allSides, withDoors: true }, 18);
+}
+
+// Strict W×D×H priority checks: sub-options and adding doors MUST NEVER mutate widthMm, heightMm, or depthMm.
+{
+  // 1) TV stand: changing tvSize (55 -> 65 -> 75), tvPlacement (on_top -> wrapped), or adding doors (all / expose_tv) preserves exact W×D×H
+  for (const tvPlacement of ['on_top', 'wrapped'] as const) {
+    for (const tvDoorMode of ['all', 'expose_tv'] as const) {
+      for (const heightMm of [700, 900, 1500, 2100]) {
+        const tvCfg = normalizeLightCustomConfig({
+          ...getLightCustomPreset('tv-stand').defaults,
+          widthMm: 1550,
+          heightMm,
+          depthMm: 360,
+          tvSize: '75',
+          tvPlacement,
+          withDoors: true,
+          tvDoorMode,
+        });
+        assert.deepEqual([tvCfg.widthMm, tvCfg.heightMm, tvCfg.depthMm], [1550, heightMm, 360]);
+        const tvScene = materializeLightCustomScene(tvCfg);
+        assert.equal(tvScene.check.valid, true);
+        assert.deepEqual(tvScene.warnings, []);
+        assert.deepEqual(envelope(tvScene.items), [1550, heightMm, 360]);
+      }
+    }
+  }
+
+  // 2) TROFAST cabinet: changing openingSide, columns, layers, sidePanels, or adding doors preserves exact user W×D×H
+  const trofastCustom = normalizeLightCustomConfig({
+    ...getLightCustomPreset('trofast-cabinet').defaults,
+    widthMm: 1120,
+    heightMm: 820,
+    depthMm: 420,
+    openingSide: 'long',
+    withDoors: true,
+    sidePanels: allSides,
+  });
+  assert.deepEqual([trofastCustom.widthMm, trofastCustom.heightMm, trofastCustom.depthMm], [1120, 820, 420]);
+  const trofastScene = materializeLightCustomScene(trofastCustom);
+  assert.deepEqual(trofastScene.warnings, []);
+  assert.deepEqual(envelope(trofastScene.items), [1120, 820, 420]);
+
+  // 3) Display rack 3.0: lowering heightMm to 1500 with upperLevels=4 clamps upperLevels to fit 1500 without throwing or altering heightMm
+  const lowDisplayRack = normalizeLightCustomConfig({
+    ...getLightCustomPreset('display-rack-3').defaults,
+    widthMm: 760,
+    heightMm: 1500,
+    depthMm: 430,
+    upperLevels: 4,
+  });
+  assert.deepEqual([lowDisplayRack.widthMm, lowDisplayRack.heightMm, lowDisplayRack.depthMm], [760, 1500, 430]);
+  const lowDisplayScene = materializeLightCustomScene(lowDisplayRack);
+  assert.equal(lowDisplayScene.check.valid, true);
+  assert.deepEqual(envelope(lowDisplayScene.items), [760, 1500, 430]);
+
+  // 4) L-corner rack: increasing depthMm to 600 at widthMm=800 / returnSpanMm=800 never mutates widthMm or returnSpanMm
+  const compactL = normalizeLightCustomConfig({
+    ...getLightCustomPreset('l-display-rack').defaults,
+    widthMm: 800,
+    returnSpanMm: 800,
+    heightMm: 1600,
+    depthMm: 600,
+  });
+  assert.deepEqual([compactL.widthMm, compactL.heightMm, compactL.returnSpanMm, compactL.depthMm], [800, 1600, 800, 600]);
+  const compactLScene = materializeLightCustomScene(compactL);
+  assert.equal(compactLScene.check.valid, true);
+  assert.deepEqual(envelope(compactLScene.items), [800, 1600, 800]);
+
+  // 5) Open rack with bottom drawers + shallow 260mm depth + doors + back panel preserves exact [widthMm, heightMm, depthMm]
+  const shallowDrawerDoorRack = materializeLightCustomScene({
+    ...open,
+    widthMm: 1200,
+    heightMm: 1400,
+    depthMm: 260,
+    bottomDrawerLevels: 1,
+    withDoors: true,
+    sidePanels: allSides,
+  });
+  assert.equal(shallowDrawerDoorRack.check.valid, true);
+  assert.deepEqual(shallowDrawerDoorRack.warnings, []);
+  assert.deepEqual(envelope(shallowDrawerDoorRack.items), [1200, 1400, 260]);
+}
+
+// Pegboard mount invariants: non-door metal pegboards never resolve to 'none' ('不另开安装孔'), including short 150mm boards.
+for (const height of [101, 150, 206, 207, 800]) {
+  const spec = cartPegboardSpec({
+    id: 'peg-test',
+    product: { id: 'p1', name: { cn: '洞洞板', en: 'Pegboard', jp: 'ペグボード' }, type: ProductType.PEGBOARD, basePrice: 0, description: { cn: '', en: '', jp: '' }, imageUrl: '' },
+    quantity: 1,
+    totalPrice: 100,
+    config: { width: 600, height, thickness: 5, boardMaterial: 'aluminum', pegMount: { type: 'none' } },
+  });
+  assert.equal(spec.mount.type, 'through');
+  assert.equal(spec.mount.offset, defaultThroughOffset(height));
+  assert.ok(!pegMountLabel(spec.mount, 'cn').includes('不另开安装孔'));
+  assert.equal(buildPegboardPlan(spec).through.length, 4);
 }
 
 for (const cornerSide of ['left', 'right'] as const) {

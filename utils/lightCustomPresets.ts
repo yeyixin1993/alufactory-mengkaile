@@ -488,7 +488,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       doorOverlay: 'full',
       doorMaterial: 'aluminum',
     },
-    limits: { widthMin: 340, widthMax: 3150, heightMin: 365, heightMax: 1600, depthMin: 340, depthMax: 460 },
+    limits: { widthMin: 340, widthMax: 3150, heightMin: 365, heightMax: 1600, depthMin: 320, depthMax: 650 },
   },
   {
     id: 'tv-stand',
@@ -695,18 +695,40 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
 
   if (config.kind === 'calligraphy_cabinet') {
     const openingSide: CalligraphyOpeningSide = config.openingSide === 'long' ? 'long' : 'short';
-    const maxCols = getCalligraphyColumnLimit(openingSide);
-    const cols = Math.max(1, Math.min(maxCols, Math.round(config.columns || 3)));
-    const layers = Math.max(1, Math.min(11, Math.round(config.layers || 5)));
-    const dims = getCalligraphyCabinetDimensions(cols, layers, openingSide);
+    const defaultDims = getCalligraphyCabinetDimensions(
+      Math.max(1, Math.round(config.columns || 3)),
+      Math.max(1, Math.round(config.layers || 5)),
+      openingSide,
+    );
+    const widthMm = Math.max(
+      preset.limits.widthMin,
+      Math.min(preset.limits.widthMax, Math.round(config.widthMm || defaultDims.lengthMm)),
+    );
+    const heightMm = Math.max(
+      preset.limits.heightMin,
+      Math.min(preset.limits.heightMax, Math.round(config.heightMm || defaultDims.heightMm)),
+    );
+    const depthMm = Math.max(
+      preset.limits.depthMin,
+      Math.min(preset.limits.depthMax, Math.round(config.depthMm || defaultDims.depthMm)),
+    );
+    const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm });
+    const maxCols = Math.max(
+      1,
+      Math.min(getCalligraphyColumnLimit(openingSide), Math.floor((frameSize.widthMm - 20) / 140)),
+    );
+    const columns = Math.max(1, Math.min(maxCols, Math.round(config.columns || 3)));
+    const maxLayers = Math.max(1, Math.min(11, Math.floor((frameSize.heightMm - 75) / 130)));
+    const layers = Math.max(1, Math.min(maxLayers, Math.round(config.layers || 5)));
     return {
       ...config,
       openingSide,
-      columns: dims.columns,
-      layers: dims.layers,
-      widthMm: dims.lengthMm,
-      heightMm: dims.heightMm,
-      depthMm: dims.depthMm,
+      columns,
+      layers,
+      widthMm,
+      heightMm,
+      depthMm,
+      doorOverlay: config.doorOverlay || 'full',
     };
   }
 
@@ -723,8 +745,23 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
       DISPLAY_RACK_3_LIMITS.depthMm.min,
       Math.min(DISPLAY_RACK_3_LIMITS.depthMm.max, Math.round(config.depthMm || DISPLAY_RACK_3_BASELINE.depthMm)),
     );
-    const upperLevels = Math.max(0, Math.min(4, Math.round(config.upperLevels ?? 3)));
-    const layers = Math.max(3, Math.min(7, Math.round(config.layers || 5)));
+    const baseCabinetHeightMm = Math.max(
+      DISPLAY_RACK_3_LIMITS.baseCabinetHeightMm.min,
+      Math.min(
+        DISPLAY_RACK_3_LIMITS.baseCabinetHeightMm.max,
+        Math.min(
+          Math.round(config.baseCabinetHeightMm || DISPLAY_RACK_3_BASELINE.baseCabinetHeightMm),
+          heightMm - 360,
+        ),
+      ),
+    );
+    const maxUpper = Math.max(
+      1,
+      Math.min(4, 1 + Math.floor(Math.max(0, heightMm - baseCabinetHeightMm - 29.05 - 320) / 324.9)),
+    );
+    const upperLevels = Math.max(1, Math.min(maxUpper, Math.round(config.upperLevels ?? 3)));
+    const maxLower = Math.max(3, Math.min(7, Math.floor((baseCabinetHeightMm - 48) / 75 - 50 / 36 + 1)));
+    const layers = Math.max(3, Math.min(maxLower, Math.round(config.layers || 5)));
     return {
       ...config,
       sidePanels: { ...config.sidePanels, back: false },
@@ -735,24 +772,29 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
       columns: 1,
       layers,
       upperLevels,
-      baseCabinetHeightMm: config.baseCabinetHeightMm || DISPLAY_RACK_3_BASELINE.baseCabinetHeightMm,
+      baseCabinetHeightMm,
     };
   }
 
   if (config.kind === 'printer_rack') {
+    const frameOption: WardrobeFrameOption = config.frameOption === '2047_2020' ? '2047_2020' : '3030';
     const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(config.widthMm || 680)));
     const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(config.heightMm || 1650)));
     const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(config.depthMm || 600)));
-    const maxCols = widthMm >= 1000 ? 2 : 1;
+    const doorOverlay =
+      frameOption === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' && config.doorOverlay === 'full'
+        ? 'half'
+        : config.doorOverlay || (frameOption === '3030' ? 'half' : 'full');
+    const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm, frameOption, doorOverlay });
+    const maxCols = frameSize.widthMm >= 1000 ? 2 : 1;
     const columns = Math.max(1, Math.min(maxCols, Math.round(config.columns || 1)));
     const baseOption: WardrobeBaseOption =
       config.baseOption === 'caster' || config.baseOption === 'none' ? config.baseOption : 'foot';
     const lift = baseOption === 'foot' ? 50 : baseOption === 'caster' ? 80 : 0;
-    const maxDrawers = Math.max(1, Math.min(4, Math.floor((heightMm - lift - 460) / 145)));
+    const maxDrawers = Math.max(1, Math.min(4, Math.floor((frameSize.heightMm - lift - 460) / 145)));
     const layers = Math.max(1, Math.min(maxDrawers, Math.round(config.layers || 1)));
-    const maxUpper = heightMm - lift >= 1150 ? 3 : heightMm - lift >= 900 ? 2 : 1;
+    const maxUpper = frameSize.heightMm - lift >= 1150 ? 3 : frameSize.heightMm - lift >= 900 ? 2 : 1;
     const upperLevels = Math.max(0, Math.min(maxUpper, Math.round(config.upperLevels ?? 0)));
-    const frameOption: WardrobeFrameOption = config.frameOption === '2047_2020' ? '2047_2020' : '3030';
     return {
       ...config,
       frameOption,
@@ -763,28 +805,27 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
       columns,
       layers,
       upperLevels,
-      doorOverlay: config.doorOverlay === 'inset' ? 'inset' : 'half',
+      doorOverlay,
     };
   }
 
   if (config.kind === 'l_corner_rack') {
     const frame: WardrobeFrameOption = config.frameOption || '3030';
     const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(config.depthMm || 400)));
-    const minArm = Math.max(preset.limits.widthMin, depthMm + 360);
-    const widthMm = Math.max(minArm, Math.min(preset.limits.widthMax, Math.round(config.widthMm || 1600)));
-    const returnSpanMm = Math.max(minArm, Math.min(preset.limits.widthMax, Math.round(config.returnSpanMm || 1400)));
+    const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(config.widthMm || 1600)));
+    const returnSpanMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(config.returnSpanMm || 1400)));
     const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(config.heightMm || 2000)));
-    const frameWidth = lightCustomFrameDimensions({ ...config, widthMm, frameOption: frame }).widthMm;
+    const frameSize = lightCustomFrameDimensions({ ...config, widthMm, returnSpanMm, heightMm, depthMm, frameOption: frame });
     // A single oversized inset shelf would make the corner planner reject the entire L.
     // Each bay spans a post, the board and two 1 mm fitting gaps.
     const postWidth = frame === '3030' ? 30 : 20;
     const maxPitch = BOARD_PRODUCT_RULES.marineBoard.maxWidthMm + postWidth + 2;
-    const maxMainCols = Math.max(1, Math.min(5, getWardrobeColumnLimit(frameWidth, frame)));
-    const columns = Math.max(Math.ceil((frameWidth - postWidth) / maxPitch), Math.min(maxMainCols, Math.round(config.columns || 2)));
-    const returnLength = Math.max(240, returnSpanMm - depthMm);
+    const maxMainCols = Math.max(1, Math.min(5, getWardrobeColumnLimit(frameSize.widthMm, frame)));
+    const columns = Math.max(Math.ceil((frameSize.widthMm - postWidth) / maxPitch), Math.min(maxMainCols, Math.round(config.columns || 2)));
+    const returnLength = Math.max(180, frameSize.returnSpanMm - frameSize.depthMm);
     const maxRetCols = Math.max(1, Math.min(4, getWardrobeColumnLimit(returnLength, frame)));
     const returnColumns = Math.max(Math.ceil(returnLength / maxPitch), Math.min(maxRetCols, Math.round(config.returnColumns || 1)));
-    const maxLayers = Math.max(1, Math.min(8, getWardrobeStorageLayerLimit(heightMm)));
+    const maxLayers = Math.max(1, Math.min(8, getWardrobeStorageLayerLimit(frameSize.heightMm)));
     const layers = Math.max(1, Math.min(maxLayers, Math.round(config.layers ?? 3)));
     const cornerSide: 'left' | 'right' = config.cornerSide === 'left' ? 'left' : 'right';
     return {
@@ -803,27 +844,31 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
   }
 
   if (config.kind === 'tv_stand') {
-    const tvSize: TvStandSize = config.tvSize === '65' || config.tvSize === '75' ? config.tvSize : '55';
+    const requestedTvSize: TvStandSize = config.tvSize === '65' || config.tvSize === '75' ? config.tvSize : '55';
     const tvPlacement: TvStandPlacement = config.tvPlacement === 'on_top' ? 'on_top' : 'wrapped';
     const frame: WardrobeFrameOption =
       config.frameOption === '2040_2020' || config.frameOption === '2047_2020' || config.frameOption === '3030'
         ? config.frameOption
         : '3030';
-    const screen = TV_STAND_SCREEN_SIZE_MM[tvSize];
-    const tvOpenWidth = screen.width + TV_STAND_MARGIN_MM * 2;
-    const tvOpenHeight = screen.height + TV_STAND_MARGIN_MM + TV_STAND_BOTTOM_CLEARANCE_MM;
-    // Keep two flanking columns wide enough for the frame joints to connect.
-    const minWidth = getTvStandMinWidth(tvSize, frame);
-    const widthMm = Math.max(minWidth, Math.min(preset.limits.widthMax, Math.round(config.widthMm || minWidth)));
-    const minHeight = tvPlacement === 'wrapped' ? tvOpenHeight + 700 : 500;
-    const heightMm = Math.max(
-      minHeight,
-      Math.min(preset.limits.heightMax, Math.round(config.heightMm || (tvPlacement === 'wrapped' ? Math.max(2000, tvOpenHeight + 1200) : 900))),
-    );
+    // Outer W×D×H is strictly invariant: clamp only to preset bounds, never override from tvSize or tvPlacement.
+    const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(config.widthMm || 1800)));
+    const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(config.heightMm || 900)));
     const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(config.depthMm || 400)));
+    let doorOverlay =
+      frame === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' && config.doorOverlay === 'full'
+        ? 'half'
+        : config.doorOverlay || 'full';
+    if (frame !== '3030' && doorOverlay === 'inset') doorOverlay = 'full';
+    const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm, frameOption: frame, doorOverlay });
+    const fittingSizes = (['75', '65', '55'] as const).filter(
+      (candidate) => getTvStandMinWidth(candidate, frame) <= frameSize.widthMm,
+    );
+    const tvSize: TvStandSize = fittingSizes.includes(requestedTvSize)
+      ? requestedTvSize
+      : (fittingSizes[0] || '55');
     const layers = Math.max(0, Math.min(6, Math.round(config.layers ?? 2)));
     const baseOption: WardrobeBaseOption =
-      config.baseOption === 'caster' || config.baseOption === 'none' ? config.baseOption : 'foot';
+      frame === '2040_2020' ? 'none' : config.baseOption === 'caster' || config.baseOption === 'none' ? config.baseOption : 'foot';
     return {
       ...config,
       tvSize,
@@ -832,12 +877,13 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
       heightMm,
       depthMm,
       layers,
-      columns: getTvStandColumnCount(tvSize, frame, lightCustomFrameDimensions({ ...config, widthMm, frameOption: frame }).widthMm),
+      columns: getTvStandColumnCount(tvSize, frame, frameSize.widthMm),
       frameOption: frame,
       baseOption,
       bottomDrawerLevels: Math.max(1, Math.round(config.bottomDrawerLevels ?? 1)),
       shelfOverlayMode: 'inset',
       tvDoorMode: config.tvDoorMode === 'expose_tv' ? 'expose_tv' : 'all',
+      doorOverlay,
     };
   }
 
@@ -848,15 +894,17 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
   const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(config.widthMm || 1800)));
   const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(config.heightMm || 2000)));
   const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(config.depthMm || 400)));
-  const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, frameOption: frame });
+  const defaultDoorOverlay = frame === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' ? 'half' : 'full';
+  let doorOverlay =
+    frame === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' && config.doorOverlay === 'full'
+      ? 'half'
+      : config.doorOverlay || defaultDoorOverlay;
+  if (config.shelfOverlayMode === 'full' && doorOverlay === 'inset') {
+    doorOverlay = defaultDoorOverlay;
+  }
+  const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm, frameOption: frame, doorOverlay });
   // The bottom drawer front is at least 160 mm wide, with a 3 mm gap at each post.
   const postWidth = frame === '3030' ? 30 : 20;
-  const maxCols = Math.min(
-    getWardrobeColumnLimit(frameSize.widthMm, frame),
-    presetId === 'open-rack' && config.bottomDrawerLevels
-      ? Math.floor((frameSize.widthMm - postWidth) / (160 + 6 + postWidth)) : Infinity,
-  );
-  const columns = Math.max(1, Math.min(maxCols, Math.round(config.columns || 1)));
   const defaultBase: WardrobeBaseOption =
     presetId === 'rolling-cart'
       ? 'caster'
@@ -869,12 +917,21 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
   const baseOption: WardrobeBaseOption =
     presetId === 'rolling-cart' ? 'caster' : frame === '2040_2020' || frame === '2020' ? 'none' : requestedBase;
   const lift = baseOption === 'foot' ? 50 : baseOption === 'caster' ? 80 : 0;
-  const maxLayers = getWardrobeStorageLayerLimit(frameSize.heightMm - lift, frame, presetId === 'open-rack' ? config.bottomDrawerLevels : 0);
+  const requestedBottomDrawers = presetId === 'open-rack' ? Math.max(0, Math.round(config.bottomDrawerLevels ?? 0)) : 0;
+  const maxLayersWithDrawers = getWardrobeStorageLayerLimit(frameSize.heightMm - lift, frame, requestedBottomDrawers);
+  const bottomDrawerLevels = requestedBottomDrawers > 0 && maxLayersWithDrawers < 1 ? 0 : requestedBottomDrawers;
+  const maxCols = Math.max(
+    1,
+    Math.min(
+      getWardrobeColumnLimit(frameSize.widthMm, frame),
+      bottomDrawerLevels > 0
+        ? Math.floor((frameSize.widthMm - postWidth) / (160 + 6 + postWidth))
+        : Infinity,
+    ),
+  );
+  const columns = Math.max(1, Math.min(maxCols, Math.round(config.columns || 1)));
+  const maxLayers = getWardrobeStorageLayerLimit(frameSize.heightMm - lift, frame, bottomDrawerLevels);
   const layers = Math.max(0, Math.min(maxLayers, Math.round(config.layers ?? 2)));
-  const doorOverlay =
-    frame === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' && config.doorOverlay === 'full'
-      ? 'half'
-      : config.doorOverlay || 'full';
 
   return {
     ...config,
@@ -885,6 +942,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     depthMm,
     columns,
     layers,
+    bottomDrawerLevels,
     doorOverlay,
   };
 }

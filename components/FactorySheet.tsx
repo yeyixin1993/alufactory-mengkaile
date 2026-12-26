@@ -1118,7 +1118,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                         <div><span className="text-slate-400">{language === 'cn' ? '材质' : language === 'jp' ? '材質' : 'Material'}:</span> <span className="font-black">{pegboardMaterialLabel(item, language)}</span></div>
                         {isPegboardDoor(item) && <div><span className="text-slate-400">{{cn: '面板厚度', jp: '面板厚さ', en: 'Panel thickness'}[language]}</span> <span className="font-black">{cartPegboardSpec(item).thickness} mm</span></div>}
                         <div><span className="text-slate-400">{language === 'cn' ? '孔型' : language === 'jp' ? '穴形状' : 'Hole Pattern'}:</span> <span className="font-black">{pegboardHoleLabel(item, language)}</span></div>
-                        {cfg.pegMount && <div className="col-span-2 font-black">{pegMountLabel(cartPegboardSpec(item).mount, language)}</div>}
+                        <div className="col-span-2 font-black">{pegMountLabel(cartPegboardSpec(item).mount, language)}</div>
                       </>}
                       {marineBoard && (
                         <div><span className="text-slate-400">{language === 'cn' ? '海洋板规格' : language === 'jp' ? '海洋板仕様' : 'Marine Spec'}:</span> <span className="font-black">{cfg.marineSpecName || (cfg.marineSpecId === 'marine_bbb_plain' ? (language === 'cn' ? 'BBB素板' : language === 'jp' ? 'BBB素板' : 'BBB plain board') : (language === 'cn' ? 'BBB两面UV清漆+覆膜' : language === 'jp' ? 'BBB両面UVクリア+フィルム' : 'BBB double-side UV varnish + film'))}</span></div>

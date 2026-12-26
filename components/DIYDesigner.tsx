@@ -5018,6 +5018,10 @@ const syncAttachedAccessory = (
       : { ...item, attachedProfileIds: survivingAttachmentIds };
   }
   if (item.kind === 'cabinet_door' && item.lockedPosition) {
+    if (item.attachmentKey?.startsWith('tv-stand-top-band:')) {
+      const survivingIds = (item.attachedProfileIds || []).filter((id) => source.some((candidate) => candidate.id === id));
+      return survivingIds.length ? { ...item, attachedProfileIds: survivingIds } : { ...item, lockedPosition: false, attachedProfileIds: undefined, attachmentKey: undefined };
+    }
     const openings = detectCabinetDoorOpenings(source);
     const opening = openings.find((candidate) => (
       candidate.key === item.attachmentKey || item.attachmentKey?.startsWith(`${candidate.key}:DOUBLE:`) || item.attachmentKey?.startsWith(`${candidate.key}:ROWS:`)
@@ -6065,7 +6069,8 @@ export const materializeLightCustomScene = (
     const doorFinish = doorMaterial === 'marine'
       ? undefined
       : doorSurface?.finish || (doorColorId === 'natural' ? 'oxidized' : 'powder');
-    const exposeTv = normalized.kind === 'tv_stand' && normalized.tvDoorMode === 'expose_tv' && normalized.tvPlacement !== 'on_top';
+    const effectiveTvPlacement = String(payload.summary.tvPlacement || normalized.tvPlacement || 'wrapped');
+    const exposeTv = normalized.kind === 'tv_stand' && normalized.tvDoorMode === 'expose_tv' && effectiveTvPlacement !== 'on_top';
     const tvMiddleCount = getTvStandMiddleColumnCount(normalized.tvSize || '55');
     const tvHasFlanking = (normalized.columns || tvMiddleCount) > tvMiddleCount;
     const tvFlankStart = tvHasFlanking ? 1 : 0;
@@ -6127,10 +6132,10 @@ export const materializeLightCustomScene = (
       const middleWidth = Number(summary.middleColumnWidthMm)
         || (Number(summary.tvPanelRightMm) - tvLeft) / middleCount;
       const bandBottom = Number(summary.tvGapTopMm);
-      const bandTop = Number(summary.heightMm);
+      const bandTop = lightCustomFrameDimensions(normalized).heightMm;
       const railHalf = (normalized.frameOption || '3030') === '3030' ? 15 : 10;
       const frontZ = lightCustomFrameDimensions(normalized).depthMm / 2;
-      for (let bay = 0; bay < middleCount; bay++) {
+      if (bandTop - bandBottom >= 100) for (let bay = 0; bay < middleCount; bay++) {
         const left = tvLeft + bay * middleWidth;
         const right = tvLeft + (bay + 1) * middleWidth;
         const leftPost = working.find((item) => item.kind === 'profile'

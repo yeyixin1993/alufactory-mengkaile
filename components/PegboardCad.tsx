@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Box, Circle, Download, FileText, RectangleVertical, Square, TriangleAlert } from 'lucide-react';
 import type { Language } from '../types';
-import { buildPegboardPlan, defaultPegSpec, frameDimensions, HANGER_END, KEYHOLE_M6, MARINE_PEG_THICKNESS_OPTIONS, PEG_ROUND_MARINE, PEG_ROUND_METAL, PEG_THICKNESSES, THROUGH_DIAMETER, THROUGH_INSET, type PegMaterial, type PegMount, type PegSpec } from '../utils/pegboardPlan';
+import { buildPegboardPlan, defaultPegSpec, defaultThroughOffset, frameDimensions, HANGER_END, KEYHOLE_M6, MARINE_PEG_THICKNESS_OPTIONS, PEG_ROUND_MARINE, PEG_ROUND_METAL, PEG_THICKNESSES, THROUGH_DIAMETER, THROUGH_INSET, type PegMaterial, type PegMount, type PegSpec } from '../utils/pegboardPlan';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 import PegboardRoundFields from './PegboardRoundFields';
 import PegboardDiagram, { KeyholeDetail, type PegView } from './PegboardDiagram';
@@ -33,12 +33,9 @@ function readSpec(q: URLSearchParams): PegSpec {
   // Old marine links may carry a through-hole setting. Plywood now has only the pattern.
   if (spec.material === 'marine') return spec;
   const mount = q.get('mount');
-  if (mount === 'through') spec.mount = { type: 'through', offset: Number(q.get('offset') ?? 100) };
+  if (mount === 'through') spec.mount = { type: 'through', offset: Number(q.get('offset') ?? defaultThroughOffset(spec.height)) };
   else if (mount === 'keyhole' || mount === 'side') spec.mount = { type: mount };
-  else if (mount !== null) {
-    // Never add through holes to a saved drawing with a retired mount.
-    spec.mount = { type: 'none' };
-  }
+  else spec.mount = { type: 'through', offset: defaultThroughOffset(spec.height) };
   return spec;
 }
 
@@ -103,8 +100,13 @@ export default function PegboardCad({ language }: { language: Language }) {
   };
   const changeMaterial = (next: PegMaterial) => {
     const base = editorSpec(next);
-    patch(next === 'marine' || marine ? { ...base, width, height } : { material: next, thickness: base.thickness });
-    setView(next === 'marine' || marine ? 'front' : mountView(mount.type));
+    const nextMount = next === 'marine'
+      ? base.mount
+      : marine
+        ? { type: 'through' as const, offset: defaultThroughOffset(height) }
+        : mount;
+    patch(next === 'marine' || marine ? { ...base, width, height, mount: nextMount } : { material: next, thickness: base.thickness });
+    setView(next === 'marine' || marine ? 'front' : mountView(nextMount.type));
   };
   const mountLabels = {
     side: t('侧安装孔', 'Side mounting holes', '側面取付穴'),
@@ -113,7 +115,7 @@ export default function PegboardCad({ language }: { language: Language }) {
   };
   const visibleMounts = ['through', 'keyhole', 'side'] as const;
   const changeMount = (type: typeof visibleMounts[number]) => {
-    if (mount.type !== type) patch({ mount: type === 'through' ? { type, offset: 100 } : { type } });
+    if (mount.type !== type) patch({ mount: type === 'through' ? { type, offset: defaultThroughOffset(height) } : { type } });
     setView(mountView(type));
     // In the stacked layout keep both the selection and its drawing in sight.
     if (type !== 'through' && window.matchMedia('(max-width: 1023px)').matches) {
