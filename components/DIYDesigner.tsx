@@ -13416,10 +13416,17 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     getLightCustomPreset(initialUrlParams.get('preset')).defaults,
   );
   const lightCustomConfig = useMemo(() => {
+    // Clearing the assembly starts a new panel selection. Undoing the clear
+    // restores the original design and its explicitly chosen panels.
+    if (!items.length) {
+      const defaults = getLightCustomPreset(lastLightConfig.presetId).defaults;
+      return { ...lastLightConfig, sidePanels: defaults.sidePanels, sidePanelType: defaults.sidePanelType,
+        sidePanelPegboard: defaults.sidePanelPegboard, backPanelOverlay: defaults.backPanelOverlay };
+    }
     const params = finishedFurnitureQuote?.parameters;
     return params?.lightKind === 'wardrobe' && params.lightPresetId
       ? lightCustomConfigFromSummary(params, 'wardrobe') : lastLightConfig;
-  }, [finishedFurnitureQuote, lastLightConfig]);
+  }, [finishedFurnitureQuote, lastLightConfig, items.length]);
   const [selectedColumnKey, setSelectedColumnKey] = useState<string | null>(null);
   const [hideLightDoors, setHideLightDoors] = useState(false);
   const lightColumns = useMemo(() => designerMode === 'light' && finishedFurnitureQuote?.parameters?.lightKind === 'wardrobe'

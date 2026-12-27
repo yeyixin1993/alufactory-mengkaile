@@ -222,6 +222,9 @@ export interface LightCustomPresetMeta {
   };
 }
 
+// Only an explicit selection in the current design adds an enclosure panel.
+const NO_SIDE_PANELS = Object.freeze({ left: false, right: false, back: false });
+
 export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
   {
     id: 'open-rack',
@@ -253,7 +256,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
-      sidePanels: { left: false, right: false, back: false },
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       withDoors: false,
       doorLeafMode: 'double',
@@ -296,7 +299,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
-      sidePanels: { left: false, right: false, back: false },
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       withDoors: false,
       doorLeafMode: 'double',
@@ -335,7 +338,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
-      sidePanels: { left: false, right: false, back: false },
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       withDoors: false,
       doorLeafMode: 'double',
@@ -374,7 +377,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
-      sidePanels: { left: false, right: false, back: false },
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       withDoors: true,
       doorLeafMode: 'double',
@@ -413,7 +416,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       profileColorId: 'black',
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
-      sidePanels: { left: false, right: false, back: false },
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       withDoors: false,
       doorLeafMode: 'single',
@@ -441,6 +444,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
     defaults: {
       presetId: 'display-rack-3',
       kind: 'display_rack_3_0',
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       widthMm: DISPLAY_RACK_3_BASELINE.widthMm,
       heightMm: DISPLAY_RACK_3_BASELINE.heightMm,
@@ -480,6 +484,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
     defaults: {
       presetId: 'trofast-cabinet',
       kind: 'calligraphy_cabinet',
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       widthMm: 980,
       heightMm: 755,
@@ -531,7 +536,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
-      sidePanels: { left: false, right: false, back: false },
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       withDoors: false,
       doorLeafMode: 'double',
@@ -559,6 +564,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
     defaults: {
       presetId: 'mirror',
       kind: 'mirror',
+      sidePanels: NO_SIDE_PANELS,
       widthMm: 600,
       heightMm: 1650,
       depthMm: 0,
@@ -682,6 +688,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     ...preset.defaults,
     ...rawInput,
     presetId,
+    sidePanels: { ...NO_SIDE_PANELS, ...rawInput.sidePanels },
     columnOptions: preset.defaults.kind === 'wardrobe' ? readLightColumns(rawInput.columnOptions, rawInput.columns) : undefined,
     sidePanelType: rawInput.sidePanelType === 'aluminum' || rawInput.sidePanelType === 'pegboard' ? 'aluminum' : 'marine',
     sidePanelPegboard: rawInput.sidePanelType === 'pegboard' || !!rawInput.sidePanelPegboard,

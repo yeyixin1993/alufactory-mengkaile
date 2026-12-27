@@ -104,20 +104,30 @@ for (const legacy of ['rack-3col', 'rack-2col-low', 'rack-3col-open'] as const) 
   assert.equal(normalizeLightCustomPresetId(legacy), 'open-rack');
 }
 
+const noPanels = { left: false, right: false, back: false };
 for (const preset of LIGHT_CUSTOM_PRESETS) {
+  const result = materializeLightCustomScene(preset.defaults);
+  assert.deepEqual(preset.defaults.sidePanels, noPanels, preset.id + ' starts without enclosure panels');
+  assert.deepEqual(result.normalized.sidePanels, noPanels);
+  assert.equal(sideBoardsOf(result.items).length, 0, preset.id + ' has no optional side or back boards');
   if (preset.id === 'mirror') {
     const mirrorPrice = estimateLightCustomPriceCny(preset.defaults, 'standard');
     assert.ok(Number.isFinite(mirrorPrice) && mirrorPrice > 0, `mirror invalid price: ${mirrorPrice}`);
     assert.ok(estimateLightCustomPriceCny(preset.defaults, 'vip_plus') <= mirrorPrice);
-    const mirrorScene = materializeLightCustomScene(preset.defaults);
-    const sceneTotal = Number(mirrorScene.items.reduce((sum, item) => sum + calculatePrice(item), 0).toFixed(1));
+    const sceneTotal = Number(result.items.reduce((sum, item) => sum + calculatePrice(item), 0).toFixed(1));
     assert.equal(sceneTotal, mirrorPrice, `mirror scene total ${sceneTotal} must equal BOM estimate ${mirrorPrice}`);
     continue;
   }
-  const result = materializeLightCustomScene(preset.defaults);
+  const { summary, source } = result.payload;
+  assert.deepEqual([summary.sidePanelLeft, summary.sidePanelRight, summary.sidePanelBack], [0, 0, 0]);
+  assert.deepEqual(lightCustomConfigFromSummary(summary, source).sidePanels, noPanels);
   const sidePanels = { left: true, right: true, back: preset.id !== 'display-rack-3' };
   const thickness = preset.id === 'display-rack-3' || preset.defaults.frameOption === '3030' ? 18 : 12;
   checkPanels({ ...preset.defaults, sidePanels }, thickness);
+  const saved = buildLightCustomTemplatePayload({ ...preset.defaults, sidePanels });
+  assert.deepEqual(lightCustomConfigFromSummary(saved.summary, saved.source).sidePanels, sidePanels,
+    preset.id + ' keeps manually selected panels when reopened');
+  assert.deepEqual(normalizeLightCustomConfig(preset.defaults).sidePanels, noPanels, preset.id + ' resets all panels');
   assert.equal(result.check.valid, true, `${preset.id}: ${result.check.issues.join('; ')}`);
   assert.ok(result.items.length > 0, `${preset.id} produced no items`);
   const price = estimateLightCustomPriceCny(result.normalized, 'standard');
