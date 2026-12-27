@@ -54,7 +54,7 @@ export const MARINE_PEG_THICKNESS_OPTIONS = PEG_THICKNESSES.marine;
 
 export function frameDimensions(material: PegMaterial, thickness: number) {
   if (material === 'marine') return { inset: 0, depth: thickness, back: 0 };
-  return { inset: thickness === 5 ? 3 : 1.5, depth: thickness === 5 ? 25 : 18, back: PEG_EDGE };
+  return { inset: thickness === 5 ? 2 : 1.5, depth: thickness === 5 ? 25 : 18, back: PEG_EDGE };
 }
 
 /** Preserve customer-entered values while editing. Missing dimensions use the material defaults. */

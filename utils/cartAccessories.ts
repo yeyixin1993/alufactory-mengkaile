@@ -519,15 +519,55 @@ export const getFactoryPanelManufacturingGroupKey = (item: CartItem) => {
   });
 };
 
+/**
+ * Collapse auto-generated positional variations on merged identical boards/shelves
+ * (e.g. 9–12 wardrobe shelves differing only by `第1层第1列`..`第4层第3列`,
+ * `底部/中间第1层/顶部`, `等分板 1/2`..`2/2`, or `抽屉左/右侧板`) into a single
+ * concise manufacturing remark while keeping distinct custom user notes intact.
+ */
+const canonicalFactoryPanelRemark = (raw: string): string => (
+  raw
+    .trim()
+    .replace(/(?:中间|上部|下部)?第\s*\d+(?:\/\d+)?\s*[层列道]/g, '')
+    .replace(/(?:底部|顶部)(?=(?:第?\s*\d|\d+mm|层板|内嵌|全盖))/g, '')
+    .replace(/[，,；;\s]*等分板\s*\d+\/\d+/g, '')
+    .replace(/(抽屉)[左右](?=侧板)/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+);
+
+export const consolidateFactoryPanelRemarks = (rawRemarks: Array<string | undefined | null>): string[] => {
+  const unique = [...new Set(
+    rawRemarks
+      .map((value) => (typeof value === 'string' ? value.trim() : ''))
+      .filter(Boolean),
+  )];
+  if (unique.length <= 1) return unique;
+
+  const buckets = new Map<string, string[]>();
+  unique.forEach((remark) => {
+    const canonical = canonicalFactoryPanelRemark(remark) || remark;
+    const list = buckets.get(canonical);
+    if (list) list.push(remark);
+    else buckets.set(canonical, [remark]);
+  });
+
+  const consolidated: string[] = [];
+  buckets.forEach((originals, canonical) => {
+    consolidated.push(originals.length > 1 ? canonical : originals[0]);
+  });
+  return consolidated;
+};
+
 const mergeFactoryPanelDisplayRows = (existing: CartItem, incoming: CartItem): CartItem => {
   const existingConfig = (existing.config || {}) as any;
   const incomingConfig = (incoming.config || {}) as any;
-  const remarks = [...new Set([
+  const remarks = consolidateFactoryPanelRemarks([
     ...(Array.isArray(existingConfig.remarks) ? existingConfig.remarks : []),
     existingConfig.remark,
     ...(Array.isArray(incomingConfig.remarks) ? incomingConfig.remarks : []),
     incomingConfig.remark,
-  ].map((value) => String(value || '').trim()).filter(Boolean))];
+  ]);
   return {
     ...existing,
     quantity: Number(existing.quantity || 0) + Number(incoming.quantity || 0),

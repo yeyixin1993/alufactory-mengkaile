@@ -67,6 +67,7 @@ export interface DesignerBomSummaryRow {
 interface DesignerLightCustomPanelProps {
   language: Language;
   currency: string;
+  membershipLevel?: string | null;
   config: LightCustomConfig;
   onChangeConfig: (next: LightCustomConfig) => void;
   processCatalog: ColorProcessCatalog;
@@ -96,6 +97,7 @@ const QUICK_BOARD_COLOR_IDS = ['wood_natural', 'black', 'cream_white', 'green', 
 const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   language,
   currency,
+  membershipLevel,
   config,
   onChangeConfig,
   processCatalog,
@@ -373,15 +375,28 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
 
   // 镜框预设：没有 3D 场景，直接渲染镜子计算器，估价走 calculateMirrorFrame。
   if (normalized.kind === 'mirror') {
+    const mirrorAccessoryChoices = availableProductSurfaceColors('anodizable_accessory', processCatalog);
+    const resolvedMirrorAccessoryColorId = resolveLightCustomAccessoryColorId(
+      normalized,
+      processCatalog,
+      'anodizable_accessory',
+    );
+    const activeMirrorAccColorName =
+      mirrorAccessoryChoices.find((c) => c.id === resolvedMirrorAccessoryColorId)?.name[language] ||
+      PROFILE_COLORS.find((c) => c.id === resolvedMirrorAccessoryColorId)?.name[language] ||
+      resolvedMirrorAccessoryColorId;
     const mirrorInput: MirrorFrameInput = {
       widthMm: normalized.widthMm,
       heightMm: normalized.heightMm,
       thicknessMm: normalized.mirrorThicknessMm ?? 6,
       profileId: normalized.mirrorProfileId ?? '2020',
-      colored: Boolean(normalized.mirrorColored),
+      colored: normalized.profileColorId !== 'natural',
       colorId: normalized.profileColorId,
+      accessoryColorId: resolvedMirrorAccessoryColorId,
+      membershipLevel,
+      catalog: processCatalog,
     };
-    const mirrorEstimate = estimateLightCustomPriceCny(config, undefined, processCatalog);
+    const mirrorEstimate = estimateLightCustomPriceCny(config, membershipLevel, processCatalog);
     // 购物车口径优先（items 实际计价），为空时回退到镜框估算。
     const mirrorGoods = hasItems && productTotal > 0 ? productTotal : mirrorEstimate;
     const updateMirror = (next: MirrorFrameInput) => {
@@ -391,102 +406,169 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
         heightMm: next.heightMm,
         mirrorThicknessMm: next.thicknessMm,
         mirrorProfileId: next.profileId,
-        mirrorColored: next.colored,
+        mirrorColored: (next.colorId || normalized.profileColorId) !== 'natural',
+        ...(next.accessoryColorId ? { accessoryColorId: next.accessoryColorId } : {}),
       });
     };
-    // 镜框颜色 = 型材色（L 角码同色；仅氧化色的螺丝保持银白），色板与其他预设一致。
-    const mirrorScrewsMatchable = !normalized.mirrorColored
-      || mirrorColorSupportsPaintedScrews(normalized.profileColorId, processCatalog);
+    const mirrorFrameScrewsMatchable =
+      normalized.profileColorId === 'natural' ||
+      mirrorColorSupportsPaintedScrews(normalized.profileColorId, processCatalog);
+    const mirrorBracketScrewsMatchable =
+      resolvedMirrorAccessoryColorId === 'natural' ||
+      mirrorColorSupportsPaintedScrews(resolvedMirrorAccessoryColorId, processCatalog);
     const mirrorColorSection = (
-      <div className="space-y-2">
-        <div className="flex items-center justify-between text-xs">
-          <span className="font-black text-[#14211D]">{L('框架颜色', 'Frame Color', 'フレーム色')}</span>
-          <span className="truncate font-bold text-[#5C6A64]">
-            {activeColorName} · {mirrorScrewsMatchable
-              ? L('角码与螺丝同色', 'brackets & screws matched', '金具・ねじ同色')
-              : L('仅氧化 · 角码同色、螺丝银白', 'anodized only · screws silver', 'アルマイトのみ・ねじはシルバー')}
-          </span>
+      <div className="space-y-3">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-black text-[#14211D]">{L('框架型材颜色', 'Frame Profile Color', 'フレーム型材色')}</span>
+            <span className="truncate font-bold text-[#5C6A64]">
+              {activeColorName}
+              {!mirrorFrameScrewsMatchable && ` · ${L('沉头螺丝银白', 'CSK screws silver', '皿ねじシルバー')}`}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {showAllColors ? (
+              <div className="grid w-full grid-cols-3 gap-1.5 sm:grid-cols-4">
+                {allColors.map((c) => {
+                  const selected = normalized.profileColorId === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() =>
+                        onChangeConfig({
+                          ...normalized,
+                          profileColorId: c.id,
+                          mirrorColored: c.id !== 'natural',
+                        })
+                      }
+                      className={`flex items-center gap-1.5 rounded-lg border px-1.5 py-1 text-left transition ${
+                        selected ? 'border-brand-600 bg-brand-50' : 'border-[#ECEFEA] bg-white hover:border-brand-600'
+                      }`}
+                    >
+                      <span className="h-4 w-4 shrink-0 rounded-full border border-black/15" style={{ backgroundColor: PROFILE_COLOR_HEX[c.id] || '#ccc' }} />
+                      <span className="truncate text-[10px] font-bold text-[#37453F]">{c.name[language]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {QUICK_COLOR_IDS.map((cid) => {
+                  const selected = normalized.profileColorId === cid;
+                  const label =
+                    allColors.find((c) => c.id === cid)?.name[language] ||
+                    PROFILE_COLORS.find((c) => c.id === cid)?.name[language] ||
+                    cid;
+                  return (
+                    <button
+                      key={cid}
+                      type="button"
+                      title={label}
+                      aria-label={label}
+                      onClick={() =>
+                        onChangeConfig({
+                          ...normalized,
+                          profileColorId: cid,
+                          mirrorColored: cid !== 'natural',
+                        })
+                      }
+                      className={`h-6 w-6 rounded-full border transition ${
+                        selected
+                          ? 'scale-110 ring-2 ring-brand-600 ring-offset-2 border-white'
+                          : 'border-black/15 hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: PROFILE_COLOR_HEX[cid] || '#ccc' }}
+                    />
+                  );
+                })}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAllColors((v) => !v)}
+              className="inline-flex items-center gap-0.5 text-xs font-black text-brand-600 hover:underline"
+            >
+              <span>{showAllColors ? L('收起', 'Less', '閉じる') : L('全部 17 色', 'All 17', '全17色')}</span>
+              {showAllColors ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+          {activeSwatchSrc && showAllColors && (
+            <div className="flex items-center gap-3 rounded-xl border border-[#E4E7E0] bg-[#FAFBF9] p-2">
+              <img
+                src={activeSwatchSrc}
+                alt={activeColorName}
+                loading="lazy"
+                className="h-10 w-8 rounded-lg border border-black/10 object-cover"
+              />
+              <div className="text-[11px]">
+                <div className="font-black text-[#14211D]">{activeColorName} · {L('实物铝样板', 'Real Swatch', '実物色見本')}</div>
+              </div>
+            </div>
+          )}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {showAllColors ? (
-            <div className="grid w-full grid-cols-3 gap-1.5 sm:grid-cols-4">
-              {allColors.map((c) => {
-                const selected = normalized.profileColorId === c.id;
+
+        {/* 独立配件颜色：银白边框可配彩色 L 型角码，彩色边框也可配银白或撞色角码 */}
+        <div className="space-y-2 border-t border-[#ECEFEA] pt-2.5" data-testid="mirror-accessory-color-section">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-black text-[#14211D]">
+              {L('角码配件颜色（L型片 / 端盖）', 'Corner Bracket Color (No.7 L / Caps)', 'L字金具・端キャップ色')}
+            </span>
+            <span className="truncate font-bold text-[#5C6A64]">
+              {normalized.accessoryColorId === 'follow_profile' || !normalized.accessoryColorId
+                ? `${L('跟随边框', 'Match frame', 'フレーム同色')} (${activeMirrorAccColorName})`
+                : activeMirrorAccColorName}
+              {!mirrorBracketScrewsMatchable && ` · ${L('仅氧化·螺丝银白', 'screws silver', 'ねじシルバー')}`}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="mirror-acc-color-follow"
+              onClick={() => onChangeConfig({ ...normalized, accessoryColorId: 'follow_profile' })}
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-black transition ${
+                !normalized.accessoryColorId || normalized.accessoryColorId === 'follow_profile'
+                  ? 'border-brand-600 bg-brand-50 text-brand-600'
+                  : 'border-[#DCE1D9] bg-white text-[#52605A] hover:border-brand-600'
+              }`}
+            >
+              {L('同边框色', 'Match Frame', 'フレーム同色')}
+            </button>
+            <button
+              type="button"
+              data-testid="mirror-acc-color-natural"
+              onClick={() => onChangeConfig({ ...normalized, accessoryColorId: 'natural' })}
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-black transition ${
+                normalized.accessoryColorId === 'natural'
+                  ? 'border-brand-600 bg-brand-50 text-brand-600'
+                  : 'border-[#DCE1D9] bg-white text-[#52605A] hover:border-brand-600'
+              }`}
+            >
+              {L('银白角码', 'Silver', 'シルバー')}
+            </button>
+            {mirrorAccessoryChoices
+              .filter((c) => c.id !== 'natural')
+              .map((c) => {
+                const selected = normalized.accessoryColorId === c.id;
                 return (
                   <button
                     key={c.id}
                     type="button"
-                    onClick={() =>
-                      onChangeConfig({
-                        ...normalized,
-                        profileColorId: c.id,
-                        mirrorColored: c.id !== 'natural',
-                      })
-                    }
-                    className={`flex items-center gap-1.5 rounded-lg border px-1.5 py-1 text-left transition ${
-                      selected ? 'border-brand-600 bg-brand-50' : 'border-[#ECEFEA] bg-white hover:border-brand-600'
-                    }`}
-                  >
-                    <span className="h-4 w-4 shrink-0 rounded-full border border-black/15" style={{ backgroundColor: PROFILE_COLOR_HEX[c.id] || '#ccc' }} />
-                    <span className="truncate text-[10px] font-bold text-[#37453F]">{c.name[language]}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {QUICK_COLOR_IDS.map((cid) => {
-                const selected = normalized.profileColorId === cid;
-                const label =
-                  allColors.find((c) => c.id === cid)?.name[language] ||
-                  PROFILE_COLORS.find((c) => c.id === cid)?.name[language] ||
-                  cid;
-                return (
-                  <button
-                    key={cid}
-                    type="button"
-                    title={label}
-                    aria-label={label}
-                    onClick={() =>
-                      onChangeConfig({
-                        ...normalized,
-                        profileColorId: cid,
-                        mirrorColored: cid !== 'natural',
-                      })
-                    }
+                    data-testid={`mirror-acc-color-${c.id}`}
+                    title={c.name[language]}
+                    aria-label={c.name[language]}
+                    onClick={() => onChangeConfig({ ...normalized, accessoryColorId: c.id })}
                     className={`h-6 w-6 rounded-full border transition ${
                       selected
                         ? 'scale-110 ring-2 ring-brand-600 ring-offset-2 border-white'
                         : 'border-black/15 hover:scale-105'
                     }`}
-                    style={{ backgroundColor: PROFILE_COLOR_HEX[cid] || '#ccc' }}
+                    style={{ backgroundColor: PROFILE_COLOR_HEX[c.id] || '#ccc' }}
                   />
                 );
               })}
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() => setShowAllColors((v) => !v)}
-            className="inline-flex items-center gap-0.5 text-xs font-black text-brand-600 hover:underline"
-          >
-            <span>{showAllColors ? L('收起', 'Less', '閉じる') : L('全部 17 色', 'All 17', '全17色')}</span>
-            {showAllColors ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-          </button>
-        </div>
-        {activeSwatchSrc && showAllColors && (
-          <div className="flex items-center gap-3 rounded-xl border border-[#E4E7E0] bg-[#FAFBF9] p-2">
-            <img
-              src={activeSwatchSrc}
-              alt={activeColorName}
-              loading="lazy"
-              className="h-10 w-8 rounded-lg border border-black/10 object-cover"
-            />
-            <div className="text-[11px]">
-              <div className="font-black text-[#14211D]">{activeColorName} · {L('实物铝样板', 'Real Swatch', '実物色見本')}</div>
-            </div>
           </div>
-        )}
+        </div>
       </div>
     );
     return (

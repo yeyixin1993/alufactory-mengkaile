@@ -43,7 +43,7 @@ export { completeStoolConnectionSystem, inspectGuidedConnectionSystem };
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import DesignerShelfTool, { PanelSplitDialog } from './DesignerShelfTool';
 import DesignerScrewTool, { ScrewModelSelect } from './DesignerScrewTool';
-import { designerScrewOrderSpec, findManualScrew, manualNutFields, manualScrewFields, manualScrewLabel } from '../utils/designerManualScrews';
+import { designerScrewOrderSpec, findManualNut, findManualScrew, manualNutFields, manualNutLabel, manualScrewFields, manualScrewLabel } from '../utils/designerManualScrews';
 import { mirrorColorSupportsPaintedScrews } from '../utils/mirrorFrame';
 import { planMarineSplit, splitLoosePanel, withinMarineSheet, type PanelSplit } from '../utils/marinePanelSplit';
 import { buildAluminumSidePanel, buildShelfAssembly, detectShelfFrames, detectSideFrames, expandAutoShelfRemovalIds, mergeSideOverlays, syncAutoShelves } from '../utils/designerShelves';
@@ -1811,7 +1811,9 @@ const sceneTappingPorts = (item: DIYSceneItem, side: 'left' | 'right'): boolean[
 };
 
 export const buildProductionData = (items: DIYSceneItem[], language: Language) => {
-  const normalizedItems = normalizeDesignItems(items);
+  const normalizedItems = normalizeDesignItems(items).filter(
+    (item) => !item.catalogPreviewOnly || Boolean(originalCartRowForSceneItem(item)),
+  );
   const parts = normalizedItems.map((item, index) => ({
     line: index + 1,
     id: item.id,
@@ -2472,6 +2474,7 @@ const naturalScrewUnitPrice = (variantId = '2020') => resolveDesignerScrewPrice(
 
 /** Price of one screw exactly as `calculatePrice` charges it. */
 const resolveScrewItemUnitPrice = (item: DIYSceneItem, profileSize = item.accessoryProfileSize || '2020', membershipLevel?: unknown) => resolveDesignerScrewPrice({
+  definitionId: item.variantId,
   profileSize,
   colorId: item.colorId,
   quantity: item.quantity,
@@ -6184,15 +6187,33 @@ export const materializeLightCustomScene = (
     if (!working.some(item => item.kind === 'cabinet_door')) warnings.push('door:missing');
   }
 
-  const accessoryColorId = resolveLightCustomAccessoryColorId(normalized, processCatalog, 'accessory');
+  const accessoryColorId = resolveLightCustomAccessoryColorId(
+    normalized,
+    processCatalog,
+    normalized.kind === 'mirror' ? 'anodizable_accessory' : 'accessory',
+  );
   // Screws are steel: anodized-only frame colors cannot be painted on them, so
   // they stay natural while the profile and the L / corner plates match.
   const screwAccessoryColorId = mirrorColorSupportsPaintedScrews(accessoryColorId, processCatalog)
     ? accessoryColorId
     : 'natural';
+  const mirrorFrameScrewColorId = mirrorColorSupportsPaintedScrews(normalized.profileColorId, processCatalog)
+    ? normalized.profileColorId
+    : 'natural';
   working = working.map((item) => {
+    if (item.catalogPreviewOnly) return item;
     if (item.kind === 'marine_board') {
       return { ...item, colorId: boardColorId, ...(selectProductSurface('marine_board', boardColorId, undefined, undefined, processCatalog) || {}) };
+    }
+    if (normalized.kind === 'mirror') {
+      if (item.kind === 'l_connector' || item.kind === 'end_cap') {
+        return { ...item, ...fitDesignerColor(item, { colorId: accessoryColorId }, processCatalog) };
+      }
+      if (item.kind === 'screw') {
+        const targetColorId = item.linkedHoleId ? mirrorFrameScrewColorId : screwAccessoryColorId;
+        return { ...item, ...fitDesignerColor(item, { colorId: targetColorId }, processCatalog) };
+      }
+      return item;
     }
     // TROFAST linear supports are already finished and priced in the template.
     // Panel supports are added afterwards, including on a TROFAST inset back.
@@ -12709,6 +12730,8 @@ const getItemLabel = (item: DIYSceneItem, language: Language) => {
     const kitSuffix = orderSpec.includesElasticFastener && item.fastenerSeat !== 'internal_slot' ? ` + ${t.elasticFastener}` : '';
     const manual = findManualScrew(item.variantId);
     if (manual) return manualScrewLabel(manual, language);
+    const manualNut = findManualNut(item.variantId);
+    if (manualNut) return manualNutLabel(manualNut, language);
     return `${label} · ${orderSpec.threadSize}×${orderSpec.lengthMm}${kitSuffix}${item.linkedHoleId ? ` · ${t.linkedHole}` : ''}`;
   }
   if (item.kind === 'caster') {
@@ -12859,6 +12882,7 @@ export const calculatePrice = (item: DIYSceneItem, user?: User | null) => {
   const quantity = Math.max(1, item.quantity || 1);
   const originalRow = originalCartRowForSceneItem(item);
   if (originalRow) return originalRow.totalPrice;
+  if (item.catalogPreviewOnly) return 0;
   if (item.kind === 'profile') {
     const variant = PROFILE_VARIANTS.find((entry) => entry.id === item.variantId) || PROFILE_VARIANTS[0];
     const membership = normalizeMembershipLevel(user?.membershipLevel);
@@ -13311,12 +13335,14 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     getLightCustomPreset(initialUrlParams.get('preset')).defaults,
   );
   const lightBomRows = useMemo<DesignerBomSummaryRow[]>(() => {
-    return projectDisplayGroups.map((g) => ({
-      key: g.key,
-      label: getItemLabel(g.representative, language),
-      count: g.items.reduce((sum, entry) => sum + (Number(entry.quantity) || 1), 0),
-      detail: g.representative.colorNames?.[language] || g.representative.variantId || undefined,
-    }));
+    return projectDisplayGroups
+      .filter((g) => !g.representative.catalogPreviewOnly || Boolean(originalCartRowForSceneItem(g.representative)))
+      .map((g) => ({
+        key: g.key,
+        label: getItemLabel(g.representative, language),
+        count: g.items.reduce((sum, entry) => sum + (Number(entry.quantity) || 1), 0),
+        detail: g.representative.colorNames?.[language] || g.representative.variantId || undefined,
+      }));
   }, [projectDisplayGroups, language]);
 
   const prepareCommit = (next: DIYSceneItem[]) => normalizeManufacturingMeasurements(
@@ -15000,7 +15026,9 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       basePrice: 0,
       imageUrl: '/images/accessory/accessory_codes.jpg',
     };
-    const rawCartItems = items.map((item) => {
+    const rawCartItems = items
+      .filter((item) => !item.catalogPreviewOnly || Boolean(originalCartRowForSceneItem(item)))
+      .map((item) => {
       const originalRow = originalCartRowForSceneItem(item);
       if (originalRow) return originalRow;
       const totalPrice = calculatePrice(item, user);
@@ -15164,11 +15192,12 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         || (item.kind === 'caster' || item.kind === 'foot' ? 'universal' : '2020');
       const renderedScrewLengthMm = item.kind === 'screw' ? Math.max(1, Math.round(item.height || 35)) : undefined;
       const manualScrew = item.kind === 'screw' ? findManualScrew(item.variantId) : undefined;
-      const screwOrderSpec = item.kind === 'screw'
+      const manualNut = item.kind === 'screw' ? findManualNut(item.variantId) : undefined;
+      const screwOrderSpec = item.kind === 'screw' && !manualNut
         ? designerScrewOrderSpec(item, compatibleProfileSize)
         : undefined;
-      const screwLengthMm = screwOrderSpec?.lengthMm;
-      const screwThreadSize = screwOrderSpec?.threadSize;
+      const screwLengthMm = manualNut ? undefined : screwOrderSpec?.lengthMm;
+      const screwThreadSize = manualNut ? manualNut.threadSize : screwOrderSpec?.threadSize;
       // A screw line references the accessory-catalog row it was priced from, so
       // the order, the factory sheet and the accessory list all name one SKU.
       const screwPricing = item.kind === 'screw'
@@ -15180,7 +15209,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           ? item.length || item.thickness || 0
           : item.thickness || 0))
         : undefined;
-      const accessoryLineName = manualScrew ? getItemLabel(item, language) : item.kind === 'screw'
+      const accessoryLineName = (manualScrew || manualNut) ? getItemLabel(item, language) : item.kind === 'screw'
         ? `${accessoryDefinition.label} · ${screwThreadSize}×${screwLengthMm}${screwOrderSpec?.includesElasticFastener ? ` + ${t.elasticFastener}` : ''}`
         : item.kind === 'shelf_support' && fixedRackHardware
           ? item.shelfSupportType === 'drawer_slide_pair'
@@ -16215,6 +16244,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             <DesignerLightCustomPanel
               language={language}
               currency={currency}
+              membershipLevel={user?.membershipLevel}
               config={lightCustomConfig}
               onChangeConfig={applyLightCustomConfig}
               processCatalog={processCatalog}

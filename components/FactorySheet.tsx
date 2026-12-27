@@ -18,6 +18,7 @@ import { getProfileModelLabel } from '../utils/profileModelLabel';
 import { calculateScrewPlan } from '../utils/screwCalculator';
 import { findManualScrew, manualScrewLabel } from '../utils/designerManualScrews';
 import {
+  consolidateFactoryPanelRemarks,
   getProfileManufacturingGroupKey,
   groupFactoryDisplayCartItems,
   isDiyScrewAccessory,
@@ -1126,9 +1127,10 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                       {showComponentPrice && <div><span className="text-slate-400">{language === 'cn' ? '单价' : language === 'jp' ? '単価' : 'Unit Price'}:</span> <span className="font-black">{currency}{Number(cfg.unitPrice || (item.totalPrice / Math.max(1, item.quantity))).toFixed(1)}</span></div>}
                       <div><span className="text-slate-400">{language === 'cn' ? '面积' : language === 'jp' ? '面積' : 'Area'}:</span> <span className="font-black">{Number(cfg.areaSqm || 0).toFixed(3)}㎡</span></div>
                     </div>
-                    {Array.from(new Set<string>([cfg.remark, ...(Array.isArray(cfg.remarks) ? cfg.remarks : [])]
-                      .filter((note): note is string => typeof note === 'string' && !!note.trim()).map(note => note.trim())))
-                      .map(note => <div key={note} className="mt-2 whitespace-pre-wrap break-words text-xs font-bold text-slate-800">
+                    {consolidateFactoryPanelRemarks([
+                      cfg.remark,
+                      ...(Array.isArray(cfg.remarks) ? cfg.remarks : []),
+                    ]).map(note => <div key={note} className="mt-2 whitespace-pre-wrap break-words text-xs font-bold text-slate-800">
                         {language === 'cn' ? '备注' : language === 'jp' ? '備考' : 'Note'}：{sheetText(note, showComponentPrice)}
                       </div>)}
                     {cfg.openingSide && (

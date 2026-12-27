@@ -22,7 +22,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { getColorSwatchPhotoSrc, PROFILE_COLORS } from '../constants';
+import { getColorSwatchPhotoSrc, PROFILE_COLORS, SHIPPING_METHOD_NAMES } from '../constants';
 import { getAPillarMillingSpecs } from '../data/aPillarMilling';
 import {
   MARINE_BOARD_FULL_SHEET_PRICE,
@@ -50,16 +50,24 @@ import type { Language, ProfileFinish, User } from '../types';
 import { saveChatDraft } from '../utils/aiChatHandoff';
 import { getCurrency } from '../utils/currency';
 import {
+  buildLightCustomTemplatePayload,
   estimateLightCustomPriceCny,
   getLightCustomPreset,
   LIGHT_CUSTOM_PRESETS,
+  lightCustomMarineThickness,
   normalizeLightCustomConfig,
   openLightCustomInDesigner,
   PROFILE_COLOR_HEX,
+  resolveLightCustomPanelThickness,
   type LightCustomCategoryFilter,
   type LightCustomConfig,
   type LightCustomPresetId,
 } from '../utils/lightCustomPresets';
+import {
+  DESIGNER_SHIPPING_PROVINCES,
+  estimateDesignerShipping,
+  type DesignerShippingPart,
+} from '../utils/designerLandedEstimate';
 import { normalizeMembershipLevel } from '../utils/membership';
 import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
 import { DraftNumberInput } from './DraftNumberInput';
@@ -201,6 +209,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
   // --- Section 2B: Live Dimension & Price Trial Calculator State ---
   const [trialTab, setTrialTab] = useState<'rack' | 'profile'>('rack');
   const [mobileTrialExpanded, setMobileTrialExpanded] = useState(true);
+  const [trialProvince, setTrialProvince] = useState<string>('上海');
 
   // Rack calculator state (synced to `LightCustomConfig`)
   const [trialRackConfig, setTrialRackConfig] = useState<LightCustomConfig>(
@@ -211,6 +220,40 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
   const rackPriceCny = useMemo(
     () => estimateLightCustomPriceCny(normalizedRack, membership, processCatalog),
     [normalizedRack, membership, processCatalog],
+  );
+  const rackShipping = useMemo(() => {
+    if (!trialProvince) return null;
+    try {
+      const payload = buildLightCustomTemplatePayload(normalizedRack, processCatalog);
+      const weightItems: DesignerShippingPart[] = [...(payload.items as DesignerShippingPart[])];
+      const panelThickness = resolveLightCustomPanelThickness(normalizedRack);
+      const panelKind = panelThickness === 2 ? 'plate' : 'marine_board';
+      if (normalizedRack.sidePanels?.left) {
+        weightItems.push({ kind: panelKind, width: normalizedRack.depthMm, height: normalizedRack.heightMm, thickness: panelThickness, quantity: 1 });
+      }
+      if (normalizedRack.sidePanels?.right) {
+        weightItems.push({ kind: panelKind, width: normalizedRack.depthMm, height: normalizedRack.heightMm, thickness: panelThickness, quantity: 1 });
+      }
+      if (normalizedRack.sidePanels?.back && normalizedRack.kind !== 'display_rack_3_0') {
+        weightItems.push({ kind: panelKind, width: normalizedRack.widthMm, height: normalizedRack.heightMm, thickness: panelThickness, quantity: 1 });
+      }
+      if (normalizedRack.withDoors && normalizedRack.doorMaterial === 'marine' && (normalizedRack.kind === 'wardrobe' || normalizedRack.kind === 'printer_rack' || normalizedRack.kind === 'calligraphy_cabinet' || normalizedRack.kind === 'tv_stand')) {
+        weightItems.push({
+          kind: 'marine_board',
+          width: normalizedRack.widthMm,
+          height: normalizedRack.heightMm,
+          thickness: lightCustomMarineThickness(normalizedRack),
+          quantity: 1,
+        });
+      }
+      return estimateDesignerShipping(weightItems, rackPriceCny, trialProvince, user);
+    } catch {
+      return null;
+    }
+  }, [normalizedRack, processCatalog, rackPriceCny, trialProvince, user]);
+  const rackLandedTotalCny = useMemo(
+    () => Number((rackPriceCny + (rackShipping?.fee ?? 0)).toFixed(1)),
+    [rackPriceCny, rackShipping?.fee],
   );
   const rackColorName =
     PROFILE_COLORS.find((c) => c.id === normalizedRack.profileColorId)?.name[language] ||
@@ -224,6 +267,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
   const [cutColorId, setCutColorId] = useState<string>('green');
   const [cutLengthMm, setCutLengthMm] = useState<number>(800);
   const [cutTapBoth, setCutTapBoth] = useState<boolean>(true);
+  const [cutQty, setCutQty] = useState<number>(1);
 
   const cutSurface = useMemo(
     () => selectProfileSurfaceForLength(cutColorId, cutLengthMm, undefined, undefined, false, processCatalog),
@@ -255,6 +299,25 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
         : 0;
     return Number((material + tapFee + dangerFee).toFixed(1));
   }, [cutModel, cutFinish, membership, effectiveCutLength, cutTapBoth]);
+
+  const effectiveCutQty = Math.max(1, Math.min(999, Math.round(cutQty || 1)));
+  const cutGoodsTotalCny = useMemo(
+    () => Number((cutBarPrice * effectiveCutQty).toFixed(1)),
+    [cutBarPrice, effectiveCutQty],
+  );
+  const cutShipping = useMemo(() => {
+    if (!trialProvince) return null;
+    return estimateDesignerShipping(
+      [{ kind: 'profile', variantId: cutModel, length: effectiveCutLength, quantity: effectiveCutQty }],
+      cutGoodsTotalCny,
+      trialProvince,
+      user,
+    );
+  }, [cutModel, effectiveCutLength, effectiveCutQty, cutGoodsTotalCny, trialProvince, user]);
+  const cutLandedTotalCny = useMemo(
+    () => Number((cutGoodsTotalCny + (cutShipping?.fee ?? 0)).toFixed(1)),
+    [cutGoodsTotalCny, cutShipping?.fee],
+  );
 
   const goConfigureProfile = () => {
     const params = new URLSearchParams({
@@ -1060,31 +1123,72 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                         </div>
                       </div>
 
-                      {/* Price & 3D Light Customization CTA */}
-                      <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#ECEFEA] pt-5">
-                        <div>
-                          <span className="text-xs font-bold text-[#74827C]">
-                            {L('预计商品总价', 'Estimated Price', '概算価格')}
-                          </span>
-                          <div className="mt-0.5 flex items-baseline gap-1.5">
-                            <span className="text-3xl font-black text-brand-600">
-                              {currency}
-                              {rackPriceCny.toLocaleString()}
-                            </span>
-                            <span className="text-xs font-bold text-[#74827C]">
-                              {L('（进 3D 可算到省运费）', '(+ shipping in 3D)', '（3D画面で送料計算可）')}
-                            </span>
+                      {/* Province Selector & Landed Total Price + 3D Light Customization CTA */}
+                      <div className="space-y-3 border-t border-[#ECEFEA] pt-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] px-3.5 py-2.5">
+                          <label htmlFor="home-trial-rack-province" className="text-xs font-black text-[#37453F]">
+                            {L('配送省份（直接算总价）', 'Destination Province', '配送先（総額試算）')}
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <select
+                              id="home-trial-rack-province"
+                              data-testid="home-trial-province-select"
+                              value={trialProvince}
+                              onChange={(e) => setTrialProvince(e.target.value)}
+                              className="rounded-xl border border-[#D8DDD5] bg-white px-3 py-1.5 text-xs font-black text-[#14211D] outline-none focus:border-brand-600"
+                            >
+                              <option value="">{L('不含运费（仅商品价）', 'Excl. shipping', '送料を含めない')}</option>
+                              {DESIGNER_SHIPPING_PROVINCES.map((prov) => (
+                                <option key={prov} value={prov}>
+                                  {prov}
+                                </option>
+                              ))}
+                            </select>
+                            {rackShipping && (
+                              <span className="text-xs font-bold text-[#61706A]">
+                                {L(
+                                  `运费 ${currency}${rackShipping.fee.toFixed(1)}（${SHIPPING_METHOD_NAMES[rackShipping.cheapest][language]} · ${rackShipping.totalWeightKg.toFixed(1)}kg）`,
+                                  `Shipping ${currency}${rackShipping.fee.toFixed(1)} (${SHIPPING_METHOD_NAMES[rackShipping.cheapest][language]})`,
+                                  `送料 ${currency}${rackShipping.fee.toFixed(1)}（${SHIPPING_METHOD_NAMES[rackShipping.cheapest][language]}）`,
+                                )}
+                              </span>
+                            )}
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => openLightCustomInDesigner(normalizedRack, { catalog: processCatalog })}
-                          className="inline-flex items-center gap-2 rounded-2xl bg-brand-600 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-700"
-                        >
-                          <span>{L('进入 3D 深度定制', 'Customize in 3D', '3Dで詳細カスタム')}</span>
-                          <ArrowRight className="h-4 w-4" />
-                        </button>
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                          <div>
+                            <span className="text-xs font-bold text-[#74827C]">
+                              {rackShipping
+                                ? L(`预计到手总价（含${trialProvince}运费）`, 'Estimated Landed Total', '送料込み概算総額')
+                                : L('预计商品总价（不含运费）', 'Estimated Goods Total', '商品概算価格')}
+                            </span>
+                            <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+                              <span className="text-3xl font-black text-brand-600" data-testid="home-trial-rack-total">
+                                {currency}
+                                {(rackShipping ? rackLandedTotalCny : rackPriceCny).toLocaleString()}
+                              </span>
+                              {rackShipping && (
+                                <span className="text-xs font-bold text-[#74827C]">
+                                  {L(
+                                    `= 商品 ${currency}${rackPriceCny.toLocaleString()} + 运费 ${currency}${rackShipping.fee.toFixed(1)}`,
+                                    `= Goods ${currency}${rackPriceCny.toLocaleString()} + Shipping ${currency}${rackShipping.fee.toFixed(1)}`,
+                                    `= 商品 ${currency}${rackPriceCny.toLocaleString()} + 送料 ${currency}${rackShipping.fee.toFixed(1)}`,
+                                  )}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => openLightCustomInDesigner(normalizedRack, { catalog: processCatalog })}
+                            className="inline-flex items-center gap-2 rounded-2xl bg-brand-600 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-700"
+                          >
+                            <span>{L('进入 3D 深度定制', 'Customize in 3D', '3Dで詳細カスタム')}</span>
+                            <ArrowRight className="h-4 w-4" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ) : (
@@ -1209,29 +1313,98 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                         </div>
                       </div>
 
-                      {/* Live Single-Bar Price & Continue to ABCD Drilling */}
-                      <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#ECEFEA] pt-5">
-                        <div className="flex items-baseline gap-2">
-                          <span className="text-xs font-bold text-[#74827C]">
-                            {L('预估单价', 'Est. Unit Price', '概算単価')}
-                          </span>
-                          <span className="text-3xl font-black text-brand-600">
-                            {currency}
-                            {cutBarPrice.toFixed(1)}
-                          </span>
-                          <span className="text-xs font-bold text-[#74827C]">
-                            / {L('根', 'bar', '本')}
-                          </span>
+                      {/* Quantity + Province Selector + Live Total Price & Continue to ABCD Drilling */}
+                      <div className="space-y-3 border-t border-[#ECEFEA] pt-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] px-3.5 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-black text-[#37453F]">{L('根数', 'Qty', '本数')}</span>
+                            <div className="inline-flex items-center rounded-xl border border-[#D8DDD5] bg-white">
+                              <button
+                                type="button"
+                                onClick={() => setCutQty((q) => Math.max(1, (q || 1) - 1))}
+                                className="px-2.5 py-1 text-xs font-black text-[#37453F] hover:text-brand-600"
+                              >
+                                -
+                              </button>
+                              <DraftNumberInput
+                                type="number"
+                                min={1}
+                                max={999}
+                                value={effectiveCutQty}
+                                onChange={(e) => setCutQty(Math.max(1, Math.min(999, Number(e.target.value) || 1)))}
+                                className="w-12 bg-transparent text-center text-xs font-black text-[#14211D] outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setCutQty((q) => Math.min(999, (q || 1) + 1))}
+                                className="px-2.5 py-1 text-xs font-black text-[#37453F] hover:text-brand-600"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label htmlFor="home-trial-cut-province" className="text-xs font-black text-[#37453F]">
+                              {L('配送省份', 'Province', '配送先')}
+                            </label>
+                            <select
+                              id="home-trial-cut-province"
+                              data-testid="home-trial-cut-province-select"
+                              value={trialProvince}
+                              onChange={(e) => setTrialProvince(e.target.value)}
+                              className="rounded-xl border border-[#D8DDD5] bg-white px-3 py-1.5 text-xs font-black text-[#14211D] outline-none focus:border-brand-600"
+                            >
+                              <option value="">{L('不含运费（仅商品价）', 'Excl. shipping', '送料を含めない')}</option>
+                              {DESIGNER_SHIPPING_PROVINCES.map((prov) => (
+                                <option key={prov} value={prov}>
+                                  {prov}
+                                </option>
+                              ))}
+                            </select>
+                            {cutShipping && (
+                              <span className="text-xs font-bold text-[#61706A]">
+                                {L(
+                                  `运费 ${currency}${cutShipping.fee.toFixed(1)}（${SHIPPING_METHOD_NAMES[cutShipping.cheapest][language]}）`,
+                                  `+${currency}${cutShipping.fee.toFixed(1)} shipping`,
+                                  `送料 ${currency}${cutShipping.fee.toFixed(1)}`,
+                                )}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={goConfigureProfile}
-                          className="inline-flex items-center gap-2 rounded-2xl bg-brand-600 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-700"
-                        >
-                          <span>{L('继续配孔位', 'Configure Holes', '穴位置を指定へ')}</span>
-                          <ArrowRight className="h-4 w-4" />
-                        </button>
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                          <div>
+                            <span className="text-xs font-bold text-[#74827C]">
+                              {cutShipping
+                                ? L(`预计到手总价（含${trialProvince}运费）`, 'Est. Landed Total', '送料込み概算総額')
+                                : L('预计商品小计', 'Est. Subtotal', '商品概算小計')}
+                            </span>
+                            <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+                              <span className="text-3xl font-black text-brand-600" data-testid="home-trial-cut-total">
+                                {currency}
+                                {(cutShipping ? cutLandedTotalCny : cutGoodsTotalCny).toFixed(1)}
+                              </span>
+                              <span className="text-xs font-bold text-[#74827C]">
+                                {L(
+                                  `（单价 ${currency}${cutBarPrice.toFixed(1)}/根 × ${effectiveCutQty}${cutShipping ? ` + 运费 ${currency}${cutShipping.fee.toFixed(1)}` : ''}）`,
+                                  `(${currency}${cutBarPrice.toFixed(1)}/bar × ${effectiveCutQty}${cutShipping ? ` + ${currency}${cutShipping.fee.toFixed(1)} shipping` : ''})`,
+                                  `（単価 ${currency}${cutBarPrice.toFixed(1)}/本 × ${effectiveCutQty}${cutShipping ? ` + 送料 ${currency}${cutShipping.fee.toFixed(1)}` : ''}）`,
+                                )}
+                              </span>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={goConfigureProfile}
+                            className="inline-flex items-center gap-2 rounded-2xl bg-brand-600 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-700"
+                          >
+                            <span>{L('继续配孔位', 'Configure Holes', '穴位置を指定へ')}</span>
+                            <ArrowRight className="h-4 w-4" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}

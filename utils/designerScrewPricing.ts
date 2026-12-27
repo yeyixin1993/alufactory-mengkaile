@@ -37,6 +37,8 @@ export { DEFAULT_SCREW_UNIT_PRICE };
 export type ScrewPriceSource = 'catalog_exact' | 'catalog_series' | 'default';
 
 export interface ScrewPricingInput {
+  /** Explicit accessory-catalog definition id when known (e.g. `10_2020_m5_tnut`). */
+  definitionId?: string | null;
   /** Profile series the screw is fitted to, e.g. `3030`. */
   profileSize?: string | null;
   screwHead?: ScrewHeadType | null;
@@ -86,6 +88,18 @@ export const resolveDesignerScrewPrice = (input: ScrewPricingInput): ResolvedScr
   const series = String(input.profileSize || '').trim();
   const screwHead = input.screwHead;
   const colorMode = input.colorId && input.colorId !== 'natural' ? 'colored' : 'natural';
+  if (input.definitionId) {
+    const explicitRow = findScrewAccessoryRow(String(input.definitionId).trim());
+    if (explicitRow) {
+      return {
+        unitPrice: resolveAccessoryUnitPrice(explicitRow, colorMode, input.quantity ?? 1, 0, input.membershipLevel),
+        source: 'catalog_exact',
+        accessoryDefinitionId: explicitRow.defId,
+        accessoryRowKey: explicitRow.key,
+        requestedDefinitionId: explicitRow.defId,
+      };
+    }
+  }
   // Only unknown specifications use this fallback. Authored No.10 rows can
   // have their own colored bulk price, so always prefer the actual row.
   const fallbackPrice = resolveScrewUnitPriceForSeries(series) + (colorMode === 'colored' ? 0.5 : 0);

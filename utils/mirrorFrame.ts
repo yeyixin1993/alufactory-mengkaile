@@ -2,7 +2,14 @@ import type { Language } from '../types';
 import { getProfilePricePerMeter } from './profileMaterialPricing';
 import { ACCESSORY_DEFINITIONS, type AccessoryProfileSize } from '../data/accessoryCatalog';
 import { PROFILE_MACHINING_RATES } from '../data/profilePricing';
-import { availableSurfaceColors, getColorProcessCatalog, type ColorProcessCatalog } from '../data/profileColorProcesses';
+import {
+  availableSurfaceColors,
+  getColorProcessCatalog,
+  selectProfileSurfaceForLength,
+  type ColorProcessCatalog,
+} from '../data/profileColorProcesses';
+import { isAccessoryBulkEligible } from './accessoryPricing';
+import { normalizeMembershipLevel } from './membership';
 
 /**
  * 型材配镜子（镜框）计算。
@@ -91,10 +98,19 @@ export interface MirrorFrameInput {
   /** 镜厚 mm（界面不再让客户选，默认取该型号最大可装厚 = 槽深）。 */
   thicknessMm: MirrorThicknessMm;
   profileId: MirrorProfileId;
-  /** false = 银白（阳极氧化），true = 彩色（L 件同色，螺丝视颜色工艺而定）。 */
+  /** false = 银白（阳极氧化），true = 彩色（未显式传 colorId 时的兼容标志）。 */
   colored: boolean;
-  /** 所选型材颜色 id，用于判断螺丝能否同色（仅氧化色 = 螺丝银白）。 */
+  /** 所选型材颜色 id（'natural' = 银白）。 */
   colorId?: string;
+  /**
+   * 配件颜色 id（7号 L 型角码 + 端盖）：
+   * - `'follow_profile'` 或未传：跟随型材颜色（当 `colored === false` 且无 `colorId` 时为 `'natural'`）
+   * - `'natural'`：银白本色角码（可搭配彩色边框）
+   * - 具体色号（如 `'red'` / `'green'` / `'pink'`）：彩色角码（可搭配银白或撞色边框）
+   */
+  accessoryColorId?: string;
+  membershipLevel?: string | null;
+  catalog?: ColorProcessCatalog;
 }
 
 export interface MirrorBomLine {
@@ -175,7 +191,7 @@ export const MIRROR_FASTENER_RULES: Record<MirrorProfileId, MirrorFastenerRule> 
   },
   '3030': {
     holeScrewId: '10_3030_m8x45_cap', holeScrewLabel: 'M8×45 圆柱头内六角', holeScrewThread: 'M8', holeScrewLengthMm: 45,
-    plateScrewId: '10_3030_m6x10_cap', plateScrewLabel: 'M6×10 圆柱头内六角', plateScrewThread: 'M6', plateScrewLengthMm: 10,
+    plateScrewId: '10_3030_m6x12_cap', plateScrewLabel: 'M6×12 圆柱头内六角', plateScrewThread: 'M6', plateScrewLengthMm: 12,
     nutId: '10_3030_m6_tnut', nutLabel: '3030 M6 梯形螺母', nutThread: 'M6',
     plateScrewsPerBracket: 4, nutsPerBracket: 4, nutAcrossFlatsMm: 10, nutThicknessMm: 4,
   },
@@ -213,16 +229,31 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
   const countersunkHoleCount = 4;
   const tappedEndCount = 8;
 
-  const colored = input.colored;
-  const profileFinish = colored ? 'powder' as const : 'oxidized' as const;
-  const perMeter = getProfilePricePerMeter(input.profileId, profileFinish);
-  const bulk = false; // 单件定制按零售价，不走批量价。
+  const catalog = input.catalog || getColorProcessCatalog();
+  const membership = normalizeMembershipLevel(input.membershipLevel);
+  const profileColorId = input.colorId ? input.colorId : (input.colored ? 'black' : 'natural');
+  const profileColored = profileColorId !== 'natural';
+  const resolvedAccessoryColorId =
+    !input.accessoryColorId || input.accessoryColorId === 'follow_profile'
+      ? profileColorId
+      : input.accessoryColorId;
+  const accessoryColored = resolvedAccessoryColorId !== 'natural';
+
+  const maxBarLengthMm = Math.max(shortBarLengthMm, longBarLengthMm);
+  const profileSurface = selectProfileSurfaceForLength(profileColorId, maxBarLengthMm, undefined, undefined, false, catalog);
+  const profileFinish = profileSurface?.finish || (profileColored ? 'powder' as const : 'oxidized' as const);
+  const perMeter = getProfilePricePerMeter(input.profileId, profileFinish, membership);
+  const bulk = isAccessoryBulkEligible(1, membership); // 零售按单件档；VIP+ 享批量档，与 3D 设计器口径严格一致。
 
   const bom: MirrorBomLine[] = [];
   const unpricedNotes: Record<Language, string>[] = [];
 
-  // 型材 4 根（短边×2 + 长边×2）。
-  const profileTotalMeters = (shortBarLengthMm * 2 + longBarLengthMm * 2) / 1000;
+  // 型材 4 根（短边×2 + 长边×2），与 DIYDesigner 单根 0.1 元四舍五入口径完全一致。
+  const shortDanger = membership !== 'vip_plus' && shortBarLengthMm > 20 && shortBarLengthMm <= 100 ? 5 : 0;
+  const longDanger = membership !== 'vip_plus' && longBarLengthMm > 20 && longBarLengthMm <= 100 ? 5 : 0;
+  const shortBarUnit = Number((((shortBarLengthMm / 1000) * perMeter) + shortDanger).toFixed(1));
+  const longBarUnit = Number((((longBarLengthMm / 1000) * perMeter) + longDanger).toFixed(1));
+  const profileSubtotal = Number((shortBarUnit * 2 + longBarUnit * 2).toFixed(1));
   const profileName: Record<Language, string> = {
     cn: `铝型材 ${input.profileId}（短边×2 + 长边×2）`,
     en: `Aluminum profile ${input.profileId} (short ×2 + long ×2)`,
@@ -237,13 +268,13 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
       jp: `切断 ${shortBarLengthMm}mm ×2 / ${longBarLengthMm}mm ×2。4本とも両端タップ、短辺両端${holeOffset}mmに皿穴各1`,
     },
     qty: 4,
-    unitPrice: Number((perMeter * (shortBarLengthMm + longBarLengthMm) / 2 / 1000).toFixed(1)),
-    subtotal: Number((perMeter * profileTotalMeters).toFixed(1)),
+    unitPrice: Number((profileSubtotal / 4).toFixed(1)),
+    subtotal: profileSubtotal,
   });
 
   // 端盖：每个短边 2 个，共 4 个。1515 端盖暂无确认价。
   const endCapDefId = input.profileId === '3030' ? 'end_cap_3030' : 'end_cap_2020';
-  const endCapPrice = input.profileId === '1515' ? null : findAccessoryPrice(endCapDefId, input.profileId, colored, bulk);
+  const endCapPrice = input.profileId === '1515' ? null : findAccessoryPrice(endCapDefId, input.profileId, accessoryColored, bulk);
   if (input.profileId === '1515') {
     unpricedNotes.push({
       cn: '细边框（1515）端盖暂无确认价，按实报价。',
@@ -268,20 +299,20 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
     subtotal: endCapPrice != null ? Number((endCapPrice * 4).toFixed(1)) : 0,
   });
 
-  // L 型角码 ×4（含螺丝；彩色同色）。
+  // L 型角码 ×4（可与型材同色，也可独立选撞色或银白）。
   const bracketDefId = CORNER_BRACKET_BY_PROFILE[input.profileId];
-  const bracketPrice = findAccessoryPrice(bracketDefId, input.profileId, colored, bulk);
+  const bracketPrice = findAccessoryPrice(bracketDefId, input.profileId, accessoryColored, bulk);
   bom.push({
     id: 'bracket',
     name: {
-      cn: 'L 型角码（7 号连接片，含螺丝）',
-      en: 'L corner bracket (No.7 connecting plate, screws incl.)',
-      jp: 'L字角金物（7番接続プレート・ねじ付）',
+      cn: 'L 型角码（7 号连接片）',
+      en: 'L corner bracket (No.7 connecting plate)',
+      jp: 'L字角金物（7番接続プレート）',
     },
     spec: {
-      cn: '四角各 1 个，L 型件与螺丝可做同色',
-      en: 'One per corner; L parts and screws can be color-matched.',
-      jp: '四隅に各1。Lパーツ・ねじ同色可。',
+      cn: '四角各 1 个，角码与端盖可与边框同色或自选撞色',
+      en: 'One per corner; brackets can match the frame or use a contrasting color.',
+      jp: '四隅に各1。フレーム同色または別色選択可。',
     },
     qty: 4,
     unitPrice: bracketPrice,
@@ -289,19 +320,21 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
   });
 
   const rule = MIRROR_FASTENER_RULES[input.profileId];
-  // 仅阳极氧化的颜色（如橙色）不能喷螺丝：螺丝回到银白价，只有型材与 L 型配件同色。
-  const screwsColorMatchable = !input.colored || mirrorColorSupportsPaintedScrews(input.colorId);
-  const screwColorMode = input.colored && screwsColorMatchable;
-  if (input.colored && !screwsColorMatchable) {
+  // 沉头孔螺丝跟随边框色，L 型角码螺丝与螺母跟随角码配件色；仅阳极氧化色不喷螺丝，自动保持银白。
+  const holeScrewsMatchable = !profileColored || mirrorColorSupportsPaintedScrews(profileColorId, catalog);
+  const plateScrewsMatchable = !accessoryColored || mirrorColorSupportsPaintedScrews(resolvedAccessoryColorId, catalog);
+  const holeScrewColorMode = profileColored && holeScrewsMatchable;
+  const plateScrewColorMode = accessoryColored && plateScrewsMatchable;
+  if ((profileColored && !holeScrewsMatchable) || (accessoryColored && !plateScrewsMatchable)) {
     unpricedNotes.push({
-      cn: '该颜色只做阳极氧化、不喷漆，所以螺丝保持银白，只有型材和 L 型配件做同色。',
-      en: 'This color is anodized only (no paint), so screws stay silver; only the profiles and L plates are color-matched.',
-      jp: 'この色はアルマイトのみで塗装不可。ねじはシルバーのまま、型材とL字金物だけ同色になります。',
+      cn: '所选仅阳极氧化颜色不支持螺丝喷漆，对应螺丝与螺母保持银白本色。',
+      en: 'Anodized-only colors do not paint steel fasteners, so the corresponding screws/nuts stay silver.',
+      jp: 'アルマイト専用色はねじ塗装不可のため、該当ねじ・ナットはシルバーのままになります。',
     });
   }
 
   // 沉头孔螺丝：每孔 1 颗（共 4），拧进长边攻丝端。
-  const holeScrewPrice = findAccessoryPrice(rule.holeScrewId, input.profileId, screwColorMode, bulk) ?? 0.5;
+  const holeScrewPrice = findAccessoryPrice(rule.holeScrewId, input.profileId, holeScrewColorMode, bulk) ?? 0.5;
   bom.push({
     id: 'holeScrew',
     name: {
@@ -321,7 +354,7 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
 
   // L 型配件螺丝：每片 4 颗。
   const plateScrewCount = 4 * rule.plateScrewsPerBracket;
-  const plateScrewPrice = findAccessoryPrice(rule.plateScrewId, input.profileId, screwColorMode, bulk) ?? 0.5;
+  const plateScrewPrice = findAccessoryPrice(rule.plateScrewId, input.profileId, plateScrewColorMode, bulk) ?? 0.5;
   bom.push({
     id: 'plateScrew',
     name: {
@@ -341,7 +374,7 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
 
   // 梯形螺母：每片 L 型配件 4 个。
   const nutCount = 4 * rule.nutsPerBracket;
-  const nutPrice = findAccessoryPrice(rule.nutId, input.profileId, screwColorMode, bulk) ?? 0.5;
+  const nutPrice = findAccessoryPrice(rule.nutId, input.profileId, plateScrewColorMode, bulk) ?? 0.5;
   bom.push({
     id: 'nut',
     name: {

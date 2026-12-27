@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { Box3, Euler, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Vector3 } from 'three';
 import { profileSize } from '../utils/stepGeometry';
-import { buildPegboardPlan, defaultPegSpec, defaultThroughOffset } from '../utils/pegboardPlan';
+import { buildPegboardPlan, defaultPegSpec, defaultThroughOffset, frameDimensions } from '../utils/pegboardPlan';
 import { cartPegboardSpec, pegMountLabel } from '../utils/cartBoards';
+import { consolidateFactoryPanelRemarks } from '../utils/cartAccessories';
+import { partitionCartBySelection, reconcileCartSelection, toggleCartIdsSelection } from '../utils/cartSelection';
+import { DESIGNER_SHIPPING_PROVINCES, estimateDesignerShipping } from '../utils/designerLandedEstimate';
+import { calculateMirrorFrame } from '../utils/mirrorFrame';
 import { ProductType } from '../types';
 import { syncAutoShelves } from '../utils/designerShelves';
 import {
@@ -17,7 +21,7 @@ import {
   type LightCustomConfig,
 } from '../utils/lightCustomPresets';
 import {
-  buildProductionData, completeParametricFurnitureTemplate, createAccessoryObject, designerProductSurfaceKind,
+  buildProductionData, calculatePrice, completeParametricFurnitureTemplate, createAccessoryObject, designerProductSurfaceKind,
   inspectDesignerSurfaceSelections, materializeLightCustomScene, normalizeDesignItems,
   type DIYSceneItem,
 } from '../components/DIYDesigner';
@@ -98,10 +102,12 @@ for (const legacy of ['rack-3col', 'rack-2col-low', 'rack-3col-open'] as const) 
 
 for (const preset of LIGHT_CUSTOM_PRESETS) {
   if (preset.id === 'mirror') {
-    // 镜框没有 3D 件：估价走 calculateMirrorFrame，只验证价格有限且为正。
     const mirrorPrice = estimateLightCustomPriceCny(preset.defaults, 'standard');
     assert.ok(Number.isFinite(mirrorPrice) && mirrorPrice > 0, `mirror invalid price: ${mirrorPrice}`);
     assert.ok(estimateLightCustomPriceCny(preset.defaults, 'vip_plus') <= mirrorPrice);
+    const mirrorScene = materializeLightCustomScene(preset.defaults);
+    const sceneTotal = Number(mirrorScene.items.reduce((sum, item) => sum + calculatePrice(item), 0).toFixed(1));
+    assert.equal(sceneTotal, mirrorPrice, `mirror scene total ${sceneTotal} must equal BOM estimate ${mirrorPrice}`);
     continue;
   }
   const result = materializeLightCustomScene(preset.defaults);
@@ -343,4 +349,147 @@ for (const cornerSide of ['left', 'right'] as const) {
 assert.equal(resolveLightCustomSurface('green', 1200)?.surfaceProcess, 'anodized');
 assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_based');
 
-console.log('PASS: 9 light presets, 50mm cup-foot lift, rolling-cart casters on 3030/2047, printer drawers + doors, TV stand, panels, colors.');
+// Mirror frame pricing parity & independent frame vs. L-bracket accessory color combinations
+{
+  const mirrorCombos: Array<{ profileId: '2020' | '3030'; profileColorId: string; accessoryColorId: string }> = [
+    { profileId: '2020', profileColorId: 'natural', accessoryColorId: 'follow_profile' },
+    { profileId: '2020', profileColorId: 'natural', accessoryColorId: 'red' },
+    { profileId: '2020', profileColorId: 'green', accessoryColorId: 'natural' },
+    { profileId: '2020', profileColorId: 'natural', accessoryColorId: 'orange' },
+    { profileId: '3030', profileColorId: 'apple_gold', accessoryColorId: 'pink' },
+  ];
+  for (const combo of mirrorCombos) {
+    const cfg = normalizeLightCustomConfig({
+      ...getLightCustomPreset('mirror').defaults,
+      widthMm: 600,
+      heightMm: 1650,
+      mirrorProfileId: combo.profileId,
+      profileColorId: combo.profileColorId,
+      accessoryColorId: combo.accessoryColorId,
+    });
+    const expectedAccColor = combo.accessoryColorId === 'follow_profile' ? combo.profileColorId : combo.accessoryColorId;
+    const bomResult = calculateMirrorFrame({
+      widthMm: cfg.widthMm,
+      heightMm: cfg.heightMm,
+      thicknessMm: cfg.mirrorThicknessMm!,
+      profileId: combo.profileId,
+      colored: combo.profileColorId !== 'natural',
+      colorId: combo.profileColorId,
+      accessoryColorId: expectedAccColor,
+    });
+    const estimateTotal = estimateLightCustomPriceCny(cfg, 'standard');
+    assert.equal(estimateTotal, bomResult.totalPriceCny);
+
+    const scene = materializeLightCustomScene(cfg);
+    const previewGlass = scene.items.find((i) => i.id === 'mirror-glass');
+    assert.ok(previewGlass?.catalogPreviewOnly);
+    assert.equal(calculatePrice(previewGlass!), 0, 'preview mirror glass must never be charged');
+
+    const sceneTotal = Number(scene.items.reduce((sum, item) => sum + calculatePrice(item), 0).toFixed(1));
+    assert.equal(sceneTotal, bomResult.totalPriceCny, `mirror ${JSON.stringify(combo)}: scene ${sceneTotal} != BOM ${bomResult.totalPriceCny}`);
+
+    const prod = buildProductionData(scene.items, 'cn');
+    assert.ok(!prod.parts.some((p) => p.id === 'mirror-glass'), 'preview glass must be excluded from production parts');
+
+    const brackets = scene.items.filter((i) => i.kind === 'l_connector');
+    const caps = scene.items.filter((i) => i.kind === 'end_cap');
+    assert.equal(brackets.length, 4);
+    assert.equal(caps.length, 4);
+    assert.ok(brackets.every((b) => b.colorId === expectedAccColor && b.installationKit === false));
+    assert.ok(caps.every((c) => c.colorId === expectedAccColor));
+
+    const plateScrews = scene.items.filter((i) => i.id.startsWith('mirror-plate-screw-'));
+    const nuts = scene.items.filter((i) => i.id.startsWith('mirror-nut-'));
+    const expectedBracketFastenerColor = combo.accessoryColorId === 'orange' ? 'natural' : expectedAccColor;
+    assert.ok(plateScrews.every((s) => s.colorId === expectedBracketFastenerColor));
+    assert.ok(nuts.every((n) => n.colorId === expectedBracketFastenerColor));
+  }
+}
+
+// 5mm vs 2mm/1mm metal pegboard blank inset rule (5mm = 2mm/side -> 4mm diff; 2mm & 1mm = 1.5mm/side -> 3mm diff)
+{
+  assert.equal(frameDimensions('aluminum', 5).inset, 2);
+  assert.equal(frameDimensions('aluminum', 2).inset, 1.5);
+  assert.equal(frameDimensions('iron', 1).inset, 1.5);
+  const p5 = buildPegboardPlan({ ...defaultPegSpec('aluminum'), width: 500, height: 400, thickness: 5 });
+  assert.deepEqual([p5.cutWidth, p5.cutHeight], [496, 396]);
+  const p2 = buildPegboardPlan({ ...defaultPegSpec('aluminum'), width: 500, height: 400, thickness: 2 });
+  assert.deepEqual([p2.cutWidth, p2.cutHeight], [497, 397]);
+}
+
+// Homepage trial calculator province shipping estimate checks (both rack and single profile)
+{
+  assert.ok(DESIGNER_SHIPPING_PROVINCES.includes('上海') && DESIGNER_SHIPPING_PROVINCES.includes('新疆'));
+  const openPayload = buildLightCustomTemplatePayload(open);
+  const rackPrice = estimateLightCustomPriceCny(open, 'standard');
+  const shanghaiRackShip = estimateDesignerShipping(openPayload.items as any, rackPrice, '上海', null);
+  const xinjiangRackShip = estimateDesignerShipping(openPayload.items as any, rackPrice, '新疆', null);
+  assert.ok(shanghaiRackShip && shanghaiRackShip.fee > 0);
+  assert.ok(xinjiangRackShip && xinjiangRackShip.fee > shanghaiRackShip.fee);
+
+  const cutShip = estimateDesignerShipping(
+    [{ kind: 'profile', variantId: '2020', length: 800, quantity: 2 }],
+    40,
+    '广东',
+    null,
+  );
+  assert.ok(cutShip && cutShip.fee > 0);
+}
+
+// Production PDF shelf remark consolidation checks
+{
+  const wardrobeShelves = [
+    '3030衣柜第1层第1列18mm海洋板；18mm板全部内嵌四边框，四周各留1mm，板顶与框顶齐平',
+    '3030衣柜第1层第2列18mm海洋板；18mm板全部内嵌四边框，四周各留1mm，板顶与框顶齐平',
+    '3030衣柜第3层第3列18mm海洋板；18mm板全部内嵌四边框，四周各留1mm，板顶与框顶齐平',
+  ];
+  assert.deepEqual(consolidateFactoryPanelRemarks(wardrobeShelves), [
+    '3030衣柜18mm海洋板；18mm板全部内嵌四边框，四周各留1mm，板顶与框顶齐平',
+  ]);
+
+  const uv2040Shelves = [
+    '衣柜底部第1/3列12mm UV内嵌层板；相对四边2020框内净空长宽各减2mm，四周各留1mm缝隙',
+    '衣柜中间第1层第2/3列12mm UV内嵌层板；相对四边2020框内净空长宽各减2mm，四周各留1mm缝隙',
+    '衣柜顶部第3/3列12mm UV内嵌层板；相对四边2020框内净空长宽各减2mm，四周各留1mm缝隙',
+  ];
+  assert.deepEqual(consolidateFactoryPanelRemarks(uv2040Shelves), [
+    '衣柜12mm UV内嵌层板；相对四边2020框内净空长宽各减2mm，四周各留1mm缝隙',
+  ]);
+
+  const splitFullShelves = [
+    '12mm全盖层板，覆盖型材框架，8个3号角码，等分板 1/2',
+    '12mm全盖层板，覆盖型材框架，8个3号角码，等分板 2/2',
+  ];
+  assert.deepEqual(consolidateFactoryPanelRemarks(splitFullShelves), [
+    '12mm全盖层板，覆盖型材框架，8个3号角码',
+  ]);
+
+  const customNotes = ['客户备注：主卧左柜', '客户备注：书房右柜'];
+  assert.deepEqual(consolidateFactoryPanelRemarks(customNotes), customNotes);
+}
+
+// Cart partial selection & partial checkout partition checks
+{
+  const initial = reconcileCartSelection(['a', 'b', 'c'], new Set(), new Set());
+  assert.deepEqual([...initial.selectedIds], ['a', 'b', 'c'], 'all items default to selected');
+
+  const afterUncheckB = toggleCartIdsSelection(initial.selectedIds, ['b']);
+  assert.deepEqual([...afterUncheckB], ['a', 'c']);
+
+  const afterAddD = reconcileCartSelection(['a', 'b', 'c', 'd'], afterUncheckB, initial.seenIds);
+  assert.deepEqual([...afterAddD.selectedIds], ['a', 'c', 'd']);
+
+  const mockItems = ['a', 'b', 'c', 'd'].map((id, idx) => ({
+    id,
+    product: { id: 'p2', name: { cn: id, en: id, jp: id }, type: ProductType.PROFILE, basePrice: 0, description: { cn: '', en: '', jp: '' }, imageUrl: '' },
+    quantity: 1,
+    totalPrice: (idx + 1) * 10,
+    config: {},
+  }));
+  const { selectedCart, remainingCart } = partitionCartBySelection(mockItems, afterAddD.selectedIds);
+  assert.deepEqual(selectedCart.map((i) => i.id), ['a', 'c', 'd']);
+  assert.deepEqual(remainingCart.map((i) => i.id), ['b']);
+  assert.equal(selectedCart.reduce((s, i) => s + i.totalPrice, 0), 10 + 30 + 40);
+}
+
+console.log('PASS: 9 light presets, mirror BOM parity + independent colors, 5mm pegboard 4mm blank inset, province shipping, PDF remark consolidation, cart partial selection.');

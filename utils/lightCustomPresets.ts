@@ -686,13 +686,19 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     const mirrorProfileId: '1515' | '2020' | '3030' =
       config.mirrorProfileId === '3030' || config.mirrorProfileId === '1515' ? config.mirrorProfileId : '2020';
     const mirrorThicknessMm = Math.max(2, Math.min(MIRROR_MAX_THICKNESS_MM[mirrorProfileId], Math.round(config.mirrorThicknessMm || MIRROR_MAX_THICKNESS_MM[mirrorProfileId])));
+    const profileColorId =
+      !rawInput.profileColorId && rawInput.mirrorColored
+        ? 'black'
+        : (config.profileColorId || 'natural');
     return {
       ...config,
+      profileColorId,
+      accessoryColorId: config.accessoryColorId || 'follow_profile',
       widthMm: Math.max(100, Math.min(3000, Math.round(config.widthMm || 600))),
       heightMm: Math.max(100, Math.min(3000, Math.round(config.heightMm || 1650))),
       mirrorProfileId,
       mirrorThicknessMm,
-      mirrorColored: Boolean(config.mirrorColored),
+      mirrorColored: profileColorId !== 'natural',
     };
   }
 
@@ -1401,14 +1407,27 @@ export function buildLightCustomTemplatePayload(
   if (config.kind === 'mirror') {
     const profileId = config.mirrorProfileId || '2020';
     const spec = MIRROR_PROFILE_SPECS[profileId];
+    const resolvedMirrorAccessoryColorId = resolveLightCustomAccessoryColorId(
+      config,
+      catalog,
+      'anodizable_accessory',
+    );
     const result = calculateMirrorFrame({
       widthMm: config.widthMm,
       heightMm: config.heightMm,
       thicknessMm: config.mirrorThicknessMm ?? MIRROR_MAX_THICKNESS_MM[config.mirrorProfileId ?? '2020'],
       profileId,
-      colored: Boolean(config.mirrorColored),
+      colored: config.profileColorId !== 'natural',
       colorId: config.profileColorId,
+      accessoryColorId: resolvedMirrorAccessoryColorId,
+      catalog,
     });
+    const mirrorProfileSurface = resolveLightCustomSurface(
+      config.profileColorId,
+      Math.max(result.shortBarLengthMm, result.longBarLengthMm),
+      catalog,
+    );
+    const mirrorProfilePatch = mirrorProfileSurface ? surfaceSnapshotFields(mirrorProfileSurface) : surfacePatch;
     const s = spec.sectionMm;
     const outerW = result.outerWidthMm;
     const outerH = result.outerHeightMm;
@@ -1436,7 +1455,7 @@ export function buildLightCustomTemplatePayload(
         position: [-(outerW / 2 - s / 2), outerH / 2, 0],
         rotation: [0, 0, 90],
         colorId: config.profileColorId,
-        ...surfacePatch,
+        ...mirrorProfilePatch,
         quantity: 1,
         length: result.longBarLengthMm,
         holes: [],
@@ -1452,7 +1471,7 @@ export function buildLightCustomTemplatePayload(
         position: [outerW / 2 - s / 2, outerH / 2, 0],
         rotation: [0, 0, 90],
         colorId: config.profileColorId,
-        ...surfacePatch,
+        ...mirrorProfilePatch,
         quantity: 1,
         length: result.longBarLengthMm,
         holes: [],
@@ -1468,7 +1487,7 @@ export function buildLightCustomTemplatePayload(
         position: [0, outerH - s / 2, 0],
         rotation: [0, 0, 0],
         colorId: config.profileColorId,
-        ...surfacePatch,
+        ...mirrorProfilePatch,
         quantity: 1,
         length: result.shortBarLengthMm,
         holes: [
@@ -1501,7 +1520,7 @@ export function buildLightCustomTemplatePayload(
         position: [0, s / 2, 0],
         rotation: [0, 0, 0],
         colorId: config.profileColorId,
-        ...surfacePatch,
+        ...mirrorProfilePatch,
         quantity: 1,
         length: result.shortBarLengthMm,
         holes: [
@@ -1528,19 +1547,27 @@ export function buildLightCustomTemplatePayload(
       },
     ];
 
-    const accessoryColorIdPending = config.mirrorColored ? config.profileColorId : 'natural';
-    // 端盖 ×4、L 型角码 ×4（外移 10mm 贴外角）、L 片螺丝+梯形螺母、沉头孔螺丝。
-    const accessoryColorId = config.mirrorColored ? config.profileColorId : 'natural';
-    // 仅氧化色（如橙色）不喷漆：螺丝与螺母保持银白，只有型材和 L 型配件同色。
-    const screwColorId = config.mirrorColored && mirrorColorSupportsPaintedScrews(config.profileColorId, catalog)
-      ? config.profileColorId
+    // 端盖 ×4、L 型角码 ×4（外移 10/15mm 贴外角）支持独立选色（例如银白型材搭配彩色角码，或彩色型材配银白角码）。
+    const accessoryColorId = resolvedMirrorAccessoryColorId;
+    const accessorySurface = selectProductSurface(
+      'anodizable_accessory',
+      accessoryColorId,
+      accessoryColorId === config.profileColorId ? mirrorProfileSurface?.surfaceProcess : undefined,
+      undefined,
+      catalog,
+    );
+    const accessorySurfacePatch = accessorySurface ? surfaceSnapshotFields(accessorySurface) : {};
+    // 仅氧化色（如橙色）不喷漆：螺丝与螺母保持银白，只有型材或 L 型配件上色。
+    const screwColorId = accessoryColorId !== 'natural' && mirrorColorSupportsPaintedScrews(accessoryColorId, catalog)
+      ? accessoryColorId
       : 'natural';
+    const screwSurface = selectProductSurface('accessory', screwColorId, 'water_based', undefined, catalog);
+    const screwSurfacePatch = screwSurface ? surfaceSnapshotFields(screwSurface) : {};
     const rule = MIRROR_FASTENER_RULES[profileId];
     const endCapPrice = result.bom.find((line) => line.id === 'endcap')?.unitPrice ?? 0;
     const bracketPrice = result.bom.find((line) => line.id === 'bracket')?.unitPrice ?? 0;
     const plateScrewPrice = result.bom.find((line) => line.id === 'plateScrew')?.unitPrice ?? 0.5;
     const nutPrice = result.bom.find((line) => line.id === 'nut')?.unitPrice ?? 0.5;
-    const holeScrewPrice = result.bom.find((line) => line.id === 'holeScrew')?.unitPrice ?? 0.5;
     const frontZ = s / 2 + 0.1;
     // 2020 外移 10mm 刚好盖住型材；3030 截面更宽，需要 15mm 才既不露型材也不出框。
     const bracketOutsetMm = spec.bracketOutsetMm;
@@ -1557,6 +1584,7 @@ export function buildLightCustomTemplatePayload(
           position: [sign * (outerW / 2 - spec.endCapThicknessMm / 2), barY, 0],
           rotation: [0, 0, 0],
           colorId: accessoryColorId,
+          ...accessorySurfacePatch,
           quantity: 1,
           width: spec.endCapThicknessMm,
           height: s,
@@ -1588,7 +1616,9 @@ export function buildLightCustomTemplatePayload(
           position: [x, y, frontZ],
           rotation: [0, 0, angleDeg],
           colorId: accessoryColorId,
+          ...accessorySurfacePatch,
           quantity: 1,
+          installationKit: false,
           accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
           accessoryPrice: bracketPrice,
           attachedProfileIds: [shortBarId, longBarId],
@@ -1597,7 +1627,7 @@ export function buildLightCustomTemplatePayload(
       });
     });
 
-    // L 片螺丝 + 螺母：两条臂各 2 颗（距贴合角 10 / 30mm），螺母在型材槽内对应位置。
+    // L 片螺丝 + 螺母：两条臂各 2 颗（距贴合角 10 / 30mm），螺母在型材槽内对应位置（独立明细计价，故角码设 installationKit: false 避免双重计费）。
     const rad = (deg: number) => (deg * Math.PI) / 180;
     brackets.forEach((bracket) => {
       const theta = rad(bracket.angleDeg);
@@ -1616,13 +1646,14 @@ export function buildLightCustomTemplatePayload(
             position: [px, py, Number((bracket.z + 1.1).toFixed(2))],
             rotation: [0, 0, 0],
             colorId: screwColorId,
+            ...screwSurfacePatch,
             quantity: 1,
             width: head,
             height: rule.plateScrewLengthMm,
             thickness: head,
             screwHead: 'socket_cylinder',
             accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
-            accessoryThreadSize: rule.plateScrewThread === 'M5' ? 'M6' : 'M8',
+            accessoryThreadSize: rule.plateScrewThread as any,
             accessoryPrice: plateScrewPrice,
             attachedProfileIds: [bracket.id],
             hiddenInScene: true,
@@ -1636,12 +1667,13 @@ export function buildLightCustomTemplatePayload(
             position: [px, py, 0],
             rotation: [0, 0, 0],
             colorId: screwColorId,
+            ...screwSurfacePatch,
             quantity: 1,
             width: rule.nutAcrossFlatsMm,
             height: rule.nutThicknessMm,
             thickness: rule.nutAcrossFlatsMm,
             accessoryProfileSize: profileId === '3030' ? '3030' : '2020',
-            accessoryThreadSize: rule.nutThread === 'M5' ? 'M6' : 'M8',
+            accessoryThreadSize: rule.nutThread as any,
             accessoryPrice: nutPrice,
             attachedProfileIds: [bracket.id],
             hiddenInScene: true,
@@ -1911,8 +1943,11 @@ export function estimateLightCustomPriceCny(
       heightMm: config.heightMm,
       thicknessMm: config.mirrorThicknessMm ?? MIRROR_MAX_THICKNESS_MM[config.mirrorProfileId ?? '2020'],
       profileId: config.mirrorProfileId ?? '2020',
-      colored: Boolean(config.mirrorColored),
+      colored: config.profileColorId !== 'natural',
       colorId: config.profileColorId,
+      accessoryColorId: resolveLightCustomAccessoryColorId(config, catalog, 'anodizable_accessory'),
+      membershipLevel: membership,
+      catalog,
     }).totalPriceCny;
   }
 

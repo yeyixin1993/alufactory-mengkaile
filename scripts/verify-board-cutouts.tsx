@@ -64,4 +64,22 @@ const html = renderToStaticMarkup(<FactorySheet cart={[cart]} user={null} langua
   orderRef="BOARD" dateStr="2026-12-22" shippingFee={0} include304Screws={false} />);
 assert.match(html, /客户备注/);
 assert.match(html, /贯穿切口.*30 × 30.*\(285, 185\)/);
+
+// Merged multi-bay shelves in FactorySheet print ONE consolidated manufacturing remark instead of N duplicate positional remarks
+const multiShelfCart: CartItem[] = [1, 2, 3].map((col) => ({
+  ...cart,
+  id: `shelf-col-${col}`,
+  config: {
+    ...cart.config,
+    boardCutouts: undefined,
+    remark: `3030衣柜第1层第${col}列18mm海洋板；18mm板全部内嵌四边框，四周各留1mm，板顶与框顶齐平`,
+  },
+}));
+const multiShelfHtml = renderToStaticMarkup(
+  <FactorySheet cart={multiShelfCart} user={null} language="cn" showPrice={false} orderRef="SHELF3" dateStr="2026-12-27" shippingFee={0} include304Screws={false} />,
+);
+const consolidatedMatches = multiShelfHtml.match(/3030衣柜18mm海洋板；18mm板全部内嵌四边框/g) || [];
+assert.equal(consolidatedMatches.length, 1, `expected 1 consolidated shelf remark in PDF, got ${consolidatedMatches.length}`);
+assert.doesNotMatch(multiShelfHtml, /第1层第2列/);
+
 console.log('Notched shelf geometry, STEP outline, cut list and factory PDF checks passed.');

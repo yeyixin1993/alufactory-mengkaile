@@ -53,6 +53,7 @@ import CartProject from './components/CartProject';
 import { describeCustomHole, hasHoleDimensions } from './utils/customHole';
 import { describeHolePassage } from './utils/profileMachining';
 import { cartProjectName, groupCartItems, replaceCartProject, detachOrderProjects, type CartGroup } from './utils/cartProjects';
+import { partitionCartBySelection, reconcileCartSelection, toggleCartIdsSelection } from './utils/cartSelection';
 import { isValidShippingPhone, normalizeShippingPhone } from './utils/shippingPhone';
 import { getDesignSourceLabel, normalizeDesignSourceInfo } from './utils/designSource';
 import {
@@ -1044,7 +1045,7 @@ const Cart: React.FC<{
   cartReady: boolean,
   user: User | null,
   updateUser: (u: User) => void,
-  onSaveCartSuccess: () => void
+  onSaveCartSuccess: (remainingItems?: CartItem[]) => void
 }> = ({ cart, language, setCart, cartReady, user, updateUser, onSaveCartSuccess }) => {
   const t = TRANSLATIONS[language];
   const currency = getCurrency(language);
@@ -1058,7 +1059,6 @@ const Cart: React.FC<{
   const [pdfOrderRef, setPdfOrderRef] = useState('PREVIEW');
   const [pdfOrderItems, setPdfOrderItems] = useState<CartItem[]>();
   const [drawingReview, setDrawingReview] = useState<{ action: 'checkout' | 'save'; cart: CartItem[] }>();
-  const boards = React.useMemo(() => orderPegboards(cart), [cart]);
   const [isSavingCart, setIsSavingCart] = useState(false);
   const [saveCartStatus, setSaveCartStatus] = useState<'idle' | 'saved' | 'error'>('idle');
   
@@ -1066,6 +1066,58 @@ const Cart: React.FC<{
   const searchParams = new URLSearchParams(location.search);
   const initialAddressId = searchParams.get('addressId');
   const editingOrderId = searchParams.get('editOrderId');
+
+  // Partial item selection for checkout (newly added cart rows default to selected;
+  // unchecked rows stay in the cart after partial checkout).
+  const seenCartIdsRef = useRef<Set<string>>(new Set(cart.map((item) => item.id)));
+  const [selectedCartIds, setSelectedCartIds] = useState<Set<string>>(
+    () => new Set(cart.map((item) => item.id)),
+  );
+  const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
+  const currentCartIds = React.useMemo(() => cart.map((item) => item.id), [cart]);
+  const reconciledSelection = React.useMemo(
+    () => reconcileCartSelection(currentCartIds, selectedCartIds, seenCartIdsRef.current),
+    [currentCartIds, selectedCartIds],
+  );
+  const effectiveSelectedIds = React.useMemo(
+    () => (editingOrderId ? new Set(currentCartIds) : reconciledSelection.selectedIds),
+    [editingOrderId, currentCartIds, reconciledSelection.selectedIds],
+  );
+  useEffect(() => {
+    seenCartIdsRef.current = reconciledSelection.seenIds;
+    if (reconciledSelection.changed) {
+      setSelectedCartIds(reconciledSelection.selectedIds);
+    }
+  }, [reconciledSelection]);
+
+  const { selectedCart, remainingCart } = React.useMemo(
+    () => partitionCartBySelection(cart, effectiveSelectedIds),
+    [cart, effectiveSelectedIds],
+  );
+  const allCartSelected = cart.length > 0 && selectedCart.length === cart.length;
+  const partiallyCartSelected = selectedCart.length > 0 && selectedCart.length < cart.length;
+  const selectedPieceCount = React.useMemo(
+    () => selectedCart.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0),
+    [selectedCart],
+  );
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate = partiallyCartSelected;
+    }
+  }, [partiallyCartSelected]);
+
+  const toggleCartSelection = (targetIds: readonly string[], forceSelected?: boolean) => {
+    if (editingOrderId) return;
+    setSelectedCartIds((prev) => {
+      const base = reconcileCartSelection(currentCartIds, prev, seenCartIdsRef.current).selectedIds;
+      return toggleCartIdsSelection(base, targetIds, forceSelected);
+    });
+  };
+
+  const boards = React.useMemo(() => orderPegboards(selectedCart), [selectedCart]);
+  useEffect(() => {
+    setDrawingReview(undefined);
+  }, [selectedCart]);
   
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(
     initialAddressId || user?.addresses?.[0]?.id || null
@@ -1115,7 +1167,7 @@ const Cart: React.FC<{
     return () => { cancelled = true; };
   }, [editingOrderId, user?.id]);
   const invoiceInfo = orderInvoiceInfo ?? user?.invoiceInfo;
-  const productionCart = React.useMemo(() => expandFinishedFurnitureCartItems(cart), [cart]);
+  const productionCart = React.useMemo(() => expandFinishedFurnitureCartItems(selectedCart), [selectedCart]);
 
   const printRef = useRef<HTMLDivElement>(null);
   const addresses = user?.addresses || [];
@@ -1185,8 +1237,8 @@ const Cart: React.FC<{
   );
 
   const totalItemAmount = React.useMemo(
-    () => cart.reduce((sum, item) => sum + (Number(item.totalPrice) || 0), 0),
-    [cart]
+    () => selectedCart.reduce((sum, item) => sum + (Number(item.totalPrice) || 0), 0),
+    [selectedCart]
   );
 
   const accessoryShippingWeightKg = React.useMemo(() => {
@@ -1270,7 +1322,10 @@ const Cart: React.FC<{
   const labelFee = includeLabelService ? labelProfileCount : 0;
 
   const calculateTotal = () => {
-    const base = cart.reduce((acc, i) => acc + i.totalPrice, 0);
+    if (selectedCart.length === 0) {
+      return { base: 0, ship: 0, overlength: 0, total: 0, invoiceFee: 0, invoiceRate: 0 };
+    }
+    const base = selectedCart.reduce((acc, i) => acc + i.totalPrice, 0);
     return { base, ship: activeShipping.fee, overlength: activeShipping.overlength, ...calculateInvoice(base + activeShipping.fee + screwFee + labelFee, invoiceType) };
   };
 
@@ -1278,10 +1333,14 @@ const Cart: React.FC<{
 
   const submitOrder = (reviewed?: ReviewedOrder) => {
     if (!user?.id || !selectedAddress) throw new Error(notice(language, 'selectAddress'));
+    const orderItems = reviewed?.items ?? selectedCart;
+    if (!orderItems.length) {
+      throw new Error(language === 'cn' ? '请先勾选要结算的商品。' : language === 'jp' ? '決済する商品を選択してください。' : 'Please select at least one item to checkout.');
+    }
     const pendingOrder: Order = {
       id: editingOrderId || Math.random().toString(36).substr(2, 6).toUpperCase(),
       date: new Date().toISOString(),
-      items: (reviewed?.items ?? cart).map(item => item.product.type === ProductType.PROFILE
+      items: orderItems.map(item => item.product.type === ProductType.PROFILE
         ? { ...item, config: { ...item.config, labelService: includeLabelService } }
         : item),
       total: finalTotal,
@@ -1304,6 +1363,7 @@ const Cart: React.FC<{
   };
 
   const handleSaveCart = async (reviewed?: ReviewedOrder) => {
+    if (!selectedCart.length) return;
     if (!user?.id) {
       alert(language === 'cn'
         ? '请先登录后再保存购物车。'
@@ -1316,20 +1376,22 @@ const Cart: React.FC<{
 
     if (!selectedAddress) return alert(notice(language, 'selectAddress'));
     if (boards.length && !reviewed) {
-      setDrawingReview({ action: 'save', cart });
+      setDrawingReview({ action: 'save', cart: selectedCart });
       return;
     }
+    const checkedOutIds = new Set((reviewed?.items ?? selectedCart).map((item) => item.id));
+    const nextRemainingCart = editingOrderId ? [] : cart.filter((item) => !checkedOutIds.has(item.id));
     setIsSavingCart(true);
     setSaveCartStatus('idle');
     try {
       await submitOrder(reviewed);
       // Once saved, a failed cart cleanup must not prompt a duplicate order.
       try {
-        await ApiService.syncCart([]);
-        onSaveCartSuccess();
+        await ApiService.syncCart(nextRemainingCart);
+        onSaveCartSuccess(nextRemainingCart);
       } catch (syncError) {
-        console.warn('Retrying cart clear after saving order:', syncError);
-        setCart([]);
+        console.warn('Retrying cart update after saving order:', syncError);
+        setCart(nextRemainingCart);
       }
       clearInvoiceDraft();
       setSaveCartStatus('saved');
@@ -1370,15 +1432,20 @@ const Cart: React.FC<{
   };
 
   const handleCheckout = async (reviewed?: ReviewedOrder) => {
+    if (!selectedCart.length) {
+      return alert(language === 'cn' ? '请先勾选要结算的商品。' : language === 'jp' ? '決済する商品を選択してください。' : 'Please select at least one item to checkout.');
+    }
     if (!user) {
       alert(notice(language, 'loginCheckout'));
       return navigate('/login?redirect=/cart');
     }
     if (!selectedAddress) return alert(notice(language, 'selectAddress'));
     if (boards.length && !reviewed) {
-      setDrawingReview({ action: 'checkout', cart });
+      setDrawingReview({ action: 'checkout', cart: selectedCart });
       return;
     }
+    const checkedOutIds = new Set((reviewed?.items ?? selectedCart).map((item) => item.id));
+    const nextRemainingCart = editingOrderId ? [] : cart.filter((item) => !checkedOutIds.has(item.id));
     
     setIsExporting(true);
     try {
@@ -1407,14 +1474,23 @@ const Cart: React.FC<{
         }[language]);
       }
 
-      setCart([]);
-      removeCachedArray(getCacheKey(CART_CACHE_PREFIX, user.id));
-      removeCachedArray(getCacheKey(DRAFT_CACHE_PREFIX, user.id));
-      try {
-        await ApiService.clearCart();
-        await ApiService.syncCart([]);
-      } catch (syncErr) {
-        console.warn('Cart clear sync failed after checkout:', syncErr);
+      if (nextRemainingCart.length === 0) {
+        onSaveCartSuccess([]);
+        removeCachedArray(getCacheKey(CART_CACHE_PREFIX, user.id));
+        removeCachedArray(getCacheKey(DRAFT_CACHE_PREFIX, user.id));
+        try {
+          await ApiService.clearCart();
+          await ApiService.syncCart([]);
+        } catch (syncErr) {
+          console.warn('Cart clear sync failed after checkout:', syncErr);
+        }
+      } else {
+        onSaveCartSuccess(nextRemainingCart);
+        try {
+          await ApiService.syncCart(nextRemainingCart);
+        } catch (syncErr) {
+          console.warn('Partial cart sync failed after checkout:', syncErr);
+        }
       }
       navigate(`/payment/${createdOrder.id}`, { state: { order: createdOrder } });
     } catch (e) {
@@ -1435,7 +1511,7 @@ const Cart: React.FC<{
   };
 
   const clearCartLabel = { cn: '清空购物车', en: 'Clear cart', jp: 'カートを空にする' }[language];
-  const clearDisabled = !cartReady || isSavingCart || isExporting || drawingReview?.cart === cart;
+  const clearDisabled = !cartReady || isSavingCart || isExporting || Boolean(drawingReview);
   const handleClearCart = async () => {
     if (clearDisabled || !cart.length) return;
     const quantity = cart.reduce((sum, item) => sum + Number(item.quantity), 0);
@@ -1525,7 +1601,7 @@ const Cart: React.FC<{
   return (
     <div data-numeric-scope className="max-w-6xl mx-auto p-6 relative">
       <ExportOverlay visible={isExporting} message={t.exportOverlayMessage} warning={t.exportOverlayWarning} />
-      {drawingReview?.cart === cart && <PegboardOrderReview cart={cart} boards={boards} language={language}
+      {drawingReview && <PegboardOrderReview cart={drawingReview.cart} boards={boards} language={language}
         action={drawingReview.action} onCancel={() => setDrawingReview(undefined)}
         onConfirm={reviewed => {
           setDrawingReview(undefined);
@@ -1544,7 +1620,7 @@ const Cart: React.FC<{
       <div style={{ position: 'absolute', top: -9999, left: -9999, pointerEvents: 'none' }}>
         <div ref={printRef} className="w-[210mm] bg-white">
           <FactorySheet 
-            cart={pdfOrderItems ?? cart}
+            cart={pdfOrderItems ?? selectedCart}
             user={user} 
             language={language} 
             orderRef={pdfOrderRef} 
@@ -1601,9 +1677,9 @@ const Cart: React.FC<{
           <div className="flex justify-between items-center bg-white p-5 rounded-[2rem] shadow-xl border border-slate-100">
             <Link to="/" className="flex items-center gap-2 text-blue-600 font-black px-5 py-3 rounded-2xl hover:bg-blue-50 transition-all text-sm"><ArrowLeft className="w-4 h-4"/> {language === 'cn' ? '返回添加其他材料' : language === 'jp' ? '戻って他の材料を追加' : 'Back to add other materials'}</Link>
             <div className="flex gap-2">
-              <NumericActionButton onClick={() => openFactorySheetPreview({ cart, user, language, showPrice: true, address: selectedAddress || undefined, shippingMethod: SHIPPING_METHOD_NAMES[activeCourier][language], shippingFee, invoiceType, invoiceFee, invoiceInfo, include304Screws, includeLabelService, labelFee, overlengthFee })} className="flex items-center gap-2 text-slate-700 font-bold px-5 py-3 rounded-2xl border border-slate-200 hover:bg-slate-50 transition-all text-sm"><Eye className="w-4 h-4"/> {t.preview}</NumericActionButton>
+              <NumericActionButton disabled={selectedCart.length === 0} onClick={() => openFactorySheetPreview({ cart: selectedCart, user, language, showPrice: true, address: selectedAddress || undefined, shippingMethod: SHIPPING_METHOD_NAMES[activeCourier][language], shippingFee, invoiceType, invoiceFee, invoiceInfo, include304Screws, includeLabelService, labelFee, overlengthFee })} className="flex items-center gap-2 text-slate-700 font-bold px-5 py-3 rounded-2xl border border-slate-200 hover:bg-slate-50 transition-all text-sm disabled:cursor-not-allowed disabled:opacity-50"><Eye className="w-4 h-4"/> {t.preview}</NumericActionButton>
               {user?.role === 'admin' && (
-                <NumericActionButton disabled={isExporting} onClick={() => handleGeneratePDF(false)} className="flex items-center gap-2 text-orange-600 font-bold px-5 py-3 rounded-2xl border border-orange-100 bg-orange-50 hover:bg-orange-100 transition-all text-sm"><FileDown className="w-4 h-4"/> {t.downloadNoPrice}</NumericActionButton>
+                <NumericActionButton disabled={isExporting || selectedCart.length === 0} onClick={() => handleGeneratePDF(false)} className="flex items-center gap-2 text-orange-600 font-bold px-5 py-3 rounded-2xl border border-orange-100 bg-orange-50 hover:bg-orange-100 transition-all text-sm disabled:cursor-not-allowed disabled:opacity-50"><FileDown className="w-4 h-4"/> {t.downloadNoPrice}</NumericActionButton>
               )}
             </div>
           </div>
@@ -1631,9 +1707,50 @@ const Cart: React.FC<{
           </div>
 
           <div className="space-y-6">
-            <DesignerOrderLinks items={cart} language={language} catalogOnly />
+            {!editingOrderId && (
+              <div
+                data-testid="cart-selection-bar"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-[2rem] border border-slate-200 bg-white px-6 py-4 shadow-lg"
+              >
+                <label className="inline-flex cursor-pointer items-center gap-3 text-sm font-black text-slate-900">
+                  <input
+                    ref={selectAllCheckboxRef}
+                    type="checkbox"
+                    data-testid="cart-select-all"
+                    checked={allCartSelected}
+                    disabled={clearDisabled}
+                    onChange={(e) => toggleCartSelection(currentCartIds, e.target.checked)}
+                    className="h-5 w-5 cursor-pointer rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed"
+                  />
+                  <span>
+                    {language === 'cn'
+                      ? `全选（已选 ${selectedCart.length} / ${cart.length} 项，共 ${selectedPieceCount} 件）`
+                      : language === 'jp'
+                        ? `すべて選択（${selectedCart.length} / ${cart.length} 項目・計 ${selectedPieceCount} 点選択中）`
+                        : `Select all (${selectedCart.length} / ${cart.length} selected, ${selectedPieceCount} pcs)`}
+                  </span>
+                </label>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                  {remainingCart.length > 0 && (
+                    <span className="rounded-full bg-amber-50 px-3 py-1 font-black text-amber-800 border border-amber-200">
+                      {language === 'cn'
+                        ? `其余 ${remainingCart.length} 项未勾选，结算后继续保留在购物车`
+                        : language === 'jp'
+                          ? `未選択の ${remainingCart.length} 項目は決済後もカートに残ります`
+                          : `${remainingCart.length} unselected item(s) will stay in your cart`}
+                    </span>
+                  )}
+                  <span className="text-slate-600">
+                    {language === 'cn' ? '已选材料小计：' : language === 'jp' ? '選択分小計：' : 'Selected subtotal: '}
+                    <strong className="text-sm font-black text-blue-600">{currency}{baseTotal.toFixed(1)}</strong>
+                  </span>
+                </div>
+              </div>
+            )}
+            <DesignerOrderLinks items={selectedCart} language={language} catalogOnly />
             {groupCartItems(cart).map(group => {
               const renderRow = (item: CartItem) => {
+              const isItemSelected = effectiveSelectedIds.has(item.id);
               const marineBoard = isMarineBoardItem(item);
               const profileConfig = item.config as ProfileConfig;
               const profileColorLabel = profileSnapshotColorLabel(profileConfig || {}, language);
@@ -1645,9 +1762,41 @@ const Cart: React.FC<{
                 : item.product.name[language];
 
               return (
-                <div key={item.id} className={group.project ? 'rounded-2xl border border-slate-200 p-3 sm:p-5' : 'bg-white p-8 rounded-[2.5rem] shadow-2xl border border-slate-100 flex flex-col group hover:border-blue-200 transition-all'}>
-                  <div className="flex flex-wrap justify-between items-start">
-                    <div className="min-w-0 flex-1">
+                <div
+                  key={item.id}
+                  data-selected={isItemSelected ? 'true' : 'false'}
+                  className={
+                    group.project
+                      ? `rounded-2xl border p-3 transition-all sm:p-5 ${
+                          isItemSelected ? 'border-slate-200 bg-white' : 'border-slate-200 bg-slate-50/80 opacity-75'
+                        }`
+                      : `p-8 rounded-[2.5rem] shadow-2xl border flex flex-col group transition-all ${
+                          isItemSelected
+                            ? 'bg-white border-slate-100 hover:border-blue-200'
+                            : 'bg-slate-50/80 border-slate-200 opacity-75 hover:border-slate-300'
+                        }`
+                  }
+                >
+                  <div className="flex flex-wrap justify-between items-start gap-3">
+                    <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                      {!editingOrderId && (
+                        <input
+                          type="checkbox"
+                          data-testid={`cart-select-item-${item.id}`}
+                          aria-label={
+                            language === 'cn'
+                              ? `选择 ${displayTitle}`
+                              : language === 'jp'
+                                ? `${displayTitle} を選択`
+                                : `Select ${displayTitle}`
+                          }
+                          checked={isItemSelected}
+                          disabled={clearDisabled}
+                          onChange={() => toggleCartSelection([item.id])}
+                          className={`${group.project ? 'mt-1 h-4 w-4' : 'mt-1.5 h-5 w-5'} shrink-0 cursor-pointer rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:cursor-not-allowed`}
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
                       {item.product.type === ProductType.ACCESSORY && displayTitle !== item.product.name[language] && (
                         <div className="mb-1 inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-black text-slate-600">
                           {PRODUCT_TYPE_BADGES[ProductType.ACCESSORY][language]}
@@ -1678,6 +1827,7 @@ const Cart: React.FC<{
                           onChange={(e) => updateCartItemQuantity(item.id, parseInt(e.target.value) || 1)}
                           className="w-16 px-2 py-0.5 border rounded text-center text-sm font-bold bg-blue-50 border-blue-200 focus:ring-2 focus:ring-blue-500 outline-none"
                         />}
+                      </div>
                       </div>
                     </div>
                     <div className="text-right">
@@ -2066,7 +2216,14 @@ const Cart: React.FC<{
               );
               };
               if (!group.project) return renderRow(group.rows[0]);
-              return <CartProject key={group.key} group={group} language={language} currency={currency} disabled={clearDisabled}
+              return <CartProject
+                key={group.key}
+                group={group}
+                language={language}
+                currency={currency}
+                disabled={clearDisabled}
+                selectedIds={effectiveSelectedIds}
+                onToggleSelectGroup={!editingOrderId ? () => toggleCartSelection(group.rows.map((r) => r.id)) : undefined}
                 onOpen={() => navigate('/diy-designer', { state: { designerCartRows: group.rows, designerFromCart: true } })}
                 onRemove={() => void removeProject(group)}>
                 {renderRow}
@@ -2085,7 +2242,24 @@ const Cart: React.FC<{
             )}
             {!user && <div className="mb-7" />}
             <div className="space-y-6 mb-8">
-              <div className="flex justify-between text-slate-400 font-bold"><span>{language === 'cn' ? '材料小计' : language === 'jp' ? '商品小計' : 'Subtotal'}</span><span className="text-white font-black text-lg">{currency}{baseTotal.toFixed(1)}</span></div>
+              <div className="flex justify-between items-baseline text-slate-400 font-bold">
+                <span>
+                  {language === 'cn' ? '已选材料小计' : language === 'jp' ? '選択商品小計' : 'Selected Subtotal'}
+                  <span className="ml-1.5 text-xs text-slate-500">
+                    ({selectedCart.length}/{cart.length})
+                  </span>
+                </span>
+                <span className="text-white font-black text-lg">{currency}{baseTotal.toFixed(1)}</span>
+              </div>
+              {remainingCart.length > 0 && (
+                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-bold text-amber-300">
+                  {language === 'cn'
+                    ? `本次仅结算勾选的 ${selectedCart.length} 项；未勾选的 ${remainingCart.length} 项将保留在购物车中。`
+                    : language === 'jp'
+                      ? `選択中の ${selectedCart.length} 項目のみ決済します。未選択の ${remainingCart.length} 項目はカートに残ります。`
+                      : `Checking out ${selectedCart.length} selected item(s); ${remainingCart.length} unselected item(s) remain in your cart.`}
+                </div>
+              )}
               
               {/* Guest / No-Address Province Shipping Estimator */}
               {!selectedAddress && (
@@ -2217,8 +2391,31 @@ const Cart: React.FC<{
               <span>{currency}{finalTotal.toFixed(2)}</span>
             </div>
             <div className="space-y-3">
-              <NumericActionButton onClick={() => handleCheckout()} disabled={isExporting || isSavingCart || invoiceLoading || !!invoiceLoadError} className="w-full bg-blue-600 py-6 rounded-3xl font-black hover:bg-blue-500 transition-all shadow-2xl shadow-blue-600/30 disabled:bg-slate-800 disabled:text-slate-600 uppercase tracking-widest text-lg flex items-center justify-center gap-3">
-                {isExporting ? <div className="w-6 h-6 border-4 border-white/30 border-t-white rounded-full animate-spin" /> : <><Download className="w-6 h-6" /> {t.checkout}</>}
+              <NumericActionButton
+                onClick={() => handleCheckout()}
+                disabled={selectedCart.length === 0 || isExporting || isSavingCart || invoiceLoading || !!invoiceLoadError}
+                className="w-full bg-blue-600 py-6 rounded-3xl font-black hover:bg-blue-500 transition-all shadow-2xl shadow-blue-600/30 disabled:bg-slate-800 disabled:text-slate-500 uppercase tracking-widest text-lg flex items-center justify-center gap-3"
+              >
+                {isExporting ? (
+                  <div className="w-6 h-6 border-4 border-white/30 border-t-white rounded-full animate-spin" />
+                ) : selectedCart.length === 0 ? (
+                  <span>
+                    {language === 'cn' ? '请先勾选要结算的商品' : language === 'jp' ? '決済する商品を選択' : 'Select items to checkout'}
+                  </span>
+                ) : (
+                  <>
+                    <Download className="w-6 h-6" />
+                    <span>
+                      {remainingCart.length > 0
+                        ? (language === 'cn'
+                            ? `${t.checkout}（已选 ${selectedCart.length} 项）`
+                            : language === 'jp'
+                              ? `${t.checkout}（${selectedCart.length}件）`
+                              : `${t.checkout} (${selectedCart.length})`)
+                        : t.checkout}
+                    </span>
+                  </>
+                )}
               </NumericActionButton>
             </div>
             <p className="mt-5 text-xs text-slate-400 leading-relaxed">
@@ -3226,14 +3423,14 @@ const App: React.FC = () => {
     window.location.hash = `/payment/${encodeURIComponent(o.id)}`;
   };
 
-  const onSaveCartSuccess = () => {
+  const onSaveCartSuccess = (remainingItems: CartItem[] = []) => {
     skipNextServerSyncRef.current = true;
     cartRevisionRef.current += 1;
     cartDirtyRef.current = false;
     setCartSyncError(null);
     writeCachedArray(`${getCacheKey(CART_CACHE_PREFIX, user?.id)}:pending`, []);
-    setCart([]);
-    writeCachedArray(getCacheKey(CART_CACHE_PREFIX, user?.id), []);
+    setCart(remainingItems);
+    writeCachedArray(getCacheKey(CART_CACHE_PREFIX, user?.id), remainingItems);
   };
 
   const isPreviewRoute = currentHash.startsWith('#/preview');

@@ -91,6 +91,7 @@ export interface ParametricSceneItem {
   /** Accessory extras used by mirror-frame preview parts. */
   attachedEnd?: 'left' | 'right';
   screwHead?: 'socket_cylinder' | 'button_socket' | 'flat_socket';
+  installationKit?: boolean;
 }
 
 export interface ParametricTemplatePayload {

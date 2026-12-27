@@ -23,8 +23,9 @@ import { ironBoardShippingWeightKg, marineBoardShippingWeightKg } from './cartBo
 import { getAccessoryShippingWeightKg } from './membership';
 import type { DIYSceneItem } from '../components/DIYDesigner';
 
-type ShippingPart = Pick<DIYSceneItem, 'kind' | 'variantId' | 'length' | 'width' | 'height' | 'thickness'
+export type DesignerShippingPart = Pick<DIYSceneItem, 'kind' | 'variantId' | 'length' | 'width' | 'height' | 'thickness'
   | 'quantity' | 'catalogPreviewOnly' | 'originalCartItem'>;
+type ShippingPart = DesignerShippingPart;
 
 /** Mirrors the cart's overlength rule in `App.tsx` (profiles longer than 1.5 m). */
 export const DESIGNER_OVERLENGTH_THRESHOLD_MM = 1500;

@@ -41,11 +41,13 @@ export default function MirrorFrameConfigurator({ language, value, onChange, hid
   const [heightRaw, setHeightRaw] = useState('1650');
   const [profileId, setProfileId] = useState<MirrorProfileId>(DEFAULT_MIRROR_PROFILE);
   const [colored, setColored] = useState(false);
+  const [accessoryColorId, setAccessoryColorId] = useState<string>('follow_profile');
 
   const effWidth = value ? String(value.widthMm) : widthRaw;
   const effHeight = value ? String(value.heightMm) : heightRaw;
   const effProfileId = value?.profileId ?? profileId;
-  const effColored = value?.colored ?? colored;
+  const effColored = value ? (value.colorId ? value.colorId !== 'natural' : value.colored) : colored;
+  const effAccessoryColorId = value?.accessoryColorId ?? accessoryColorId;
   // 镜子厚度不再让客户选：按边框型号取「最大可装镜厚」参与计算与渲染。
   const effThickness = MIRROR_MAX_THICKNESS_MM[effProfileId];
 
@@ -56,6 +58,7 @@ export default function MirrorFrameConfigurator({ language, value, onChange, hid
     }
     if (patch.profileId !== undefined) setProfileId(patch.profileId);
     if (patch.colored !== undefined) setColored(patch.colored);
+    if (patch.accessoryColorId !== undefined) setAccessoryColorId(patch.accessoryColorId);
     if (patch.widthMm !== undefined) setWidthRaw(String(patch.widthMm));
     if (patch.heightMm !== undefined) setHeightRaw(String(patch.heightMm));
   };
@@ -69,6 +72,8 @@ export default function MirrorFrameConfigurator({ language, value, onChange, hid
       thicknessMm: effThickness,
       profileId,
       colored,
+      colorId: colored ? 'black' : 'natural',
+      accessoryColorId,
     }),
     thicknessMm: effThickness,
   };
@@ -172,13 +177,25 @@ export default function MirrorFrameConfigurator({ language, value, onChange, hid
           colorSection
         ) : (
           <>
-            {sectionHeader(t(L('颜色', 'Color', 'カラー')))}
+            {sectionHeader(t(L('边框颜色', 'Frame Color', 'フレーム色')))}
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => update({ colored: false })} className={optionButton(!effColored)}>
+              <button type="button" onClick={() => update({ colored: false, colorId: 'natural' })} className={optionButton(!effColored)}>
                 {t(L('银白（阳极氧化）', 'Silver white', 'シルバー'))}
               </button>
-              <button type="button" onClick={() => update({ colored: true })} className={optionButton(effColored)}>
-                {t(L('彩色（同色配件）', 'Colored (matched)', 'カラー（同色）'))}
+              <button type="button" onClick={() => update({ colored: true, colorId: 'black' })} className={optionButton(effColored)}>
+                {t(L('彩色边框', 'Colored frame', 'カラーフレーム'))}
+              </button>
+            </div>
+            {sectionHeader(t(L('L型角码与端盖颜色', 'L-Bracket & Cap Color', 'L字金具・端キャップ色')))}
+            <div className="grid grid-cols-3 gap-2">
+              <button type="button" onClick={() => update({ accessoryColorId: 'follow_profile' })} className={optionButton(effAccessoryColorId === 'follow_profile')}>
+                {t(L('跟随边框', 'Match frame', 'フレーム同色'))}
+              </button>
+              <button type="button" onClick={() => update({ accessoryColorId: 'natural' })} className={optionButton(effAccessoryColorId === 'natural')}>
+                {t(L('银白角码', 'Silver brackets', 'シルバー金具'))}
+              </button>
+              <button type="button" onClick={() => update({ accessoryColorId: 'black' })} className={optionButton(effAccessoryColorId !== 'follow_profile' && effAccessoryColorId !== 'natural')}>
+                {t(L('彩色角码', 'Colored brackets', 'カラー金具'))}
               </button>
             </div>
           </>
@@ -203,7 +220,7 @@ export default function MirrorFrameConfigurator({ language, value, onChange, hid
               label: t(L('长边 ×2（竖）', 'Long ×2 (left/right)', '長辺×2（縦）')),
               length: result.longBarLengthMm,
               formula: result.longFormulaText,
-              extra: t(L(`两端攻丝，不打孔；四角 7号 L 型片各配 ${MIRROR_FASTENER_RULES[effProfileId].plateScrewsPerBracket}×${MIRROR_FASTENER_RULES[effProfileId].plateScrewLabel} + ${MIRROR_FASTENER_RULES[effProfileId].nutsPerBracket}×${MIRROR_FASTENER_RULES[effProfileId].nutLabel}，可与型材同色`, `Tapped both ends, no holes; each No.7 L plate takes ${MIRROR_FASTENER_RULES[effProfileId].plateScrewsPerBracket}× ${MIRROR_FASTENER_RULES[effProfileId].plateScrewLabel} + ${MIRROR_FASTENER_RULES[effProfileId].nutsPerBracket}× ${MIRROR_FASTENER_RULES[effProfileId].nutLabel}, color-matched`, `両端タップ・穴なし。L字金物1枚に${MIRROR_FASTENER_RULES[effProfileId].plateScrewLabel}×${MIRROR_FASTENER_RULES[effProfileId].plateScrewsPerBracket}＋${MIRROR_FASTENER_RULES[effProfileId].nutLabel}×${MIRROR_FASTENER_RULES[effProfileId].nutsPerBracket}（同色可）`)),
+              extra: t(L(`两端攻丝，不打孔；四角 7号 L 型片各配 ${MIRROR_FASTENER_RULES[effProfileId].plateScrewsPerBracket}×${MIRROR_FASTENER_RULES[effProfileId].plateScrewLabel} + ${MIRROR_FASTENER_RULES[effProfileId].nutsPerBracket}×${MIRROR_FASTENER_RULES[effProfileId].nutLabel}，角码可同色或撞色`, `Tapped both ends, no holes; each No.7 L plate takes ${MIRROR_FASTENER_RULES[effProfileId].plateScrewsPerBracket}× ${MIRROR_FASTENER_RULES[effProfileId].plateScrewLabel} + ${MIRROR_FASTENER_RULES[effProfileId].nutsPerBracket}× ${MIRROR_FASTENER_RULES[effProfileId].nutLabel}, matched or contrasting color`, `両端タップ・穴なし。L字金物1枚に${MIRROR_FASTENER_RULES[effProfileId].plateScrewLabel}×${MIRROR_FASTENER_RULES[effProfileId].plateScrewsPerBracket}＋${MIRROR_FASTENER_RULES[effProfileId].nutLabel}×${MIRROR_FASTENER_RULES[effProfileId].nutsPerBracket}（同色・別色可）`)),
             },
           ].map((bar) => (
             <div key={bar.label} className="rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] p-3.5">

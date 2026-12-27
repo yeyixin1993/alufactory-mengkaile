@@ -145,7 +145,8 @@ assert.match(hanger.notes, /M6/);
 assert.equal(hanger.plan.through.length + hanger.plan.sideHoles.length, 0);
 for (const pitch of [25, 30]) {
   const d = readDrawing({ ...aluminum, thickness: 5, pattern: 'round', pitch, mount });
-  assert.deepEqual([d.plan.cutWidth, d.plan.cutHeight, d.plan.depth, d.pattern.length], [494, 394, 25, pitch === 25 ? 285 : 192]);
+  assert.equal(d.plan.inset, 2, '5mm metal pegboard blank inset must be 2mm per side (4mm total)');
+  assert.deepEqual([d.plan.cutWidth, d.plan.cutHeight, d.plan.depth, d.pattern.length], [496, 396, 25, pitch === 25 ? 285 : 192]);
   d.pattern.forEach((e, i) => circle(e, d.plan.holes[i].x, d.plan.holes[i].y, 3));
   const keys = d.layer('FRAME_KEYHOLE');
   assert.equal(keys.length, 4);
