@@ -17,6 +17,8 @@ import {
   type ProductSurfaceKind,
 } from '../data/productSurfaceProcesses';
 import {
+  allowedProcessCutEnds,
+  finishForCutEnd,
   getColorProcessCatalog,
   selectProfileSurfaceForLength,
   type ColorProcessCatalog,
@@ -45,6 +47,7 @@ import {
   DIY_TEMPLATE_STORAGE_PREFIX,
   getCalligraphyCabinetDimensions,
   getCalligraphyColumnLimit,
+  getShelfSupportUnitPrice,
   getWardrobeColumnLimit,
   getWardrobeStorageLayerLimit,
   planDrawerCompartment,
@@ -1675,8 +1678,22 @@ export function buildLightCustomTemplatePayload(
   const boardColorId = resolveLightCustomBoardColorId(config.marineBoardColorId, catalog);
   const boardSurface = selectProductSurface('marine_board', boardColorId, undefined, undefined, catalog);
   const boardSurfacePatch = boardSurface ? surfaceSnapshotFields(boardSurface) : {};
-  const accessoryColorId = resolveLightCustomAccessoryColorId(config, catalog, 'accessory');
-  const accessorySurface = selectProductSurface('accessory', accessoryColorId, undefined, undefined, catalog);
+  const isTrofast = config.kind === 'calligraphy_cabinet';
+  const accessoryColorId = resolveLightCustomAccessoryColorId(config, catalog, isTrofast ? 'anodizable_accessory' : 'accessory');
+  // TROFAST's linear basket ledges are aluminum. Match the frame process when
+  // following it, while keeping the cut-end price tier separate from coating metadata.
+  const supportSurface = isTrofast
+    ? selectProductSurface('anodizable_accessory', accessoryColorId,
+        config.accessoryColorId === 'follow_profile' ? surface?.surfaceProcess : undefined, undefined, catalog)
+    : null;
+  const supportCutEnd = supportSurface?.surfaceProcess
+    ? allowedProcessCutEnds(supportSurface.surfaceProcess, accessoryColorId, false, catalog)[0] : 'natural';
+  const supportFinish = finishForCutEnd(accessoryColorId, supportCutEnd);
+  // No.1 rear brackets accept paint only. No.2 brackets on inset backs can also be anodized.
+  const paintOnly = isTrofast && !(config.sidePanels?.back && config.backPanelOverlay === 'inset');
+  const requestedSurface = selectProductSurface('accessory', accessoryColorId, paintOnly ? 'water_based' : undefined, undefined, catalog);
+  const accessorySurface = paintOnly && requestedSurface?.surfaceProcess === 'anodized'
+    ? selectProductSurface('accessory', 'natural', undefined, undefined, catalog) : requestedSurface;
   const accessorySurfacePatch = accessorySurface ? surfaceSnapshotFields(accessorySurface) : {};
 
   if (config.kind === 'display_rack_3_0') {
@@ -1757,10 +1774,19 @@ export function buildLightCustomTemplatePayload(
         ...boardSurfacePatch,
       };
     }
+    if (isTrofast && item.kind === 'shelf_support' && item.shelfSupportType === 'linear') {
+      return {
+        ...item,
+        ...supportSurface,
+        colorId: accessoryColorId,
+        finish: supportFinish,
+        accessoryPrice: getShelfSupportUnitPrice(item.thickness || 0, supportFinish),
+      };
+    }
     if (item.kind === 'connector' || (item.kind === 'shelf_support' && ['board_12mm', 'board_18mm'].includes(item.shelfSupportType || ''))) {
       return {
         ...item,
-        colorId: accessoryColorId,
+        colorId: accessorySurface?.colorId ?? accessoryColorId,
         ...accessorySurfacePatch,
       };
     }
@@ -1916,7 +1942,8 @@ export function estimateLightCustomPriceCny(
 
   const connectorSeries = config.frameOption === '3030' ? '3030' : '2020';
   // For 3030 frames, connectors are materialized during completeParametricFurnitureTemplate
-  const rawConnectorCount = payload.items.filter((i) => i.kind === 'connector').length;
+  const connectors = payload.items.filter((i) => i.kind === 'connector');
+  const rawConnectorCount = connectors.length;
   const estimatedConnectorCount =
     rawConnectorCount > 0
       ? rawConnectorCount
@@ -1928,15 +1955,16 @@ export function estimateLightCustomPriceCny(
   // brackets (2020 natural ¥4 / colored ¥5; bulk ¥3.2 / ¥4).
   const useNo2Connector =
     config.kind === 'calligraphy_cabinet' && config.sidePanels?.back && config.backPanelOverlay === 'inset';
+  const coloredConnector = connectors.length ? connectors[0].colorId !== 'natural' : coloredAccessory;
   const connectorUnit = useNo2Connector
-    ? coloredAccessory
+    ? coloredConnector
       ? bulkConnector ? 4 : 5
       : bulkConnector ? 3.2 : 4
     : connectorSeries === '3030'
-      ? coloredAccessory
+      ? coloredConnector
         ? bulkConnector ? 3.1 : 4
         : bulkConnector ? 1.5 : 2
-      : coloredAccessory
+      : coloredConnector
         ? bulkConnector ? 2.5 : 3
         : bulkConnector ? 0.9 : 1;
 

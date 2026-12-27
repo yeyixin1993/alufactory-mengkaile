@@ -15,6 +15,7 @@ PROCESS_KINDS = {'profile': ('anodized', 'water_based', 'textured'),
 _CATALOG = json.loads(Path(__file__).with_name('ai_catalog.json').read_text())
 ACCESSORIES = _CATALOG['accessories']
 MARINE_BOARD_THICKNESSES = tuple(_CATALOG['boardRules']['marineBoard']['selectableThicknessesMm'])
+_DESIGNER_SHELF_SUPPORTS = ('diy-shelf-support', 'diy-12mm-board-shelf-support', 'diy-18mm-board-shelf-support')
 # Length-agnostic No.10 rows in data/designerScrewAccessoryCatalog.ts are
 # designer-only and deliberately absent from the public/AI accessory catalog.
 _DESIGNER_SCREW_FAMILIES = {
@@ -107,7 +108,7 @@ def _accessory_row(line, config):
         matches = [a for a in ACCESSORIES if a.get('defId') == definition and a.get('code') == line.get('code') and str(a.get('series')) == str(line.get('series'))]
         if matches and len({bool(a.get('naturalOnly')) for a in matches}) == 1:
             row = matches[0]
-    if row is None and key in ('diy-profile-end-cap', 'diy-shelf-support', 'diy-12mm-board-shelf-support', 'diy-18mm-board-shelf-support') and line.get('code') == 0:
+    if row is None and (key == 'diy-profile-end-cap' or key in _DESIGNER_SHELF_SUPPORTS) and line.get('code') == 0:
         row = {'key': key, 'code': 0, 'series': line.get('series'), 'naturalOnly': False}
     if row is not None and line.get('code') is not None and line['code'] != row.get('code'):
         raise ValueError('配件编号与目录标识不一致。')
@@ -116,6 +117,8 @@ def _accessory_row(line, config):
 
 def accessory_processes(row):
     code, series = row.get('code'), str(row.get('series', ''))
+    if code == 0 and row.get('key') in _DESIGNER_SHELF_SUPPORTS:
+        return ('anodized', 'water_based')
     return ('anodized', 'water_based') if code in (2, 3, 7) or (code == 9 and series == '1515') else ('water_based',)
 
 

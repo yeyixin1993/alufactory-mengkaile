@@ -1673,6 +1673,9 @@ const duplicateSceneItem = (item: DIYSceneItem): DIYSceneItem => {
 const isBoardShelfSupport = (item: Pick<DIYSceneItem, 'kind' | 'shelfSupportType'>) => (
   item.kind === 'shelf_support' && ['board_12mm', 'board_18mm'].includes(item.shelfSupportType || '')
 );
+const isLinearShelfSupport = (item: Pick<DIYSceneItem, 'kind' | 'shelfSupportType'>) => (
+  item.kind === 'shelf_support' && (!item.shelfSupportType || item.shelfSupportType === 'linear')
+);
 const boardShelfSupportPrice = (item: Pick<DIYSceneItem, 'shelfSupportType'>) => item.shelfSupportType === 'board_18mm' ? WARDROBE_18MM_BOARD_SUPPORT_PRICE : WARDROBE_12MM_BOARD_SUPPORT_PRICE;
 
 
@@ -2845,13 +2848,17 @@ export const designerProductSurfaceKind = (item: DIYSceneItem): ProductSurfaceKi
   if (usesAccessoryColorMode(item.kind) || item.kind === 'screw' || item.kind === 'shelf_support') {
     return ['extruded_connector', 'l_connector', 't_connector'].includes(item.kind)
       || (item.kind === 'tee_connector' && item.accessoryProfileSize === '1515')
-      || isBoardShelfSupport(item) ? 'anodizable_accessory' : 'accessory';
+      || isBoardShelfSupport(item) || isLinearShelfSupport(item) ? 'anodizable_accessory' : 'accessory';
   }
   return null;
 };
 
 const isAccessorySurface = (kind: ProductSurfaceKind | null) =>
   kind === 'accessory' || kind === 'anodizable_accessory';
+
+const productSurfaceDimensions = (item: DIYSceneItem) => ({
+  width: item.width, height: item.height, length: isLinearShelfSupport(item) ? item.thickness : item.length,
+});
 
 // Match physical specifications, regardless of the current color, location or hole ID.
 export function designerAccessorySelection(items: DIYSceneItem[]) {
@@ -2893,7 +2900,7 @@ export function fitDesignerColor(item: DIYSceneItem, patch: Partial<DIYSceneItem
     } else if (kind) {
       const choice = selectProductSurface(kind, patch.colorId, process, previous, source);
       if (choice && (!choice.surfaceProcess || choice.surfaceProcess === process)
-        && !getProductSurfaceError(kind, choice, { width: item.width, height: item.height, length: item.length }, source)) {
+        && !getProductSurfaceError(kind, choice, productSurfaceDimensions(item), source)) {
         if (isAccessorySurface(kind)) {
           const next = { ...choice, ...buildSelectedColorPatch({ ...item, finish: patch.finish || item.finish }, choice.colorId) };
           const price = getStandardAccessoryUnitPrice({ ...item, ...next });
@@ -2918,7 +2925,7 @@ export const inspectDesignerSurfaceSelections = (items: DIYSceneItem[], source: 
   }
   if (item.kind === 'profile') return !validateSurfaceSelection({ ...item, finish: item.finish || profileFinishForColor(item.colorId) }, !!item.aPillarMilling, source);
   const kind = designerProductSurfaceKind(item);
-  return !kind || !!getProductSurfaceError(kind, item, {width: item.width, height: item.height, length: item.length}, source, false);
+  return !kind || !!getProductSurfaceError(kind, item, productSurfaceDimensions(item), source, false);
 });
 
 export const itemsFromProductionWorkbook = (production: ProductionWorkbookData): DIYSceneItem[] => production.parts.flatMap((part, index) => {
@@ -6187,7 +6194,11 @@ export const materializeLightCustomScene = (
     if (item.kind === 'marine_board') {
       return { ...item, colorId: boardColorId, ...(selectProductSurface('marine_board', boardColorId, undefined, undefined, processCatalog) || {}) };
     }
-    if (editable && (isConnectionAccessoryKind(item.kind) || isNo3ShelfBracket(item) || item.kind === 'screw' || isBoardShelfSupport(item))) {
+    // TROFAST linear supports are already finished and priced in the template.
+    // Panel supports are added afterwards, including on a TROFAST inset back.
+    const panelHardware = isBoardShelfSupport(item) || isNo3ShelfBracket(item);
+    if ((editable && (isConnectionAccessoryKind(item.kind) || item.kind === 'screw'))
+      || (panelHardware && normalized.kind !== 'display_rack_3_0')) {
       const targetColorId = item.kind === 'screw' ? screwAccessoryColorId : accessoryColorId;
       return { ...item, ...fitDesignerColor(item, { colorId: targetColorId }, processCatalog) };
     }
@@ -13516,8 +13527,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
 
   const selectedSurface = selected ? designerProductSurfaceKind(selected) : null;
   const selectedProductColor = selected && selectedSurface && (processCatalog.enabled || selected.surfaceProcess) && (() => {
-    const error = getProductSurfaceError(selectedSurface, selected,
-      { width: selected.width, height: selected.height, length: selected.length }, processCatalog);
+    const error = getProductSurfaceError(selectedSurface, selected, productSurfaceDimensions(selected), processCatalog);
     return <>
       <ProductSurfaceSelector preferWaterBased initializeLegacy={false} kind={selectedSurface} language={language}
         value={{ ...surfaceSnapshotFields(selected), colorId: selected.colorId, anodizedFinish: selected.anodizedFinish }}

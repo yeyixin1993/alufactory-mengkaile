@@ -332,11 +332,36 @@ class ProductSurfacesTest(unittest.TestCase):
             validate_surface_config({**base,'lines':[{**line,'series':'2020'}]},product_id='accessory')
         with self.assertRaises(ValueError):
             validate_surface_config({**base,'lines':[{**line,'series':None}]},product_id='accessory')
-        for key in ('diy-profile-end-cap','diy-shelf-support','diy-12mm-board-shelf-support','diy-18mm-board-shelf-support'):
-            coated = {**line,'id':key,'code':0,'imageKey':'','surfaceProcess':'water_based'}
-            validate_surface_config({**base,'surfaceProcess':'water_based','lines':[coated]},product_id='accessory')
-            with self.assertRaises(ValueError):
-                validate_surface_config({**base,'lines':[{**coated,'surfaceProcess':'anodized'}]},product_id='accessory')
+        cap = {**line, 'id': 'diy-profile-end-cap', 'code': 0, 'imageKey': '', 'surfaceProcess': 'water_based'}
+        validate_surface_config({**base, 'surfaceProcess': 'water_based', 'lines': [cap]}, product_id='accessory')
+        with self.assertRaises(ValueError):
+            validate_surface_config({**base, 'lines': [{**cap, 'surfaceProcess': 'anodized'}]}, product_id='accessory')
+
+    def test_designer_shelf_support_surfaces_in_finished_furniture(self):
+        for key, series, parent in [
+            ('diy-shelf-support', '2020', 'p7'),
+            ('diy-12mm-board-shelf-support', '2020', 'p8'),
+            ('diy-18mm-board-shelf-support', '3030', 'p8'),
+        ]:
+            row = dict(key=key, code=0, series=series)
+            for process in ('anodized', 'water_based', 'textured'):
+                with self.subTest(key=key, process=process):
+                    config = self.accessory([row], process)
+                    del config['lines'][0]['catalogKey']
+                    config.update(accessoryWidthMm=12, accessoryHeightMm=2, accessoryLengthMm=400)
+                    furniture = {'productionItems': [self.item('accessory', config)]}
+                    if process == 'textured':
+                        with self.assertRaises(ValueError):
+                            validate_surface_config(furniture, product_id=parent)
+                        continue
+                    validate_surface_config(furniture, product_id=parent)
+                    if process == 'anodized':
+                        config['colorId'] = config['lines'][0]['colorId'] = 'orange'
+                        config['accessoryLengthMm'] = 1500
+                        validate_surface_config(furniture, product_id=parent)
+                        config['accessoryLengthMm'] = 1501
+                        with self.assertRaisesRegex(ValueError, '阳极氧化长度上限'):
+                            validate_surface_config(furniture, product_id=parent)
 
     def test_designer_painted_order_screws_and_no3_brackets_with_unpainted_kits(self):
         catalog = {row['key']: row for row in ACCESSORIES}

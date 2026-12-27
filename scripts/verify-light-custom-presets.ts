@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { Box3, Euler, MathUtils, Matrix4, Vector3 } from 'three';
+import { Box3, Euler, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Vector3 } from 'three';
 import { profileSize } from '../utils/stepGeometry';
 import { buildPegboardPlan, defaultPegSpec, defaultThroughOffset } from '../utils/pegboardPlan';
 import { cartPegboardSpec, pegMountLabel } from '../utils/cartBoards';
@@ -12,11 +12,13 @@ import {
   LIGHT_CUSTOM_PRESETS,
   normalizeLightCustomConfig,
   normalizeLightCustomPresetId,
+  PROFILE_COLOR_HEX,
   resolveLightCustomSurface,
   type LightCustomConfig,
 } from '../utils/lightCustomPresets';
 import {
-  buildProductionData, completeParametricFurnitureTemplate, inspectDesignerSurfaceSelections, materializeLightCustomScene,
+  buildProductionData, completeParametricFurnitureTemplate, createAccessoryObject, designerProductSurfaceKind,
+  inspectDesignerSurfaceSelections, materializeLightCustomScene, normalizeDesignItems,
   type DIYSceneItem,
 } from '../components/DIYDesigner';
 
@@ -190,6 +192,45 @@ checkPanels({ ...open, sidePanels: { back: true }, sidePanelType: 'pegboard' }, 
 checkPanels({ ...loaded, sidePanelPegboard: true, doorMaterial: 'marine', doorOverlay: 'full' }, 18);
 checkPanels({ ...getLightCustomPreset('printer-rack').defaults, frameOption: '2047_2020', sidePanels: allSides, withDoors: true }, 12);
 checkPanels({ ...getLightCustomPreset('trofast-cabinet').defaults, openingSide: 'long', sidePanelType: 'aluminum', sidePanels: { right: true } }, 2);
+
+// TROFAST uses a pair of cut-to-length aluminum ledges per basket, distinct from board kits.
+const trofast = getLightCustomPreset('trofast-cabinet').defaults;
+for (const [profileColorId, accessoryColorId, colorId, process, rate] of [
+  ['apple_gold', 'follow_profile', 'apple_gold', 'anodized', 10],
+  ['orange', 'follow_profile', 'orange', 'anodized', 12],
+  ['cola_red', 'follow_profile', 'cola_red', 'water_based', 12],
+  ['orange', 'cola_red', 'cola_red', 'water_based', 12],
+  ['cola_red', 'natural', 'natural', undefined, 8],
+  ['textured_brown', 'follow_profile', 'natural', undefined, 8],
+] as const) {
+  const { payload, normalized, items, warnings } = materializeLightCustomScene({ ...trofast, profileColorId, accessoryColorId });
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(inspectDesignerSurfaceSelections(items), []);
+  const supports = items.filter(i => i.kind === 'shelf_support' && i.shelfSupportType === 'linear');
+  assert.equal(supports.length, normalized.columns * normalized.layers * 2);
+  const restored = normalizeDesignItems(JSON.parse(JSON.stringify(supports)));
+  const { parts } = buildProductionData(supports, 'cn');
+  for (const support of [...supports, ...restored, ...parts, ...payload.items.filter(i => i.kind === 'shelf_support')]) {
+    assert.equal(support.colorId, colorId);
+    assert.equal(support.surfaceProcess, process);
+    assert.equal(support.surfaceCutEnd, undefined);
+    assert.equal(support.anodizedFinish, process === 'anodized' ? 'matte' : undefined);
+    assert.equal(support.accessoryPrice, Number((supports[0].thickness! * rate / 1000).toFixed(2)));
+  }
+  assert.equal(designerProductSurfaceKind(supports[0]), 'anodizable_accessory');
+  const body = createAccessoryObject(supports[0], false).children[0];
+  assert.ok(body instanceof Mesh && body.material instanceof MeshStandardMaterial);
+  assert.equal('#' + body.material.color.getHexString(), PROFILE_COLOR_HEX[colorId]);
+  for (const bracket of items.filter(i => i.kind === 'connector')) {
+    assert.equal(bracket.surfaceProcess, ['natural', 'orange'].includes(colorId) ? undefined : 'water_based');
+  }
+}
+const insetTrofast = materializeLightCustomScene({ ...trofast, profileColorId: 'orange',
+  sidePanels: { back: true }, backPanelOverlay: 'inset', depthMm: 420 });
+assert.deepEqual(insetTrofast.warnings, []);
+assert.ok(insetTrofast.items.some(i => i.shelfSupportType === 'board_12mm'));
+assert.ok(insetTrofast.items.filter(i => i.kind === 'shelf_support' || i.kind === 'extruded_connector')
+  .every(i => i.colorId === 'orange' && i.surfaceProcess === 'anodized'));
 checkPanels({ ...getLightCustomPreset('display-rack-3').defaults, widthMm: 400, sidePanels: { left: true, right: true } }, 18);
 for (const widthMm of [1200, 1400, 1733]) {
   checkPanels({ ...getLightCustomPreset('tv-stand').defaults, widthMm, sidePanels: allSides, withDoors: true }, 18);

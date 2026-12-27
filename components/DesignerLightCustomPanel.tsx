@@ -155,8 +155,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     [normalized, processCatalog],
   );
   const accessoryMode = normalized.accessoryColorId || 'natural';
-  // Hardware can only be painted (or left natural); anoxided/textured-only frame
-  // colors cannot be reproduced on accessories, so "match frame" must be hidden.
+  // Aluminum supports accept anodizing and paint. Textured-only colors cannot be matched.
   const canFollowFrame = accessorySurfaceColors.some((c) => c.id === normalized.profileColorId);
   const effectiveAccessoryMode = accessoryMode === 'follow_profile' && !canFollowFrame ? 'natural' : accessoryMode;
   const accessoryColorLabel =
@@ -951,7 +950,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
           {normalized.kind !== 'display_rack_3_0' && (
             <div className="space-y-2 rounded-xl border border-[#ECEFEA] bg-[#FAFBF9] p-2.5" data-testid="diy-light-accessory-color">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-black text-[#14211D]">{L('配件颜色', 'Hardware Color', '金具カラー')}</span>
+                <span className="font-black text-[#14211D]">{normalized.kind === 'calligraphy_cabinet'
+                  ? L('配件颜色（含层板托）', 'Hardware & shelf supports', '金具・棚受けの色')
+                  : L('配件颜色', 'Hardware Color', '金具カラー')}</span>
                 <span className="truncate font-bold text-[#5C6A64]">{accessoryColorLabel}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">

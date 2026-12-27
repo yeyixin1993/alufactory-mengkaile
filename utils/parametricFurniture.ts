@@ -51,6 +51,7 @@ export interface ParametricSceneItem {
   surfaceProcess?: ProfileConfig['surfaceProcess'];
   surfaceProcessName?: string;
   surfaceCutEnd?: ProfileConfig['surfaceCutEnd'];
+  anodizedFinish?: ProfileConfig['anodizedFinish'];
   colorNames?: ProfileConfig['colorNames'];
   colorHex?: string;
   colorImageUrl?: string;
@@ -620,6 +621,7 @@ export const buildCalligraphyCabinetTemplate = (
         items.push({
           id: id('support'),
           kind: 'shelf_support',
+          shelfSupportType: 'linear',
           name: 'Shelf support',
           position: [x + supportSide * 14, y + 6, 0],
           rotation: [0, 0, 0],
