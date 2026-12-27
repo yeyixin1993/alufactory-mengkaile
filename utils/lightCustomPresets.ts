@@ -71,6 +71,8 @@ import {
 } from './parametricFurniture';
 import { getProfilePricePerMeter } from './profileMaterialPricing';
 import { surfaceSnapshotFields } from './profileSurfaceSnapshot';
+import { lightColumnsFromFrame, lightColumnDoor, lightColumnLayers, lightHasDoors, readLightColumns, type LightColumnMap } from './lightCustomColumns';
+import { applyLightCustomFittings } from './lightCustomFittings';
 
 export const PROFILE_COLOR_HEX: Record<string, string> = {
   natural: '#edf2f5',
@@ -187,6 +189,8 @@ export interface LightCustomConfig {
   tvDoorMode?: 'all' | 'expose_tv';
   /** Number of pull-out drawer tiers in the bottom row (open rack; 0 = no drawers). */
   bottomDrawerLevels?: number;
+  /** Straight cabinets keep per-column overrides separate from whole-frame defaults. */
+  columnOptions?: LightColumnMap;
   /** TV stand: selected screen size (`'55'` / `'65'` / `'75'`). */
   tvSize?: TvStandSize;
   /** TV stand: `'wrapped'` puts the TV inside the frame, `'on_top'` on the top shelf. */
@@ -657,7 +661,7 @@ export function lightCustomFrameDimensions(config: LightCustomConfig) {
   const right = config.sidePanels?.right ? thickness : 0;
   const back = config.sidePanels?.back && config.backPanelOverlay !== 'inset' && config.kind !== 'display_rack_3_0'
     ? thickness : 0;
-  const front = config.withDoors && config.doorOverlay !== 'inset' && config.kind !== 'l_corner_rack' && config.kind !== 'display_rack_3_0'
+  const front = lightHasDoors(config) && config.doorOverlay !== 'inset' && config.kind !== 'l_corner_rack' && config.kind !== 'display_rack_3_0'
     ? CABINET_DOOR_DEPTH_MM + CABINET_DOOR_FACE_GAP_MM : 0;
   const top = config.kind === 'calligraphy_cabinet' ? CALLIGRAPHY_TOP_BOARD_THICKNESS_MM
     : config.kind === 'wardrobe' && config.shelfOverlayMode === 'full' ? lightCustomMarineThickness(config) : 0;
@@ -678,6 +682,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     ...preset.defaults,
     ...rawInput,
     presetId,
+    columnOptions: preset.defaults.kind === 'wardrobe' ? readLightColumns(rawInput.columnOptions, rawInput.columns) : undefined,
     sidePanelType: rawInput.sidePanelType === 'aluminum' || rawInput.sidePanelType === 'pegboard' ? 'aluminum' : 'marine',
     sidePanelPegboard: rawInput.sidePanelType === 'pegboard' || !!rawInput.sidePanelPegboard,
   };
@@ -952,6 +957,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     columns,
     layers,
     bottomDrawerLevels,
+    columnOptions: readLightColumns(config.columnOptions, columns, getWardrobeStorageLayerLimit(frameSize.heightMm - lift, frame)),
     doorOverlay,
   };
 }
@@ -1756,6 +1762,7 @@ export function buildLightCustomTemplatePayload(
     return payload;
   }
 
+  const columnLayers = lightColumnLayers(config);
   const payload =
     config.kind === 'calligraphy_cabinet'
       ? buildCalligraphyCabinetTemplate(config.columns, config.layers, config.openingSide || 'short', frame)
@@ -1787,8 +1794,18 @@ export function buildLightCustomTemplatePayload(
                 config.frameOption || '3030',
                 config.baseOption || (config.frameOption === '3030' ? 'foot' : config.frameOption === '2047_2020' ? 'caster' : 'none'),
                 config.frameOption === '2047_2020' ? 'sealed' : 'open',
-                config.presetId === 'open-rack' ? (config.bottomDrawerLevels ?? 0) : 0,
+                !columnLayers && config.presetId === 'open-rack' ? (config.bottomDrawerLevels ?? 0) : 0,
+                columnLayers,
               );
+
+  if (config.kind === 'wardrobe' && config.columnOptions) {
+    const bays = lightColumnsFromFrame(config, payload.items);
+    if (!bays.length) throw new Error('无法匹配立柱与层板，请检查层板和列数。');
+    applyLightCustomFittings(payload, config, bays);
+    // Keep the uniform defaults for reset/reopen, independently of each actual column.
+    payload.summary.bottomDrawerLevels = config.bottomDrawerLevels ?? 0;
+    payload.summary.storageLayers = config.layers;
+  }
 
   payload.items = payload.items.map((item) => {
     if (item.kind === 'profile') {
@@ -1845,10 +1862,12 @@ export function buildLightCustomTemplatePayload(
       ? { widthMm: config.returnSpanMm!, mainDepthMm: config.depthMm, returnDepthMm: config.depthMm }
       : { depthMm: config.depthMm, ...(payload.source === 'wardrobe' && { widthMm: config.depthMm }) }),
     withDoors: config.withDoors ? 1 : 0,
+    ...(config.columnOptions ? { lightColumns: JSON.stringify(config.columnOptions) } : {}),
     doorLeafMode: config.doorLeafMode || 'double',
     doorOverlay: config.doorOverlay || 'full',
     doorMaterial: config.doorMaterial || 'aluminum',
-    doorOpeningSide: config.doorOpeningSide || 'left',
+    // Keep automatic outer hinges through a column edit or draft reload.
+    doorOpeningSide: config.doorOpeningSide || (config.kind === 'wardrobe' ? '' : 'left'),
     doorOpeningSides: (config.doorOpeningSides || []).join(','),
     doorColorId: config.doorColorId || '',
     tvDoorMode: config.tvDoorMode || 'all',
@@ -2063,7 +2082,7 @@ export function estimateLightCustomPriceCny(
   total += estimateSidePanelCostCny(config, coloredBoard, coloredAccessory, true, isVipPlus);
 
   // Cabinet door pricing when enabled (e.g. default on `wardrobe-closet`)
-  if (config.withDoors) {
+  if (lightHasDoors(config)) {
     const doorHeightMm =
       config.kind === 'printer_rack' ? Math.max(400, Math.round(frameHeightMm * 0.62)) : frameHeightMm;
     const leafCountPerBay = (bayIndex: number) => {
@@ -2072,9 +2091,10 @@ export function estimateLightCustomPriceCny(
       if (explicit === 'left' || explicit === 'right') return 1;
       return config.doorLeafMode === 'single' ? 1 : 2;
     };
-    const totalLeaves = Array.from({ length: Math.max(1, config.columns) }, (_, bayIndex) => leafCountPerBay(bayIndex))
-      .reduce((sum, count) => sum + count, 0);
-    const leafWidthMm = Math.max(120, Math.floor(frame.widthMm / totalLeaves) - 4);
+    const bayCount = Math.max(1, config.columns);
+    const activeBays = Array.from({ length: bayCount }, (_, index) => index).filter(i => lightColumnDoor(config, i));
+    const totalLeaves = activeBays.reduce((sum, i) => sum + leafCountPerBay(i), 0);
+    const leafWidthMm = Math.max(120, Math.floor(frame.widthMm / bayCount * activeBays.length / totalLeaves) - 4);
     const doorMat = config.doorMaterial || 'aluminum';
     const doorRate =
       doorMat === 'aluminum'
@@ -2119,4 +2139,107 @@ export function openLightCustomInDesigner(
   if (!opened) {
     window.location.hash = `/diy-designer?${query}`;
   }
+}
+
+
+/** One reconstruction path for product handoffs, restored designs and history. */
+export function lightCustomConfigFromSummary(
+  summaryAny: Record<string, any>,
+  source: ParametricTemplatePayload['source'],
+  rawUrlPreset?: LegacyLightCustomPresetId | null,
+): LightCustomConfig {
+  const resolvedPresetId = normalizeLightCustomPresetId(
+    rawUrlPreset ||
+      summaryAny.lightPresetId ||
+      (source === 'display_rack_3_0'
+        ? 'display-rack-3'
+        : source === 'calligraphy_cabinet'
+          ? 'trofast-cabinet'
+          : summaryAny.layout === 'corner'
+            ? 'l-display-rack'
+            : 'open-rack'),
+  );
+  const baseDefaults = getLightCustomPreset(resolvedPresetId).defaults;
+  return normalizeLightCustomConfig({
+    ...baseDefaults,
+    presetId: resolvedPresetId,
+    kind:
+      summaryAny.lightKind ||
+      (source === 'display_rack_3_0'
+        ? 'display_rack_3_0'
+        : source === 'calligraphy_cabinet'
+          ? 'calligraphy_cabinet'
+          : summaryAny.layout === 'corner'
+            ? 'l_corner_rack'
+            : baseDefaults.kind),
+    widthMm: Number(summaryAny.lengthMm ?? summaryAny.widthMm ?? baseDefaults.widthMm),
+    returnSpanMm:
+      Number(summaryAny.returnSpanMm || 0) > 0
+        ? Number(summaryAny.returnSpanMm)
+        : Number(summaryAny.depthMm ?? baseDefaults.returnSpanMm ?? 1400),
+    heightMm: Number(summaryAny.heightMm ?? baseDefaults.heightMm),
+    depthMm:
+      summaryAny.layout === 'corner'
+        ? Number(summaryAny.mainDepthMm ?? baseDefaults.depthMm)
+        : Number(summaryAny.depthMm ?? summaryAny.widthMm ?? baseDefaults.depthMm),
+    columns: Number(summaryAny.mainColumns ?? summaryAny.columns ?? baseDefaults.columns),
+    returnColumns: Number(summaryAny.returnColumns ?? baseDefaults.returnColumns ?? 1),
+    cornerSide: summaryAny.side === 'left' || summaryAny.cornerSide === 'left' ? 'left' : 'right',
+    layers: Number(summaryAny.storageLayers ?? summaryAny.lowerLevels ?? summaryAny.layers ?? baseDefaults.layers),
+    upperLevels: summaryAny.upperLevels !== undefined ? Number(summaryAny.upperLevels) : baseDefaults.upperLevels,
+    baseCabinetHeightMm:
+      summaryAny.baseCabinetHeightMm !== undefined
+        ? Number(summaryAny.baseCabinetHeightMm)
+        : baseDefaults.baseCabinetHeightMm,
+    frameOption: summaryAny.frameOption || baseDefaults.frameOption,
+    baseOption: summaryAny.baseOption || baseDefaults.baseOption,
+    openingSide: summaryAny.openingSide || baseDefaults.openingSide,
+    profileColorId: String(summaryAny.profileColorId || baseDefaults.profileColorId),
+    accessoryColorId: String(summaryAny.accessoryColorId || baseDefaults.accessoryColorId || 'natural'),
+    marineBoardColorId: String(summaryAny.marineBoardColorId || baseDefaults.marineBoardColorId || 'wood_natural'),
+    shelfOverlayMode: summaryAny.shelfOverlayMode === 'full' ? 'full' : (baseDefaults.shelfOverlayMode || 'inset'),
+    sidePanels: {
+      left: summaryAny.sidePanelLeft !== undefined ? Boolean(Number(summaryAny.sidePanelLeft)) : Boolean(baseDefaults.sidePanels?.left),
+      right: summaryAny.sidePanelRight !== undefined ? Boolean(Number(summaryAny.sidePanelRight)) : Boolean(baseDefaults.sidePanels?.right),
+      back: summaryAny.sidePanelBack !== undefined ? Boolean(Number(summaryAny.sidePanelBack)) : Boolean(baseDefaults.sidePanels?.back),
+    },
+    sidePanelType:
+      summaryAny.sidePanelType === 'marine' || summaryAny.sidePanelType === 'aluminum' || summaryAny.sidePanelType === 'pegboard'
+        ? summaryAny.sidePanelType
+        : 'marine',
+    sidePanelPegboard: Boolean(Number(summaryAny.sidePanelPegboard)),
+    backPanelOverlay:
+      summaryAny.backPanelOverlay === 'inset' || summaryAny.backPanelOverlay === 'full'
+        ? summaryAny.backPanelOverlay
+        : (baseDefaults.backPanelOverlay || 'full'),
+    columnOptions: readLightColumns(summaryAny.lightColumns, Number(summaryAny.columns ?? baseDefaults.columns)),
+    withDoors: summaryAny.withDoors !== undefined ? Boolean(Number(summaryAny.withDoors)) : Boolean(baseDefaults.withDoors),
+    doorLeafMode: summaryAny.doorLeafMode === 'single' ? 'single' : (baseDefaults.doorLeafMode || 'double'),
+    doorOverlay:
+      summaryAny.doorOverlay === 'full' || summaryAny.doorOverlay === 'half' || summaryAny.doorOverlay === 'inset'
+        ? summaryAny.doorOverlay
+        : (baseDefaults.doorOverlay || 'full'),
+    doorMaterial:
+      summaryAny.doorMaterial === 'marine' || summaryAny.doorMaterial === 'pegboard' || summaryAny.doorMaterial === 'aluminum'
+        ? summaryAny.doorMaterial
+        : (baseDefaults.doorMaterial || 'aluminum'),
+    doorOpeningSide: summaryAny.doorOpeningSide === 'right' || summaryAny.doorOpeningSide === 'left'
+      ? summaryAny.doorOpeningSide : baseDefaults.doorOpeningSide,
+    doorOpeningSides:
+      typeof summaryAny.doorOpeningSides === 'string' && summaryAny.doorOpeningSides
+        ? summaryAny.doorOpeningSides.split(',').map((side: string) => (side === 'double' || side === 'right' || side === 'left' ? side : undefined) as 'left' | 'right' | 'double')
+        : baseDefaults.doorOpeningSides,
+    doorColorId: summaryAny.doorColorId ? String(summaryAny.doorColorId) : baseDefaults.doorColorId,
+    tvDoorMode: summaryAny.tvDoorMode === 'expose_tv' ? 'expose_tv' : (baseDefaults.tvDoorMode || 'all'),
+    bottomDrawerLevels:
+      summaryAny.bottomDrawerLevels !== undefined
+        ? Number(summaryAny.bottomDrawerLevels)
+        : baseDefaults.bottomDrawerLevels,
+    tvSize:
+      summaryAny.tvSize === '65' || summaryAny.tvSize === '75'
+        ? summaryAny.tvSize
+        : (baseDefaults.tvSize || '55'),
+    tvPlacement:
+      summaryAny.tvPlacement === 'on_top' ? 'on_top' : (baseDefaults.tvPlacement || 'wrapped'),
+  });
 }

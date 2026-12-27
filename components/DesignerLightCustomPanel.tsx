@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import LightColumnEditor, { type ColumnEditorProps } from './LightColumnEditor';
+import { lightColumnDoor, lightHasDoors } from '../utils/lightCustomColumns';
 import {
   ArrowRight,
   ChevronDown,
@@ -64,7 +66,7 @@ export interface DesignerBomSummaryRow {
   detail?: string;
 }
 
-interface DesignerLightCustomPanelProps {
+interface DesignerLightCustomPanelProps extends ColumnEditorProps {
   language: Language;
   currency: string;
   membershipLevel?: string | null;
@@ -95,6 +97,9 @@ const QUICK_COLOR_IDS = ['green', 'red', 'sky_blue', 'pink', 'apple_gold', 'indi
 const QUICK_BOARD_COLOR_IDS = ['wood_natural', 'black', 'cream_white', 'green', 'indigo_blue', 'cola_red', 'pink', 'apple_gold'];
 
 const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
+  columnPicker,
+  doorsHidden,
+  onToggleDoorsHidden,
   language,
   currency,
   membershipLevel,
@@ -115,7 +120,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   onUnlockProMode,
 }) => {
   const L = (cn: string, en: string, jp: string) => (language === 'cn' ? cn : language === 'jp' ? jp : en);
-  const normalized = useMemo(() => normalizeLightCustomConfig(config), [config]);
+  const normalized: LightCustomConfig = useMemo(() => normalizeLightCustomConfig(config), [config]);
   const frame = useMemo(() => lightCustomFrameDimensions(normalized), [normalized]);
   const preset = getLightCustomPreset(normalized.presetId);
   const [mobileSection, setMobileSection] = useState<'size' | 'color' | 'structure'>('size');
@@ -266,6 +271,12 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   const updatePatch = (patch: Partial<LightCustomConfig>) => {
     onChangeConfig(normalizeLightCustomConfig({ ...normalized, ...patch }));
   };
+
+  const hasDoors = lightHasDoors(normalized);
+  const withoutOverride = (field: 'door' | 'layers') => normalized.columnOptions &&
+    Object.fromEntries(Object.entries(normalized.columnOptions).map(([key, options]) => [key, { ...options, [field]: undefined }]));
+  const toggleAllDoors = () => updatePatch({ withDoors: !hasDoors, columnOptions: withoutOverride('door') });
+  const setAllLayers = (layers: number) => updatePatch({ layers, columnOptions: withoutOverride('layers') });
 
   const onDimensionChange = (key: 'widthMm' | 'heightMm' | 'depthMm' | 'returnSpanMm', value: number) => {
     const patch: Partial<LightCustomConfig> = { [key]: value };
@@ -684,7 +695,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
 
   return (
     <div className="flex h-full flex-col justify-between gap-4 text-[#14211D]" data-testid="diy-light-custom-panel">
-      <div className="space-y-4">
+      <div className="flex flex-col gap-4">
         {/* Preset Quick Switcher */}
         <div className="flex flex-wrap items-center gap-1.5 pb-1">
           {LIGHT_CUSTOM_PRESETS.map((p) => {
@@ -722,6 +733,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             <span>{L('恢复默认', 'Reset', '初期値に戻す')}</span>
           </button>
         </div>
+
+        <LightColumnEditor config={normalized} language={language} columnPicker={columnPicker}
+          doorsHidden={doorsHidden} onToggleDoorsHidden={onToggleDoorsHidden} onChange={onChangeConfig} />
 
         {/* Mobile Sub-Tabs (`尺寸 | 配色 | 结构与门板`) */}
         <div className="flex gap-6 border-b border-[#ECEFEA] xl:hidden">
@@ -1408,12 +1422,13 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   <div className="text-[11px] font-bold text-[#62706A]">
                     {normalized.kind === 'calligraphy_cabinet'
                       ? L('收纳篓层数', 'Basket Rows', 'ボックス段数')
+                      : normalized.kind === 'wardrobe' ? L('统一中间层板数', 'Shelves · all columns', '全列の棚数')
                       : L('中间层板数', 'Inner Shelves', '中間棚段数')}
                   </div>
                   <div className="mt-1.5 flex items-center justify-between">
                     <button
                       type="button"
-                      onClick={() => updatePatch({ layers: Math.max(normalized.kind === 'calligraphy_cabinet' ? 1 : 0, normalized.layers - 1) })}
+                      onClick={() => setAllLayers(Math.max(normalized.kind === 'calligraphy_cabinet' ? 1 : 0, normalized.layers - 1))}
                       className="h-7 w-7 rounded-lg border border-[#D8DDD5] bg-white font-black"
                     >
                       −
@@ -1421,7 +1436,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                     <span className="text-sm font-black">{normalized.layers} {L('层', 'lvls', '段')}</span>
                     <button
                       type="button"
-                      onClick={() => updatePatch({ layers: normalized.layers + 1 })}
+                      onClick={() => setAllLayers(normalized.layers + 1)}
                       className="h-7 w-7 rounded-lg border border-[#D8DDD5] bg-white font-black"
                     >
                       +
@@ -1654,15 +1669,16 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                     <button
                       type="button"
                       data-testid="diy-light-toggle-doors"
-                      onClick={() => updatePatch({ withDoors: !normalized.withDoors })}
+                      onClick={toggleAllDoors}
                       className={`rounded-lg border px-3 py-1 text-[11px] font-black transition ${
-                        normalized.withDoors
+                        hasDoors
                           ? 'border-brand-600 bg-brand-600 text-white'
                           : 'border-[#DCE1D9] bg-[#FAFBF9] text-[#52605A] hover:border-brand-600'
                       }`}
                     >
-                      {normalized.withDoors
-                        ? L('✓ 已加装柜门（点击移除）', '✓ Doors Installed', '✓ 扉あり')
+                      {hasDoors
+                        ? normalized.columnOptions ? L('移除全部柜门', 'Remove all doors', '全扉を外す')
+                          : L('✓ 已加装柜门（点击移除）', '✓ Doors Installed', '✓ 扉あり')
                         : L('+ 增加柜门', '+ Add Doors', '+ 扉を追加')}
                     </button>
                   </div>
@@ -1697,7 +1713,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                     </div>
                   )}
 
-                  {normalized.withDoors && (
+                  {hasDoors && (
                     <div className="grid grid-cols-2 gap-1.5 border-t border-[#F0F2EE] pt-2 text-[11px]">
                       <select
                         aria-label="Door overlay mode"
@@ -1721,7 +1737,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       </select>
                     </div>
                   )}
-                  {normalized.withDoors && (
+                  {hasDoors && (
                     <div className="space-y-2 border-t border-[#F0F2EE] pt-2 text-[11px]">
                       {/* Door color — any anodized/powder profile color (or marine palette for wood doors). */}
                       <div>
@@ -1753,6 +1769,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       <div className="space-y-1.5">
                         <span className="font-black text-[#37453F]">{L('每扇开合方式', 'Per-door Opening', '各扉の開閉')}</span>
                         {doorBayWidths.map((width, i) => {
+                          if (!lightColumnDoor(normalized, i)) return null;
                           const explicit = normalized.doorOpeningSides?.[i];
                           let leafMode: 'single' | 'double';
                           let side: 'left' | 'right';
