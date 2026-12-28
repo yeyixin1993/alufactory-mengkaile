@@ -4,6 +4,13 @@ import { isAccessoryBulkEligible } from './accessoryPricing';
 
 export const KIT_SCREW_DISCOUNT = 0.5;
 export const KIT_RATIOS: Record<string, [number, number]> = { '1': [2, 2], '2': [2, 2], '3': [2, 2], '7L': [4, 4], '7T': [4, 4], '9': [3, 0] };
+/**
+ * Marine-board cover mount for No.3 (板子盖住型材): each 3号角码 carries one
+ * profile-matched screw, one profile-matched T-nut and one self-tapping screw
+ * instead of the default 2 + 2. The self-tapping fastener is the same M5×12 for
+ * both the 20 and 30 series, priced on the single 2020 catalog row.
+ */
+export const KIT_SELF_TAP_DEF_ID = '10_2020_m5x12_st';
 // Only catalog-confirmed installation specifications; never substitute a structural screw.
 const SPECS: Record<string, Record<string, string>> = {
   '1515': { '3': 'm4x6_cap', '2': 'm4x12_cap', '7L': 'm4x6_cap', '7T': 'm4x6_cap', '9': 'm4x10_cs' },
@@ -15,7 +22,7 @@ export const roundKitMoney = (n: number) => Math.round((n + Number.EPSILON) * 10
 export interface KitLine {
   id: string; code: number; name: string; series: string; imageKey?: string;
   quantity: number; unitPrice: number; subtotal: number; isBulk: boolean;
-  kitParentKey: string; kitRole: 'screw' | 'nut'; originalUnitPrice: number;
+  kitParentKey: string; kitRole: 'screw' | 'nut' | 'self_tap'; originalUnitPrice: number;
 }
 export function getAccessoryKit(defId: string, series: string) {
   if (series === '4040') return null;
@@ -34,19 +41,27 @@ export function getAccessoryKit(defId: string, series: string) {
   const nut = ratio[1] ? ACCESSORY_ROWS.find(r => r.defId === `10_${series}_${NUTS[series]}` && r.series === series) : undefined;
   return screw && (!ratio[1] || nut) ? { screw, nut, screws: ratio[0], nuts: ratio[1] } : null;
 }
-export function buildAccessoryKitLines(defId: string, series: string, quantity: number, color: AccessoryColorMode, language: Language, parentKey = `${defId}::${series}`, membershipLevel?: unknown): KitLine[] {
+export function buildAccessoryKitLines(defId: string, series: string, quantity: number, color: AccessoryColorMode, language: Language, parentKey = `${defId}::${series}`, membershipLevel?: unknown, boardCover = false): KitLine[] {
   const kit = getAccessoryKit(defId, series);
   if (!kit || quantity <= 0) return [];
-  const line = (row: AccessoryRow, count: number, role: 'screw' | 'nut'): KitLine => {
+  const no3Cover = boardCover && defId === '3';
+  const line = (row: AccessoryRow, count: number, role: KitLine['kitRole'], rowSeries = series): KitLine => {
     const qty = count * quantity;
     const isBulk = isAccessoryBulkEligible(qty, membershipLevel);
     const originalUnitPrice = color === 'natural' ? (isBulk ? row.price.naturalBulk : row.price.natural) : (isBulk ? row.price.coloredBulk : row.price.colored);
     // Keep sub-fen unit precision (e.g. 0.33 / 2); round only the line payable.
     const included = defId === '1' || defId === '3';
     const unitPrice = included ? 0 : originalUnitPrice * KIT_SCREW_DISCOUNT;
-    return { id: row.key, code: row.code, name: `${row.name[language]} · ${included ? (language === 'cn' ? '已含配发，不另收费' : 'Included') : (language === 'cn' ? '套装五折' : 'Kit 50%')}`, series, imageKey: row.imageKey || row.defId, quantity: qty, unitPrice, subtotal: roundKitMoney(unitPrice * qty), isBulk, kitParentKey: parentKey, kitRole: role, originalUnitPrice };
+    return { id: row.key, code: row.code, name: `${row.name[language]} · ${included ? (language === 'cn' ? '已含配发，不另收费' : 'Included') : (language === 'cn' ? '套装五折' : 'Kit 50%')}`, series: rowSeries, imageKey: row.imageKey || row.defId, quantity: qty, unitPrice, subtotal: roundKitMoney(unitPrice * qty), isBulk, kitParentKey: parentKey, kitRole: role, originalUnitPrice };
   };
-  return [line(kit.screw, kit.screws, 'screw'), ...(kit.nut ? [line(kit.nut, kit.nuts, 'nut')] : [])];
+  const screwCount = no3Cover ? 1 : kit.screws;
+  const nutCount = no3Cover ? 1 : kit.nuts;
+  const lines = [line(kit.screw, screwCount, 'screw'), ...(kit.nut ? [line(kit.nut, nutCount, 'nut')] : [])];
+  if (no3Cover) {
+    const selfTap = ACCESSORY_ROWS.find(r => r.defId === KIT_SELF_TAP_DEF_ID && r.series === '2020');
+    if (selfTap) lines.push(line(selfTap, 1, 'self_tap', selfTap.series));
+  }
+  return lines;
 }
 export const kitLinesTotal = (lines: KitLine[]) => roundKitMoney(lines.reduce((sum, line) => sum + line.subtotal, 0));
 

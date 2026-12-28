@@ -27,6 +27,7 @@ import {
 } from '../utils/cartAccessories';
 import { getAccessoryShippingWeightKg } from '../utils/membership';
 import { expandFinishedFurnitureCartItems } from '../utils/finishedFurnitureCart';
+import { factoryDesigns, projectFactoryDesign, type FactoryDesign } from '../utils/factoryDesign';
 // The factory sheet prints the same numbered accessory picture the customer saw,
 // so it reads the catalog's own map rather than keeping a second copy. The copy
 // it used to hold had already drifted: it asked for `/images/accessory/3.jpg`
@@ -38,6 +39,7 @@ import { getCurrency } from '../utils/currency';
 
 interface FactorySheetProps {
   cart: CartItem[];
+  designs?: FactoryDesign[];
   user: User | null;
   language: Language;
   orderRef: string;
@@ -196,9 +198,10 @@ const resolveBoardColorLabel = (cfg: any, language: Language, isMarineBoard: boo
   );
 };
 
-const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, orderRef, dateStr, id, showPrice = true, address, shippingMethod, shippingFee: passedShippingFee, invoiceType = 'none', invoiceFee: passedInvoiceFee, invoiceInfo, include304Screws = false, includeLabelService = false, labelFee: passedLabelFee, overlengthFee: passedOverlengthFee }) => {
+const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, language, orderRef, dateStr, id, showPrice = true, address, shippingMethod, shippingFee: passedShippingFee, invoiceType = 'none', invoiceFee: passedInvoiceFee, invoiceInfo, include304Screws = false, includeLabelService = false, labelFee: passedLabelFee, overlengthFee: passedOverlengthFee }) => {
   const t = TRANSLATIONS[language];
   const currency = getCurrency(language);
+  const drawings = React.useMemo(() => (designs ?? factoryDesigns(cart)).map(projectFactoryDesign), [cart, designs]);
   const productionCart = React.useMemo(() => expandFinishedFurnitureCartItems(cart).map(item => withIncludedAccessoryPacking(item, language)), [cart, language]);
 
 // Summarize profiles for a sheet: length, model, color, finish, tap, quantity, remarks
@@ -573,6 +576,24 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
           螺丝配件提醒：需要配螺丝
         </div>
       )}
+
+      {drawings.map(({ faces, height, viewBox, strokeWidth }, index) => (
+        <figure key={index} data-pdf-block data-testid="factory-design" className="break-inside-avoid rounded-xl border border-slate-200 p-4">
+          <figcaption className="mb-2 flex items-center justify-between gap-3 text-slate-500">
+            <span className="text-xs font-black tracking-widest">
+              {{ cn: '原设计示意图', en: 'Design overview', jp: '設計イメージ' }[language]}
+              {drawings.length > 1 && `  ${index + 1} / ${drawings.length}`}
+            </span>
+            <span className="text-[11px]">
+              {{ cn: '仅供参考，生产以本单明细为准', en: 'For reference only. Follow the order details for production.', jp: '参考図です。製造は本注文の明細に従ってください。' }[language]}
+            </span>
+          </figcaption>
+          <svg xmlns="http://www.w3.org/2000/svg" width="660" height={height} viewBox={viewBox}
+            className="block mx-auto" stroke="#374151" strokeWidth={strokeWidth} strokeLinejoin="round" strokeOpacity="0.8">
+            {faces.map(({ points, fill }, i) => <polygon key={i} points={points} fill={fill} />)}
+          </svg>
+        </figure>
+      ))}
 
       {profileMetersSummary.length > 0 && (
         <div data-pdf-block className="bg-slate-50 border border-slate-200 rounded-xl p-4">

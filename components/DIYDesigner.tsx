@@ -2614,7 +2614,7 @@ export const getDesignerKitLines = (item: DIYSceneItem, language: Language = 'cn
   if (item.installationKit === false) return [];
   const linked = item.kind === 'imported_component' ? getImportedComponentPrice(item, membershipLevel).linkedAccessory : null;
   const defId = linked?.defId || KIT_DEFINITION_BY_KIND[item.kind];
-  return defId ? buildAccessoryKitLines(defId, linked?.series || item.accessoryProfileSize || '2020', Math.max(1, item.quantity || 1), item.colorId === 'natural' ? 'natural' : 'colored', language, `${defId}::${linked?.series || item.accessoryProfileSize || '2020'}`, membershipLevel) : [];
+  return defId ? buildAccessoryKitLines(defId, linked?.series || item.accessoryProfileSize || '2020', Math.max(1, item.quantity || 1), item.colorId === 'natural' ? 'natural' : 'colored', language, `${defId}::${linked?.series || item.accessoryProfileSize || '2020'}`, membershipLevel, isNo3ShelfBracket(item)) : [];
 };
 
 const getStandardAccessoryUnitPrice = (item: DIYSceneItem, membershipLevel?: unknown) => {
@@ -6228,13 +6228,12 @@ export const materializeLightCustomScene = (
   });
   working = normalizeManufacturingMeasurements(synchronizeDesignerSceneItems(normalizeManufacturingMeasurements(working)));
 
-  // Visual-only TV reference (not manufactured) standing on the full-overlay
-  // TV shelf so the customer can see the screen size and centring at a glance.
+  // Use the finished support plane for both the inset top panels and the wrapped TV shelf.
   if (normalized.kind === 'tv_stand') {
     const screen = TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'];
-    const tvBoard = working.find((item) => item.kind === 'marine_board' && String(item.name || '').includes('TV'));
-    if (tvBoard && screen) {
-      const boardTopY = tvBoard.position[1] + (tvBoard.thickness || 18) / 2;
+    const boardTopY = Number(payload.summary.tvShelfTopMm);
+    const tvCenterX = (Number(payload.summary.tvPanelLeftMm) + Number(payload.summary.tvPanelRightMm)) / 2;
+    if (Number.isFinite(boardTopY) && Number.isFinite(tvCenterX) && screen) {
       const footHeight = TV_STAND_BOTTOM_CLEARANCE_MM;
       const footCenterY = boardTopY + footHeight / 2;
       const footXOffset = screen.width * 0.3;
@@ -6243,7 +6242,7 @@ export const materializeLightCustomScene = (
         kind: 'plate',
         name: `${normalized.tvSize}" TV visual reference`,
         position: [
-          tvBoard.position[0],
+          tvCenterX,
           boardTopY + screen.height / 2 + TV_STAND_BOTTOM_CLEARANCE_MM,
           0,
         ],
@@ -6264,7 +6263,7 @@ export const materializeLightCustomScene = (
           id: makeId(),
           kind: 'plate',
           name: `${normalized.tvSize}" TV foot visual reference`,
-          position: [tvBoard.position[0] + sign * footXOffset, footCenterY, 0],
+          position: [tvCenterX + sign * footXOffset, footCenterY, 0],
           rotation: [0, 0, 0],
           colorId: 'black',
           quantity: 1,
@@ -14513,6 +14512,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           returnColumns: Number(summaryAny.returnColumns ?? baseDefaults.returnColumns ?? 1),
           cornerSide: summaryAny.side === 'left' || summaryAny.cornerSide === 'left' ? 'left' : 'right',
           layers: Number(summaryAny.storageLayers ?? summaryAny.lowerLevels ?? summaryAny.layers ?? baseDefaults.layers),
+          printerDrawerOnly: Boolean(Number(summaryAny.printerDrawerOnly)),
           upperLevels: summaryAny.upperLevels !== undefined ? Number(summaryAny.upperLevels) : baseDefaults.upperLevels,
           baseCabinetHeightMm:
             summaryAny.baseCabinetHeightMm !== undefined
@@ -14565,7 +14565,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
               ? summaryAny.tvSize
               : (baseDefaults.tvSize || '55'),
           tvPlacement:
-            summaryAny.tvPlacement === 'on_top' ? 'on_top' : (baseDefaults.tvPlacement || 'wrapped'),
+            summaryAny.tvPlacement === 'wrapped' || summaryAny.tvPlacement === 'on_top'
+              ? summaryAny.tvPlacement : baseDefaults.tvPlacement,
         });
         const materialized = materializeLightCustomScene(reconstructedConfig, processCatalog);
         if (!materialized.check.valid) {

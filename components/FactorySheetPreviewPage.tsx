@@ -11,6 +11,7 @@ import { calculateScrewPlan } from '../utils/screwCalculator';
 import { exportElementToPdf } from '../utils/pdfExport';
 import { hasDiyScrewCartItems } from '../utils/cartAccessories';
 import { expandFinishedFurnitureCartItems } from '../utils/finishedFurnitureCart';
+import type { FactoryDesign } from '../utils/factoryDesign';
 
 /**
  * Standalone preview page – rendered in a new browser window.
@@ -25,6 +26,7 @@ import { expandFinishedFurnitureCartItems } from '../utils/finishedFurnitureCart
  */
 interface PreviewData {
   cart: CartItem[];
+  designs?: FactoryDesign[];
   user: User | null;
   language: Language;
   showPrice: boolean;
@@ -355,6 +357,7 @@ const FactorySheetPreviewPage: React.FC = () => {
         <div ref={sheetRef}>
           <FactorySheet
             cart={cart}
+            designs={data.designs}
             user={user}
             language={language}
             orderRef={orderRef}

@@ -1,5 +1,6 @@
 import type { InvoiceType, InvoiceInfo } from '../types';
 import { decodeDesignerSnapshot, encodeDesignerSnapshot } from '../utils/designerCartSnapshot';
+import { factoryDesigns } from '../utils/factoryDesign';
 
 import { CartItem, User, Language, Address } from '../types';
 
@@ -59,6 +60,7 @@ interface FactorySheetPreviewProps {
 const openFactorySheetPreview = (props: Omit<FactorySheetPreviewProps, 'onClose' | 'onDownload'>) => {
   const payload = {
     cart: props.cart,
+    designs: factoryDesigns(props.cart),
     user: props.user,
     language: props.language,
     showPrice: props.showPrice ?? true,
@@ -73,8 +75,8 @@ const openFactorySheetPreview = (props: Omit<FactorySheetPreviewProps, 'onClose'
     labelFee: props.labelFee,
     overlengthFee: props.overlengthFee,
   };
-  // Reopening the editor needs mesh snapshots; the production sheet does not.
-  // Strip only that metadata, retaining all manufacturing and nested furniture rows.
+  // Carry a single compact drawing per design, without repeating the editable
+  // mesh snapshot on every manufacturing row in the new window.
   const productionPayload = JSON.parse(JSON.stringify(payload, (key, value) =>
     key === 'designerSnapshot' ? undefined : value));
   const serialized = JSON.stringify({ format: 'compressed-preview-v1', data: encodeDesignerSnapshot(productionPayload) });

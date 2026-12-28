@@ -56,6 +56,7 @@ import {
   getLightCustomPreset,
   LIGHT_CUSTOM_PRESETS,
   lightCustomMarineThickness,
+  naturalWardrobeLayers,
   normalizeLightCustomConfig,
   openLightCustomInDesigner,
   PROFILE_COLOR_HEX,
@@ -1065,9 +1066,9 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                             onChange={(e) => {
                               const nextH = Number(e.target.value);
                               const autoLayers =
-                                normalizedRack.kind === 'display_rack_3_0'
+                                normalizedRack.kind === 'display_rack_3_0' || normalizedRack.kind === 'printer_rack'
                                   ? normalizedRack.layers
-                                  : Math.max(1, Math.min(5, Math.round(nextH / 520) - 1));
+                                  : naturalWardrobeLayers(nextH);
                               setTrialRackConfig((prev) => ({ ...prev, heightMm: nextH, layers: autoLayers }));
                             }}
                             className="h-1.5 flex-1 cursor-pointer accent-brand-600"

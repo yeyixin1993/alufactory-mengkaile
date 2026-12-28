@@ -46,17 +46,16 @@ import {
   CALLIGRAPHY_TOP_BOARD_THICKNESS_MM,
   DIY_TEMPLATE_STORAGE_PREFIX,
   getCalligraphyCabinetDimensions,
-  getCalligraphyColumnLimit,
   getShelfSupportUnitPrice,
   getWardrobeColumnLimit,
+  getWardrobeMinimumColumns,
+  getWardrobeDrawerLimit,
+  getDrawerTopRailMin,
+  splitDeepShelfBoards,
   getWardrobeStorageLayerLimit,
   planDrawerCompartment,
   selectDrawerSlideOption,
-  TV_STAND_SCREEN_SIZE_MM,
-  TV_STAND_MARGIN_MM,
-  TV_STAND_BOTTOM_CLEARANCE_MM,
-  TV_STAND_MIN_SIDE_COLUMN_MM,
-  getTvStandMiddleColumnCount,
+  getTvStandLayout,
   getTvStandMinWidth,
   getTvStandColumnCount,
   WARDROBE_12MM_BOARD_SUPPORT_PRICE,
@@ -150,6 +149,8 @@ export interface LightCustomConfig {
   cornerSide?: 'left' | 'right';
   layers: number;
   upperLevels?: number;
+  /** Use the drawer deck as the top, with no printer chamber above it. */
+  printerDrawerOnly?: boolean;
   baseCabinetHeightMm?: number;
   frameOption?: WardrobeFrameOption;
   baseOption?: WardrobeBaseOption;
@@ -218,6 +219,10 @@ export interface LightCustomPresetMeta {
   };
 }
 
+const STANDARD_RACK_LIMITS = {
+  widthMin: 300, widthMax: 3000, heightMin: 300, heightMax: 3000, depthMin: 300, depthMax: 3000,
+};
+
 export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
   {
     id: 'open-rack',
@@ -257,7 +262,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       doorMaterial: 'aluminum',
       bottomDrawerLevels: 1,
     },
-    limits: { widthMin: 450, widthMax: 3150, heightMin: 500, heightMax: 2800, depthMin: 260, depthMax: 750 },
+    limits: STANDARD_RACK_LIMITS,
   },
   {
     id: 'l-display-rack',
@@ -299,7 +304,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       doorOverlay: 'full',
       doorMaterial: 'aluminum',
     },
-    limits: { widthMin: 800, widthMax: 3000, heightMin: 700, heightMax: 2800, depthMin: 280, depthMax: 600 },
+    limits: { widthMin: 800, widthMax: 3000, heightMin: 300, heightMax: 3000, depthMin: 280, depthMax: 600 },
   },
   {
     id: 'rolling-cart',
@@ -338,7 +343,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       doorOverlay: 'full',
       doorMaterial: 'aluminum',
     },
-    limits: { widthMin: 420, widthMax: 1800, heightMin: 550, heightMax: 1600, depthMin: 280, depthMax: 700 },
+    limits: STANDARD_RACK_LIMITS,
   },
   {
     id: 'wardrobe-closet',
@@ -377,7 +382,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       doorOverlay: 'full',
       doorMaterial: 'aluminum',
     },
-    limits: { widthMin: 600, widthMax: 3150, heightMin: 1100, heightMax: 2900, depthMin: 400, depthMax: 750 },
+    limits: STANDARD_RACK_LIMITS,
   },
   {
     id: 'printer-rack',
@@ -416,7 +421,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       doorOverlay: 'full',
       doorMaterial: 'aluminum',
     },
-    limits: { widthMin: 500, widthMax: 1600, heightMin: 950, heightMax: 2400, depthMin: 450, depthMax: 750 },
+    limits: STANDARD_RACK_LIMITS,
   },
   {
     id: 'display-rack-3',
@@ -478,7 +483,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       kind: 'calligraphy_cabinet',
       sidePanelType: 'marine',
       widthMm: 980,
-      heightMm: 755,
+      heightMm: 767,
       depthMm: 460,
       columns: 3,
       layers: 5,
@@ -491,7 +496,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       doorOverlay: 'full',
       doorMaterial: 'aluminum',
     },
-    limits: { widthMin: 340, widthMax: 3150, heightMin: 365, heightMax: 1600, depthMin: 320, depthMax: 650 },
+    limits: { widthMin: 340, widthMax: 3150, heightMin: 247, heightMax: 1600, depthMin: 340, depthMax: 492 },
   },
   {
     id: 'tv-stand',
@@ -499,9 +504,9 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
     badge: { cn: '电视居中', en: 'TV Centred', jp: 'TVセンター配置' },
     title: { cn: '电视柜', en: 'TV Stand', jp: 'テレビスタンド' },
     subtitle: {
-      cn: '中柱加宽让位 55/65/75 英寸电视，电视居中落在全盖层板上，四周留 20mm 余量',
-      en: 'Widened middle bay fits 55/65/75" TVs on a full-overlay shelf with 20mm clearance',
-      jp: '中央を拡幅して55/65/75インチTVを配置、全かぶせ棚板に20mm余裕でセンター設置',
+      cn: '适配 55/65/75 英寸电视，可放在架顶或包裹在架内，中间层数可设为 0',
+      en: '55/65/75" TVs on top or inside the frame, with optional middle shelves',
+      jp: '55/65/75インチTVを天板上または棚の中に設置、中間棚は省略可能',
     },
     materialTag: {
       cn: '3030 铝型材 / 18mm 桦木海洋板',
@@ -516,7 +521,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       heightMm: 900,
       depthMm: 400,
       columns: 3,
-      layers: 2,
+      layers: 1,
       tvSize: '55',
       tvPlacement: 'on_top',
       tvDoorMode: 'all',
@@ -534,7 +539,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       doorOverlay: 'full',
       doorMaterial: 'aluminum',
     },
-    limits: { widthMin: 1200, widthMax: 3150, heightMin: 500, heightMax: 2600, depthMin: 300, depthMax: 600 },
+    limits: { widthMin: 1200, widthMax: 3150, heightMin: 300, heightMax: 3000, depthMin: 300, depthMax: 600 },
   },
   {
     id: 'mirror',
@@ -650,8 +655,7 @@ export function resolveLightCustomPanelThickness(config: LightCustomConfig): 2 |
   return config.sidePanelType === 'aluminum' || config.sidePanelType === 'pegboard' ? 2 : lightCustomMarineThickness(config);
 }
 
-/** Derive the frame once from finished dimensions. Never feed these cuts back into the controls or handoff. */
-export function lightCustomFrameDimensions(config: LightCustomConfig) {
+function lightCustomPanelAllowances(config: LightCustomConfig) {
   const thickness = resolveLightCustomPanelThickness(config);
   const left = config.sidePanels?.left ? thickness : 0;
   const right = config.sidePanels?.right ? thickness : 0;
@@ -661,6 +665,12 @@ export function lightCustomFrameDimensions(config: LightCustomConfig) {
     ? CABINET_DOOR_DEPTH_MM + CABINET_DOOR_FACE_GAP_MM : 0;
   const top = config.kind === 'calligraphy_cabinet' ? CALLIGRAPHY_TOP_BOARD_THICKNESS_MM
     : config.kind === 'wardrobe' && config.shelfOverlayMode === 'full' ? lightCustomMarineThickness(config) : 0;
+  return { left, right, back, front, top };
+}
+
+/** Derive the frame once from finished dimensions. Never feed these cuts back into the controls or handoff. */
+export function lightCustomFrameDimensions(config: LightCustomConfig) {
+  const { left, right, back, front, top } = lightCustomPanelAllowances(config);
   return {
     widthMm: config.widthMm - left - right,
     heightMm: config.heightMm - top,
@@ -678,6 +688,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     ...preset.defaults,
     ...rawInput,
     presetId,
+    kind: preset.defaults.kind,
     sidePanelType: rawInput.sidePanelType === 'aluminum' || rawInput.sidePanelType === 'pegboard' ? 'aluminum' : 'marine',
     sidePanelPegboard: rawInput.sidePanelType === 'pegboard' || !!rawInput.sidePanelPegboard,
   };
@@ -703,40 +714,17 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
   }
 
   if (config.kind === 'calligraphy_cabinet') {
-    const openingSide: CalligraphyOpeningSide = config.openingSide === 'long' ? 'long' : 'short';
-    const defaultDims = getCalligraphyCabinetDimensions(
-      Math.max(1, Math.round(config.columns || 3)),
-      Math.max(1, Math.round(config.layers || 5)),
-      openingSide,
-    );
-    const widthMm = Math.max(
-      preset.limits.widthMin,
-      Math.min(preset.limits.widthMax, Math.round(config.widthMm || defaultDims.lengthMm)),
-    );
-    const heightMm = Math.max(
-      preset.limits.heightMin,
-      Math.min(preset.limits.heightMax, Math.round(config.heightMm || defaultDims.heightMm)),
-    );
-    const depthMm = Math.max(
-      preset.limits.depthMin,
-      Math.min(preset.limits.depthMax, Math.round(config.depthMm || defaultDims.depthMm)),
-    );
-    const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm });
-    const maxCols = Math.max(
-      1,
-      Math.min(getCalligraphyColumnLimit(openingSide), Math.floor((frameSize.widthMm - 20) / 140)),
-    );
-    const columns = Math.max(1, Math.min(maxCols, Math.round(config.columns || 3)));
-    const maxLayers = Math.max(1, Math.min(11, Math.floor((frameSize.heightMm - 75) / 130)));
-    const layers = Math.max(1, Math.min(maxLayers, Math.round(config.layers || 5)));
+    // The tray dictates the frame, including when reopening a template with old, free-form dimensions.
+    const grid = getCalligraphyCabinetDimensions(config.columns, config.layers, config.openingSide);
+    const { left, right, back, front, top } = lightCustomPanelAllowances(config);
     return {
       ...config,
-      openingSide,
-      columns,
-      layers,
-      widthMm,
-      heightMm,
-      depthMm,
+      openingSide: grid.openingSide,
+      columns: grid.columns,
+      layers: grid.layers,
+      widthMm: grid.lengthMm + left + right,
+      heightMm: grid.heightMm + top,
+      depthMm: grid.depthMm + back + front,
       doorOverlay: config.doorOverlay || 'full',
     };
   }
@@ -795,15 +783,14 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
         ? 'half'
         : config.doorOverlay || (frameOption === '3030' ? 'half' : 'full');
     const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm, frameOption, doorOverlay });
-    const maxCols = frameSize.widthMm >= 1000 ? 2 : 1;
-    const columns = Math.max(1, Math.min(maxCols, Math.round(config.columns || 1)));
     const baseOption: WardrobeBaseOption =
       config.baseOption === 'caster' || config.baseOption === 'none' ? config.baseOption : 'foot';
-    const lift = baseOption === 'foot' ? 50 : baseOption === 'caster' ? 80 : 0;
-    const maxDrawers = Math.max(1, Math.min(4, Math.floor((frameSize.heightMm - lift - 460) / 145)));
-    const layers = Math.max(1, Math.min(maxDrawers, Math.round(config.layers || 1)));
-    const maxUpper = frameSize.heightMm - lift >= 1150 ? 3 : frameSize.heightMm - lift >= 900 ? 2 : 1;
-    const upperLevels = Math.max(0, Math.min(maxUpper, Math.round(config.upperLevels ?? 0)));
+    const input = { ...config, ...frameSize, frameOption, baseOption };
+    const layout = getPrinterRackLayout(input);
+    // Without a chamber there is no front door. Its clearance no longer reduces the deck depth.
+    const { columns, layers, upperLevels, printerDrawerOnly } = layout.printerDrawerOnly && config.withDoors
+      ? getPrinterRackLayout({ ...input, depthMm: lightCustomFrameDimensions({ ...config, depthMm, withDoors: false }).depthMm })
+      : layout;
     return {
       ...config,
       frameOption,
@@ -814,6 +801,8 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
       columns,
       layers,
       upperLevels,
+      printerDrawerOnly,
+      withDoors: !printerDrawerOnly && !!config.withDoors,
       doorOverlay,
     };
   }
@@ -834,8 +823,8 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     const returnLength = Math.max(180, frameSize.returnSpanMm - frameSize.depthMm);
     const maxRetCols = Math.max(1, Math.min(4, getWardrobeColumnLimit(returnLength, frame)));
     const returnColumns = Math.max(Math.ceil(returnLength / maxPitch), Math.min(maxRetCols, Math.round(config.returnColumns || 1)));
-    const maxLayers = Math.max(1, Math.min(8, getWardrobeStorageLayerLimit(frameSize.heightMm)));
-    const layers = Math.max(1, Math.min(maxLayers, Math.round(config.layers ?? 3)));
+    const maxLayers = Math.min(8, getWardrobeStorageLayerLimit(frameSize.heightMm, frame));
+    const layers = Math.max(0, Math.min(maxLayers, Math.round(config.layers ?? 3)));
     const cornerSide: 'left' | 'right' = config.cornerSide === 'left' ? 'left' : 'right';
     return {
       ...config,
@@ -875,9 +864,11 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     const tvSize: TvStandSize = fittingSizes.includes(requestedTvSize)
       ? requestedTvSize
       : (fittingSizes[0] || '55');
-    const layers = Math.max(0, Math.min(6, Math.round(config.layers ?? 2)));
     const baseOption: WardrobeBaseOption =
       frame === '2040_2020' ? 'none' : config.baseOption === 'caster' || config.baseOption === 'none' ? config.baseOption : 'foot';
+    const { layers, bottomDrawerLevels } = getTvStandLayout(
+      frameSize.heightMm, tvSize, tvPlacement, frame, baseOption, config.layers, config.bottomDrawerLevels, frameSize.widthMm,
+    );
     return {
       ...config,
       tvSize,
@@ -889,7 +880,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
       columns: getTvStandColumnCount(tvSize, frame, frameSize.widthMm),
       frameOption: frame,
       baseOption,
-      bottomDrawerLevels: Math.max(1, Math.round(config.bottomDrawerLevels ?? 1)),
+      bottomDrawerLevels,
       shelfOverlayMode: 'inset',
       tvDoorMode: config.tvDoorMode === 'expose_tv' ? 'expose_tv' : 'all',
       doorOverlay,
@@ -927,8 +918,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     presetId === 'rolling-cart' ? 'caster' : frame === '2040_2020' || frame === '2020' ? 'none' : requestedBase;
   const lift = baseOption === 'foot' ? 50 : baseOption === 'caster' ? 80 : 0;
   const requestedBottomDrawers = presetId === 'open-rack' ? Math.max(0, Math.round(config.bottomDrawerLevels ?? 0)) : 0;
-  const maxLayersWithDrawers = getWardrobeStorageLayerLimit(frameSize.heightMm - lift, frame, requestedBottomDrawers);
-  const bottomDrawerLevels = requestedBottomDrawers > 0 && maxLayersWithDrawers < 1 ? 0 : requestedBottomDrawers;
+  const bottomDrawerLevels = Math.min(requestedBottomDrawers, getWardrobeDrawerLimit(frameSize.heightMm - lift, frame));
   const maxCols = Math.max(
     1,
     Math.min(
@@ -938,7 +928,10 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
         : Infinity,
     ),
   );
-  const columns = Math.max(1, Math.min(maxCols, Math.round(config.columns || 1)));
+  const columns = Math.max(
+    getWardrobeMinimumColumns(frameSize.widthMm, frameSize.depthMm, frame),
+    Math.min(maxCols, Math.round(config.columns || 1)),
+  );
   const maxLayers = getWardrobeStorageLayerLimit(frameSize.heightMm - lift, frame, bottomDrawerLevels);
   const layers = Math.max(0, Math.min(maxLayers, Math.round(config.layers ?? 2)));
 
@@ -956,71 +949,78 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
   };
 }
 
-/**
- * Builds the 3D Printer & Bottom-Drawer Rack (`3D打印机架，最下面是抽屉的`):
- * - 3030 heavy-duty vibration-resistant frame on M8 leveling cup feet / casters
- * - Bottom drawer compartment with `1..4` full 18mm birch drawer boxes on ball-bearing slide pairs
- * - Flat 18mm birch printer deck above the drawers + `0..3` flat upper AMS/filament shelves + top cap
- */
+/** Frame dimensions already exclude side panels and doors. The base lift is included. */
+export function getPrinterRackLayout(config: LightCustomConfig) {
+  const frame = config.frameOption === '2047_2020' ? '2047_2020' : '3030';
+  const railHalf = frame === '2047_2020' ? 10 : 15;
+  const lift = config.baseOption === 'none' ? 0 : config.baseOption === 'caster' ? 80 : 50;
+  const cabinetHeight = config.heightMm - lift;
+  const yTop = cabinetHeight - railHalf;
+  const minColumns = getWardrobeMinimumColumns(config.widthMm, config.depthMm, frame);
+  const maxColumns = Math.max(1, Math.min(3, Math.floor(config.widthMm / 500)));
+  const columns = Math.max(minColumns, Math.min(maxColumns, Math.round(config.columns || 1)));
+
+  // The first slide carrier and both end brackets must fit below the deck.
+  const drawerClearBottom = 64;
+  const deckClearance = 49;
+  const chamberPitch = 300;
+  const shelfPitch = 120;
+  const available = yTop - drawerClearBottom - deckClearance;
+  const drawerOnlyRequired = yTop < getDrawerTopRailMin(frame, 1) + chamberPitch;
+  const printerDrawerOnly = !!config.printerDrawerOnly || drawerOnlyRequired;
+  const minLayers = printerDrawerOnly ? Math.ceil(available / BOARD_PRODUCT_RULES.marineBoard.maxHeightMm) : 1;
+  const maxLayers = Math.min(4, getWardrobeDrawerLimit(cabinetHeight - (printerDrawerOnly ? 0 : chamberPitch), frame));
+  const layers = Math.max(minLayers, Math.min(maxLayers, Math.round(config.layers || 1)));
+  const maxUpperLevels = printerDrawerOnly ? 0 : Math.min(3, Math.floor((yTop - getDrawerTopRailMin(frame, layers) - chamberPitch) / shelfPitch));
+  const upperLevels = Math.max(0, Math.min(maxUpperLevels, Math.round(config.upperLevels ?? 0)));
+  const yDeck = printerDrawerOnly ? yTop : Math.min(115 + layers * 195, yTop - chamberPitch - upperLevels * shelfPitch);
+  return {
+    minColumns, maxColumns, columns, minLayers, maxLayers, layers, maxUpperLevels, upperLevels,
+    drawerOnlyRequired, printerDrawerOnly, lift, cabinetHeight, railHalf, yTop, yDeck,
+    drawerClearBottom, drawerClearTop: yDeck - deckClearance, chamberPitch, shelfPitch,
+  };
+}
+
+/** The printer deck doubles as the cap when only the bottom drawers are requested. */
 function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplatePayload {
   const widthMm = config.widthMm;
   const depthMm = config.depthMm;
   const heightMm = config.heightMm;
-  const columns = Math.max(1, config.columns || 1);
-  const drawerLevels = Math.max(1, config.layers || 2);
-  const upperLevels = Math.max(0, config.upperLevels ?? 1);
+  const {
+    columns, layers: drawerLevels, upperLevels, printerDrawerOnly, lift, cabinetHeight, railHalf,
+    yTop, yDeck, drawerClearBottom, drawerClearTop, chamberPitch, shelfPitch,
+  } = getPrinterRackLayout(config);
   const baseOption: WardrobeBaseOption = config.baseOption || 'foot';
-  const lift = baseOption === 'foot' ? 50 : baseOption === 'caster' ? 80 : 0;
-  const cabinetHeight = Math.max(600, heightMm - lift);
   const is2047 = config.frameOption === '2047_2020';
   const postHalf = is2047 ? 23.5 : 15;
-  const railHalf = is2047 ? 10 : 15;
   const boardThickness = is2047 ? 12 : 18;
   const postVerticalLength = cabinetHeight - (is2047 ? 20 : 0);
 
   let serial = 0;
   const id = (part: string) => `wardrobe-3030-printer-${part}-${++serial}`;
   const boundaryXs = Array.from({ length: columns + 1 }, (_, index) =>
-    Number((-widthMm / 2 + railHalf + (index * (widthMm - railHalf * 2)) / columns).toFixed(3)),
+    -widthMm / 2 + railHalf + Math.round(index * (widthMm - railHalf * 2) / columns),
   );
   const frontPostZ = depthMm / 2 - postHalf;
   const backPostZ = -frontPostZ;
   const frontZ = depthMm / 2 - railHalf;
   const backZ = -frontZ;
 
-  // Allocate bottom drawer bay height leaving an ergonomic upper printer chamber
-  const maxDeckY = Math.max(255, cabinetHeight - 380);
-  const targetDeckY = Math.round(Math.min(maxDeckY, Math.max(255, 115 + drawerLevels * 195)));
   const yBottom = railHalf;
-  const yDeck = targetDeckY;
-  const yTop = cabinetHeight - railHalf;
-
-  // Upper horizontal shelf stations above the printer chamber
-  const upperShelfYs: number[] = [];
-  if (upperLevels === 1) {
-    const candidate = Math.round(yDeck + (yTop - yDeck) * 0.66);
-    if (candidate - yDeck >= 160 && yTop - candidate >= 120) upperShelfYs.push(candidate);
-  } else if (upperLevels > 1) {
-    const printerClear = Math.min(Math.round((yTop - yDeck) * 0.5), 520);
-    const firstUpper = yDeck + Math.max(180, printerClear);
-    const remainingSpan = yTop - firstUpper;
-    for (let i = 0; i < upperLevels; i++) {
-      const y = Math.round(firstUpper + (remainingSpan * i) / upperLevels);
-      if (y > yDeck + 110 && y < yTop - 95) upperShelfYs.push(y);
-    }
-  }
-
-  // Clear vertical window for drawer fronts (strictly clearing [30..60] bottom brackets and [yDeck-45..yDeck-15] deck underside brackets)
-  const drawerClearBottom = 64;
-  const drawerClearTop = yDeck - 49;
+  const preferredChamber = upperLevels === 1 ? Math.round((yTop - yDeck) * 0.66) : Math.min(Math.round((yTop - yDeck) / 2), 520);
+  const firstUpper = Math.min(yTop - upperLevels * shelfPitch, yDeck + Math.max(chamberPitch, preferredChamber));
+  const upperShelfYs = Array.from({ length: upperLevels }, (_, index) =>
+    firstUpper + Math.round((yTop - firstUpper) * index / upperLevels),
+  );
   const { drawerCenterYs, drawerRailYs, drawerFaceHeight } = planDrawerCompartment(
     drawerClearBottom,
     drawerClearTop,
     drawerLevels,
   );
 
-  const fullFrameLevels = [yBottom, yDeck, ...upperShelfYs, yTop];
-  const depthLevels = [yBottom, ...drawerRailYs, yDeck, ...upperShelfYs, yTop];
+  const aboveBottom = printerDrawerOnly ? [yDeck] : [yDeck, ...upperShelfYs, yTop];
+  const fullFrameLevels = [yBottom, ...aboveBottom];
+  const depthLevels = [yBottom, ...drawerRailYs, ...aboveBottom];
   const widthLevels = fullFrameLevels.flatMap((y, idx) => [
     { z: frontZ, y, label: `打印机架第${idx + 1}层前横梁` },
     { z: backZ, y, label: `打印机架第${idx + 1}层后横梁` },
@@ -1147,8 +1147,8 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
   });
 
   // Add 18mm/12mm inset birch marine boards + 8x board supports at bottom, printer deck, upper shelves, and top cap
-  const boardInset = is2047 ? 20 : 32;
-  const boardDepthInset = is2047 ? 40 : 62;
+  const boardInset = 2 * railHalf + 2;
+  const boardDepthInset = 4 * railHalf + 2;
   const supportType = is2047 ? 'board_12mm' as const : 'board_18mm' as const;
   const supportPrice = is2047 ? WARDROBE_12MM_BOARD_SUPPORT_PRICE : WARDROBE_18MM_BOARD_SUPPORT_PRICE;
   const supportProfileSize = is2047 ? '2020' as const : '3030' as const;
@@ -1219,7 +1219,7 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
           rotated
             ? item.rotation[1] === 90 && Math.abs(item.position[0] - (side === 'left' ? startX : endX)) < 0.01
             : item.rotation[1] === 0 &&
-              Math.abs(item.position[0] - board.position[0]) < 0.01 &&
+              Math.abs(item.position[0] - x) <= (item.length || 0) / 2 &&
               Math.sign(item.position[2]) === Math.sign(z),
         );
         if (!rail) return;
@@ -1270,10 +1270,10 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
       [-1, 1].forEach((sign) => {
         const sx = board.position[0] + sign * board.width! * 0.3;
         const sz = sign * board.height! * 0.3;
-        addSupport(sx, frontZ - 16, 'front', false, sign);
-        addSupport(sx, backZ + 16, 'back', false, sign);
-        addSupport(startX + 16, sz, 'left', true, sign);
-        addSupport(endX - 16, sz, 'right', true, sign);
+        addSupport(sx, frontZ - railHalf - 1, 'front', false, sign);
+        addSupport(sx, backZ + railHalf + 1, 'back', false, sign);
+        addSupport(startX + railHalf + 1, sz, 'left', true, sign);
+        addSupport(endX - railHalf - 1, sz, 'right', true, sign);
       });
     });
   });
@@ -1556,7 +1556,7 @@ export function buildLightCustomTemplatePayload(
       undefined,
       catalog,
     );
-    const accessorySurfacePatch = accessorySurface ? surfaceSnapshotFields(accessorySurface) : {};
+  const accessorySurfacePatch = accessorySurface ? surfaceSnapshotFields(accessorySurface) : {};
     // 仅氧化色（如橙色）不喷漆：螺丝与螺母保持银白，只有型材或 L 型配件上色。
     const screwColorId = accessoryColorId !== 'natural' && mirrorColorSupportsPaintedScrews(accessoryColorId, catalog)
       ? accessoryColorId
@@ -1727,6 +1727,13 @@ export function buildLightCustomTemplatePayload(
   const accessorySurface = paintOnly && requestedSurface?.surfaceProcess === 'anodized'
     ? selectProductSurface('accessory', 'natural', undefined, undefined, catalog) : requestedSurface;
   const accessorySurfacePatch = accessorySurface ? surfaceSnapshotFields(accessorySurface) : {};
+  // 3号 角铝 (cover-board brackets) is an anodizable aluminium angle like the
+  // frame, not a paint-only No.1 rear tie. Resolve it against the anodizable
+  // accessory surface so the 同色 (follow_profile) choice actually repaints it,
+  // even for TROFAST where paint-only would otherwise force the bracket silver.
+  const no3Surface = selectProductSurface('anodizable_accessory', accessoryColorId,
+    config.accessoryColorId === 'follow_profile' ? surface?.surfaceProcess : undefined, undefined, catalog);
+  const no3SurfacePatch = no3Surface ? surfaceSnapshotFields(no3Surface) : {};
 
   if (config.kind === 'display_rack_3_0') {
     const payload = buildDisplayRack3Template(
@@ -1758,7 +1765,7 @@ export function buildLightCustomTemplatePayload(
 
   const payload =
     config.kind === 'calligraphy_cabinet'
-      ? buildCalligraphyCabinetTemplate(config.columns, config.layers, config.openingSide || 'short', frame)
+      ? buildCalligraphyCabinetTemplate(config.columns, config.layers, config.openingSide || 'short')
       : config.kind === 'printer_rack'
         ? buildPrinterRackTemplate({ ...config, ...frame })
         : config.kind === 'tv_stand'
@@ -1790,6 +1797,7 @@ export function buildLightCustomTemplatePayload(
                 config.presetId === 'open-rack' ? (config.bottomDrawerLevels ?? 0) : 0,
               );
 
+  if (config.kind === 'wardrobe' || config.kind === 'printer_rack') splitDeepShelfBoards(payload);
   payload.items = payload.items.map((item) => {
     if (item.kind === 'profile') {
       return {
@@ -1822,6 +1830,13 @@ export function buildLightCustomTemplatePayload(
         ...accessorySurfacePatch,
       };
     }
+    if (item.kind === 'imported_component' && item.variantId === 'catalog-no3') {
+      return {
+        ...item,
+        colorId: no3Surface?.colorId ?? accessoryColorId,
+        ...no3SurfacePatch,
+      };
+    }
     return item;
   });
 
@@ -1829,6 +1844,7 @@ export function buildLightCustomTemplatePayload(
     ...payload.summary,
     lightPresetId: config.presetId,
     lightKind: config.kind,
+    ...(config.kind === 'printer_rack' && { printerDrawerOnly: Number(config.printerDrawerOnly) }),
     profileColorId: config.profileColorId,
     accessoryColorId: config.accessoryColorId || 'natural',
     marineBoardColorId: boardColorId,
@@ -1983,7 +1999,9 @@ export function estimateLightCustomPriceCny(
     rawConnectorCount > 0
       ? rawConnectorCount
       : connectorSeries === '3030'
-        ? (config.columns + 1) * (config.layers + 2) * 2
+        ? config.kind === 'printer_rack'
+          ? payload.items.filter(i => i.kind === 'profile' && i.rotation[2] !== 90).length * 2
+          : (config.columns + 1) * (config.layers + 2) * 2
         : 0;
   const bulkConnector = isVipPlus || estimatedConnectorCount >= 20;
   // TROFAST inset back swaps the No.1 rear-tie brackets for flush No.2 extruded

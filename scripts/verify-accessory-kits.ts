@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { unzipSync, strFromU8 } from 'fflate';
 import { buildAccessoryKitLines, getAccessoryKit, kitLinesTotal, scaleAccessoryKitConfig, withIncludedAccessoryPacking } from '../utils/accessoryKit';
+import { ACCESSORY_ROWS, CUSTOMER_ACCESSORY_ROWS } from '../data/accessoryCatalog';
 import { getDesignerKitLines, buildProductionData, normalizeDesignItems } from '../components/DIYDesigner';
+import { createNo3ShelfBracket } from '../utils/designerShelfBracket';
+import { isNo3ShelfBracket } from '../utils/designerShelfBracketModel';
 import { buildProductionXlsx } from '../utils/productionXlsx';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -49,6 +52,24 @@ for (const def of ['1', '3']) {
   assert.deepEqual(included.map(line => line.quantity), [8,8]);
   assert.equal(kitLinesTotal(included), 0);
 }
+
+// 海洋板全盖板场景：每个 3号角码改配 1 螺丝 + 1 螺母 + 1 颗 M5×12 自攻螺丝，全部随件配发不另收费。
+for (const series of ['2020', '3030']) {
+  const cover = buildAccessoryKitLines('3', series, 4, 'natural', 'cn', `3::${series}`, undefined, true);
+  assert.deepEqual(cover.map(line => line.kitRole), ['screw', 'nut', 'self_tap'], `全盖板 3号(${series}) 应为螺丝+螺母+自攻三行`);
+  assert.deepEqual(cover.map(line => line.quantity), [4, 4, 4], `全盖板 3号(${series}) 每样 1 颗 × 4 件`);
+  assert.equal(cover[2].id, '10_2020_m5x12_st::2020', '自攻螺丝必须是 M5×12 自攻行');
+  assert.equal(cover[2].series, '2020', '自攻螺丝统一走 2020 档');
+  assert.equal(kitLinesTotal(cover), 0, '全盖板配套随件配发不另收费');
+  // 常规 3号（非全盖板）仍是 2 螺丝 + 2 螺母，不受影响。
+  const normal = buildAccessoryKitLines('3', series, 4, 'natural', 'cn');
+  assert.deepEqual(normal.map(line => line.kitRole), ['screw', 'nut'], `常规 3号(${series}) 仍为螺丝+螺母两行`);
+  assert.deepEqual(normal.map(line => line.quantity), [8, 8], `常规 3号(${series}) 每样 2 颗 × 4 件`);
+}
+assert.equal(CUSTOMER_ACCESSORY_ROWS.some(row => row.defId === '10_2020_m5x12_st'), true, 'M5×12 自攻螺丝必须上架为可购配件');
+const selfTapRow = ACCESSORY_ROWS.find(row => row.defId === '10_2020_m5x12_st')!;
+assert.deepEqual([selfTapRow.price.natural, selfTapRow.price.colored, selfTapRow.price.naturalBulk, selfTapRow.price.coloredBulk], [0.5, 1, 0.33, 0.8], 'M5×12 自攻螺丝定价与其它 2020 螺丝一致');
+console.log('Board-cover No.3 kit (1 screw + 1 nut + 1 self-tap) and standalone No.3 kit unchanged.');
 const historical: any = { id: 'old-included', product: { id: 'accessory', type: ProductType.ACCESSORY, name: { cn: '铝型材配件', en: 'Accessories', jp: '部品' } }, quantity: 1, totalPrice: 4, config: { type: 'profile_accessory', profileSize: '2020', totalQuantity: 4, unitTotal: 4, lines: [{ id: '1', code: 1, name: '1号角码', quantity: 4, subtotal: 4 }] } };
 const repaired: any = withIncludedAccessoryPacking(historical, 'cn');
 assert.equal(repaired.config.lines.length, 3);
@@ -62,3 +83,18 @@ assert.match(html, /1号配套螺丝（规格待补）/);
 assert.match(html, /1号配套螺母（规格待补）/);
 assert.match(html, /已含配发，不另收费/);
 console.log('Included No.1/3, historical packing repair idempotence and actual factory-sheet render passed.');
+
+// 全盖板 3号角码 scene item → getDesignerKitLines / production 必须带出自攻螺丝行。
+for (const series of ['2020', '3030'] as const) {
+  const bracket = createNo3ShelfBracket(series, `no3-${series}`) as any;
+  const lines = getDesignerKitLines(bracket, 'cn');
+  assert.deepEqual(lines.map(l => l.kitRole), ['screw', 'nut', 'self_tap'], `全盖板 3号 scene(${series}) 走盖板式套件`);
+  assert.equal(kitLinesTotal(lines), 0, `全盖板 3号(${series}) 配套不另收费，落地价不变`);
+  const part = buildProductionData([bracket], 'cn').parts[0];
+  assert.deepEqual(part.installationKitLines.map(l => l.name), lines.map(l => l.name), '生产清单同步含自攻螺丝行');
+}
+// 非盖板式 3号（带源网格的导入件，如凳子固定支座）不判成全盖板，套件按默认 2+2 计算。
+const stoolBracket: any = { id: 'stool-no3', kind: 'imported_component', variantId: 'catalog-no3', name: '3号角码', accessoryProfileSize: '3030', colorId: 'natural', quantity: 1, sourceMesh: { source: { vertices: [] } }, position: [0, 0, 0], rotation: [0, 0, 0] };
+assert.equal(isNo3ShelfBracket(stoolBracket), false, '带源网格的导入件不得被判成全盖板 3号');
+assert.deepEqual(buildAccessoryKitLines('3', '3030', 1, 'natural', 'cn', '3::3030', undefined, isNo3ShelfBracket(stoolBracket)).map(l => l.kitRole), ['screw', 'nut'], '凳子固定支座维持常规 2 螺丝 + 2 螺母');
+console.log('Board-cover No.3 scene item carries the self-tap into production; source-mesh No.3 stays 2+2.');

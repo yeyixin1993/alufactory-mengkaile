@@ -26,6 +26,7 @@ import { DESIGNER_SHIPPING_PROVINCES } from '../utils/designerLandedEstimate';
 import {
   estimateLightCustomPriceCny,
   getLightCustomPreset,
+  getPrinterRackLayout,
   LIGHT_CUSTOM_PRESETS,
   lightCustomFrameDimensions,
   naturalWardrobeColumns,
@@ -43,12 +44,11 @@ import MirrorFrameConfigurator from './MirrorFrameConfigurator';
 import { calculateMirrorFrame, mirrorColorSupportsPaintedScrews, type MirrorFrameInput } from '../utils/mirrorFrame';
 import type { TvStandPlacement, TvStandSize, WardrobeBaseOption, WardrobeFrameOption } from '../utils/parametricFurniture';
 import {
-  CALLIGRAPHY_BASKET_DEPTH_MM,
-  CALLIGRAPHY_BASKET_WIDTH_MM,
-  CALLIGRAPHY_LAYER_PITCH_MM,
+  CALLIGRAPHY_MAX_LAYERS,
   CALLIGRAPHY_PROFILE_MM,
-  getCalligraphyBayPitchMm,
-  TV_STAND_BOTTOM_CLEARANCE_MM,
+  getCalligraphyColumnLimit,
+  getTvStandLayout,
+  selectDrawerSlideOption,
   TV_STAND_MARGIN_MM,
   TV_STAND_MIN_SIDE_COLUMN_MM,
   TV_STAND_SCREEN_SIZE_MM,
@@ -93,6 +93,26 @@ interface DesignerLightCustomPanelProps {
 
 const QUICK_COLOR_IDS = ['green', 'red', 'sky_blue', 'pink', 'apple_gold', 'indigo_blue', 'natural', 'black'];
 const QUICK_BOARD_COLOR_IDS = ['wood_natural', 'black', 'cream_white', 'green', 'indigo_blue', 'cola_red', 'pink', 'apple_gold'];
+
+function CountControl({ label, value, min, max, onChange }: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (count: number) => void;
+}) {
+  const buttonClass = 'h-7 w-7 rounded-lg border border-[#D8DDD5] bg-white font-black disabled:opacity-35';
+  return (
+    <div role="group" aria-label={label} className="rounded-xl border border-[#E4E7E0] bg-[#FAFBF9] p-2.5">
+      <div className="text-[11px] font-bold text-[#62706A]">{label}</div>
+      <div className="mt-1.5 flex items-center justify-between">
+        <button type="button" disabled={value <= min} onClick={() => onChange(value - 1)} className={buttonClass}>−</button>
+        <output className="text-sm font-black">{value}</output>
+        <button type="button" disabled={value >= max} onClick={() => onChange(value + 1)} className={buttonClass}>+</button>
+      </div>
+    </div>
+  );
+}
 
 const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   language,
@@ -198,8 +218,15 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     normalized.kind === 'display_rack_3_0' ||
     normalized.kind === 'calligraphy_cabinet' ||
     normalized.kind === 'tv_stand';
+  const printerLayout = normalized.kind === 'printer_rack' ? getPrinterRackLayout({ ...normalized, ...frame }) : null;
+  const tvLayout = normalized.kind === 'tv_stand' ? getTvStandLayout(
+    frame.heightMm, normalized.tvSize || '55', normalized.tvPlacement || 'wrapped', normalized.frameOption,
+    normalized.baseOption, normalized.layers, normalized.bottomDrawerLevels, frame.widthMm,
+  ) : null;
+  const slide = normalized.kind === 'printer_rack' || (normalized.bottomDrawerLevels ?? 0) > 0
+    ? selectDrawerSlideOption(frame.depthMm) : null;
   const supportsDoors =
-    normalized.kind === 'wardrobe' || normalized.kind === 'printer_rack' || normalized.kind === 'calligraphy_cabinet' || normalized.kind === 'tv_stand';
+    normalized.kind === 'wardrobe' || (normalized.kind === 'printer_rack' && !normalized.printerDrawerOnly) || normalized.kind === 'calligraphy_cabinet' || normalized.kind === 'tv_stand';
   // The 3.0 display rack already has drawer backs in its lower cabinet and an
   // open display area above, so a full-height back panel cannot be fitted.
   const supportsBackPanel = normalized.kind !== 'display_rack_3_0';
@@ -215,34 +242,19 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     ? CALLIGRAPHY_PROFILE_MM
     : (normalized.frameOption || '3030') === '3030' ? 30 : 20;
   let clearanceNotice = '';
-  if (normalized.kind === 'calligraphy_cabinet') {
-    const minWidth = Math.floor((frame.widthMm - postWidth) / normalized.columns) - postWidth;
-    const railLength = frame.depthMm - 2 * postWidth;
-    const targetOpenWidth = normalized.openingSide === 'long' ? CALLIGRAPHY_BASKET_DEPTH_MM : CALLIGRAPHY_BASKET_WIDTH_MM;
-    const targetDepthRail = normalized.openingSide === 'long' ? CALLIGRAPHY_BASKET_WIDTH_MM : CALLIGRAPHY_BASKET_DEPTH_MM;
-    if (minWidth !== targetOpenWidth || railLength !== targetDepthRail) {
+  if (normalized.kind === 'tv_stand') {
+    if (normalized.tvPlacement === 'wrapped' && tvLayout?.placement === 'on_top') {
       clearanceNotice = L(
-        `已严格按您设定的长宽高调整框架：当前单格最小净宽 ${minWidth} mm，纵深梁长 ${railLength} mm（标准收纳篓为 ${targetOpenWidth} × ${targetDepthRail} mm）。`,
-        `Frame adapted to your exact outer W×H×D: clear bay width ${minWidth} mm, depth rail ${railLength} mm (standard bin ${targetOpenWidth}×${targetDepthRail} mm).`,
-        `ご指定の外寸を優先してフレームを調整しました：各区画の最小内幅 ${minWidth} mm、奥行梁 ${railLength} mm。`,
+        '当前尺寸不足以包裹电视并保留底部抽屉，电视已放在架顶。请增加柜体宽度或高度。',
+        'The TV is on top. Increase the width or height to fit the TV inside with the drawers below.',
+        '引き出しを残してテレビを収納するには幅または高さを増やしてください。現在は天板上に配置しています。',
       );
-    }
-  } else if (normalized.kind === 'tv_stand') {
-    const tvScreen = TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'];
-    const lift = normalized.baseOption === 'caster' ? 80 : normalized.baseOption === 'foot' ? 50 : 0;
-    const tvOpenH = tvScreen.height + TV_STAND_MARGIN_MM + TV_STAND_BOTTOM_CLEARANCE_MM;
-    if (frame.widthMm < getTvStandMinWidth(normalized.tvSize || '55', normalized.frameOption)) {
+    } else if (frame.widthMm < getTvStandMinWidth(normalized.tvSize || '55', normalized.frameOption)) {
       const clearWidth = frame.widthMm - 2 * postWidth;
       clearanceNotice = L(
         `为严格保持总宽 ${normalized.widthMm} mm，电视位当前净宽为 ${clearWidth} mm，请核对电视实际宽度。`,
         `To preserve outer width ${normalized.widthMm} mm, clear TV width is ${clearWidth} mm.`,
         `外幅 ${normalized.widthMm} mm を優先したため、テレビ部の内幅は ${clearWidth} mm です。`,
-      );
-    } else if ((normalized.tvPlacement || 'wrapped') === 'wrapped' && frame.heightMm - lift < tvOpenH + postWidth + 140) {
-      clearanceNotice = L(
-        `当前总高 ${normalized.heightMm} mm 低于 ${normalized.tvSize || '55'}" 电视内包所需高度，已保持总高不变并将电视自适应置于架顶；如需架内包裹请调高「高度」。`,
-        `Outer height ${normalized.heightMm} mm is kept fixed; TV placed on top until height is increased.`,
-        `全高 ${normalized.heightMm} mm を維持するためテレビを天板上に自動配置しました。`,
       );
     }
   }
@@ -287,13 +299,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
           normalized.frameOption || '3030',
         );
       }
-    } else if (normalized.kind === 'calligraphy_cabinet') {
-      const opening = normalized.openingSide || 'short';
-      if (key === 'widthMm') {
-        patch.columns = Math.max(1, Math.floor((candidateFrame.widthMm - CALLIGRAPHY_PROFILE_MM) / getCalligraphyBayPitchMm(opening)));
-      } else if (key === 'heightMm') {
-        patch.layers = Math.max(1, Math.min(11, Math.floor((candidateFrame.heightMm - 75) / CALLIGRAPHY_LAYER_PITCH_MM)));
-      }
+    } else if (key === 'heightMm' && printerLayout?.drawerOnlyRequired) {
+      // Reopen the chamber when dragging back up from a height that could only fit drawers.
+      patch.printerDrawerOnly = false;
     }
     updatePatch(patch);
   };
@@ -772,61 +780,86 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             <span className="font-bold text-[#828F89]">{L('毫米 mm', 'mm', 'ミリ mm')}</span>
           </div>
 
-          <div className="space-y-2.5">
-            {dimensionRows.map((dim) => (
-              <div key={dim.key} className="flex items-center gap-2.5">
-                <span className="w-12 shrink-0 text-xs font-black text-[#37453F]">{dim.label}</span>
-                <input
-                  type="range"
-                  aria-label={dim.label}
-                  min={dim.min}
-                  max={dim.max}
-                  step={10}
-                  value={dim.value}
-                  onChange={(e) => onDimensionChange(dim.key, Number(e.target.value))}
-                  className="h-1.5 flex-1 cursor-pointer accent-brand-600"
-                />
-                <div className="flex w-24 shrink-0 items-center rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5">
-                  <DraftNumberInput
-                    type="number"
+          {normalized.kind === 'calligraphy_cabinet' ? (
+            <>
+              <div className="grid grid-cols-3 gap-2">
+                {dimensionRows.map(dim => (
+                  <div key={dim.key} className="rounded-xl bg-[#F4F5F1] px-3 py-2">
+                    <div className="text-[11px] font-bold text-[#62706A]">{dim.label}</div>
+                    <output aria-label={dim.label} className="text-sm font-black text-[#14211D]">{dim.value} mm</output>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] font-bold leading-relaxed text-[#62706A]">
+                {L('适配 300 × 420 mm 托盘。调整列数、层数或开口方向，外尺寸会自动更新。',
+                  'Sized for 300 × 420 mm bins. Change columns, rows or orientation to update the dimensions.',
+                  '300 × 420 mm のトレーに対応。列数・段数・向きに合わせて外寸を自動計算します。')}
+              </p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <CountControl label={L('横向列数', 'Columns', '列数')} min={1}
+                  max={getCalligraphyColumnLimit(normalized.openingSide || 'short')} value={normalized.columns}
+                  onChange={columns => updatePatch({ columns })} />
+                <CountControl label={L('收纳篓层数', 'Basket Rows', 'ボックス段数')} min={1}
+                  max={CALLIGRAPHY_MAX_LAYERS} value={normalized.layers} onChange={layers => updatePatch({ layers })} />
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2.5">
+              {dimensionRows.map((dim) => (
+                <div key={dim.key} className="flex items-center gap-2.5">
+                  <span className="w-12 shrink-0 text-xs font-black text-[#37453F]">{dim.label}</span>
+                  <input
+                    type="range"
+                    aria-label={dim.label}
                     min={dim.min}
                     max={dim.max}
+                    step={10}
                     value={dim.value}
-                    onChange={(e) => onDimensionChange(dim.key, Number(e.target.value) || dim.min)}
-                    className="w-full bg-transparent text-right text-xs font-black text-[#14211D] outline-none"
+                    onChange={(e) => onDimensionChange(dim.key, Number(e.target.value))}
+                    className="h-1.5 flex-1 cursor-pointer accent-brand-600"
                   />
-                  <span className="ml-1 text-[11px] font-bold text-[#7D8A84]">mm</span>
+                  <div className="flex w-24 shrink-0 items-center rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5">
+                    <DraftNumberInput
+                      type="number"
+                      min={dim.min}
+                      max={dim.max}
+                      value={dim.value}
+                      onChange={(e) => onDimensionChange(dim.key, Number(e.target.value) || dim.min)}
+                      className="w-full bg-transparent text-right text-xs font-black text-[#14211D] outline-none"
+                    />
+                    <span className="ml-1 text-[11px] font-bold text-[#7D8A84]">mm</span>
+                  </div>
                 </div>
-              </div>
-            ))}
-            {(() => {
-              const depthDim = dimensionRows.find((row) => row.key === 'depthMm');
-              if (!depthDim) return null;
-              const depthPresets = Array.from(
-                new Set([300, 340, 400, 460, 500, 600].filter((v) => v >= depthDim.min && v <= depthDim.max)),
-              );
-              if (!depthPresets.length) return null;
-              return (
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <span className="text-[11px] font-bold text-[#828F89]">{L('常用深度', 'Quick depth', 'よく使う奥行')}</span>
-                  {depthPresets.map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      onClick={() => onDimensionChange('depthMm', v)}
-                      className={`rounded-full border px-2 py-0.5 text-[11px] font-black transition ${
-                        normalized.depthMm === v
-                          ? 'border-brand-600 bg-brand-600 text-white'
-                          : 'border-[#DCE1D9] bg-white text-[#52605A] hover:border-brand-600'
-                      }`}
-                    >
-                      {v} mm
-                    </button>
-                  ))}
-                </div>
-              );
-            })()}
-          </div>
+              ))}
+              {(() => {
+                const depthDim = dimensionRows.find((row) => row.key === 'depthMm');
+                if (!depthDim) return null;
+                const depthPresets = Array.from(
+                  new Set([300, 340, 400, 460, 500, 600].filter((v) => v >= depthDim.min && v <= depthDim.max)),
+                );
+                if (!depthPresets.length) return null;
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span className="text-[11px] font-bold text-[#828F89]">{L('常用深度', 'Quick depth', 'よく使う奥行')}</span>
+                    {depthPresets.map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => onDimensionChange('depthMm', v)}
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-black transition ${
+                          normalized.depthMm === v
+                            ? 'border-brand-600 bg-brand-600 text-white'
+                            : 'border-[#DCE1D9] bg-white text-[#52605A] hover:border-brand-600'
+                        }`}
+                      >
+                        {v} mm
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
 
           {normalized.kind === 'calligraphy_cabinet' && (
             <div className="space-y-2 rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] p-3">
@@ -843,15 +876,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() =>
-                      updatePatch({
-                        openingSide: opt.id,
-                        columns: Math.max(
-                          1,
-                          Math.floor((frame.widthMm - CALLIGRAPHY_PROFILE_MM) / getCalligraphyBayPitchMm(opt.id)),
-                        ),
-                      })
-                    }
+                    onClick={() => updatePatch({ openingSide: opt.id })}
                     className={`rounded-xl border px-3 py-2 text-xs font-black transition ${
                       (normalized.openingSide || 'short') === opt.id
                         ? 'border-brand-600 bg-brand-50 text-brand-600'
@@ -917,27 +942,30 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="pt-1 text-xs font-black text-brand-600">
-                {L('电视开口：', 'TV opening: ', 'テレビ開口：')}
-                {TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'].width + TV_STAND_MARGIN_MM * 2}
-                {' × '}
-                {TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'].height + TV_STAND_MARGIN_MM * 2}
-                {' mm'}
-              </div>
-              <div className="pt-1 text-[11px] font-bold text-[#62706A]">
-                {(() => {
-                  const middleCount = getTvStandMiddleColumnCount(normalized.tvSize || '55');
-                  const drawerWidth = Math.round(
-                    (TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'].width + TV_STAND_MARGIN_MM * 2) / middleCount - 36,
-                  );
-                  return L(
-                    `电视下方拆成 ${middleCount} 个抽屉，各约 ${drawerWidth}mm 宽`,
-                    `Split into ${middleCount} drawers under the TV, ~${drawerWidth}mm each`,
-                    `テレビ下を${middleCount}個の引出しに分割（各約${drawerWidth}mm）`,
-                  );
-                })()}
-              </div>
+              {tvLayout?.placement === 'wrapped' && (
+                <div className="pt-1 text-xs font-black text-brand-600">
+                  {L('电视开口', 'TV opening', 'テレビ開口')}{' '}
+                  {TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'].width + TV_STAND_MARGIN_MM * 2} ×{' '}
+                  {TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'].height + TV_STAND_MARGIN_MM * 2} mm
+                </div>
+              )}
+              <CountControl label={L('中间层数', 'Intermediate shelves', '中間段数')} value={normalized.layers}
+                min={0} max={tvLayout?.maxLayers ?? 0} onChange={layers => updatePatch({ layers })} />
+              <p className="text-[11px] font-bold text-[#62706A]">
+                {L('设为 0 层，电视下方只留底部抽屉。', 'Set to 0 to keep only drawers below the TV.', '0段にするとテレビ下は引き出しのみになります。')}
+              </p>
+              {clearanceNotice && (
+                <p role="status" className="rounded-xl bg-amber-50 px-2.5 py-2 text-xs font-bold text-amber-900">{clearanceNotice}</p>
+              )}
             </div>
+          )}
+
+          {slide && slide.slideLength < slide.slideOption.lengthMm && (
+            <p role="status" className="rounded-xl bg-amber-50 px-2.5 py-2 text-xs font-bold text-amber-900">
+              {L(`需用 ${slide.slideLength} mm 短滑轨，暂按 ${slide.slideOption.lengthMm} mm 规格估价。下单前请确认短滑轨供货。`,
+                `This depth requires ${slide.slideLength} mm slides. Pricing uses the ${slide.slideOption.lengthMm} mm size. Confirm availability before ordering.`,
+                `${slide.slideLength} mm の短いレールが必要です。${slide.slideOption.lengthMm} mm の価格で試算しています。ご注文前に在庫をご確認ください。`)}
+            </p>
           )}
 
           {/* 175cm Human Scale Toggle */}
@@ -1245,50 +1273,35 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                 </div>
               </div>
             </div>
-          ) : normalized.kind === 'printer_rack' ? (
+          ) : normalized.kind === 'printer_rack' && printerLayout ? (
             <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { drawerOnly: false, label: L('带打印仓', 'Printer chamber', 'プリンター収納付き') },
+                  { drawerOnly: true, label: L('仅底部抽屉', 'Drawers only', '引き出しのみ') },
+                ].map(({ drawerOnly, label }) => (
+                  <button type="button" key={label} aria-pressed={normalized.printerDrawerOnly === drawerOnly}
+                    disabled={!drawerOnly && printerLayout.drawerOnlyRequired}
+                    onClick={() => updatePatch({ printerDrawerOnly: drawerOnly })}
+                    className="rounded-xl border border-[#DCE1D9] bg-white px-2 py-2 text-xs font-black text-[#52605A] aria-pressed:border-brand-600 aria-pressed:bg-brand-50 aria-pressed:text-brand-600 disabled:opacity-40">
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {printerLayout.drawerOnlyRequired && (
+                <p className="text-[11px] font-bold text-[#62706A]">
+                  {L('当前高度只能放抽屉。增加高度后可加打印仓。', 'Increase the height to fit a printer chamber.', '高さを増やすとプリンター収納を追加できます。')}
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="rounded-xl border border-[#E4E7E0] bg-[#FAFBF9] p-2.5">
-                  <div className="text-[11px] font-bold text-[#62706A]">{L('底部滑轨抽屉', 'Bottom Drawers', '下部引出し')}</div>
-                  <div className="mt-1.5 flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => updatePatch({ layers: Math.max(1, normalized.layers - 1) })}
-                      className="h-7 w-7 rounded-lg border border-[#D8DDD5] bg-white font-black"
-                    >
-                      −
-                    </button>
-                    <span className="text-sm font-black">{normalized.layers} {L('层', 'drw', '段')}</span>
-                    <button
-                      type="button"
-                      onClick={() => updatePatch({ layers: Math.min(4, normalized.layers + 1) })}
-                      className="h-7 w-7 rounded-lg border border-[#D8DDD5] bg-white font-black"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-[#E4E7E0] bg-[#FAFBF9] p-2.5">
-                  <div className="text-[11px] font-bold text-[#62706A]">{L('上部耗材层板', 'Upper Shelves', '上部耗材棚')}</div>
-                  <div className="mt-1.5 flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => updatePatch({ upperLevels: Math.max(0, (normalized.upperLevels ?? 1) - 1) })}
-                      className="h-7 w-7 rounded-lg border border-[#D8DDD5] bg-white font-black"
-                    >
-                      −
-                    </button>
-                    <span className="text-sm font-black">{normalized.upperLevels ?? 1} {L('层', 'shf', '段')}</span>
-                    <button
-                      type="button"
-                      onClick={() => updatePatch({ upperLevels: Math.min(3, (normalized.upperLevels ?? 1) + 1) })}
-                      className="h-7 w-7 rounded-lg border border-[#D8DDD5] bg-white font-black"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
+                <CountControl label={L('底部滑轨抽屉', 'Bottom Drawers', '下部引出し')}
+                  min={printerLayout.minLayers} max={printerLayout.maxLayers} value={normalized.layers}
+                  onChange={layers => updatePatch({ layers })} />
+                {!normalized.printerDrawerOnly && (
+                  <CountControl label={L('上部耗材层板', 'Upper Shelves', '上部耗材棚')}
+                    min={0} max={printerLayout.maxUpperLevels} value={normalized.upperLevels ?? 0}
+                    onChange={upperLevels => updatePatch({ upperLevels })} />
+                )}
               </div>
 
               <div className="flex items-center justify-between gap-2 text-xs">
@@ -1368,7 +1381,8 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   <div className="mt-1 flex items-center justify-between">
                     <button
                       type="button"
-                      onClick={() => updatePatch({ layers: Math.max(1, normalized.layers - 1) })}
+                      disabled={normalized.layers === 0}
+                      onClick={() => updatePatch({ layers: Math.max(0, normalized.layers - 1) })}
                       className="h-6 w-6 rounded-md border border-[#D8DDD5] bg-white text-xs font-black"
                     >
                       −
@@ -1409,7 +1423,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {normalized.kind !== 'tv_stand' && (
+              {normalized.kind === 'wardrobe' && (
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="rounded-xl border border-[#E4E7E0] bg-[#FAFBF9] p-2.5">
                   <div className="text-[11px] font-bold text-[#62706A]">{L('横向列数', 'Columns', '列数')}</div>
@@ -1434,14 +1448,12 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
 
                 <div className="rounded-xl border border-[#E4E7E0] bg-[#FAFBF9] p-2.5">
                   <div className="text-[11px] font-bold text-[#62706A]">
-                    {normalized.kind === 'calligraphy_cabinet'
-                      ? L('收纳篓层数', 'Basket Rows', 'ボックス段数')
-                      : L('中间层板数', 'Inner Shelves', '中間棚段数')}
+                    {L('中间层板数', 'Inner Shelves', '中間棚段数')}
                   </div>
                   <div className="mt-1.5 flex items-center justify-between">
                     <button
                       type="button"
-                      onClick={() => updatePatch({ layers: Math.max(normalized.kind === 'calligraphy_cabinet' ? 1 : 0, normalized.layers - 1) })}
+                      onClick={() => updatePatch({ layers: Math.max(0, normalized.layers - 1) })}
                       className="h-7 w-7 rounded-lg border border-[#D8DDD5] bg-white font-black"
                     >
                       −
@@ -1525,12 +1537,6 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                 </span>
                 <span className="text-[10px] font-bold text-brand-700">{L('实时同步总价', 'Live priced', 'リアルタイム加算')}</span>
               </div>
-
-              {clearanceNotice && (
-                <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs font-bold leading-relaxed text-amber-900">
-                  {clearanceNotice}
-                </p>
-              )}
 
               {/* 4A. Shelf Style & Quick Layer Add */}
               {normalized.kind === 'wardrobe' && (

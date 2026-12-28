@@ -4,6 +4,9 @@ import type { ImportedSourceMesh } from './importedSourceMesh';
 import type { UnifiedPartReference } from '../data/stoolPartReference';
 import type { WheelGrade } from './designerComponentPricing';
 import { DISPLAY_RACK_COMPONENT_CATALOG } from '../data/displayRackComponentCatalog';
+import { BOARD_PRODUCT_RULES } from '../data/boardProductRules';
+import { panelCut } from './marinePanelSplit';
+import { createNo3ShelfBracket } from './designerShelfBracketModel';
 import type { DrillHole, ProfileConfig, ProfileFinish, ProfileSide } from '../types';
 
 export type WardrobeFrameOption = '2020' | '2040_2020' | '2047_2020' | '3030';
@@ -165,6 +168,9 @@ export const isCalligraphyLongOpening = (openingSide: unknown, openingWidthMm?: 
 export const CALLIGRAPHY_PROFILE_MM = 20;
 export const CALLIGRAPHY_MAX_LENGTH_MM = 3150;
 export const CALLIGRAPHY_MAX_HEIGHT_MM = 1600;
+export const CALLIGRAPHY_MAX_LAYERS = Math.floor(
+  (CALLIGRAPHY_MAX_HEIGHT_MM - CALLIGRAPHY_PROFILE_MM * 2 - CALLIGRAPHY_LAYER_PITCH_MM / 2) / CALLIGRAPHY_LAYER_PITCH_MM,
+);
 export const CALLIGRAPHY_TOP_BOARD_MAX_PIECE_MM = 2440;
 export const WARDROBE_MIN_STORAGE_CLEARANCE_MM = 80;
 export const WARDROBE_MAX_STORAGE_LAYERS = 20;
@@ -175,6 +181,45 @@ export const WARDROBE_MAX_COLUMNS = 9;
 export const WARDROBE_MIN_COLUMN_PITCH_MM = 80;
 export const WARDROBE_12MM_BOARD_SUPPORT_PRICE = 2;
 export const WARDROBE_18MM_BOARD_SUPPORT_PRICE = 2.5;
+
+/**
+ * Marine boards that cover the frame (全盖板 / 侧板) are mounted with 3号角码, and
+ * each bracket carries one profile screw + one T-nut + one M5×12 self-tapping
+ * screw via `getDesignerKitLines` (see `utils/accessoryKit.ts`). The bracket count
+ * follows the longest span, mirroring `fullPanelBracketCount` in the designer shelf
+ * path (kept inline here to avoid a parametricFurniture ↔ designerShelves cycle).
+ */
+export const coverBoardBracketCount = (width: number, height: number) => {
+  const edge = Math.max(width, height);
+  return edge <= 800 ? 4 : edge <= 1600 ? 6 : 8;
+};
+const COVER_BRACKET_EDGE_MARGIN_MM = 120;
+interface CoverRailPair { frontId: string; backId: string; frontZ: number; backZ: number; }
+/** Distribute span-count 3号角码 evenly along the two long (front/back) rails the board rests on. */
+function buildCoverBoardBrackets(board: ParametricSceneItem, series: '2020' | '3030', rails: CoverRailPair, id: (kind: string) => string): ParametricSceneItem[] {
+  const perEdge = Math.max(1, Math.round(coverBoardBracketCount(board.width || 0, board.height || 0) / 2));
+  const cx = board.position[0];
+  const cy = board.position[1];
+  const halfW = (board.width || 0) / 2;
+  const margin = Math.min(COVER_BRACKET_EDGE_MARGIN_MM, halfW * 0.6);
+  const lo = cx - halfW + margin;
+  const hi = cx + halfW - margin;
+  const place = (railId: string, edgeZ: number, rotY: number, index: number): ParametricSceneItem => {
+    const x = perEdge > 1 ? lo + (index / (perEdge - 1)) * (hi - lo) : (lo + hi) / 2;
+    return {
+      ...(createNo3ShelfBracket(series, id('no3-cover')) as unknown as ParametricSceneItem),
+      position: [Number(x.toFixed(3)), cy, Number(edgeZ.toFixed(3))],
+      rotation: [0, rotY, 0],
+      attachedProfileIds: [board.id, railId],
+      attachmentKey: `${board.id}:NO3:${railId}:${index}`,
+      remark: `海洋板全盖板安装3号角码，配1螺丝+1螺母+1颗M5×12自攻螺丝 · ${board.name}`,
+    };
+  };
+  return [
+    ...Array.from({ length: perEdge }, (_, i) => place(rails.frontId, rails.frontZ, 180, i)),
+    ...Array.from({ length: perEdge }, (_, i) => place(rails.backId, rails.backZ, 0, i)),
+  ];
+}
 
 export const SHELF_SUPPORT_PRICE_PER_METER: Record<ProfileFinish, number> = {
   oxidized: 8,
@@ -188,16 +233,92 @@ export const getShelfSupportUnitPrice = (lengthMm: number, finish: ProfileFinish
 
 const DRAWER_MIN_PITCH_MM = 70;
 const BOTTOM_DRAWER_CLEARANCE_MM = 64;
+const DRAWER_GAP_MM = 14;
+const DRAWER_3030_TOP_CLEARANCE_MM = 49;
+
+// Allow a shelf to use either sheet orientation. Deeper layouts are split
+// along the two continuous depth rails after the door offsets are computed.
+export function getWardrobeMinimumColumns(lengthMm: number, depthMm: number, frame: WardrobeFrameOption) {
+  const rail = frame === '3030' ? 30 : 20;
+  const sheet = BOARD_PRODUCT_RULES.marineBoard;
+  const maxWidth = depthMm - 2 * rail - 2 <= sheet.maxHeightMm ? sheet.maxWidthMm : sheet.maxHeightMm;
+  return Math.max(1, Math.ceil((lengthMm - rail) / (maxWidth + rail + 2)));
+}
+
+/** A deep bay has two continuous side rails and no rail under the cut.
+ * Seat each half on four supports per rail. Only the front half retreats
+ * when an inset door is installed, so the joint stays closed. */
+export function splitDeepShelfBoards(payload: ParametricTemplatePayload) {
+  const boards = payload.items.filter(item => item.kind === 'marine_board' && item.rotation[0] === 90
+    && (item.height || 0) > BOARD_PRODUCT_RULES.marineBoard.maxWidthMm);
+  if (!boards.length) return;
+  const remove = new Set<string>();
+  const added: ParametricSceneItem[] = [];
+  for (const board of boards) {
+    const supports = payload.items.filter(item => item.kind === 'shelf_support' && item.attachedProfileIds?.[0] === board.id);
+    const sideSupports = supports.filter(item => item.rotation[1] === 90);
+    const left = sideSupports.find(item => item.position[0] < board.position[0]);
+    const right = sideSupports.find(item => item.position[0] > board.position[0]);
+    if (!left || !right) throw new Error('Missing side supports for a split shelf');
+    remove.add(board.id);
+    supports.forEach(item => remove.add(item.id));
+    for (const index of [0, 1]) {
+      const cut = panelCut(board.width!, board.height!, { columns: 1, rows: 2 }, index);
+      const id = `${board.id}-depth-${index + 1}`;
+      const z = board.position[2] + cut.dy;
+      const door = index === 1 ? board.wardrobeDoorClearance : undefined;
+      const remark = `${board.remark}；进深方向第${index + 1}/2片，左右纵梁各装4套层板托`;
+      added.push({
+        ...board, id, height: cut.height, position: [board.position[0], board.position[1], z], remark,
+        attachmentKey: board.attachmentKey && `${board.attachmentKey}:DEPTH:${index + 1}`,
+        wardrobeDoorClearance: door && { ...door, frontOffsetZ: door.frontOffsetZ - cut.dy },
+      });
+      for (const side of [left, right]) {
+        const x = side.position[0];
+        for (const [seat, fraction] of [-0.3, -0.1, 0.1, 0.3].entries()) {
+          const supportZ = z + fraction * cut.height;
+          const edge = side === left ? 'left' : 'right';
+          added.push({
+            ...side, id: `${id}-support-${edge}-${seat}`, position: [x, side.position[1], supportZ], remark,
+            attachmentKey: `${id}:SUPPORT:${edge}:${seat}`, attachedProfileIds: [id, side.attachedProfileIds![1]],
+            wardrobeDoorClearance: door && {
+              ...door, deltaHeightMm: 0, deltaZMm: door.deltaZMm + fraction * door.deltaHeightMm,
+              anchorDx: board.position[0] - x, anchorDy: board.position[1] - side.position[1],
+              frontOffsetZ: door.frontOffsetZ + board.position[2] - supportZ,
+            },
+          });
+        }
+      }
+    }
+  }
+  payload.items = [...payload.items.filter(item => !remove.has(item.id)), ...added];
+  const supportCount = payload.items.filter(item => item.shelfSupportType === 'board_12mm' || item.shelfSupportType === 'board_18mm').length;
+  payload.summary.shelfBoardCount = supportCount / 8;
+  payload.summary.boardShelfSupportCount = supportCount;
+}
+
+// On 3030 each end of the first slide rail needs 30 mm of bracket
+// clearance above both it and the bottom rail (90 mm centre to centre).
+// A first drawer face of 82 mm centres its rail at 64 + 41 = 105 mm.
+export const getDrawerTopRailMin = (frame: WardrobeFrameOption | undefined, count: number) =>
+  frame === '3030' ? BOTTOM_DRAWER_CLEARANCE_MM + 82 * count + DRAWER_GAP_MM * (count - 1) + DRAWER_3030_TOP_CLEARANCE_MM
+    : 2 * BOTTOM_DRAWER_CLEARANCE_MM + DRAWER_MIN_PITCH_MM * count;
+
+export function getWardrobeDrawerLimit(cabinetHeightMm: number, frame: WardrobeFrameOption) {
+  const topRail = cabinetHeightMm - (frame === '3030' ? 15 : 10);
+  const pitch = getDrawerTopRailMin(frame, 2) - getDrawerTopRailMin(frame, 1);
+  return Math.max(0, 1 + Math.floor((topRail - getDrawerTopRailMin(frame, 1)) / pitch));
+}
 
 export const getWardrobeStorageLayerLimit = (heightInput: number, frame?: WardrobeFrameOption, bottomDrawerLevels = 0) => {
   const heightMm = clampInteger(heightInput, 100, MAX_FURNITURE_PROFILE_MM);
   // With equally spaced shelves the first bay must fit the bottom drawer and
   // slide carriers. Measure from the same rail centres used by the two frames.
   const firstRail = frame === '3030' ? 15 : 20;
-  const minFirstShelf = 2 * BOTTOM_DRAWER_CLEARANCE_MM + DRAWER_MIN_PITCH_MM * bottomDrawerLevels;
+  const minFirstShelf = getDrawerTopRailMin(frame, bottomDrawerLevels);
   return Math.max(0, Math.min(
     WARDROBE_MAX_STORAGE_LAYERS,
-    Math.floor((heightMm - 40) / WARDROBE_MIN_STORAGE_CLEARANCE_MM) - 1,
+    frame === '3030' ? Math.floor((heightMm - 30) / 90) - 1 : Math.floor((heightMm - 40) / WARDROBE_MIN_STORAGE_CLEARANCE_MM) - 1,
     bottomDrawerLevels > 0 ? Math.floor((heightMm - 2 * firstRail) / (minFirstShelf - firstRail)) - 1 : Infinity,
   ));
 };
@@ -240,14 +361,11 @@ export function planDrawerCompartment(
   drawerClearTop: number,
   drawerLevels: number,
 ): DrawerCompartmentLayout {
-  const interDrawerGap = 14;
   const drawerWindow = Math.max(drawerLevels * DRAWER_MIN_PITCH_MM, drawerClearTop - drawerClearBottom);
-  const drawerFaceHeight = Math.max(
-    54,
-    Math.floor((drawerWindow - interDrawerGap * (drawerLevels - 1)) / drawerLevels),
-  );
+  const faceHeight = Math.floor((drawerWindow - DRAWER_GAP_MM * (drawerLevels - 1)) / drawerLevels);
+  const drawerFaceHeight = Math.min(BOARD_PRODUCT_RULES.marineBoard.maxHeightMm, Math.max(54, faceHeight));
   const drawerCenterYs = Array.from({ length: drawerLevels }, (_, idx) =>
-    Math.round(drawerClearBottom + drawerFaceHeight / 2 + idx * (drawerFaceHeight + interDrawerGap)),
+    Math.round(drawerClearBottom + drawerFaceHeight / 2 + idx * (drawerFaceHeight + DRAWER_GAP_MM)),
   );
   return { drawerCenterYs, drawerRailYs: drawerCenterYs.map((centerY) => Math.round(centerY)), drawerFaceHeight };
 }
@@ -286,6 +404,15 @@ export function appendDrawerBoxes({
   accessoryProfileSize = '3030',
   namePrefix,
 }: DrawerBoxOptions): void {
+  const { lengthOptions } = DISPLAY_RACK_COMPONENT_CATALOG.DRAWER_SLIDE_PAIR;
+  const minSlide = lengthOptions[lengthOptions.length - 1].lengthMm;
+  const slideNote = slideLength < minSlide
+    ? `短滑轨预留${slideLength}mm，按${minSlide}mm规格估价，下单前需复核`
+    : `标准长度${slideLength}mm`;
+  // A deep frame can extend well behind the longest available slide.
+  // Keep the drawer box at the front with the same face clearance.
+  const boxDepth = Math.min(lengthOptions[0].lengthMm, Math.max(96, depthMm - 76));
+  const boxZ = Math.max(0, (depthMm - 76 - boxDepth) / 2);
   boundaryXs.slice(0, -1).forEach((startX, colIdx) => {
     const endX = boundaryXs[colIdx + 1];
     const centerX = Number(((startX + endX) / 2).toFixed(3));
@@ -296,13 +423,12 @@ export function appendDrawerBoxes({
       const bottomY = Math.round(centerHeight - drawerFaceHeight / 2 + 9);
       const boxInnerWidth = Math.max(120, colOuterWidth - 122);
       const frontWidth = Math.max(160, colOuterWidth - 66);
-      const boxDepth = Math.max(96, depthMm - 76);
 
       items.push({
         id: id('drawer-bottom'),
         kind: 'marine_board',
         name: `第${level}层抽屉底板`,
-        position: [centerX, bottomY, 0],
+        position: [centerX, bottomY, boxZ],
         rotation: [90, 0, 0],
         colorId: 'wood_natural',
         quantity: 1,
@@ -332,7 +458,7 @@ export function appendDrawerBoxes({
         id: id('drawer-back'),
         kind: 'marine_board',
         name: `第${level}层抽屉后板`,
-        position: [centerX, centerHeight, -boxDepth / 2 + 9],
+        position: [centerX, centerHeight, boxZ - boxDepth / 2 + 9],
         rotation: [0, 0, 0],
         colorId: 'wood_natural',
         quantity: 1,
@@ -348,7 +474,7 @@ export function appendDrawerBoxes({
           id: id(`drawer-side-${sideIdx + 1}`),
           kind: 'marine_board',
           name: `第${level}层抽屉侧板-${sideIdx + 1}`,
-          position: [Number((centerX + side * (colOuterWidth / 2 - 52)).toFixed(2)), centerHeight, 0],
+          position: [Number((centerX + side * (colOuterWidth / 2 - 52)).toFixed(2)), centerHeight, boxZ],
           rotation: [0, 90, 0],
           colorId: 'wood_natural',
           quantity: 1,
@@ -378,7 +504,7 @@ export function appendDrawerBoxes({
         accessoryProfileSize,
         autoGenerated: true,
         lockedPosition: true,
-        remark: `${namePrefix}第${level}层三节滚珠抽屉滑轨套装（标准长度${slideLength}mm）`,
+        remark: `${namePrefix}第${level}层三节滚珠抽屉滑轨套装（${slideNote}）`,
       });
     });
   });
@@ -454,13 +580,8 @@ export const getCalligraphyCabinetDimensions = (
   const openingSide = normalizeCalligraphyOpeningSide(openingSideInput);
   const openingWidthMm = getCalligraphyOpeningWidthMm(openingSide);
   const maxColumns = getCalligraphyColumnLimit(openingSide);
-  const maxLayers = Math.floor(
-    (CALLIGRAPHY_MAX_HEIGHT_MM
-      - CALLIGRAPHY_PROFILE_MM * 2
-      - CALLIGRAPHY_LAYER_PITCH_MM / 2) / CALLIGRAPHY_LAYER_PITCH_MM,
-  );
   const columns = clampInteger(columnsInput, 1, maxColumns);
-  const layers = clampInteger(layersInput, 1, maxLayers);
+  const layers = clampInteger(layersInput, 1, CALLIGRAPHY_MAX_LAYERS);
   return {
     columns,
     layers,
@@ -505,20 +626,13 @@ export const buildCalligraphyCabinetTemplate = (
   columnsInput: number,
   layersInput: number,
   openingSideInput: CalligraphyOpeningSide | string = CALLIGRAPHY_DEFAULT_OPENING_SIDE,
-  frame?: { widthMm: number; heightMm: number; depthMm: number },
 ): ParametricTemplatePayload => {
-  const dimensions = getCalligraphyCabinetDimensions(columnsInput, layersInput, openingSideInput);
-  const { columns, layers, openingSide } = dimensions;
-  const lengthMm = frame?.widthMm ?? dimensions.lengthMm;
-  const heightMm = frame?.heightMm ?? dimensions.heightMm;
-  const depthMm = frame?.depthMm ?? dimensions.depthMm;
-  const bayPitch = (lengthMm - CALLIGRAPHY_PROFILE_MM) / columns;
-  const openingWidthMm = Math.floor(bayPitch) - CALLIGRAPHY_PROFILE_MM;
+  const { columns, layers, openingSide, lengthMm, heightMm, depthMm, openingWidthMm } =
+    getCalligraphyCabinetDimensions(columnsInput, layersInput, openingSideInput);
+  const bayPitch = getCalligraphyBayPitchMm(openingSide);
   const depthRailLengthMm = depthMm - 2 * CALLIGRAPHY_PROFILE_MM;
   const supportLengthMm = depthRailLengthMm - CALLIGRAPHY_PROFILE_MM;
-  const openingLabel = openingWidthMm === dimensions.openingWidthMm
-    ? (openingSide === 'long' ? '长边420mm开口' : '短边300mm开口')
-    : `单格最小净宽${openingWidthMm}mm`;
+  const openingLabel = openingSide === 'long' ? '长边420mm开口' : '短边300mm开口';
   const id = createIdFactory(`calligraphy-${openingSide}-${columns}x${layers}`);
   const items: ParametricSceneItem[] = [];
   const halfLength = lengthMm / 2;
@@ -687,9 +801,14 @@ export const buildCalligraphyCabinetTemplate = (
         { startMm: splitMm, endMm: lengthMm },
       ];
     })();
+  // The two continuous top rails are the members the cover board rests on.
+  const topFrontRail = items.find((item) => item.kind === 'profile' && item.variantId === '2020'
+    && Math.abs(item.position[1] - topY) < 0.5 && item.position[2] > 0);
+  const topBackRail = items.find((item) => item.kind === 'profile' && item.variantId === '2020'
+    && Math.abs(item.position[1] - topY) < 0.5 && item.position[2] < 0);
   topBoardPieces.forEach((piece, pieceIndex) => {
     const pieceLength = piece.endMm - piece.startMm;
-    items.push({
+    const board: ParametricSceneItem = {
       id: id('top-board'),
       kind: 'marine_board',
       name: '12mm marine-board top',
@@ -703,7 +822,13 @@ export const buildCalligraphyCabinetTemplate = (
       remark: topBoardPieces.length === 1
         ? '12mm海洋板整片顶板，覆盖全部型材'
         : `12mm海洋板顶板第${pieceIndex + 1}/${topBoardPieces.length}片，在2020分隔型材中心拼接，单片不超过2440mm`,
-    });
+    };
+    items.push(board);
+    if (topFrontRail && topBackRail) {
+      items.push(...buildCoverBoardBrackets(board, '2020', {
+        frontId: topFrontRail.id, backId: topBackRail.id, frontZ: topFrontRail.position[2], backZ: topBackRail.position[2],
+      }, id));
+    }
   });
 
   return {
@@ -1019,21 +1144,58 @@ const buildWardrobeFrameTemplate = (
     }
   });
 
+  const addLayerBracket = (
+    rail: ParametricSceneItem,
+    post: ParametricSceneItem,
+    location: string,
+  ) => {
+    const attachedProfileIds = [rail.id, post.id];
+    items.push({
+      id: id('connector'),
+      kind: 'connector',
+      name: 'No.1 corner bracket',
+      // The designer resolves the exact contact point and orientation from
+      // these two attached profiles when it consumes the template.
+      position: [0, rail.position[1], 0],
+      rotation: [0, 0, 0],
+      colorId: 'natural',
+      quantity: 1,
+      width: 20,
+      height: 20,
+      thickness: 3.2,
+      accessoryPrice: 1,
+      accessoryProfileSize: '2020',
+      autoGenerated: true,
+      lockedPosition: true,
+      attachedProfileIds,
+      attachmentKey: attachedProfileIds.slice().sort().join(':JOINT:'),
+      remark: `衣柜${location}横杆—立柱1号角码；两条90°贴边分别紧贴横杆和立柱`,
+    });
+  };
+  const connectDepthRail = (rail: ParametricSceneItem, boundary: number, label: string) => {
+    [0, 1].forEach(side => {
+      const post = postsByBoundary.get(`${boundary}:${side}`);
+      if (post) addLayerBracket(rail, post, `${label}第${boundary + 1}道边界${side === 0 ? '前' : '后'}侧`);
+    });
+  };
+
   // Bottom pull-out drawers (mirroring the 3030 open rack) sit between the
-  // bottom board and the first storage shelf. The 2020 depth rails at the
+  // bottom board and the first shelf or top. The 2020 depth rails at the
   // slide stations give the paired slides a profile to mount onto.
-  if (bottomDrawerLevels > 0 && storageLayerYs.length > 0) {
-    const drawerCompartment = planDrawerCompartment(BOTTOM_DRAWER_CLEARANCE_MM, storageLayerYs[0] - BOTTOM_DRAWER_CLEARANCE_MM, bottomDrawerLevels);
+  if (bottomDrawerLevels > 0) {
+    const drawerCompartment = planDrawerCompartment(BOTTOM_DRAWER_CLEARANCE_MM, (storageLayerYs[0] ?? topY) - BOTTOM_DRAWER_CLEARANCE_MM, bottomDrawerLevels);
     const { slideCatalog, slideOption, slideLength } = selectDrawerSlideOption(widthMm);
     drawerCompartment.drawerRailYs.forEach((railY) => {
-      boundaryXs.forEach((x) => {
-        items.push(createProfile(id, {
+      boundaryXs.forEach((x, boundary) => {
+        const rail = createProfile(id, {
           variantId: '2020',
           length: storageDepthRailLength,
           position: [x, railY, 0],
           rotation: [0, 90, 0],
-          remark: '衣柜底部抽屉滑轨承载深度梁2020；连接前后立柱并承载抽屉滑轨，两端攻丝',
-        }));
+          remark: '衣柜底部抽屉滑轨承载深度梁2020；两端各用1号角码连接立柱',
+        });
+        items.push(rail);
+        connectDepthRail(rail, boundary, '底部抽屉滑轨');
       });
     });
     appendDrawerBoxes({
@@ -1098,49 +1260,14 @@ const buildWardrobeFrameTemplate = (
       });
     });
 
-    const addLayerBracket = (
-      rail: ParametricSceneItem,
-      post: ParametricSceneItem,
-      location: string,
-    ) => {
-      const attachedProfileIds = [rail.id, post.id];
-      items.push({
-        id: id('connector'),
-        kind: 'connector',
-        name: 'No.1 corner bracket',
-        // The designer resolves the exact contact point and orientation from
-        // these two attached profiles when it consumes the template.
-        position: [0, layerY, 0],
-        rotation: [0, 0, 0],
-        colorId: 'natural',
-        quantity: 1,
-        width: 20,
-        height: 20,
-        thickness: 3.2,
-        accessoryPrice: 1,
-        accessoryProfileSize: '2020',
-        autoGenerated: true,
-        lockedPosition: true,
-        attachedProfileIds,
-        attachmentKey: attachedProfileIds.slice().sort().join(':JOINT:'),
-        remark: `衣柜${frameLabel}${location}横杆—立柱1号角码；两条90°贴边分别紧贴横杆和立柱`,
-      });
-    };
-    depthRails.forEach((depthRail, boundaryIndex) => [0, 1].forEach((zIndex) => {
-      const post = postsByBoundary.get(`${boundaryIndex}:${zIndex}`);
-      if (post) addLayerBracket(
-        depthRail,
-        post,
-        `第${boundaryIndex + 1}道边界${zIndex === 0 ? '前' : '后'}侧`,
-      );
-    }));
+    depthRails.forEach((rail, boundary) => connectDepthRail(rail, boundary, frameLabel));
     widthRailsByColumn.forEach((columnRails, columnIndex) => {
       columnRails.forEach((widthRail, zIndex) => [columnIndex, columnIndex + 1].forEach((boundaryIndex) => {
         const post = postsByBoundary.get(`${boundaryIndex}:${zIndex}`);
         if (post) addLayerBracket(
           widthRail,
           post,
-          `第${columnIndex + 1}列${zIndex === 0 ? '前' : '后'}侧${boundaryIndex === columnIndex ? '左' : '右'}端`,
+          `${frameLabel}第${columnIndex + 1}列${zIndex === 0 ? '前' : '后'}侧${boundaryIndex === columnIndex ? '左' : '右'}端`,
         );
       }));
     });
@@ -1195,8 +1322,9 @@ const buildWardrobeFrameTemplate = (
       baseProfileCount,
       storageProfilesPerLayer,
       storageConnectorsPerLayer,
-      profileCount: baseProfileCount + storageLayers * storageProfilesPerLayer,
-      connectorCount: (storageLayers + (is2047 ? 1 : 0)) * storageConnectorsPerLayer,
+      profileCount: items.filter(item => item.kind === 'profile').length,
+      bottomDrawerLevels,
+      connectorCount: items.filter(item => item.kind === 'connector').length,
       shelfBoardCount,
       boardShelfSupportCount,
       horizontalProfile: '2020',
@@ -1224,8 +1352,12 @@ const build3030Wardrobe = (lengthMm: number, widthMm: number, heightMm: number, 
   const withBottomDrawers = bottomDrawerLevels > 0 && levels.length > 1;
   // Slide-carrier depth rails sit at the drawer slide stations so the pull-out
   // drawer boxes have 3030 profiles to mount onto, mirroring the printer rack.
+  const drawerTop = Math.max(
+    levels[1] - BOTTOM_DRAWER_CLEARANCE_MM,
+    getDrawerTopRailMin('3030', bottomDrawerLevels) - DRAWER_3030_TOP_CLEARANCE_MM,
+  );
   const drawerLayout = withBottomDrawers
-    ? planDrawerCompartment(BOTTOM_DRAWER_CLEARANCE_MM, levels[1] - BOTTOM_DRAWER_CLEARANCE_MM, bottomDrawerLevels)
+    ? planDrawerCompartment(BOTTOM_DRAWER_CLEARANCE_MM, drawerTop, bottomDrawerLevels)
     : { drawerCenterYs: [] as number[], drawerRailYs: [] as number[], drawerFaceHeight: 0 };
   const depthLevels = withBottomDrawers
     ? [levels[0], ...drawerLayout.drawerRailYs, ...levels.slice(1)]
@@ -1489,11 +1621,57 @@ export type TvStandSize = '55' | '65' | '75';
 export type TvStandPlacement = 'wrapped' | 'on_top';
 
 /**
- * TV stand built on the 3030 open-rack skeleton. The middle column is widened
- * to fit the selected TV (screen + 20 mm breathing room on every side) and the
- * TV sits centred on a full-overlay shelf. `wrapped` keeps shelves above and
- * below the set so the screen is surrounded by the frame; `on_top` puts the TV
- * on the top shelf with nothing above it.
+ * A middle layer is optional. The seat and lintel needed around a wrapped
+ * screen are structural and do not count as optional layers. For a low stand
+ * the top frame itself closes the drawer bay, with no duplicate shelf.
+ */
+export function getTvStandLayout(
+  height: number,
+  tvSize: TvStandSize,
+  tvPlacement: TvStandPlacement,
+  frame: WardrobeFrameOption = '3030',
+  base: WardrobeBaseOption = 'foot',
+  storageLayers = 2,
+  requestedDrawers = 1,
+  length = Infinity,
+) {
+  const lift = base === 'caster' ? 80 : base === 'foot' ? 50 : 0;
+  const cabinetHeight = height - lift;
+  const rail = frame === '3030' ? 30 : 20;
+  const boardThickness = frame === '3030' ? 18 : 12;
+  const bottomDrawerLevels = Math.min(getWardrobeDrawerLimit(cabinetHeight, frame), Math.max(1, Math.round(requestedDrawers)));
+  // The slide carrier and both frame rails need room for their corner
+  // brackets. Reserve this space before distributing optional shelves.
+  const minFirstTop = getDrawerTopRailMin(frame, bottomDrawerLevels) + rail / 2;
+  const minPitch = getDrawerTopRailMin(frame, 1) - rail / 2;
+  // A wrapped seat rests on the rails. Include its thickness in the opening
+  // budget so the full-width board never runs through a divider rail.
+  const screenBand = boardThickness + TV_STAND_SCREEN_SIZE_MM[tvSize].height
+    + TV_STAND_MARGIN_MM + TV_STAND_BOTTOM_CLEARANCE_MM + rail;
+  const wrap = tvPlacement === 'wrapped' && length >= getTvStandMinWidth(tvSize, frame)
+    && cabinetHeight >= minFirstTop + screenBand + minPitch;
+  const placement: TvStandPlacement = wrap ? 'wrapped' : 'on_top';
+  const storageHeight = cabinetHeight - (wrap ? screenBand : 0);
+  const maxLayers = Math.max(0, Math.min(6, Math.floor((storageHeight - minFirstTop) / minPitch) - (wrap ? 1 : 0)));
+  const layers = clampInteger(storageLayers, 0, maxLayers);
+  const lowerLayers = wrap ? Math.ceil(layers / 2) : layers;
+  const openBays = layers + (wrap ? 1 : 0);
+  const pitch = openBays > 0
+    ? Math.min((storageHeight - rail) / (openBays + 1), (storageHeight - minFirstTop) / openBays)
+    : 0;
+  const shelfTops = Array.from({ length: openBays }, (_, index) =>
+    Math.round(storageHeight - pitch * (openBays - index)) + (wrap && index > lowerLayers ? screenBand : 0));
+  const seatRailTop = wrap ? shelfTops[lowerLayers] : cabinetHeight;
+  const tvShelfTop = wrap ? seatRailTop + boardThickness : cabinetHeight;
+  const tvGapTopY = wrap ? seatRailTop + screenBand : cabinetHeight;
+  if (wrap) shelfTops.splice(lowerLayers + 1, 0, tvGapTopY);
+  return { placement, layers, maxLayers, bottomDrawerLevels, lift, cabinetHeight, shelfTops, seatRailTop, tvShelfTop, tvGapTopY };
+}
+
+/**
+ * The open-rack skeleton provides the drawers and inset outer boards. A
+ * wrapped TV has a single seat and a band above it. On top, the TV stands
+ * on the flush, per-bay top boards without any increase in cabinet height.
  */
 export const buildTvStandTemplate = (
   length: number,
@@ -1510,8 +1688,10 @@ export const buildTvStandTemplate = (
   const id = createIdFactory(`tv-stand-${frame}`);
   const screen = TV_STAND_SCREEN_SIZE_MM[tvSize];
   const margin = TV_STAND_MARGIN_MM;
-  const lift = base === 'caster' ? 80 : base === 'foot' ? 50 : 0;
-  const cabinetHeight = height - lift;
+  const {
+    placement: effectivePlacement, layers, bottomDrawerLevels: effectiveBottomDrawers,
+    lift, cabinetHeight, shelfTops: orderedTops, seatRailTop, tvShelfTop, tvGapTopY,
+  } = getTvStandLayout(height, tvSize, tvPlacement, frame, base, storageLayers, bottomDrawerLevels, length);
   const is3030 = frame === '3030';
   const is2047 = frame === '2047_2020';
   // Rail/post half-width in the cabinet X direction (3030 is 30 mm wide;
@@ -1520,8 +1700,7 @@ export const buildTvStandTemplate = (
   const postDepthHalf = is3030 ? 15 : is2047 ? 23.5 : 20;
   const boardThickness = is3030 ? 18 : 12;
   const tvOpenWidth = screen.width + margin * 2;
-  // 20 mm above the screen + 80 mm below for the TV stand/legs.
-  const tvOpenHeight = screen.height + margin + TV_STAND_BOTTOM_CLEARANCE_MM;
+  const tvBoardCenterY = tvShelfTop - boardThickness / 2;
 
   // Two optional flanking columns + N middle bays that together span the TV.
   // The middle dividers are segmented posts (bottom drawers + top shelves only,
@@ -1548,61 +1727,6 @@ export const buildTvStandTemplate = (
   const columns = boundaryXs.length - 1;
   const tvMiddleX = (tvPanelLeft + tvPanelRight) / 2;
 
-  // Shelf-top Y positions using the open-rack 500 mm pitch, plus the TV seat.
-  // Outer W×D×H is invariant: if cabinetHeight is shorter than the TV screen +
-  // rails in `wrapped` mode, adapt gracefully so no rail collides and outer
-  // height stays strictly equal to `height`.
-  const pitch = 500;
-  const shelfBase = is3030 ? 30 : 20;
-  const minDrawerShelfTop = 2 * BOTTOM_DRAWER_CLEARANCE_MM + DRAWER_MIN_PITCH_MM * Math.max(1, bottomDrawerLevels);
-  const minTopBandSpan = 140;
-  const canWrapScreen = cabinetHeight >= tvOpenHeight + shelfBase + minTopBandSpan;
-  const effectivePlacement: TvStandPlacement = tvPlacement === 'wrapped' && !canWrapScreen ? 'on_top' : tvPlacement;
-  let effectiveBottomDrawers = bottomDrawerLevels;
-  const tops = new Set<number>();
-  let tvShelfTop = 0;
-  let tvGapTopY = 0;
-  let tvBoardCenterY = 0;
-  if (effectivePlacement === 'on_top') {
-    // The TV sits on the frame's own top board (which we widen below).
-    tvBoardCenterY = cabinetHeight - (is3030 ? 9 : 6);
-    tvShelfTop = cabinetHeight - shelfBase;
-    for (let y = cabinetHeight - shelfBase - pitch; y > shelfBase + 250; y -= pitch) tops.add(Math.round(y));
-    if (effectiveBottomDrawers > 0 && tops.size === 0) {
-      if (cabinetHeight >= minDrawerShelfTop + shelfBase + 140) {
-        tops.add(Math.round(Math.max(minDrawerShelfTop, Math.min(cabinetHeight - shelfBase - 130, cabinetHeight * 0.46))));
-      } else {
-        effectiveBottomDrawers = 0;
-      }
-    }
-  } else {
-    const maxShelfTopForTopBand = cabinetHeight - tvOpenHeight - minTopBandSpan;
-    const centeredShelfTop = Math.round(shelfBase + (cabinetHeight - tvOpenHeight - shelfBase * 2) * 0.5);
-    const rawTvShelfTop = Math.min(centeredShelfTop, maxShelfTopForTopBand);
-    if (rawTvShelfTop < shelfBase + 85) {
-      // Short wrapped frame: seat TV on the bottom shelf board and omit bottom drawers so rails never collide and upper band stays >= 100mm.
-      effectiveBottomDrawers = 0;
-      tvShelfTop = shelfBase;
-      tvBoardCenterY = shelfBase - (is3030 ? 9 : 6);
-    } else {
-      if (rawTvShelfTop < minDrawerShelfTop) effectiveBottomDrawers = 0;
-      tvShelfTop = rawTvShelfTop;
-      tops.add(tvShelfTop);
-      for (let y = tvShelfTop - pitch; y > shelfBase + 250; y -= pitch) tops.add(Math.round(y));
-      tvBoardCenterY = tvShelfTop - (is3030 ? 9 : 6);
-    }
-    const gapTop = tvShelfTop + tvOpenHeight + 40;
-    // Keep the gap-top shelf whenever it has >= 100mm clear opening below the top rail.
-    if (gapTop <= cabinetHeight - shelfBase - 70) {
-      tops.add(Math.round(gapTop));
-      for (let y = gapTop + pitch; y < cabinetHeight - shelfBase - 120; y += pitch) tops.add(Math.round(y));
-      tvGapTopY = gapTop;
-    } else {
-      tvGapTopY = cabinetHeight;
-    }
-  }
-  const orderedTops = [...tops].sort((a, b) => a - b);
-
   // Build the full frame (all frame options) + per-column inset shelves +
   // bottom pull-out drawers via the shared wardrobe skeleton.
   const payload = buildWardrobeFrameTemplate(
@@ -1611,13 +1735,13 @@ export const buildTvStandTemplate = (
     effectiveBottomDrawers,
   );
 
-  // Replace the two middle inset boards at the TV level with one full-overlay
-  // board covering the flanking posts so the screen has a solid centred seat.
-  const insetTvBoards = payload.items.filter((item) => item.kind === 'marine_board'
-    && Math.abs((item.position[1] || 0) - tvBoardCenterY) < 8
-    && item.position[0] > tvPanelLeft - 1 && item.position[0] < tvPanelRight + 1);
-  if (insetTvBoards.length >= 2) {
-    const boardIds = insetTvBoards.map((item) => item.id);
+  // Keep the inset top boards on low stands: a single board at the same
+  // elevation would pass through the depth rails between adjacent bays.
+  // Only the wrapped opening uses the full-width TV seat.
+  if (effectivePlacement === 'wrapped') {
+    const boardIds = payload.items.filter((item) => item.kind === 'marine_board' && item.rotation[0] === 90
+      && Math.abs(item.position[1] + boardThickness / 2 - seatRailTop) < 0.5
+      && item.position[0] > tvPanelLeft && item.position[0] < tvPanelRight).map((item) => item.id);
     const supportIds = new Set(payload.items
       .filter((item) => item.kind === 'shelf_support' && boardIds.some((bid) => item.attachedProfileIds?.includes(bid)))
       .map((item) => item.id));
@@ -1626,46 +1750,37 @@ export const buildTvStandTemplate = (
     const left = tvPanelLeft - railHalf;
     const right = tvPanelRight + railHalf;
     const boardWidth = Math.round(right - left);
+    const boardDepth = depth - 4 * postDepthHalf - 2;
     const board: ParametricSceneItem = {
       id: id('board'), kind: 'marine_board',
       name: is3030 ? '18mm TV stand overlay board' : '12mm TV stand overlay board',
       position: [tvMiddleX, tvBoardCenterY, 0], rotation: [90, 0, 0],
       colorId: 'wood_natural', quantity: 1,
-      width: boardWidth, height: depth - (is3030 ? 62 : 40), thickness: boardThickness,
+      width: boardWidth, height: boardDepth, thickness: boardThickness,
       autoGenerated: true, lockedPosition: true,
       remark: `电视柜TV层全盖${boardThickness}mm海洋板；盖住中间立柱，电视居中放置`,
     };
     payload.items.push(board);
-    const frontZ = depth / 2 - postDepthHalf;
-    const supportType = is3030 ? 'board_18mm' as const : 'board_12mm' as const;
-    const supportPrice = is3030 ? WARDROBE_18MM_BOARD_SUPPORT_PRICE : WARDROBE_12MM_BOARD_SUPPORT_PRICE;
-    const supportProfileSize = is3030 ? '3030' as const : '2020' as const;
-    const supportName = is3030 ? '18mm层板托套装' : '12mm板专用层板托套装';
-    const railProfiles = payload.items.filter((item) => item.kind === 'profile' && Math.abs((item.position[1] || 0) - tvShelfTop) < 18);
-    const addSupport = (x: number, z: number, side: string, rotated: boolean, anchorX: number) => {
-      const rail = railProfiles.find((item) => rotated
-        ? item.rotation[1] === 90 && Math.abs(item.position[0] - anchorX) < 0.5
-        : item.rotation[1] === 0 && Math.sign(item.position[2]) === Math.sign(z)
-          && Math.abs(item.position[0] - x) < (item.length || 0) / 2 + 0.5);
-      if (!rail) return;
-      payload.items.push({
-        id: id('shelf-support'), kind: 'shelf_support', name: supportName,
-        position: [x, tvBoardCenterY - (boardThickness / 2 + 3), z], rotation: [0, rotated ? 90 : 0, 0],
-        colorId: 'natural', quantity: 1, width: 18, height: 6, thickness: 12,
-        finish: 'oxidized', shelfSupportType: supportType,
-        accessoryPrice: supportPrice, accessoryProfileSize: supportProfileSize,
-        autoGenerated: true, lockedPosition: true, attachedProfileIds: [board.id, rail.id],
-        attachmentKey: `${board.id}:SUPPORT:${side}:${x}:${z}`,
-        remark: supportName,
+    const coverSeries = is3030 ? '3030' as const : '2020' as const;
+    // The deep 2040/2047 posts pull the board edge away from the front and rear
+    // rails. Mount the cover on the actual depth rails with 3号角码 (one per
+    // support seat), each carrying 1 screw + 1 nut + 1 M5×12 self-tapping screw.
+    const rails = payload.items.filter((item) => item.kind === 'profile' && item.rotation[1] === 90
+      && item.rotation[2] === 0 && Math.abs(item.position[1] + railHalf - seatRailTop) < 0.5);
+    const anchors = [tvPanelLeft, middleDividerXs[0], middleDividerXs[middleDividerXs.length - 1], tvPanelRight];
+    anchors.forEach((anchorX, index) => {
+      const rail = rails.find((item) => Math.abs(item.position[0] - anchorX) < 0.5);
+      if (!rail) throw new Error('Missing TV seat support rail');
+      const x = anchorX + (index % 2 === 0 ? 1 : -1) * (railHalf + 6);
+      [-1, 1].forEach((sign) => {
+        payload.items.push({
+          ...(createNo3ShelfBracket(coverSeries, id('no3-cover')) as unknown as ParametricSceneItem),
+          position: [x, seatRailTop - 3, sign * boardDepth * 0.3], rotation: [0, 90, 0],
+          attachedProfileIds: [board.id, rail.id],
+          attachmentKey: `${board.id}:NO3:${index}:${sign}`,
+          remark: `电视柜TV层全盖板安装3号角码，配1螺丝+1螺母+1颗M5×12自攻螺丝 · ${board.name}`,
+        });
       });
-    };
-    [-1, 1].forEach((sign) => {
-      const x = board.position[0] + sign * boardWidth * 0.3;
-      const z = sign * (depth - (is3030 ? 62 : 40)) * 0.3;
-      addSupport(x, frontZ - 16, 'front', false, tvMiddleX);
-      addSupport(x, -frontZ + 16, 'back', false, tvMiddleX);
-      addSupport(tvPanelLeft + railHalf, z, 'left', true, tvPanelLeft);
-      addSupport(tvPanelRight - railHalf, z, 'right', true, tvPanelRight);
     });
   }
 
@@ -1684,29 +1799,37 @@ export const buildTvStandTemplate = (
       const postZ = frontMiddlePost.position[2];
       const postBottomY = frontMiddlePost.position[1] - (frontMiddlePost.length || 0) / 2;
       const postTopY = frontMiddlePost.position[1] + (frontMiddlePost.length || 0) / 2;
-      const bottomLength = Math.max(0, tvShelfTop - postBottomY);
-      // Start the top segment a full shelfBase below the gap-top shelf so the
+      const bottomLength = Math.max(0, seatRailTop - postBottomY);
+      // Start the top segment a full rail below the gap-top shelf so the
       // gap-top rails land on the segment's side rather than its bottom end
       // (an end would demote the post to a branch in the 3030 joint system).
-      const topStartY = tvGapTopY - shelfBase;
+      const topStartY = tvGapTopY - railHalf * 2;
       const topLength = Math.max(0, postTopY - topStartY);
       payload.items = payload.items.filter((item) => item.id !== frontMiddlePost.id);
       if (bottomLength > 100) {
         payload.items.push({ ...frontMiddlePost, id: frontMiddlePost.id, length: bottomLength, position: [postX, postBottomY + bottomLength / 2, postZ] });
       }
       if (topLength > 100) {
-        payload.items.push({ ...frontMiddlePost, id: `${frontMiddlePost.id}-top`, length: topLength, position: [postX, topStartY + topLength / 2, postZ] });
+        const topId = `${frontMiddlePost.id}-top`;
+        payload.items.push({ ...frontMiddlePost, id: topId, length: topLength, position: [postX, topStartY + topLength / 2, postZ] });
+        // On 20-series frames the brackets already exist before segmentation.
+        // Keep their anchors on the post segment that actually meets each rail.
+        payload.items.forEach((item) => {
+          if (item.kind !== 'connector' || item.position[1] < topStartY || !item.attachedProfileIds?.includes(frontMiddlePost.id)) return;
+          item.attachedProfileIds = item.attachedProfileIds.map((id) => id === frontMiddlePost.id ? topId : id);
+          item.attachmentKey = item.attachedProfileIds.slice().sort().join(':JOINT:');
+        });
       }
     });
   }
 
-  // Base accessories on every post, matching the open rack.
-  let items = payload.items;
+  // Only the bottom segments receive feet or casters.
+  const items = payload.items;
   if (base !== 'none') {
-    const posts = items.filter((item) => item.kind === 'profile' && item.rotation[2] === 90);
-    items = items.map((item) => ({ ...item, position: [item.position[0], item.position[1] + lift, item.position[2]] as [number, number, number] }));
+    const posts = items.filter((item) => item.kind === 'profile' && item.rotation[2] === 90
+      && item.position[1] - (item.length || 0) / 2 <= 20);
+    items.forEach((item) => { item.position[1] += lift; });
     posts.forEach((post) => {
-      post.position[1] += lift;
       post.tappingLeft = true;
       post.remark = (post.remark || '') + '；底端中央孔攻M8安装底部配件';
       items.push({
@@ -1733,7 +1856,7 @@ export const buildTvStandTemplate = (
     finishedFurniture: { category: 'finished_furniture', source: 'wardrobe', productId: 'p8', pricingModel: 'component_total' },
     summary: {
       frameOption: frame, lengthMm: length, widthMm: depth, heightMm: height, columns,
-      storageLayers: orderedTops.length, tvSize, tvPlacement: effectivePlacement,
+      storageLayers: layers, bottomDrawerLevels: effectiveBottomDrawers, tvSize, tvPlacement: effectivePlacement,
       columnWidthMm: Number(middleColumnWidth.toFixed(2)),
       profileCount: items.filter((item) => item.kind === 'profile').length,
       shelfBoardCount, boardShelfSupportCount,

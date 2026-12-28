@@ -81,7 +81,7 @@ const COLOR_OPTION = (): StorefrontOption => ({
   label: { cn: '颜色', en: 'Color', jp: '色' },
   values: [
     { id: 'natural', label: { cn: '银白（阳极氧化）', en: 'Silver white (anodized)', jp: 'シルバーホワイト（アルマイト）' } },
-    { id: 'colored', label: { cn: '彩色（喷涂）', en: 'Colored (powder coated)', jp: 'カラー（粉体塗装）' } },
+    { id: 'colored', label: { cn: '彩色（水性漆）', en: 'Colored (water-based paint)', jp: 'カラー（水性塗装）' } },
   ],
 });
 

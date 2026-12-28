@@ -14,6 +14,7 @@ import {
   estimateLightCustomPriceCny,
   getLightCustomPreset,
   LIGHT_CUSTOM_PRESETS,
+  lightCustomFrameDimensions,
   normalizeLightCustomConfig,
   normalizeLightCustomPresetId,
   PROFILE_COLOR_HEX,
@@ -267,7 +268,7 @@ for (const widthMm of [1200, 1400, 1733]) {
     }
   }
 
-  // 2) TROFAST cabinet: changing openingSide, columns, layers, sidePanels, or adding doors preserves exact user W×D×H
+  // 2) TROFAST is grid-driven even with legacy dimensions, two side panels, a back and doors.
   const trofastCustom = normalizeLightCustomConfig({
     ...getLightCustomPreset('trofast-cabinet').defaults,
     widthMm: 1120,
@@ -277,10 +278,14 @@ for (const widthMm of [1200, 1400, 1733]) {
     withDoors: true,
     sidePanels: allSides,
   });
-  assert.deepEqual([trofastCustom.widthMm, trofastCustom.heightMm, trofastCustom.depthMm], [1120, 820, 420]);
+  assert.deepEqual([trofastCustom.widthMm, trofastCustom.heightMm, trofastCustom.depthMm], [1364, 767, 372]);
+  assert.deepEqual(normalizeLightCustomConfig(trofastCustom), trofastCustom);
   const trofastScene = materializeLightCustomScene(trofastCustom);
   assert.deepEqual(trofastScene.warnings, []);
-  assert.deepEqual(envelope(trofastScene.items), [1120, 820, 420]);
+  assert.deepEqual(envelope(trofastScene.items), [1364, 767, 372]);
+  assert.deepEqual(envelope(trofastScene.items.filter(i => i.kind === 'profile')), [1340, 755, 340]);
+  assert.equal(trofastScene.payload.summary.openingWidthMm, 420);
+  assert.equal(trofastScene.payload.summary.openingDepthMm, 300);
 
   // 3) Display rack 3.0: lowering heightMm to 1500 with upperLevels=4 clamps upperLevels to fit 1500 without throwing or altering heightMm
   const lowDisplayRack = normalizeLightCustomConfig({
@@ -308,7 +313,7 @@ for (const widthMm of [1200, 1400, 1733]) {
   assert.equal(compactLScene.check.valid, true);
   assert.deepEqual(envelope(compactLScene.items), [800, 1600, 800]);
 
-  // 5) Open rack with bottom drawers + shallow 260mm depth + doors + back panel preserves exact [widthMm, heightMm, depthMm]
+  // 5) Old shallow configs clamp to the new 300 mm minimum, including doors and the back panel.
   const shallowDrawerDoorRack = materializeLightCustomScene({
     ...open,
     widthMm: 1200,
@@ -320,7 +325,103 @@ for (const widthMm of [1200, 1400, 1733]) {
   });
   assert.equal(shallowDrawerDoorRack.check.valid, true);
   assert.deepEqual(shallowDrawerDoorRack.warnings, []);
-  assert.deepEqual(envelope(shallowDrawerDoorRack.items), [1200, 1400, 260]);
+  assert.deepEqual(envelope(shallowDrawerDoorRack.items), [1200, 1400, 300]);
+}
+
+// Test the assembled dimensions and actual stock sizes at every corner of the allowed range.
+for (const id of ['open-rack', 'rolling-cart', 'wardrobe-closet', 'printer-rack'] as const) {
+  const preset = getLightCustomPreset(id);
+  assert.deepEqual(preset.limits, {
+    widthMin: 300, widthMax: 3000, heightMin: 300, heightMax: 3000, depthMin: 300, depthMax: 3000,
+  });
+  for (const widthMm of [300, 3000]) for (const heightMm of [300, 3000]) for (const depthMm of [300, 3000]) {
+    const label = [id, widthMm, heightMm, depthMm].join('/');
+    const { items, normalized, check, warnings, payload } = materializeLightCustomScene({
+      ...preset.defaults, widthMm, heightMm, depthMm,
+    });
+    assert.ok(check.valid, label + check.issues.join(', '));
+    assert.deepEqual(warnings, [], label);
+    assert.deepEqual(envelope(items), [widthMm, heightMm, depthMm], label);
+    assert.deepEqual(normalizeLightCustomConfig(normalized), normalized, label);
+    for (const item of items) {
+      if (item.kind === 'profile') assert.ok(item.length! > 0 && item.length! <= 3000, label + item.id);
+      if (item.kind !== 'marine_board' || item.catalogPreviewOnly) continue;
+      const [short, long] = [item.width!, item.height!].sort((a, b) => a - b);
+      assert.ok(short > 0 && short <= 1220 && long <= 2440, label + item.id);
+    }
+    if (id === 'rolling-cart') checkBase(label, items, 'caster');
+    if (id === 'wardrobe-closet') assert.ok(items.some(i => i.kind === 'cabinet_door'), label);
+    if (id === 'printer-rack') {
+      assert.ok(items.some(i => i.shelfSupportType === 'drawer_slide_pair'), label);
+      assert.equal(normalized.printerDrawerOnly, heightMm === 300);
+      assert.equal(payload.summary.printerDrawerOnly, Number(heightMm === 300));
+      if (heightMm === 300) assert.equal(payload.summary.printerDeckHeightMm, 300);
+    }
+  }
+}
+
+for (const frameOption of ['3030', '2047_2020'] as const) {
+  const scene = materializeLightCustomScene({
+    ...getLightCustomPreset('printer-rack').defaults, frameOption, heightMm: 800,
+    printerDrawerOnly: true, upperLevels: 3, layers: 2, withDoors: true,
+  });
+  assert.ok(scene.check.valid, scene.check.issues.join(', '));
+  assert.deepEqual(scene.warnings, []);
+  assert.equal(scene.normalized.upperLevels, 0);
+  assert.equal(scene.normalized.withDoors, false);
+  assert.equal(scene.payload.summary.printerDeckHeightMm, 800);
+  assert.equal(scene.items.filter(i => i.shelfSupportType === 'drawer_slide_pair').length, 2);
+  assert.equal(scene.items.some(i => i.kind === 'cabinet_door'), false);
+}
+
+for (const frameOption of ['3030', '2040_2020', '2047_2020'] as const) {
+  for (const cornerSide of ['left', 'right'] as const) {
+    const scene = materializeLightCustomScene({
+      ...getLightCustomPreset('l-display-rack').defaults, frameOption, cornerSide, heightMm: 300, layers: 0,
+    });
+    assert.ok(scene.check.valid, scene.check.issues.join(', '));
+    assert.deepEqual(scene.warnings, []);
+    assert.equal(scene.payload.summary.layout, 'corner');
+    assert.equal(scene.payload.summary.storageLayers, 0);
+    assert.deepEqual(envelope(scene.items), [1600, 300, 1400]);
+    const shelfYs = new Set(scene.items.filter(i => i.kind === 'marine_board').map(i => i.position[1]));
+    assert.equal(shelfYs.size, 2, 'L frame needs only its top and bottom boards');
+  }
+  for (const heightMm of [610, 500, 400, 300]) for (const layers of [0, 1]) {
+    const scene = materializeLightCustomScene({
+      ...getLightCustomPreset('tv-stand').defaults, frameOption, widthMm: 1200, depthMm: 300, heightMm,
+      tvPlacement: 'on_top', tvSize: '55', layers,
+    });
+    assert.ok(scene.check.valid, scene.check.issues.join(', '));
+    assert.deepEqual(scene.warnings, []);
+    assert.deepEqual(envelope(scene.items), [1200, heightMm, 300]);
+    assert.equal(scene.payload.summary.tvShelfTopMm, heightMm);
+    assert.equal(scene.items.filter(i => i.shelfSupportType === 'drawer_slide_pair').length, 2);
+    assert.equal(scene.payload.summary.storageLayers, scene.normalized.layers);
+    if (layers === 0 || heightMm === 300) assert.equal(scene.normalized.layers, 0);
+    if (layers === 1 && heightMm >= 500) assert.equal(scene.normalized.layers, 1);
+  }
+}
+
+for (const openingSide of ['short', 'long'] as const) {
+  for (const [columns, layers] of [[1, 1], [3, 5], [4, 6], [99, 99]]) {
+    const { normalized, payload, items, warnings, check } = materializeLightCustomScene({
+      ...trofast, openingSide, columns, layers, widthMm: 1234, heightMm: 567, depthMm: 890,
+    });
+    const count = Math.min(columns, openingSide === 'short' ? 9 : 7);
+    const rows = Math.min(layers, 11);
+    const frame = lightCustomFrameDimensions(normalized);
+    const w = count * (openingSide === 'short' ? 320 : 440) + 20;
+    const h = rows * 130 + 105;
+    const d = openingSide === 'short' ? 460 : 340;
+    assert.deepEqual([frame.widthMm, frame.heightMm, frame.depthMm], [w, h, d]);
+    assert.ok(check.valid, check.issues.join(', '));
+    assert.deepEqual(warnings, []);
+    assert.deepEqual(envelope(items), [w, h + 12, d]);
+    assert.equal(payload.summary.openingWidthMm, openingSide === 'short' ? 300 : 420);
+    assert.equal(payload.summary.openingDepthMm, d - 40);
+    assert.equal(items.filter(i => i.shelfSupportType === 'linear').length, count * rows * 2);
+  }
 }
 
 // Pegboard mount invariants: non-door metal pegboards never resolve to 'none' ('不另开安装孔'), including short 150mm boards.

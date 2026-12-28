@@ -167,7 +167,7 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     id: '3',
     code: 3,
     name: { en: 'No.3 Aluminum Angle', cn: '3号 角铝', jp: '3番コーナーブラケット' },
-    note: '含螺丝螺母：1515 配 M4×8，2020 配 M5×10，3030 配 M6×14（各 2 颗螺丝 + 2 颗 T 型螺母）',
+    note: '含配套安装件：常规 1515 配 M4×8、2020 配 M5×10、3030 配 M6×14（各 2 颗螺丝 + 2 颗 T 型螺母）；海洋板盖住型材的全盖板场景改配 1 颗型材配套螺丝 + 1 颗型材配套螺母 + 1 颗 M5×12 自攻螺丝',
     prices: NO3_AND_NO7_PRICES,
   },
   {
@@ -300,6 +300,17 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     code: 10,
     name: { en: 'M5 T-Nut (2020 series)', cn: 'M5 T型螺母', jp: 'M5 Tナット' },
     note: '2020 系列 · 304 不锈钢 · No.10 配件',
+    prices: {
+      '2020': { natural: 0.5, colored: 1, naturalBulk: 0.33, coloredBulk: 0.8 },
+    },
+  },
+  {
+    // 海洋板全盖板（板子盖住型材）安装 3 号角码时配发的自攻螺丝。20/30 系列都上
+    // M5×12，因此「统一 2020 档」计价——只登记一条 2020 规格行，3030 盖板也复用此价。
+    id: '10_2020_m5x12_st',
+    code: 10,
+    name: { en: 'M5×12 Self-tapping Screw', cn: 'M5×12 自攻螺丝', jp: 'M5×12 タップりネジ' },
+    note: '海洋板全盖板安装 · 20/30 系列统一按 2020 档计价',
     prices: {
       '2020': { natural: 0.5, colored: 1, naturalBulk: 0.33, coloredBulk: 0.8 },
     },
