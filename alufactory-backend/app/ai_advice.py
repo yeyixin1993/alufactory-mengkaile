@@ -252,11 +252,14 @@ def catalog_price_advice(message, membership="standard"):
                 lines.append(f"含打孔费{rules['MARINE_PEGBOARD_SURCHARGE_PER_SQM']:g}元/㎡，按定制裁切计价。")
             lines.append(f'{tier}（海洋板各等级同价）。')
             lines.append('整张尺寸2440×1220mm，仅原色；彩色需选定制裁切，运费另计。' if full else f"单块最低计费{rules['MIN_BOARD_CHARGE_AREA_SQM']:g}㎡，运费另计。")
+    iron_peg = re.search(r'(?:镀锌|铁制|铁板|铁质|铁)[^和与、，,及]*洞洞板|洞洞板[^和与、，,及]*(?:镀锌|铁制|铁板|铁质)', text)
+    if not accessory_query and iron_peg:
+        lines.append(f"1mm镀锌洞洞板：{rules['IRON_PEGBOARD_PRICE_PER_SQM']:g}元/㎡，同色累计最低计费0.3㎡，仅支持水性漆，按实际面积×{rules['IRON_BOARD_WEIGHT_PER_SQM']:g}kg/㎡计重，运费另计。")
     if not accessory_query and re.search(r'洞洞板|铝板', text) and not re.search(r'柜门|铝框门', text):
         thicknesses = {float(m) for m in re.findall(r'(?<![\d.])(\d+(?:\.\d+)?)\s*(?:mm|毫米|厘)', text, re.I)}
         metal_lines = []
         for word, key in [('洞洞板', 'PEGBOARD'), ('铝板', 'ALUMINUM_PLATE')]:
-            if word not in text or (word == '洞洞板' and marine_peg and text.count(word) == 1):
+            if word not in text or (word == '洞洞板' and (marine_peg or iron_peg) and text.count(word) == 1):
                 continue
             rates = rules[('VIP_PLUS_' if membership == 'vip_plus' else '') + key + '_PRICE_PER_SQM']
             for mm in rules['ENABLED_METAL_BOARD_THICKNESSES']:

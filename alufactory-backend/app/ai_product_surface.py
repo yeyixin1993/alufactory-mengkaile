@@ -15,6 +15,9 @@ def material_surface_kind(row):
 
 
 def normalize_material_surface_spec(row, catalog):
+    iron = row.get('boardMaterial') == 'iron' and row.get('product') in ('pegboard', 'aluminum_plate')
+    if iron and normalize_process_id(row.get('surfaceProcess')) not in (None, 'water_based'):
+        return row, '镀锌板仅支持水性漆，请重新选择工艺。'
     live = color_process_catalog()
     if not live:
         return row, None
@@ -44,7 +47,7 @@ def normalize_material_surface_spec(row, catalog):
     color = next((c for c in live['colors'] if c['id'] == color_id), None)
     if not color:
         return row, '该颜色尚未确认可售或已停用，请选择当前可售颜色。'
-    allowed = PROCESS_KINDS[kind]
+    allowed = ('water_based',) if iron else PROCESS_KINDS[kind]
     if kind == 'accessory':
         if accessory is None:
             return row, '请明确配件目录型号和系列，再选择工艺。'

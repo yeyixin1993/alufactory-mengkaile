@@ -50,6 +50,8 @@ def apply_configuration(original, config, quantity):
                 for field in ('pegHolePattern', 'pegHolePitch', 'pegHoleDiameter'):
                     if field in config:
                         row[field] = config[field]
+            elif material == 'iron':
+                row['boardMaterial'] = 'iron'
             elif material == 'aluminum':
                 row.pop('boardMaterial', None)
             else:
@@ -79,6 +81,23 @@ def apply_configuration(original, config, quantity):
     row.pop('unsupported',None)
     return row
 
+def cart_configurations(rows, membership):
+    items = [cart_configuration(row, membership) for row in rows]
+    # Reprice the whole selection server-side so split sizes share one minimum.
+    if len(rows) > 1 and any(product_kind(row) in ('pegboard', 'aluminum_plate') and not is_marine_pegboard(row) for row in rows):
+        reply, quote = quote_profile({'items': rows}, membership)
+        if not quote or quote.get('partial') or len(quote['items']) != len(rows):
+            raise ValueError(reply)
+        for line in quote['items']:
+            if product_kind(line['spec']) not in ('pegboard', 'aluminum_plate') or is_marine_pegboard(line['spec']):
+                continue
+            item = items[line['source_index']]
+            item['totalPrice'] = line['subtotal']
+            item['config'].update(unitPrice=line['unit_price'], chargedArea=line['charged_area_sqm'],
+                                  minAreaApplied=line['min_area_applied'])
+    return items
+
+
 def cart_configuration(row, membership):
     # Per-item validation is independent of unresolved questions on other rows.
     clean=copy.deepcopy(row)
@@ -105,6 +124,8 @@ def cart_configuration(row, membership):
     else:
         marine = kind == 'marine_board' or is_marine_pegboard(s)
         cfg={'width':s['width'],'height':s['height'],'thickness':s['thickness'],'colorId':'wood_natural' if marine and s['color']=='natural' else s['color'],'unitPrice':priced['unit_price'],'areaSqm':priced['area_sqm'],'unitRate':priced.get('unit_rate'),'chargedArea':priced['charged_area_sqm'],'minAreaApplied':priced['min_area_applied']}
+        if s.get('boardMaterial') == 'iron':
+            cfg.update(boardMaterial='iron', materialName='镀锌板')
         colors=CATALOG['marineColors'] if marine else CATALOG['colors']
         cfg['colorName']=next((c['name']['cn'] for c in colors if c['id']==cfg['colorId']),cfg['colorId'])
         if marine:

@@ -1,8 +1,14 @@
-import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
+import {
+  LightEuler as Euler,
+  LightMathUtils as MathUtils,
+  LightMatrix4 as Matrix4,
+  LightQuaternion as Quaternion,
+  LightVector3 as Vector3,
+} from './lightMath3d';
 import type { DIYSceneItem } from './stoolDesignerEngine';
 import { BOARD_PRODUCT_RULES } from '../data/boardProductRules';
 import { WARDROBE_12MM_BOARD_SUPPORT_PRICE, WARDROBE_18MM_BOARD_SUPPORT_PRICE } from './parametricFurniture';
-import { createNo3ShelfBracket } from './designerShelfBracket';
+import { createNo3ShelfBracket } from './designerShelfBracketModel';
 import { getProfileVisualGrooveCount } from './profileMachining';
 import { panelCut, planMarineSplit, withinMarineSheet, type PanelCut, type PanelSplit } from './marinePanelSplit';
 import { boardPatternPatch, sidePegPattern } from './designerPegboard';

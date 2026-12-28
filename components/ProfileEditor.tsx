@@ -78,6 +78,11 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   const urlLengthParam = !initialConfig ? Number(searchParams.get('length')) : NaN;
   const urlColorParam = !initialConfig ? searchParams.get('color') : null;
   const urlTapParam = !initialConfig ? searchParams.get('tap') : null;
+  const urlQtyParam = !initialConfig ? Number(searchParams.get('qty')) : NaN;
+  const resolvedInitBatchQty =
+    Number.isFinite(urlQtyParam) && urlQtyParam >= 1 && urlQtyParam <= 999
+      ? Math.round(urlQtyParam)
+      : 1;
   const resolvedInitModel =
     initialConfig?.variantId ||
     (urlModelParam && PROFILE_VARIANTS.some((v) => v.id === urlModelParam) ? urlModelParam : '2020');
@@ -105,6 +110,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
   const [finish, setFinish] = useState<ProfileFinish>(initialConfig?.finish || resolvedUrlSurface?.finish || 'oxidized');
   const [colorId, setColorId] = useState<string>(initialConfig?.colorId || resolvedUrlSurface?.colorId || 'natural');
   const [length, setLength] = useState<number>(resolvedInitLength);
+  const [batchQty, setBatchQty] = useState<number>(resolvedInitBatchQty);
   const [tapping, setTapping] = useState<TappingConfig>(() => {
     if (!initialConfig && urlTapParam === 'both') {
       const portCount = getProfileTapPortCount(resolvedInitModel);
@@ -353,13 +359,23 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
         return c.surfaceProcess === config.surfaceProcess && c.surfaceCutEnd === config.surfaceCutEnd && c.length === config.length && c.variantId === config.variantId && c.finish === config.finish && c.colorId === config.colorId && JSON.stringify(c.tapping) === JSON.stringify(config.tapping) && JSON.stringify(c.holes) === JSON.stringify(config.holes) && JSON.stringify(c.miterCut) === JSON.stringify(config.miterCut) && JSON.stringify(c.aPillarMilling) === JSON.stringify(config.aPillarMilling);
       });
 
+      const addQty = Math.max(1, Math.min(999, Math.round(batchQty || 1)));
       if (existingIdx > -1) {
         const newList = [...draftProfiles];
-        newList[existingIdx].quantity += 1;
+        newList[existingIdx].quantity += addQty;
         newList[existingIdx].totalPrice = parseFloat((newList[existingIdx].config.unitPrice! * newList[existingIdx].quantity).toFixed(1));
         setDraftProfiles(newList);
       } else {
-        setDraftProfiles([...draftProfiles, { id: Math.random().toString(36).substr(2, 9), product, quantity: 1, config, totalPrice: unitPrice }]);
+        setDraftProfiles([
+          ...draftProfiles,
+          {
+            id: Math.random().toString(36).substr(2, 9),
+            product,
+            quantity: addQty,
+            config,
+            totalPrice: parseFloat((unitPrice * addQty).toFixed(1)),
+          },
+        ]);
       }
       setHoles([]);
       setTapping(normalizeTappingForVariant(variantId));
@@ -521,6 +537,37 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
             {isTooShort && <div className="text-red-600 text-xs mt-2 font-black">{t.minLengthDangerous} (&gt;{MIN_PROFILE_LENGTH_MM}mm)</div>}
             {isDangerous && <div className="text-amber-600 text-xs mt-2 font-black flex items-center gap-1">⚠️ {t.dangerFeeSurcharge}</div>}
             {isTooLong && <div className="text-red-500 text-xs mt-2 font-bold">{t.maxLengthExceeded} ({selectedColor.maxLength}mm)</div>}
+            {!initialItem && !editingId && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5">
+                <span className="text-xs font-black uppercase text-slate-500">
+                  {language === 'cn' ? '本次加入根数' : language === 'jp' ? '今回追加する本数' : 'Bars to Add'}
+                </span>
+                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white">
+                  <button
+                    type="button"
+                    onClick={() => setBatchQty((q) => Math.max(1, (q || 1) - 1))}
+                    className="px-3 py-1.5 text-sm font-black text-slate-600 hover:text-brand-600"
+                  >
+                    −
+                  </button>
+                  <DraftNumberInput
+                    type="number"
+                    min={1}
+                    max={999}
+                    value={batchQty}
+                    onChange={(e) => setBatchQty(Math.max(1, Math.min(999, Math.round(Number(e.target.value) || 1))))}
+                    className="w-16 bg-transparent text-center text-sm font-black text-slate-900 outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setBatchQty((q) => Math.min(999, (q || 1) + 1))}
+                    className="px-3 py-1.5 text-sm font-black text-slate-600 hover:text-brand-600"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            )}
         </div>
 
         <details className="mb-4 rounded-xl border border-slate-200 p-3">

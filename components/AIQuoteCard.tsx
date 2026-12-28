@@ -39,7 +39,7 @@ export default function AIQuoteCard({quote,requestId,visitorToken,onReview,canCo
         const s=r.spec;
         const names:Record<string,string[]>={aluminum_plate:['铝板','Aluminum plate','アルミ板'],pegboard:['洞洞板','Pegboard','ペグボード'],marine_board:['海洋板','Marine board','マリンボード'],frame:['相框','Picture frame','額縁'],cabinet_door:['铝框门','Aluminum frame door','アルミフレームドア'],accessory:['配件','Accessory','部品']};
         const langIndex=language==='cn'?0:language==='en'?1:2;
-        const name=s.names?.[language]||names[s.product]?.[langIndex]||s.product;
+        const name=s.product==='pegboard' && s.boardMaterial==='iron' ? ['镀锌洞洞板','Galvanized steel pegboard','亜鉛めっき鋼製ペグボード'][langIndex] : s.names?.[language]||names[s.product]?.[langIndex]||s.product;
         const marinePeg=s.product==='pegboard' && s.boardMaterial==='marine';
         const wood=s.product==='marine_board' || marinePeg;
         const subtype=wood?(s.marine_spec==='marine_bbb_plain'?['BBB素板','BBB plain','BBB素板']:['BBB两面UV清漆+覆膜','BBB double-side UV + film','BBB両面UV+フィルム'])[langIndex]:s.product==='frame'?({wood:['木框','Wood','木製'],aluminum:['铝框','Aluminum','アルミ'],alu_wood:['铝木框','Aluminum/wood','アルミ・木製']} as any)[s.frame_type]?.[langIndex]:'';
@@ -47,7 +47,7 @@ export default function AIQuoteCard({quote,requestId,visitorToken,onReview,canCo
           <p>{name}{subtype?' · '+subtype:''}{s.color?' · '+(s.colorNames?.[language] || (wood?getMarineBoardOrderColorName(s.color,language):color(s.color))):''} · {s.product==='accessory'?(s.length?`${s.length}mm · `:''):s.product==='frame'?`${s.inner_width}×${s.inner_height}mm · `:`${s.width}×${s.height}×${s.thickness}mm · `}× {s.quantity}</p>
           {marinePeg && <p>{names.marine_board[langIndex]} · {pegPatternLabel(productPegHoles('marine', s.pegHolePattern, s.pegHolePitch, s.pegHoleDiameter), language)}</p>}
           {s.surfaceProcess && <p>{productSnapshotProcessLabel(s, language, s.product === 'frame' && s.frame_type === 'aluminum')}</p>}
-          {r.area_sqm!==undefined&&<p>{['实际面积','Actual area','実面積'][langIndex]} {(r.area_sqm*s.quantity).toFixed(3)}㎡{r.min_area_applied?` · ${['每张最低计费','Minimum per piece','1枚の最低課金面積'][langIndex]} ${r.charged_area_sqm}㎡`:''}</p>}
+          {r.area_sqm!==undefined&&<p>{['实际面积','Actual area','実面積'][langIndex]} {(r.area_sqm*s.quantity).toFixed(3)}㎡{r.min_area_applied?` · ${['本行计费面积','Billed area for this line','この行の課金面積'][langIndex]} ${Number((r.charged_area_sqm*s.quantity).toFixed(6))}㎡`:''}</p>}
           {r.hinge_count&&<p>{['每扇铰链','Hinges per door','1枚あたりヒンジ'][langIndex]} × {r.hinge_count} · {['已计入','Included','料金に含む'][langIndex]}</p>}
           <p>{['小计','Subtotal','小計'][langIndex]} {currency(r.subtotal)}{r.free_shipping?` · ${['包邮','Shipping included','送料無料'][langIndex]}`:''}</p>
         </div>;

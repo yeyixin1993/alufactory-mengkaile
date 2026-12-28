@@ -73,3 +73,34 @@ export async function rotateFramePhoto(photo: FrameArtwork): Promise<FrameArtwor
   ctx.translate(canvas.width,0); ctx.rotate(Math.PI / 2); ctx.drawImage(img,0,0);
   return { ...photo, dataUrl:canvas.toDataURL('image/jpeg',.85),pixelWidth:photo.pixelHeight,pixelHeight:photo.pixelWidth };
 }
+
+/**
+ * Downscales an uploaded photo to a compact cart/order preview thumbnail (<=240px, <18 KB)
+ * so storing multiple framed artworks never overflows browser localStorage or order_json.
+ */
+export async function compactFrameArtworkForCart(photo?: FrameArtwork): Promise<FrameArtwork | undefined> {
+  if (!photo?.dataUrl) return photo;
+  if (photo.dataUrl.length <= 24000 || typeof document === 'undefined') return photo;
+  try {
+    const img = new Image();
+    img.src = photo.dataUrl;
+    await img.decode();
+    const maxEdge = 240;
+    const scale = Math.min(1, maxEdge / Math.max(1, img.naturalWidth || photo.pixelWidth, img.naturalHeight || photo.pixelHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round((img.naturalWidth || photo.pixelWidth) * scale));
+    canvas.height = Math.max(1, Math.round((img.naturalHeight || photo.pixelHeight) * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return photo;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    let compactUrl = canvas.toDataURL('image/webp', 0.65);
+    if (!compactUrl.startsWith('data:image/webp') || compactUrl.length > 24000) {
+      compactUrl = canvas.toDataURL('image/jpeg', 0.58);
+    }
+    return compactUrl.length < photo.dataUrl.length ? { ...photo, dataUrl: compactUrl } : photo;
+  } catch {
+    return photo;
+  }
+}

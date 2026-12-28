@@ -20,7 +20,7 @@ import {
   type ShippingMethod,
 } from '../constants';
 import { availableProductSurfaceColors } from '../data/productSurfaceProcesses';
-import { availableSurfaceColors, type ColorProcessCatalog } from '../data/profileColorProcesses';
+import { availableSurfaceColors, getColorMaxProfileLengthMm, type ColorProcessCatalog } from '../data/profileColorProcesses';
 import type { Language } from '../types';
 import { DESIGNER_SHIPPING_PROVINCES } from '../utils/designerLandedEstimate';
 import {
@@ -40,7 +40,7 @@ import {
 } from '../utils/lightCustomPresets';
 import { productPegHoles } from '../utils/pegboardPlan';
 import MirrorFrameConfigurator from './MirrorFrameConfigurator';
-import { mirrorColorSupportsPaintedScrews, type MirrorFrameInput } from '../utils/mirrorFrame';
+import { calculateMirrorFrame, mirrorColorSupportsPaintedScrews, type MirrorFrameInput } from '../utils/mirrorFrame';
 import type { TvStandPlacement, TvStandSize, WardrobeBaseOption, WardrobeFrameOption } from '../utils/parametricFurniture';
 import {
   CALLIGRAPHY_BASKET_DEPTH_MM,
@@ -151,6 +151,11 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   const activeProcessLabel =
     activeSurface?.surfaceProcessName || L('喷砂阳极氧化', 'Anodized', 'アルマイト');
   const activeSwatchSrc = getColorSwatchPhotoSrc(normalized.profileColorId, activeSurface?.anodizedFinish);
+  const selectedProfileColorMaxMm = useMemo(
+    () => getColorMaxProfileLengthMm(normalized.profileColorId, false, processCatalog),
+    [normalized.profileColorId, processCatalog],
+  );
+  const frameColorExceedsMax = maxMemberLength > selectedProfileColorMaxMm;
 
   const resolvedAccessoryColorId = useMemo(
     () => resolveLightCustomAccessoryColorId(normalized, processCatalog),
@@ -399,6 +404,10 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     const mirrorEstimate = estimateLightCustomPriceCny(config, membershipLevel, processCatalog);
     // 购物车口径优先（items 实际计价），为空时回退到镜框估算。
     const mirrorGoods = hasItems && productTotal > 0 ? productTotal : mirrorEstimate;
+    const mirrorGeometry = calculateMirrorFrame(mirrorInput);
+    const mirrorMaxBarMm = Math.max(mirrorGeometry.shortBarLengthMm, mirrorGeometry.longBarLengthMm);
+    const mirrorSelectedColorMaxMm = getColorMaxProfileLengthMm(normalized.profileColorId, false, processCatalog);
+    const mirrorColorExceedsMax = mirrorMaxBarMm > mirrorSelectedColorMaxMm;
     const updateMirror = (next: MirrorFrameInput) => {
       onChangeConfig({
         ...normalized,
@@ -493,6 +502,15 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
               {showAllColors ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             </button>
           </div>
+          {mirrorColorExceedsMax && (
+            <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+              {L(
+                `当前镜框最长边型材 ${mirrorMaxBarMm} mm 超过「${activeColorName}（仅阳极氧化）」上限 ${mirrorSelectedColorMaxMm} mm；请调小镜框尺寸或改选支持高定水性漆的颜色后再加购。`,
+                `Longest mirror frame bar (${mirrorMaxBarMm} mm) exceeds ${activeColorName} (anodized-only, max ${mirrorSelectedColorMaxMm} mm). Reduce dimensions or choose a water-based color.`,
+                `最長フレーム材（${mirrorMaxBarMm} mm）が「${activeColorName}（アルマイト専用・上限 ${mirrorSelectedColorMaxMm} mm）」を超えています。寸法を下げるか他の色を選択してください。`,
+              )}
+            </div>
+          )}
           {activeSwatchSrc && showAllColors && (
             <div className="flex items-center gap-3 rounded-xl border border-[#E4E7E0] bg-[#FAFBF9] p-2">
               <img
@@ -657,7 +675,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
           <div className="grid grid-cols-12 gap-2.5 pt-1">
             <NumericActionButton
               type="button"
-              disabled={!hasItems}
+              disabled={!hasItems || mirrorColorExceedsMax}
               onClick={onAddToCart}
               className="col-span-12 inline-flex items-center justify-center gap-2 rounded-2xl bg-brand-600 px-4 py-3.5 text-sm font-black text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
@@ -1006,6 +1024,16 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                 {showAllColors ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
               </button>
             </div>
+
+            {frameColorExceedsMax && (
+              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+                {L(
+                  `当前最长框架型材 ${maxMemberLength} mm 超过「${activeColorName}（仅阳极氧化）」上限 ${selectedProfileColorMaxMm} mm；请调小外部尺寸或改选支持高定水性漆的颜色后再加购。`,
+                  `Longest frame profile (${maxMemberLength} mm) exceeds ${activeColorName} (anodized-only, max ${selectedProfileColorMaxMm} mm). Reduce dimensions or choose a water-based color.`,
+                  `最長フレーム材（${maxMemberLength} mm）が「${activeColorName}（アルマイト専用・上限 ${selectedProfileColorMaxMm} mm）」を超えています。寸法を下げるか他の色を選択してください。`,
+                )}
+              </div>
+            )}
 
             {activeSwatchSrc && showAllColors && (
               <div className="flex items-center gap-3 rounded-xl border border-[#E4E7E0] bg-[#FAFBF9] p-2">
@@ -1859,7 +1887,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
 
           <NumericActionButton
             type="button"
-            disabled={!hasItems}
+            disabled={!hasItems || frameColorExceedsMax}
             onClick={onAddToCart}
             className="col-span-8 inline-flex items-center justify-center gap-2 rounded-2xl bg-brand-600 px-4 py-3.5 text-sm font-black text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           >

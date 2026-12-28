@@ -1,4 +1,8 @@
-import { Euler, MathUtils, Vector3 } from 'three';
+import {
+  LightEuler as Euler,
+  LightMathUtils as MathUtils,
+  LightVector3 as Vector3,
+} from './lightMath3d';
 import { BOARD_PRODUCT_RULES } from '../data/boardProductRules';
 import type { DIYSceneItem } from './stoolDesignerEngine';
 

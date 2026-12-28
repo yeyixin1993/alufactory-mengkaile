@@ -110,6 +110,16 @@ export function getSurfaceMaxLength(selection: Pick<SurfaceSelection, 'surfacePr
   const fallback = selection.surfaceProcess === 'anodized' ? 1500 : 3150;
   return typeof configured === 'number' && Number.isFinite(configured) && configured > 0 ? Math.min(3150, configured) : fallback;
 }
+export function getColorMaxProfileLengthMm(colorId: string, milled = false, source = catalog): number {
+  if (!source.enabled) return 3150;
+  const color = availableSurfaceColors(source).find(candidate => candidate.id === colorId);
+  if (!color) return 3150;
+  const processes = SURFACE_PROCESSES.filter(
+    process => color.allowedProcesses.includes(process.id) && allowedProcessCutEnds(process.id, colorId, milled, source).length > 0,
+  );
+  if (!processes.length) return 3150;
+  return Math.max(...processes.map(p => getSurfaceMaxLength({ colorId, surfaceProcess: p.id }, source)));
+}
 export function validateSurfaceSelection(selection: SurfaceSelection, milled = false, source = catalog) {
   if (!selection.surfaceProcess) return true; // Historical records retain their original semantics.
   const end = selection.surfaceCutEnd || cutEndForFinish(selection.finish);

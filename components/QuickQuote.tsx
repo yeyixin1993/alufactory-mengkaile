@@ -32,7 +32,7 @@ import {
   setAccessoryQuantity,
   summarizeAccessoryQuote,
 } from '../utils/accessoryQuote';
-import { normalizeMembershipLevel } from '../utils/membership';
+import { getAccessoryShippingWeightKg, normalizeMembershipLevel } from '../utils/membership';
 import { calculateQuickProfileRow, normalizeQuickProfileRow } from '../utils/quickQuoteProfile';
 import { getAPillarMillingSpec, getAPillarMillingSpecs, normalizeAPillarMilling, type APillarMillingOption } from '../data/aPillarMilling';
 import QuickQuoteProfileDetails from './QuickQuoteProfileDetails';
@@ -404,7 +404,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
     }, 0);
   }, [marineBoardCalculated, pegboardCalculated]);
 
-  // Galvanized steel (iron) boards no longer ship free — rated by area × 7.85 kg/m² × quantity.
+  // Galvanized steel (iron) boards no longer ship free — rated by area × 11.7 kg/m² (packed) × quantity.
   const ironBoardWeightKg = useMemo(() => {
     return [...aluPlateCalculated, ...pegboardCalculated].reduce((sum, x) => {
       if (x.row.boardMaterial !== 'iron') return sum;
@@ -429,7 +429,9 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
   const hasOtherQuotedItems = pricedProfileRows.some(row => row.quantity > 0 && row.length > 0)
     || [...aluPlateCalculated, ...pegboardCalculated, ...marineBoardCalculated].some(result => !result.pricingUnavailable)
     || frameRows.some(row => row.quantity > 0 && Number.isInteger(row.quantity) && row.innerWidth >= 15 && row.innerHeight >= 15 && !getProductSurfaceError(frameSurfaceKind(row.frameType), row, {width:row.innerWidth*10,height:row.innerHeight*10}, processCatalog));
-  const accessoryWeightKg = accessorySummary.totalQuantity > 0 && !hasOtherQuotedItems ? 1 : 0;
+  const accessoryWeightKg = !hasOtherQuotedItems
+    ? getAccessoryShippingWeightKg(user, accessorySummary.totalQuantity > 0, accessorySummary.total)
+    : 0;
 
   const shippingSummary = useMemo(() => {
     const exactTotalWeightKg = profileSummary.totalWeightKg + marineBoardWeightKg + ironBoardWeightKg + accessoryWeightKg;

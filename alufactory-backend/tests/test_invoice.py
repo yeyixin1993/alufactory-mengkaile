@@ -175,6 +175,40 @@ class InvoiceTest(unittest.TestCase):
                 res = self.client.put(endpoint, headers=self.headers, json=bad_put)
                 self.assertEqual(res.status_code, 400, res.get_json())
 
+    def test_partial_checkout_atomically_retains_remaining_cart_and_caps_huge_artwork_snapshot(self):
+        rem_item = {
+            'product_id': 'p2', 'product_name': '3030 型材', 'product_type': 'PROFILE',
+            'quantity': 4, 'unit_price': 25, 'total_price': 100,
+            'config': {'variantId': '3030', 'length': 600, 'colorId': 'natural', 'finish': 'oxidized'},
+        }
+        huge_data_url = 'data:image/jpeg;base64,' + ('A' * 80000)
+        framed_item = {
+            'product_id': 'p4', 'product_name': '定制相框', 'product_type': 'FRAME',
+            'quantity': 1, 'unit_price': 70, 'total_price': 70,
+            'config': {
+                'frameType': 'wood', 'colorId': 'wood_natural', 'width': 300, 'height': 400,
+                'innerWidth': 300, 'innerHeight': 400,
+                'frameSimulation': {'version': 1, 'artwork': {'dataUrl': huge_data_url, 'filename': 'big.jpg', 'pixelWidth': 1200, 'pixelHeight': 1600}},
+            },
+        }
+        self.client.put('/api/cart/sync', headers=self.headers, json={'items': [framed_item, rem_item]})
+        created = self.create(
+            items=[framed_item],
+            subtotal=70,
+            shipping_fee=0,
+            total_amount=70,
+            remaining_cart_items=[rem_item],
+        )
+        cart_after = self.client.get('/api/cart', headers=self.headers).get_json()
+        self.assertEqual(len(cart_after['items']), 1)
+        self.assertEqual(cart_after['items'][0]['product_id'], 'p2')
+        self.assertEqual(cart_after['items'][0]['quantity'], 4)
+        with self.app.app_context():
+            order_row = db.session.get(Order, created['id'])
+            artwork_snap = order_row.order_json['items'][0]['config']['frameSimulation']['artwork']
+            self.assertNotIn('dataUrl', artwork_snap)
+            self.assertEqual(len(artwork_snap['dataUrlSha256']), 64)
+
 
 class InvoiceMigrationTest(unittest.TestCase):
     def test_legacy_rows_survive_idempotent_migration(self):

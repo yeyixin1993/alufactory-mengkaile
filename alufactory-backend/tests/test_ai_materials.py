@@ -171,3 +171,31 @@ class MaterialQuoteTests(unittest.TestCase):
             self.assertTrue(reply)
         reply,_=quote_profile(dict(product='marine_board'),'standard')
         self.assertIn('整张板',reply)
+
+class IronPegboardQuoteTests(unittest.TestCase):
+    def test_iron_pegboard_quote_and_cart(self):
+        from flask import Flask
+        from app.ai_order import apply_configuration, cart_configurations
+        from app.ai_advice import catalog_price_advice
+        app = Flask(__name__)
+        app.config['PROFILE_COLOR_PROCESSES_ENABLED'] = True
+        with app.app_context():
+            row = dict(product='pegboard', boardMaterial='iron', color='red', width=400,
+                       height=400, thickness=1, quantity=1, province='天津')
+            _, q = quote_profile(row, 'standard')
+            self.assertEqual(q['subtotal'], 90)
+            self.assertAlmostEqual(q['weight_kg'], 1.872)
+            self.assertGreater(q['shipping_fee'], 0)
+            self.assertEqual(q['items'][0]['spec']['surfaceProcess'], 'water_based')
+            self.assertIsNone(quote_profile(dict(row, surfaceProcess='anodized'), 'standard')[1])
+            self.assertEqual(quote_profile(dict(row, product='aluminum_plate'), 'standard')[1]['subtotal'], 50)
+            self.assertEqual(quote_profile(dict(row, quantity=2), 'standard')[1]['subtotal'], 96)
+            rows = [row, dict(row, width=200)]
+            for second_color, expected in [('red', 90), ('black', 180)]:
+                rows[1]['color'] = second_color
+                _, quote = quote_profile({'items': rows}, 'standard')
+                self.assertEqual(quote['subtotal'], expected)
+                items = cart_configurations(rows, 'standard')
+                self.assertEqual(sum(item['totalPrice'] for item in items), expected)
+                self.assertEqual(apply_configuration(row, items[0]['config'], 1)['boardMaterial'], 'iron')
+            self.assertIn('0.3㎡', catalog_price_advice('镀锌洞洞板每平方多少钱')['answer'])

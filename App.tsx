@@ -1115,10 +1115,26 @@ const Cart: React.FC<{
     }
   }, [reconciledSelection]);
 
-  const { selectedCart, remainingCart } = React.useMemo(
+  const { selectedCart: rawSelectedCart, remainingCart: rawRemainingCart } = React.useMemo(
     () => partitionCartBySelection(cart, effectiveSelectedIds),
     [cart, effectiveSelectedIds],
   );
+  // Re-evaluate metal-board minimum-area pooling independently on the checked subset
+  // and on the unchecked remainder so partial checkout cannot bypass 0.2m² / 0.3m² minimums.
+  const selectedCart = React.useMemo(
+    () => repriceMetalBoards(rawSelectedCart),
+    [rawSelectedCart],
+  );
+  const remainingCart = React.useMemo(
+    () => repriceMetalBoards(rawRemainingCart),
+    [rawRemainingCart],
+  );
+  const repricedDisplayById = React.useMemo(() => {
+    const map = new Map<string, CartItem>();
+    for (const entry of selectedCart) map.set(entry.id, entry);
+    for (const entry of remainingCart) map.set(entry.id, entry);
+    return map;
+  }, [selectedCart, remainingCart]);
   const allCartSelected = cart.length > 0 && selectedCart.length === cart.length;
   const partiallyCartSelected = selectedCart.length > 0 && selectedCart.length < cart.length;
   const selectedPieceCount = React.useMemo(
@@ -1356,7 +1372,7 @@ const Cart: React.FC<{
 
   const { base: baseTotal, ship: shippingFee, overlength: overlengthFee, total: finalTotal, invoiceFee, invoiceRate } = calculateTotal();
 
-  const submitOrder = (reviewed?: ReviewedOrder) => {
+  const submitOrder = (reviewed?: ReviewedOrder, remainingCartItems?: CartItem[]) => {
     if (!user?.id || !selectedAddress) throw new Error(notice(language, 'selectAddress'));
     const orderItems = reviewed?.items ?? selectedCart;
     if (!orderItems.length) {
@@ -1384,7 +1400,7 @@ const Cart: React.FC<{
 
     return editingOrderId
       ? ApiService.updatePendingOrder(editingOrderId, pendingOrder, reviewed?.drawings)
-      : ApiService.createOrder(pendingOrder, reviewed?.drawings);
+      : ApiService.createOrder(pendingOrder, reviewed?.drawings, remainingCartItems);
   };
 
   const handleSaveCart = async (reviewed?: ReviewedOrder) => {
@@ -1405,11 +1421,13 @@ const Cart: React.FC<{
       return;
     }
     const checkedOutIds = new Set((reviewed?.items ?? selectedCart).map((item) => item.id));
-    const nextRemainingCart = editingOrderId ? [] : cart.filter((item) => !checkedOutIds.has(item.id));
+    const nextRemainingCart = editingOrderId
+      ? []
+      : repriceMetalBoards(cart.filter((item) => !checkedOutIds.has(item.id)));
     setIsSavingCart(true);
     setSaveCartStatus('idle');
     try {
-      await submitOrder(reviewed);
+      await submitOrder(reviewed, editingOrderId ? undefined : nextRemainingCart);
       // Once saved, a failed cart cleanup must not prompt a duplicate order.
       try {
         await ApiService.syncCart(nextRemainingCart);
@@ -1470,11 +1488,18 @@ const Cart: React.FC<{
       return;
     }
     const checkedOutIds = new Set((reviewed?.items ?? selectedCart).map((item) => item.id));
-    const nextRemainingCart = editingOrderId ? [] : cart.filter((item) => !checkedOutIds.has(item.id));
+    const nextRemainingCart = editingOrderId
+      ? []
+      : repriceMetalBoards(cart.filter((item) => !checkedOutIds.has(item.id)));
     
     setIsExporting(true);
     try {
-      const createdOrder = await submitOrder(reviewed);
+      const createdOrder = await submitOrder(reviewed, editingOrderId ? undefined : nextRemainingCart);
+      // Immediately persist the remaining unchecked items locally before slow PDF rendering
+      // so closing/refreshing the tab during PDF export never loses remaining cart items.
+      if (nextRemainingCart.length > 0) {
+        writeCachedArray(getCacheKey(CART_CACHE_PREFIX, user.id), nextRemainingCart);
+      }
       setPdfOrderItems(createdOrder.items);
       clearInvoiceDraft();
       const orderRefForPdf = createdOrder?.orderNumber || createdOrder?.id;
@@ -1500,21 +1525,27 @@ const Cart: React.FC<{
       }
 
       if (nextRemainingCart.length === 0) {
-        onSaveCartSuccess([]);
-        removeCachedArray(getCacheKey(CART_CACHE_PREFIX, user.id));
-        removeCachedArray(getCacheKey(DRAFT_CACHE_PREFIX, user.id));
         try {
           await ApiService.clearCart();
           await ApiService.syncCart([]);
+          onSaveCartSuccess([]);
+          removeCachedArray(getCacheKey(CART_CACHE_PREFIX, user.id));
+          removeCachedArray(getCacheKey(DRAFT_CACHE_PREFIX, user.id));
         } catch (syncErr) {
           console.warn('Cart clear sync failed after checkout:', syncErr);
+          onSaveCartSuccess([]);
+          removeCachedArray(getCacheKey(CART_CACHE_PREFIX, user.id));
+          removeCachedArray(getCacheKey(DRAFT_CACHE_PREFIX, user.id));
         }
       } else {
-        onSaveCartSuccess(nextRemainingCart);
         try {
           await ApiService.syncCart(nextRemainingCart);
+          onSaveCartSuccess(nextRemainingCart);
         } catch (syncErr) {
           console.warn('Partial cart sync failed after checkout:', syncErr);
+          // Server already received remaining_cart_items atomically in createOrder,
+          // but mark local cart pending so any transient failure retries cleanly.
+          setCart(nextRemainingCart);
         }
       }
       navigate(`/payment/${createdOrder.id}`, { state: { order: createdOrder } });
@@ -1774,7 +1805,8 @@ const Cart: React.FC<{
             )}
             <DesignerOrderLinks items={selectedCart} language={language} catalogOnly />
             {groupCartItems(cart).map(group => {
-              const renderRow = (item: CartItem) => {
+              const renderRow = (rawItem: CartItem) => {
+              const item = repricedDisplayById.get(rawItem.id) ?? rawItem;
               const isItemSelected = effectiveSelectedIds.has(item.id);
               const marineBoard = isMarineBoardItem(item);
               const profileConfig = item.config as ProfileConfig;
@@ -3449,13 +3481,14 @@ const App: React.FC = () => {
   };
 
   const onSaveCartSuccess = (remainingItems: CartItem[] = []) => {
+    const normalizedRemaining = repriceMetalBoards(normalizeAccessoryCartItems(remainingItems));
     skipNextServerSyncRef.current = true;
     cartRevisionRef.current += 1;
     cartDirtyRef.current = false;
     setCartSyncError(null);
     writeCachedArray(`${getCacheKey(CART_CACHE_PREFIX, user?.id)}:pending`, []);
-    setCart(remainingItems);
-    writeCachedArray(getCacheKey(CART_CACHE_PREFIX, user?.id), remainingItems);
+    setCart(normalizedRemaining);
+    writeCachedArray(getCacheKey(CART_CACHE_PREFIX, user?.id), normalizedRemaining);
   };
 
   const isPreviewRoute = currentHash.startsWith('#/preview');

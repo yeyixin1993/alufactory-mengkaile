@@ -507,26 +507,31 @@ class ApiServiceClass {
     }
   }
 
+  private serializeCartItemsForServer(items: CartItem[] = []) {
+    return (items || []).map((item) => {
+      const quantity = Math.max(1, Number(item.quantity) || 1);
+      const unitPriceFromConfig = item.product?.type === ProductType.ACCESSORY ? NaN : Number(item?.config?.unitPrice);
+      const unitPrice = Number.isFinite(unitPriceFromConfig) && unitPriceFromConfig > 0
+        ? unitPriceFromConfig
+        : Number((item.totalPrice / quantity).toFixed(6));
+      const productName = item.product?.name?.cn || item.product?.name?.en || item.product?.name?.jp || item.product?.id || 'Unknown Product';
+
+      return {
+        product_id: item.product?.id,
+        product_name: productName,
+        product_type: item.product?.type || ProductType.PROFILE,
+        quantity,
+        unit_price: unitPrice,
+        total_price: Number((Number(item.totalPrice) || unitPrice * quantity).toFixed(2)),
+        config: item.config || {},
+      };
+    });
+  }
+
   async syncCart(items: CartItem[]) {
     const token = this.authToken;
     const payload = {
-      items: (items || []).map((item) => {
-        const quantity = Math.max(1, Number(item.quantity) || 1);
-        const unitPriceFromConfig = item.product?.type === ProductType.ACCESSORY ? NaN : Number(item?.config?.unitPrice);
-        const unitPrice = Number.isFinite(unitPriceFromConfig) && unitPriceFromConfig > 0
-          ? unitPriceFromConfig
-          : Number((item.totalPrice / quantity).toFixed(6));
-        const productName = item.product?.name?.cn || item.product?.name?.en || item.product?.name?.jp || item.product?.id || 'Unknown Product';
-
-        return {
-          product_id: item.product?.id,
-          product_name: productName,
-          product_type: item.product?.type || ProductType.PROFILE,
-          quantity,
-          unit_price: unitPrice,
-          config: item.config || {},
-        };
-      }),
+      items: this.serializeCartItemsForServer(items),
     };
 
     // Freeze config too: callers may edit rows while this write waits in line.
@@ -572,8 +577,8 @@ class ApiServiceClass {
   }
 
   // ===== ORDERS =====
-  async createOrder(order: Order, drawings?: PegboardUpload[]) {
-    return this.saveOrder(order, drawings);
+  async createOrder(order: Order, drawings?: PegboardUpload[], remainingCartItems?: CartItem[]) {
+    return this.saveOrder(order, drawings, undefined, remainingCartItems);
   }
 
   async updatePendingOrder(orderId: string, order: Order, drawings?: PegboardUpload[]) {
@@ -582,7 +587,12 @@ class ApiServiceClass {
   }
 
   // Both operations must serialize the same item order as the confirmed drawing manifest.
-  private async saveOrder(order: Order, drawings?: PegboardUpload[], orderId?: string): Promise<Order> {
+  private async saveOrder(
+    order: Order,
+    drawings?: PegboardUpload[],
+    orderId?: string,
+    remainingCartItems?: CartItem[],
+  ): Promise<Order> {
     // Validate address exists and has all required fields
     if (!order.address) {
       throw new Error('Shipping address is required');
@@ -630,6 +640,9 @@ class ApiServiceClass {
       label_fee: order.labelFee || 0,
       include_label_service: !!order.includeLabelService,
       overlength_fee: order.overlengthFee || 0,
+      ...(!orderId && remainingCartItems !== undefined
+        ? { remaining_cart_items: this.serializeCartItemsForServer(remainingCartItems) }
+        : {}),
     };
 
     const data = orderId

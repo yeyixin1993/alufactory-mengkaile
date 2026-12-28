@@ -34,6 +34,7 @@ import {
   anodizedFinishesFor,
   availableProcessColors,
   availableSurfaceColors,
+  getColorMaxProfileLengthMm,
   getSurfaceMaxLength,
   selectProfileSurfaceForLength,
   SURFACE_PROCESSES,
@@ -226,25 +227,27 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
     try {
       const payload = buildLightCustomTemplatePayload(normalizedRack, processCatalog);
       const weightItems: DesignerShippingPart[] = [...(payload.items as DesignerShippingPart[])];
-      const panelThickness = resolveLightCustomPanelThickness(normalizedRack);
-      const panelKind = panelThickness === 2 ? 'plate' : 'marine_board';
-      if (normalizedRack.sidePanels?.left) {
-        weightItems.push({ kind: panelKind, width: normalizedRack.depthMm, height: normalizedRack.heightMm, thickness: panelThickness, quantity: 1 });
-      }
-      if (normalizedRack.sidePanels?.right) {
-        weightItems.push({ kind: panelKind, width: normalizedRack.depthMm, height: normalizedRack.heightMm, thickness: panelThickness, quantity: 1 });
-      }
-      if (normalizedRack.sidePanels?.back && normalizedRack.kind !== 'display_rack_3_0') {
-        weightItems.push({ kind: panelKind, width: normalizedRack.widthMm, height: normalizedRack.heightMm, thickness: panelThickness, quantity: 1 });
-      }
-      if (normalizedRack.withDoors && normalizedRack.doorMaterial === 'marine' && (normalizedRack.kind === 'wardrobe' || normalizedRack.kind === 'printer_rack' || normalizedRack.kind === 'calligraphy_cabinet' || normalizedRack.kind === 'tv_stand')) {
-        weightItems.push({
-          kind: 'marine_board',
-          width: normalizedRack.widthMm,
-          height: normalizedRack.heightMm,
-          thickness: lightCustomMarineThickness(normalizedRack),
-          quantity: 1,
-        });
+      if (normalizedRack.kind !== 'mirror') {
+        const panelThickness = resolveLightCustomPanelThickness(normalizedRack);
+        const panelKind = panelThickness === 2 ? 'plate' : 'marine_board';
+        if (normalizedRack.sidePanels?.left) {
+          weightItems.push({ kind: panelKind, width: normalizedRack.depthMm, height: normalizedRack.heightMm, thickness: panelThickness, quantity: 1 });
+        }
+        if (normalizedRack.sidePanels?.right) {
+          weightItems.push({ kind: panelKind, width: normalizedRack.depthMm, height: normalizedRack.heightMm, thickness: panelThickness, quantity: 1 });
+        }
+        if (normalizedRack.sidePanels?.back && normalizedRack.kind !== 'display_rack_3_0') {
+          weightItems.push({ kind: panelKind, width: normalizedRack.widthMm, height: normalizedRack.heightMm, thickness: panelThickness, quantity: 1 });
+        }
+        if (normalizedRack.withDoors && normalizedRack.doorMaterial === 'marine' && (normalizedRack.kind === 'wardrobe' || normalizedRack.kind === 'printer_rack' || normalizedRack.kind === 'calligraphy_cabinet' || normalizedRack.kind === 'tv_stand')) {
+          weightItems.push({
+            kind: 'marine_board',
+            width: normalizedRack.widthMm,
+            height: normalizedRack.heightMm,
+            thickness: lightCustomMarineThickness(normalizedRack),
+            quantity: 1,
+          });
+        }
       }
       return estimateDesignerShipping(weightItems, rackPriceCny, trialProvince, user);
     } catch {
@@ -260,6 +263,9 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
     processCatalog.colors.find((c) => c.id === normalizedRack.profileColorId)?.name[language] ||
     normalizedRack.profileColorId;
   const rackFrameHex = PROFILE_COLOR_HEX[normalizedRack.profileColorId] || '#5a7d4c';
+  const rackMaxBarLengthMm = Math.max(normalizedRack.widthMm, normalizedRack.heightMm, normalizedRack.depthMm);
+  const rackSelectedColorMaxMm = getColorMaxProfileLengthMm(normalizedRack.profileColorId, false, processCatalog);
+  const rackColorExceedsLimit = rackMaxBarLengthMm > rackSelectedColorMaxMm;
 
   // Profile cutter state (shared between Section 2B `切一根型材` and Section 3 `32-BC` floating strip)
   const allConfirmedColors = useMemo(() => availableSurfaceColors(processCatalog), [processCatalog]);
@@ -274,11 +280,8 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
     [cutColorId, cutLengthMm, processCatalog],
   );
   const cutMaxLength = useMemo(
-    () =>
-      cutSurface?.surfaceProcess
-        ? getSurfaceMaxLength({ colorId: cutColorId, surfaceProcess: cutSurface.surfaceProcess }, processCatalog)
-        : 3150,
-    [cutColorId, cutSurface?.surfaceProcess, processCatalog],
+    () => getColorMaxProfileLengthMm(cutColorId, false, processCatalog),
+    [cutColorId, processCatalog],
   );
   const effectiveCutLength = Math.max(50, Math.min(cutMaxLength, Math.round(cutLengthMm || 800)));
   const cutFinish: ProfileFinish = cutSurface?.finish || (cutColorId === 'natural' ? 'oxidized' : 'powder');
@@ -325,6 +328,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
       color: cutColorId,
       length: String(effectiveCutLength),
       tap: cutTapBoth ? 'both' : 'none',
+      qty: String(effectiveCutQty),
     });
     navigate(`/product/p2?${params.toString()}`);
   };
@@ -1121,6 +1125,15 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                             )}
                           </span>
                         </div>
+                        {rackColorExceedsLimit && (
+                          <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">
+                            {L(
+                              `提示：「${rackColorName}」仅支持阳极氧化（单根最长 ${rackSelectedColorMaxMm} mm），当前最长边 ${rackMaxBarLengthMm} mm；请调小尺寸或改选支持高定水性漆的颜色。`,
+                              `Note: ${rackColorName} is anodized-only (max ${rackSelectedColorMaxMm} mm, current ${rackMaxBarLengthMm} mm). Reduce dimensions or choose a water-based paint color.`,
+                              `ご注意：「${rackColorName}」はアルマイト専用（最長 ${rackSelectedColorMaxMm} mm、現在 ${rackMaxBarLengthMm} mm）です。寸法を下げるか他の色を選択してください。`,
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {/* Province Selector & Landed Total Price + 3D Light Customization CTA */}
@@ -1312,6 +1325,15 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                           <span className="ml-1 text-xs font-bold text-[#7D8A84]">mm</span>
                         </div>
                       </div>
+                      {cutMaxLength < 3150 && (
+                        <p className="text-[11px] font-bold text-amber-700">
+                          {L(
+                            `提示：「${cutColorName}」仅支持阳极氧化，单根最长 ${cutMaxLength} mm（已自动限制长度上限）。`,
+                            `Note: ${cutColorName} is anodized-only, max ${cutMaxLength} mm per bar.`,
+                            `ご注意：「${cutColorName}」はアルマイト専用のため、1本あたり最長 ${cutMaxLength} mm となります。`,
+                          )}
+                        </p>
+                      )}
 
                       {/* Quantity + Province Selector + Live Total Price & Continue to ABCD Drilling */}
                       <div className="space-y-3 border-t border-[#ECEFEA] pt-4">

@@ -15,6 +15,10 @@ def is_iron_board(row):
     """1 mm galvanized steel pegboard/door — rated by weight, never free shipping."""
     return row.get('boardMaterial') == 'iron'
 
+def metal_minimum_area(row, rules):
+    return 0.3 if is_iron_board(row) and product_kind(row) == 'pegboard' else rules['MIN_BOARD_CHARGE_AREA_SQM']
+
+
 def includes_shipping(row):
     return product_kind(row) in ('aluminum_plate','pegboard','frame','cabinet_door') \
         and not is_marine_pegboard(row) and not is_iron_board(row)
@@ -22,6 +26,7 @@ def includes_shipping(row):
 def describe(row):
     kind = product_kind(row)
     name = KINDS.get(kind, str(kind))
+    if kind == 'pegboard' and is_iron_board(row): name = '镀锌洞洞板'
     if kind == 'marine_board' or is_marine_pegboard(row):
         if is_marine_pegboard(row):
             pattern = {'ikea': '宜家孔', 'square': '方孔', 'round': '圆孔'}.get(str(row.get('pegHolePattern') or 'round'), '孔型待确认')
@@ -127,7 +132,7 @@ def quote_material(row, membership, catalog, rounded):
                 if not questions: rate = rules[key][str(thickness)]
         if not questions:
             area = width*height/1e6
-            charged = max(rules['MIN_BOARD_CHARGE_AREA_SQM'],area) if marine or door else max(rules['MIN_BOARD_CHARGE_AREA_SQM'], area*qty)/qty
+            charged = max(rules['MIN_BOARD_CHARGE_AREA_SQM'],area) if marine or door else max(metal_minimum_area(row, rules), area*qty)/qty
             amount = rules['MARINE_BOARD_FULL_SHEET_PRICE'][spec_id][str(thickness)] if full_sheet else charged*rate
             # Ignore binary floating-point residue before the shared half-up currency rounding.
             unit = rounded(round(amount, 10) if marine else amount)
