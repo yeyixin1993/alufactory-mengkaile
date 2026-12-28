@@ -187,15 +187,16 @@ class ProductSurfacesTest(unittest.TestCase):
         self.assertEqual(self.client.put(order_url, headers=self.headers, json=order).status_code, 400)
         self.assertEqual(PegboardDrawing.query.one().id, original)
         nested = dict(product={'id': 'p1', 'type': 'PEGBOARD'}, config=cfg, quantity=1)
-        parent = dict(item, product_id='p8', product_type='WARDROBE', quantity=2, config={'productionItems': [nested]})
+        parent = dict(item, product_id='p8', product_type='WARDROBE', quantity=2, total_price=200, config={'productionItems': [nested]})
         repeated = dict(item_index=1, production_index=0, confirmed=True, quantity=2, spec=upload['spec'], drawing_index=0)
-        replacement = dict(order, items=[dict(item, quantity=2), parent],
+        replacement = dict(order, items=[dict(item, quantity=2, total_price=200), parent],
+                           subtotal=400, total_amount=400,
                            pegboard_drawings=[dict(upload, quantity=2), repeated])
         for bad in [dict(repeated, drawing_index=1), dict(repeated, quantity=1),
                     dict(repeated, production_index=None), dict(repeated, dwg_base64=upload['dwg_base64'])]:
             update = dict(replacement, pegboard_drawings=[dict(upload, quantity=2), bad])
             self.assertEqual(self.client.put(order_url, headers=self.headers, json=update).status_code, 400)
-        mismatch = dict(replacement, items=[dict(item, quantity=2, config=dict(cfg, colorName='黑色')), parent])
+        mismatch = dict(replacement, items=[dict(item, quantity=2, total_price=200, config=dict(cfg, colorName='黑色')), parent])
         self.assertEqual(self.client.put(order_url, headers=self.headers, json=mismatch).status_code, 400)
         self.assertEqual(PegboardDrawing.query.one().id, original)
         self.assertEqual(self.client.get(order_url, headers=self.headers).json['items'], response.json['order']['items'])
@@ -275,12 +276,12 @@ class ProductSurfacesTest(unittest.TestCase):
                       config=dict(width=500, height=400, thickness=18, boardMaterial='iron',
                                   doorPanelType='pegboard', panelThickness=1,
                                   pegHolePattern='round', pegHolePitch=None))
-        parent = dict(self.item('p8', {'productionItems': [nested]}), product_type='WARDROBE', quantity=2)
+        parent = dict(self.item('p8', {'productionItems': [nested]}), product_type='WARDROBE', quantity=2, total_price=200)
         door_drawing = self.drawing(0, mount={'type': 'none'})
         metal = dict(self.drawing(1, material='iron', thickness=1, pattern='round', pitch=25, mount={'type': 'none'}),
                      production_index=0, quantity=6)
         order = dict(items=[self.item('p1', cfg), parent], recipient_name='客户', phone='13900000852',
-                     province='上海', address_detail='测试', total_amount=100)
+                     province='上海', address_detail='测试', subtotal=300, total_amount=300)
         for drawings in [[self.drawing(0, thickness=18, mount={'type': 'none'}), metal], [door_drawing, dict(metal, quantity=3)],
                          [self.drawing(0, mount={'type': 'side'}), metal]]:
             response = self.client.post('/api/orders', headers=self.headers, json=dict(order, pegboard_drawings=drawings))

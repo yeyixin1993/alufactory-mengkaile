@@ -179,12 +179,15 @@ def create_app(config_name='development', instance_path=None):
         try:
             from sqlalchemy import text, inspect as sa_inspect
             inspector = sa_inspect(db.engine)
+            is_mysql = db.engine.dialect.name == 'mysql'
+            long_text_sql = 'LONGTEXT' if is_mysql else 'TEXT'
             if 'orders' in inspector.get_table_names():
-                existing_cols = [col['name'] for col in inspector.get_columns('orders')]
+                order_cols = inspector.get_columns('orders')
+                existing_cols = [col['name'] for col in order_cols]
                 migrations = [
                     ('shipping_method', 'VARCHAR(50)'),
                     ('overlength_fee', 'FLOAT DEFAULT 0'),
-                    ('order_json', 'TEXT'),
+                    ('order_json', long_text_sql),
                     ('duplicate_fingerprint', 'VARCHAR(64)'),
                     ('address_id', 'VARCHAR(36)'),
                     ('admin_memo', 'TEXT'),
@@ -206,6 +209,15 @@ def create_app(config_name='development', instance_path=None):
                                 print(f'  ✅ Auto-migrated: added {col_name} to orders')
                             except Exception:
                                 pass  # Column might already exist or DB doesn't support ALTER
+                    if is_mysql:
+                        order_json_col = next((c for c in order_cols if c['name'] == 'order_json'), None)
+                        if order_json_col is not None and str(order_json_col.get('type', '')).upper() == 'TEXT':
+                            try:
+                                conn.execute(text('ALTER TABLE orders MODIFY COLUMN order_json LONGTEXT'))
+                                conn.commit()
+                                print('  ✅ Auto-migrated: upgraded orders.order_json from TEXT to LONGTEXT')
+                            except Exception:
+                                pass
 
                 # Backfill old rows once so existing repeated orders are also detected.
                 try:
@@ -224,11 +236,12 @@ def create_app(config_name='development', instance_path=None):
                     print(f'  ⚠️ Order JSON backfill skipped: {snapshot_error}')
 
             if 'profiles' in inspector.get_table_names():
-                existing_profile_cols = [col['name'] for col in inspector.get_columns('profiles')]
+                profile_cols = inspector.get_columns('profiles')
+                existing_profile_cols = [col['name'] for col in profile_cols]
                 profile_migrations = [
                     ('pdf_no_price_path', 'VARCHAR(500)'),
                     ('pdf_no_price_filename', 'VARCHAR(255)'),
-                    ('pdf_no_price_base64', 'TEXT'),
+                    ('pdf_no_price_base64', long_text_sql),
                 ]
                 with db.engine.connect() as conn:
                     for col_name, col_type in profile_migrations:
@@ -237,6 +250,15 @@ def create_app(config_name='development', instance_path=None):
                                 conn.execute(text(f'ALTER TABLE profiles ADD COLUMN {col_name} {col_type}'))
                                 conn.commit()
                                 print(f'  ✅ Auto-migrated: added {col_name} to profiles')
+                            except Exception:
+                                pass
+                    if is_mysql:
+                        pdf_col = next((c for c in profile_cols if c['name'] == 'pdf_no_price_base64'), None)
+                        if pdf_col is not None and str(pdf_col.get('type', '')).upper() == 'TEXT':
+                            try:
+                                conn.execute(text('ALTER TABLE profiles MODIFY COLUMN pdf_no_price_base64 LONGTEXT'))
+                                conn.commit()
+                                print('  ✅ Auto-migrated: upgraded profiles.pdf_no_price_base64 from TEXT to LONGTEXT')
                             except Exception:
                                 pass
 
@@ -264,6 +286,13 @@ def create_app(config_name='development', instance_path=None):
                         print(f'  ⚠️ ai_accounts.{col_name} not added: {exc}')
         except Exception as e:
             print(f'  ⚠️ Auto-migration check skipped: {e}')
+
+        # Dispose pooled startup connections before Gunicorn forks worker processes
+        # so workers never share an inherited PyMySQL socket file descriptor.
+        # Keep in-memory SQLite alive for unit tests.
+        db_name = getattr(db.engine.url, 'database', None)
+        if db_name and db_name != ':memory:':
+            db.engine.dispose()
     
     # Health check endpoint
     @app.route('/api/health', methods=['GET'])

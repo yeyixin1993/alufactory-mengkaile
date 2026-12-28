@@ -4,17 +4,22 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepCheck import BRepCheck_Analyzer
-from OCP.BRepGProp import BRepGProp
-from OCP.Bnd import Bnd_Box
-from OCP.GProp import GProp_GProps
-from OCP.IFSelect import IFSelect_RetDone
-from OCP.STEPControl import STEPControl_Reader
-from OCP.TopAbs import TopAbs_SOLID
-from OCP.TopExp import TopExp_Explorer
-
-from app.step_export import write_step
+try:
+    from OCP.BRepBndLib import BRepBndLib
+    from OCP.BRepCheck import BRepCheck_Analyzer
+    from OCP.BRepGProp import BRepGProp
+    from OCP.Bnd import Bnd_Box
+    from OCP.GProp import GProp_GProps
+    from OCP.IFSelect import IFSelect_RetDone
+    from OCP.STEPControl import STEPControl_Reader
+    from OCP.TopAbs import TopAbs_SOLID
+    from OCP.TopExp import TopExp_Explorer
+    from app.step_export import write_step
+    OCP_AVAILABLE = True
+except ModuleNotFoundError as exc:
+    if not (exc.name or '').startswith('OCP'):
+        raise
+    OCP_AVAILABLE = False
 
 
 def part(**values):
@@ -29,6 +34,7 @@ def part(**values):
     }
 
 
+@unittest.skipUnless(OCP_AVAILABLE, 'cadquery-ocp (OCP) is not installed')
 class StepExportTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

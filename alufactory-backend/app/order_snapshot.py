@@ -16,6 +16,25 @@ def _json_safe(value):
         return str(value or '')
 
 
+def _sanitize_order_item_config(config):
+    """Cap oversized inline preview dataUrls in order_json while keeping a stable SHA-256 digest."""
+    safe = _json_safe(config)
+    if not isinstance(safe, dict):
+        return safe
+    sim = safe.get('frameSimulation')
+    if isinstance(sim, dict):
+        artwork = sim.get('artwork')
+        if isinstance(artwork, dict):
+            data_url = artwork.get('dataUrl')
+            if isinstance(data_url, str) and len(data_url) > 32768:
+                artwork = dict(artwork)
+                artwork['dataUrlSha256'] = hashlib.sha256(data_url.encode('utf-8')).hexdigest()
+                artwork.pop('dataUrl', None)
+                sim = dict(sim, artwork=artwork)
+                safe = dict(safe, frameSimulation=sim)
+    return safe
+
+
 def build_order_json(order):
     """Build the stable order-content JSON used for admin review and duplicate checks."""
     items = []
@@ -27,7 +46,7 @@ def build_order_json(order):
             'quantity': int(getattr(item, 'quantity', 0) or 0),
             'unit_price': _number(getattr(item, 'unit_price', 0)),
             'total_price': _number(getattr(item, 'total_price', 0)),
-            'config': _json_safe(getattr(item, 'config', None)),
+            'config': _sanitize_order_item_config(getattr(item, 'config', None)),
         })
 
     # Sorting prevents harmless cart-line order changes from hiding a duplicate.

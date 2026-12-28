@@ -11,9 +11,10 @@ ExecStart=/home/alufactory/alufactory-mengkaile/alufactory-backend/venv/bin/guni
 Restart=always
 RestartSec=3
 
-# 当前进程是 root 启动的，这里保持一致以免读不到 .env / 端口权限问题。
-# 若想更安全，可改为后端目录的属主用户（先确认该用户能读 .env 与 venv）：
-User=root
+# 使用后端目录属主非特权账号运行（避免公网请求与 STEP CAD 解析以 root 权限执行）。
+# 部署前请确保 /home/alufactory/alufactory-mengkaile/alufactory-backend（含 .env、venv、instance）属主为 alufactory：
+User=alufactory
+Group=alufactory
 
 [Install]
 WantedBy=multi-user.target

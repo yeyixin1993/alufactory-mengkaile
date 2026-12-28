@@ -11,11 +11,170 @@ from app.security import get_request_json_secure
 from app.shipping_phone import SHIPPING_PHONE_ERROR, validate_shipping_phone
 from app.invoice import apply_order_invoice
 from app.profile_surface_validation import validate_surface_items
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import uuid
 import os
 import base64
 
 order_bp = Blueprint('orders', __name__, url_prefix='/api/orders')
+
+
+def _parse_decimal_money(value, field_name: str, *, allow_zero: bool = True) -> Decimal:
+    """Parse a finite monetary amount and reject booleans, NaN/Inf, and negative values."""
+    if isinstance(value, bool) or value is None:
+        raise ValueError(f'{field_name} must be a finite number')
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        raise ValueError(f'{field_name} must be a finite number')
+    if not amount.is_finite():
+        raise ValueError(f'{field_name} must be a finite number')
+    if allow_zero:
+        if amount < 0:
+            raise ValueError(f'{field_name} cannot be negative')
+    elif amount <= 0:
+        raise ValueError(f'{field_name} must be greater than 0')
+    return amount
+
+
+def _validate_and_normalize_order_items(raw_items) -> tuple[list[dict], Decimal]:
+    """Validate order line items: quantity >= 1, unit_price > 0, and unit_price * quantity ~= total_price."""
+    if not isinstance(raw_items, list) or len(raw_items) == 0:
+        raise ValueError('Order must contain at least one item')
+
+    normalized: list[dict] = []
+    items_sum = Decimal('0')
+    for item_data in raw_items:
+        if not isinstance(item_data, dict):
+            raise ValueError('Invalid order item')
+
+        raw_qty = item_data.get('quantity', 1)
+        if isinstance(raw_qty, bool) or raw_qty is None:
+            raise ValueError('Item quantity must be an integer >= 1')
+        try:
+            qty_dec = Decimal(str(raw_qty))
+        except (InvalidOperation, ValueError, TypeError):
+            raise ValueError('Item quantity must be an integer >= 1')
+        if not qty_dec.is_finite() or qty_dec < 1 or qty_dec != int(qty_dec):
+            raise ValueError('Item quantity must be an integer >= 1')
+        quantity = int(qty_dec)
+
+        unit_dec = _parse_decimal_money(item_data.get('unit_price'), 'unit_price', allow_zero=False)
+        raw_total = item_data.get('total_price')
+        if raw_total is None:
+            total_dec = (unit_dec * Decimal(quantity)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        else:
+            total_dec = _parse_decimal_money(raw_total, 'total_price', allow_zero=False)
+
+        expected_total = unit_dec * Decimal(quantity)
+        tolerance = max(Decimal('0.20'), Decimal('0.01') * Decimal(quantity))
+        if abs(expected_total - total_dec) > tolerance:
+            raise ValueError('Item total_price does not match unit_price * quantity')
+
+        items_sum += total_dec
+        normalized.append({
+            'product_id': item_data.get('product_id'),
+            'product_name': item_data.get('product_name'),
+            'product_type': item_data.get('product_type'),
+            'quantity': quantity,
+            'unit_price': float(unit_dec),
+            'total_price': float(total_dec),
+            'config': item_data.get('config'),
+        })
+
+    return normalized, items_sum
+
+
+def _validate_order_amounts(order: Order, data: dict, *, items_sum: Decimal, user=None, creating: bool = False) -> None:
+    """Validate subtotal, shipping/service fees, invoice surcharge, and final total_amount."""
+    shipping_dec = _parse_decimal_money(
+        order.shipping_fee if order.shipping_fee is not None else 0,
+        'shipping_fee',
+        allow_zero=True,
+    )
+    _parse_decimal_money(
+        order.overlength_fee if order.overlength_fee is not None else 0,
+        'overlength_fee',
+        allow_zero=True,
+    )
+    label_dec = Decimal('0')
+    if 'label_fee' in data and data.get('label_fee') is not None:
+        label_dec = _parse_decimal_money(data.get('label_fee'), 'label_fee', allow_zero=True)
+
+    subtotal_dec = _parse_decimal_money(order.subtotal, 'subtotal', allow_zero=False)
+    if subtotal_dec + Decimal('0.05') < items_sum + label_dec:
+        raise ValueError('Order subtotal cannot be less than the sum of item totals')
+
+    order.shipping_fee = float(shipping_dec)
+    order.subtotal = float(subtotal_dec)
+
+    apply_order_invoice(order, data, user=user, creating=creating)
+
+    kind = order.invoice_type or 'none'
+    invoice_recalculated = kind != 'none' or 'invoice_type' in data
+    if not invoice_recalculated:
+        expected_total = (subtotal_dec + shipping_dec).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        if creating or 'total_amount' in data:
+            total_dec = _parse_decimal_money(order.total_amount, 'total_amount', allow_zero=False)
+            if abs(total_dec - expected_total) > Decimal('0.05'):
+                raise ValueError('Order total_amount does not match subtotal + shipping_fee')
+            order.total_amount = float(total_dec)
+        else:
+            order.total_amount = float(expected_total)
+
+    _parse_decimal_money(order.total_amount, 'total_amount', allow_zero=False)
+
+
+def _normalize_remaining_cart_items(raw_items) -> list[dict]:
+    """Validate and normalize remaining unchecked cart items during partial cart checkout."""
+    if not isinstance(raw_items, list):
+        raise ValueError('remaining_cart_items must be an array')
+    validate_surface_items(raw_items)
+    normalized: list[dict] = []
+    for idx, item in enumerate(raw_items):
+        if not isinstance(item, dict):
+            raise ValueError(f'Invalid remaining cart item at index {idx}')
+        product_id = str(item.get('product_id') or '').strip()
+        if not product_id:
+            raise ValueError(f'Missing product_id in remaining cart item at index {idx}')
+        product_name = str(item.get('product_name') or product_id).strip()
+        product_type = str(item.get('product_type') or 'PROFILE').strip()
+        raw_qty = item.get('quantity', 1)
+        if isinstance(raw_qty, bool):
+            raise ValueError(f'Invalid quantity in remaining cart item at index {idx}')
+        try:
+            quantity = max(1, int(raw_qty or 1))
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(f'Invalid quantity in remaining cart item at index {idx}')
+        config = item.get('config')
+        try:
+            unit_price = float(item.get('unit_price', 0))
+        except (TypeError, ValueError):
+            unit_price = 0.0
+        if unit_price <= 0 and isinstance(config, dict):
+            try:
+                unit_price = float(config.get('unitPrice', 0))
+            except (TypeError, ValueError):
+                unit_price = 0.0
+        if unit_price < 0 or not Decimal(str(unit_price)).is_finite():
+            unit_price = 0.0
+        raw_total = item.get('total_price')
+        try:
+            total_price = round(float(raw_total), 2) if raw_total is not None else round(unit_price * quantity, 2)
+        except (TypeError, ValueError):
+            total_price = round(unit_price * quantity, 2)
+        if total_price < 0 or not Decimal(str(total_price)).is_finite():
+            total_price = round(unit_price * quantity, 2)
+        normalized.append({
+            'product_id': product_id,
+            'product_name': product_name,
+            'product_type': product_type,
+            'quantity': quantity,
+            'unit_price': unit_price,
+            'total_price': total_price,
+            'config': config,
+        })
+    return normalized
 
 @order_bp.route('', methods=['GET'])
 @jwt_required()
@@ -81,6 +240,19 @@ def create_order():
     
     try:
         validate_surface_items(data['items'])
+        normalized_items, items_sum = _validate_and_normalize_order_items(data['items'])
+        has_explicit_remaining_cart = 'remaining_cart_items' in data and data.get('remaining_cart_items') is not None
+        normalized_remaining_cart = (
+            _normalize_remaining_cart_items(data['remaining_cart_items'])
+            if has_explicit_remaining_cart
+            else None
+        )
+        raw_subtotal = data.get('subtotal')
+        defaulted_subtotal = (
+            float(items_sum.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+            if raw_subtotal is None
+            else raw_subtotal
+        )
         # Generate order number. Use the Beijing calendar stamp so the human
         # readable prefix matches the date the admin actually sees (an order
         # placed at 10-01 00:29 CST must not be numbered ORD20260930...).
@@ -97,32 +269,43 @@ def create_order():
             phone=phone,
             province=data['province'],
             address_detail=data['address_detail'],
-            subtotal=data.get('subtotal', 0),
-            shipping_fee=data.get('shipping_fee', 0),
+            subtotal=defaulted_subtotal,
+            shipping_fee=0 if data.get('shipping_fee') is None else data.get('shipping_fee'),
             total_amount=data['total_amount'],
             shipping_method=data.get('shipping_method'),
-            overlength_fee=data.get('overlength_fee', 0),
+            overlength_fee=0 if data.get('overlength_fee') is None else data.get('overlength_fee'),
             status='pending',
             memo=data.get('memo')
         )
-        apply_order_invoice(order, data, user=user, creating=True)
+        _validate_order_amounts(order, data, items_sum=items_sum, user=user, creating=True)
         
         # Add items to order
-        for item_data in data['items']:
+        for item_data in normalized_items:
             order_item = OrderItem(
-                product_id=item_data.get('product_id'),
-                product_name=item_data.get('product_name'),
-                product_type=item_data.get('product_type'),
-                quantity=item_data.get('quantity', 1),
-                unit_price=item_data.get('unit_price', 0),
-                total_price=item_data.get('total_price', 0),
-                config=item_data.get('config')
+                product_id=item_data['product_id'],
+                product_name=item_data['product_name'],
+                product_type=item_data['product_type'],
+                quantity=item_data['quantity'],
+                unit_price=item_data['unit_price'],
+                total_price=item_data['total_price'],
+                config=item_data['config']
             )
             order.items.append(order_item)
 
-        # Clear user's cart after successful order creation to avoid stale/repeated items.
+        # Update user's cloud cart atomically in the same transaction:
+        # partial checkout preserves unchecked items; full checkout clears the cart.
         cart = Cart.query.filter_by(user_id=current_user_id).first()
-        if cart:
+        if normalized_remaining_cart is not None:
+            if not cart and len(normalized_remaining_cart) > 0:
+                cart = Cart(user_id=current_user_id)
+                db.session.add(cart)
+                db.session.flush()
+            if cart:
+                CartItem.query.filter_by(cart_id=cart.id).delete(synchronize_session=False)
+                for rem_item in normalized_remaining_cart:
+                    db.session.add(CartItem(cart_id=cart.id, **rem_item))
+                cart.updated_at = datetime.utcnow()
+        elif cart:
             CartItem.query.filter_by(cart_id=cart.id).delete()
             cart.updated_at = datetime.utcnow()
         
@@ -209,8 +392,13 @@ def update_order(order_id):
             # Customer can only update their own pending order draft details.
             if order.status != 'pending':
                 return jsonify({'error': 'Only pending orders can be edited'}), 400
+            normalized_items = None
+            items_sum = None
             if 'items' in data:
                 validate_surface_items(data['items'])
+                normalized_items, items_sum = _validate_and_normalize_order_items(data['items'])
+                if 'subtotal' not in data and (order.subtotal is None or float(order.subtotal or 0) <= 0):
+                    order.subtotal = float(items_sum.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
 
             if 'recipient_name' in data:
                 order.recipient_name = data['recipient_name']
@@ -235,36 +423,22 @@ def update_order(order_id):
             if 'memo' in data:
                 order.memo = data['memo']
 
-            if 'items' in data:
-                incoming_items = data.get('items') or []
-                if not isinstance(incoming_items, list):
-                    return jsonify({'error': 'items must be an array'}), 400
-
+            if normalized_items is not None:
                 # Replace current order items with provided draft snapshot.
                 OrderItem.query.filter_by(order_id=order.id).delete()
                 db.session.flush()
 
                 replacement_items = []
-                for item_data in incoming_items:
-                    if not isinstance(item_data, dict):
-                        return jsonify({'error': 'Invalid order item'}), 400
-
-                    quantity = int(item_data.get('quantity', 1) or 1)
-                    if quantity <= 0:
-                        quantity = 1
-
-                    unit_price = float(item_data.get('unit_price', 0) or 0)
-                    total_price = float(item_data.get('total_price', unit_price * quantity) or unit_price * quantity)
-
+                for item_data in normalized_items:
                     order_item = OrderItem(
                         order_id=order.id,
-                        product_id=item_data.get('product_id'),
-                        product_name=item_data.get('product_name'),
-                        product_type=item_data.get('product_type'),
-                        quantity=quantity,
-                        unit_price=unit_price,
-                        total_price=total_price,
-                        config=item_data.get('config')
+                        product_id=item_data['product_id'],
+                        product_name=item_data['product_name'],
+                        product_type=item_data['product_type'],
+                        quantity=item_data['quantity'],
+                        unit_price=item_data['unit_price'],
+                        total_price=item_data['total_price'],
+                        config=item_data['config']
                     )
                     db.session.add(order_item)
                     replacement_items.append(order_item)
@@ -273,7 +447,21 @@ def update_order(order_id):
                 db.session.expire(order, ['items'])
         
         if not admin_update:
-            apply_order_invoice(order, data)
+            amount_fields_touched = any(
+                key in data
+                for key in ('items', 'subtotal', 'shipping_fee', 'overlength_fee', 'total_amount', 'invoice_type', 'label_fee')
+            )
+            if amount_fields_touched:
+                if items_sum is None:
+                    items_sum = sum(
+                        (Decimal(str(existing_item.total_price or 0)) for existing_item in order.items),
+                        Decimal('0'),
+                    )
+                if (order.subtotal is None or float(order.subtotal or 0) <= 0) and items_sum > 0:
+                    order.subtotal = float(items_sum.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+                _validate_order_amounts(order, data, items_sum=items_sum, user=order.user, creating=False)
+            else:
+                apply_order_invoice(order, data)
         order.updated_at = datetime.utcnow()
         db.session.flush()
         refresh_order_json(order)

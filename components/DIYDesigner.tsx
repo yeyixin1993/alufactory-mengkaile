@@ -77,6 +77,7 @@ import { getProductSurfaceError, isUnpaintedProductColor, selectProductSurface, 
 import { surfaceSnapshotFields } from '../utils/profileSurfaceSnapshot';
 import { isSurfaceProcess, assertSurfaceIdentity, validateSurfaceSelection, getSurfaceMaxLength, getColorProcessCatalog, selectProfileSurface, finishForCutEnd, type ColorProcessCatalog, type SurfaceProcess } from '../data/profileColorProcesses';
 import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
+import { getCurrency } from '../utils/currency';
 import { useProfileMaterialPricing } from './useProfileMaterialPricing';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useDesignerProjects, type ProjectLink } from './DesignerProjects';
@@ -13323,7 +13324,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   );
   const projectDisplayGroups = useMemo(() => groupProjectItemsForDisplay(items), [items]);
   const collidingProfileIds = useMemo(() => findCollidingProfileIds(items), [items]);
-  const currency = language === 'cn' ? '￥' : '$';
+  const currency = getCurrency(language);
   const initialUrlParams = new URLSearchParams(location.search);
   const [designerMode, setDesignerMode] = useState<'light' | 'pro'>(() =>
     initialUrlParams.get('mode') === 'light' || Boolean(initialUrlParams.get('preset')) ? 'light' : 'pro',

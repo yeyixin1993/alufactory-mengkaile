@@ -31,7 +31,6 @@
     "dist",
     ".verify-*",
     ".catalog-*",
-    ".ai-catalog-export",
-    "alufactory-backend/FRONTEND_SERVICE.ts"
+    ".ai-catalog-export"
   ]
 }

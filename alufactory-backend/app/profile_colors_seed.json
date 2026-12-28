@@ -605,8 +605,8 @@
     "id": "cream_white",
     "name": {
       "cn": "奶白",
-      "en": "奶白",
-      "jp": "奶白"
+      "en": "Cream White",
+      "jp": "クリームホワイト"
     },
     "allowedProcesses": [
       "water_based"
@@ -629,8 +629,8 @@
     "id": "orange",
     "name": {
       "cn": "橙色",
-      "en": "橙色",
-      "jp": "橙色"
+      "en": "Orange",
+      "jp": "オレンジ"
     },
     "allowedProcesses": [
       "anodized"
@@ -656,8 +656,8 @@
     "id": "anodized_coffee",
     "name": {
       "cn": "咖啡",
-      "en": "咖啡",
-      "jp": "咖啡"
+      "en": "Coffee (Anodized)",
+      "jp": "コーヒー（アルマイト）"
     },
     "allowedProcesses": [
       "anodized"
@@ -683,8 +683,8 @@
     "id": "textured_brown",
     "name": {
       "cn": "棕砂纹",
-      "en": "棕砂纹",
-      "jp": "棕砂纹"
+      "en": "Textured Brown",
+      "jp": "ブラウン砂目"
     },
     "allowedProcesses": [
       "textured"

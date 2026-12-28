@@ -246,8 +246,15 @@ const RouteHashSync: React.FC<{ onChange: (hash: string) => void; language: Lang
       ? (INITIAL_PRODUCTS.find(p => p.id === productId) || (productId === ACCESSORY_PRODUCT.id ? ACCESSORY_PRODUCT : undefined))
       : undefined;
     let pageTitle = brand;
+    const defaultDescription = language === 'cn'
+      ? '萌开了家居源头工厂直营：1515–4080全系17色彩色铝型材按毫米切割打孔攻丝、铝制/镀锌/俄罗斯桦木海洋板洞洞板、八百库与3.0展示架3D在线轻定制、实时透明算价直发车间。'
+      : language === 'jp'
+        ? '萌开了家居（Mengkaile）工場直販：1515–4080全17色アルミ形材のミリ単位切断・穴あけ・タップ加工、ペグボード・ロシアンバーチ海洋板、3Dモジュール家具オンライン見積・注文。'
+        : 'Mengkaile factory-direct custom aluminum profiles (1515–4080, 17 anodized & water-based colors), pegboards, Russian birch marine boards, and 3D parametric modular furniture.';
+    let pageDescription = defaultDescription;
     if (matchedProduct) {
       pageTitle = `${matchedProduct.name[language]} · ${brand}`;
+      pageDescription = `${matchedProduct.name[language]}：${matchedProduct.description[language]}`;
     } else if (path === '/') {
       pageTitle = language === 'cn'
         ? '萌开了家居 · 源头铝型材、洞洞板与模块化家居定制工厂'
@@ -256,12 +263,26 @@ const RouteHashSync: React.FC<{ onChange: (hash: string) => void; language: Lang
           : 'Mengkaile · Custom Aluminum Profiles, Pegboards & Modular Furniture';
     } else if (path === '/quick-quote') {
       pageTitle = `${TRANSLATIONS[language].quickQuote} · ${brand}`;
+      pageDescription = language === 'cn'
+        ? '萌开了快速报价表：支持铝型材、洞洞板、铝板、俄罗斯海洋板、相框与连接件批量填表，30秒实时算出含省份运费到手总价。'
+        : language === 'jp'
+          ? 'アルミ形材・ペグボード・海洋板・額縁・金具の寸法を一括入力し、送料込み総額をリアルタイム試算。'
+          : 'Batch quick-quote calculator for custom aluminum profiles, pegboards, marine plywood, picture frames, and hardware with instant province shipping rates.';
     } else if (path === '/catalog') {
-      pageTitle = language === 'cn' ? `2026 产品与价格画册 · ${brand}` : `2026 Product & Price Catalog · ${brand}`;
+      pageTitle = language === 'cn' ? `2026 产品与价格画册 · ${brand}` : language === 'jp' ? `2026 製品・価格カタログ · ${brand}` : `2026 Product & Price Catalog · ${brand}`;
+      pageDescription = language === 'cn'
+        ? '浏览与下载萌开了家居 2026 全系公开产品与价格图册：25种铝型材截面、17色表面工艺、加工费标准、板材与配件透明单价。'
+        : defaultDescription;
     } else if (path === '/diy-designer') {
-      pageTitle = language === 'cn' ? `3D DIY 设计器 · ${brand}` : `3D DIY Designer · ${brand}`;
+      pageTitle = language === 'cn' ? `3D DIY 设计器 · ${brand}` : language === 'jp' ? `3D DIY デザイナー · ${brand}` : `3D DIY Designer · ${brand}`;
+      pageDescription = language === 'cn'
+        ? '萌开了在线 3D 铝型材与模块化家具设计器：支持轻定制滑块调尺寸配色与专业 CAD 打孔攻丝、导入导出 STEP/MayCAD/JSON，一键生成生产清单下单。'
+        : defaultDescription;
     } else if (path === '/pegboard-cad') {
-      pageTitle = language === 'cn' ? `洞洞板加工出图 · ${brand}` : `Pegboard CAD Drawings · ${brand}`;
+      pageTitle = language === 'cn' ? `洞洞板加工出图 · ${brand}` : language === 'jp' ? `ペグボード CAD 図面作成 · ${brand}` : `Pegboard CAD Drawings · ${brand}`;
+      pageDescription = language === 'cn'
+        ? '在线定制金属与海洋板洞洞板孔位排布、安装孔与背框，实时预览并导出 DWG / PDF 生产加工图纸。'
+        : defaultDescription;
     } else if (path === '/cart') {
       pageTitle = `${TRANSLATIONS[language].cart} · ${brand}`;
     } else if (path === '/history') {
@@ -269,21 +290,25 @@ const RouteHashSync: React.FC<{ onChange: (hash: string) => void; language: Lang
     } else if (path === '/login') {
       pageTitle = `${TRANSLATIONS[language].login} · ${brand}`;
     } else if (path === '/section/a-pillar-milling') {
-      pageTitle = language === 'cn' ? `铝型材铣型 A 柱定制 · ${brand}` : `A-Pillar Milling · ${brand}`;
+      pageTitle = language === 'cn' ? `铝型材铣型 A 柱定制 · ${brand}` : language === 'jp' ? `Aピラーフライス加工カスタム · ${brand}` : `A-Pillar Milling · ${brand}`;
+      pageDescription = language === 'cn'
+        ? '萌开了铝型材 A 柱铣槽加工定制：窄面/加宽单双排铣型，支持 17 色阳极氧化与高定水性漆，在线快速报价直发车间。'
+        : defaultDescription;
     }
     document.title = pageTitle;
-    let meta = document.querySelector('meta[name="description"]');
-    if (!meta) {
-      meta = document.createElement('meta');
-      meta.setAttribute('name', 'description');
-      document.head.appendChild(meta);
-    }
-    meta.setAttribute(
-      'content',
-      language === 'cn'
-        ? '萌开了家居源头工厂直营：1515–4080全系彩色铝型材按毫米切割打孔攻丝、金属/海洋板洞洞板、八百库与3.0展示架3D在线定制、实时透明算价直发车间。'
-        : 'Mengkaile factory-direct custom aluminum profiles, anodized & water-based colors, pegboards, marine boards, and 3D parametric modular furniture.',
-    );
+    const upsertMeta = (selector: string, attrName: 'name' | 'property', attrValue: string, content: string) => {
+      let el = document.querySelector(selector);
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attrName, attrValue);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+    upsertMeta('meta[name="description"]', 'name', 'description', pageDescription);
+    upsertMeta('meta[property="og:title"]', 'property', 'og:title', pageTitle);
+    upsertMeta('meta[property="og:description"]', 'property', 'og:description', pageDescription);
+    upsertMeta('meta[property="og:locale"]', 'property', 'og:locale', language === 'cn' ? 'zh_CN' : language === 'jp' ? 'ja_JP' : 'en_US');
   }, [location.pathname, language]);
   return null;
 };

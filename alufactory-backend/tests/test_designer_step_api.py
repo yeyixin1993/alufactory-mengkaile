@@ -1,4 +1,5 @@
 """Exercise the STEP HTTP contract without starting a server or touching a database."""
+import importlib.util
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -8,6 +9,7 @@ from flask import Flask
 from app.routes.designer_step import step_bp
 
 
+OCP_AVAILABLE = importlib.util.find_spec('OCP') is not None
 EXPORT = '/api/designer/step/export'
 IMPORT = '/api/designer/step/import'
 
@@ -19,6 +21,7 @@ class DesignerStepApiTest(unittest.TestCase):
         app.register_blueprint(step_bp)
         self.client = app.test_client()
 
+    @unittest.skipUnless(OCP_AVAILABLE, 'cadquery-ocp (OCP) is not installed')
     def test_real_worker_assembly_round_trip(self):
         rail = {
             'name': 'MKL:P:2020', 'center': [10, -25, 400],
@@ -64,6 +67,7 @@ class DesignerStepApiTest(unittest.TestCase):
                 self.assertEqual(self.client.post(path, environ_overrides=headers).status_code, 413)
             launch.assert_not_called()
 
+    @unittest.skipUnless(OCP_AVAILABLE, 'cadquery-ocp (OCP) is not installed')
     def test_worker_rejects_empty_assemblies_and_invalid_step(self):
         for response in (
             self.client.post(EXPORT, json={'parts': []}),
@@ -71,6 +75,16 @@ class DesignerStepApiTest(unittest.TestCase):
         ):
             self.assertEqual(response.status_code, 422)
             self.assertTrue(response.get_json()['error'])
+            self.assertNotIn('Traceback', response.get_json()['error'])
+
+    @unittest.skipIf(OCP_AVAILABLE, 'cadquery-ocp (OCP) is installed')
+    def test_worker_reports_503_cleanly_when_ocp_missing(self):
+        for response in (
+            self.client.post(EXPORT, json={'parts': []}),
+            self.client.post(IMPORT, data=b'ISO-10303-21;\nEND-ISO-10303-21;'),
+        ):
+            self.assertEqual(response.status_code, 503)
+            self.assertIn('STEP', response.get_json()['error'])
             self.assertNotIn('Traceback', response.get_json()['error'])
 
     def test_timeout_releases_conversion_capacity(self):

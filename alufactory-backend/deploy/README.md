@@ -34,8 +34,9 @@
    ```
    > 如果这里报错（连不上库 / 找不到模块），先解决再往下，多半是没在 venv 里跑或路径不对。
 
-3. 安装 service 文件（路径已按上面填好，直接复制）：
+3. 确认目录属主权限并安装 service 文件（默认以非特权用户 `alufactory` 运行，路径已按上面填好）：
    ```bash
+   chown -R alufactory:alufactory /home/alufactory/alufactory-mengkaile/alufactory-backend
    cp /home/alufactory/alufactory-mengkaile/alufactory-backend/deploy/alufactory.service \
       /etc/systemd/system/alufactory.service
    systemctl daemon-reload
@@ -71,8 +72,7 @@ nohup ./venv/bin/python run_prod.py >/tmp/alufactory.log 2>&1 &
 而不是 `Unexpected token '<'`。这些是 Flask 直接读的静态文件，`git pull` 后刷新页面即生效，
 **不需要 npm 构建、也不需要重启后端**。
 
-## 可选加固
-- 现在以 root 跑（和当前一致）。若想降权，把 service 里 `User=root` 改成后端目录属主用户，
-  并确保该用户能读 `.env` 与 `venv`。
+## 安全与多进程说明
+- `alufactory.service` 已配置以非特权目录属主 `User=alufactory` 运行，且 `create_app()` 在建表与自动迁移完成后会调用 `db.engine.dispose()` 释放主进程预建连接池，确保 Gunicorn `-w 4` fork 出的每个 Worker 进程各自建立独立的 MySQL 连接。
 - 后端用的是 MySQL（外部），重启后端不丢数据；已登录用户的 token 因 `.env` 里
   `JWT_SECRET_KEY` 不变而继续有效，切 systemd 不会把人踢下线。

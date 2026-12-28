@@ -70,7 +70,7 @@ def quote_material(row, membership, catalog, rounded):
             row.update(width=2440,height=1220,color='natural')
         elif kind == 'marine_board' and not row.get('width') and not row.get('height'):
             questions.append('海洋板需要定制裁切，还是2440×1220mm的BBB整张板？')
-        if door: row['thickness'] = 2
+        if door: row['thickness'] = 1 if is_iron_board(row) else 2
         width = integer('width','宽度mm',1,rules['MAX_DOOR_WIDTH_MM'] if door else (2440 if marine else 3000))
         height = integer('height','高度mm',1,rules['MAX_DOOR_HEIGHT_MM'] if door else (2440 if marine else 3000))
         if marine and width and height and min(width, height) > 1220:
@@ -116,7 +116,7 @@ def quote_material(row, membership, catalog, rounded):
                 shipping_known = True
         else:
             # Galvanized steel (iron) has flat per-m² rates, not the metal
-            # thickness ladder, and is rated by weight (1 mm ≈ 7.85 kg/m²).
+            # thickness ladder, and is rated by packed weight (1 mm = 11.7 kg/m²).
             if is_iron_board(row):
                 if not questions: rate = rules['IRON_PEGBOARD_PRICE_PER_SQM'] if kind == 'pegboard' else rules['IRON_PLATE_PRICE_PER_SQM']
                 if not questions:

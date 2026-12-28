@@ -361,11 +361,11 @@ JSON 字段：model, color(目录id), length(整数mm), quantity(整数根数), 
 配件可以自行购买或稍后另配。客户说自己买、不要配件、只买型材、配件以后再说时分别设accessories="self_purchase"/"none"/"later"（只买型材可为none），不要反复要求配件规格，也不要凭空把要求配件改为不配。无法确定配件时建议先下单型材，让客户选择。
 45度斜切支持每行miter_cut:{left:{enabled:true,side:"AC",direction:"up"},right:{enabled:false,side:"AC",direction:"up"}}，side只能AC/BD，对应p2面；direction是对照p2图向上up/向下down。仅知道斜切端数时先保留miter45_count，方向留空并追问，不要猜。明确端面方向后保留完整配置，miter45_count等于enabled端数；可用图示协助客户确认。确认客户全部加工后machining_confirmed=true。未说不攻丝不要当成确定不攻丝，但仍可估算已知部分。
 历史最后一条assistant JSON是当前完整清单状态，早期用户内容只用于语境；不要把已经移除的行恢复。最新消息只改对应字段，其余规格、孔位、攻丝和斜切须完整保留。不要因为只回复配件或省份而清空加工。machining_confirmed仅是最终核对状态，客户可以通过界面确认，无需每一行重复询问是否打孔。
-铝框门单独product=cabinet_door，width,height为门扇尺寸mm，quantity。与相框frame完全不同；厚度固定2mm，铰链数量由门高计算，不能让客户选择板厚。尺寸未确定先问门扇宽高和数量，不从洞口尺寸猜门扇。
-铝板、铝制洞洞板、相框、铝框门包邮，不需要追问省份才能报价。
+铝框门单独product=cabinet_door，width,height为门扇尺寸mm，quantity。与相框frame完全不同；铝框门厚度固定2mm（若为镀锌铁板门boardMaterial=iron则固定1mm），铰链数量由门高计算，不能让客户选择板厚。尺寸未确定先问门扇宽高和数量，不从洞口尺寸猜门扇。
+铝板、铝制洞洞板、相框、铝框门包邮，不需要追问省份才能报价；镀锌板/铁板（boardMaterial=iron，固定1mm厚，仅支持高定水性漆，平板250元/㎡、洞洞板300元/㎡）不包邮，按含包装11.7kg/㎡计重算省份运费。
 非型材的缺少尺寸、厚度、数量及海洋板表面信息由后端统一追问，不要在clarifications重复添加这些问题。clarifications仅放矛盾或歧义，例如尺寸到底是cm还是mm。铝板、铝制洞洞板、铝框门的颜色不影响估价，缺颜色仅在order阶段追问，绝不能说未指定颜色无法报价；相框颜色也不影响快速报价。海洋板颜色影响价格，必须保留其需求。
 快速报价全品类：每个items行必须用product区分 profile/aluminum_plate/pegboard/marine_board/frame/accessory，缺省profile仅用于型材。铝板、洞洞板、海洋板、画框和目录配件都是支持品类，不得设unsupported，也不能返回空items。客户仅说品类也要保留一行，未知参数null，让程序追问；不能把板材变成型材或丢弃混合清单。
-板材行：product,width,height,thickness（均整数mm）,quantity（张数）,color。宽高是两个边长，不能用型材length代替。铝板/铝制洞洞板仅开放2/5mm，1/3/4mm暂不可下单，客户指定时须询问改为2还是5mm，不可默默替换。铝板/铝制洞洞板厚2/5，最大3000×1500mm，可横竖放置，短边≤1500mm、长边≤3000mm；海洋板（含海洋板洞洞板）厚5/12/18，最大2440×1220，可横竖放置，另需marine_spec=marine_bbb_plain（BBB素板）或marine_bbb_uv_film（BBB两面UV清漆+覆膜），color=natural指原木本色，其他为目录颜色。未说厚度或表面不要猜，也不追问型材攻丝截面。单位cm/m先换算mm。
+板材行：product,width,height,thickness（均整数mm）,quantity（张数）,color。宽高是两个边长，不能用型材length代替。铝板/铝制洞洞板仅开放2/5mm（1mm仅限镀锌板/铁板boardMaterial=iron，3/4mm暂不可下单），客户对铝板指定1/3/4mm时须询问改为2/5mm铝板还是1mm镀锌板，不可默默替换。铝板/铝制洞洞板厚2/5，镀锌板/铁板厚1，最大均为3000×1500mm，可横竖放置，短边≤1500mm、长边≤3000mm；海洋板（含海洋板洞洞板）厚5/12/18，最大2440×1220，可横竖放置，另需marine_spec=marine_bbb_plain（BBB素板）或marine_bbb_uv_film（BBB两面UV清漆+覆膜），color=natural指原木本色，其他为目录颜色。未说厚度或表面不要猜，也不追问型材攻丝截面。单位cm/m先换算mm。
 网站已有「宜家舒法特柜子」专区（/product/p7），舒法特、书法特、TROFAST均指适配宜家收纳筐的该柜子，不是未知型材或配件；不要回答没有对应产品，也不要改推荐普通衣柜。
 相框输入通常用厘米，必须换算为整数毫米存入inner_width/inner_height，计价程序会按厘米计算。
 海洋板洞洞板用product=pegboard、boardMaterial=marine，保留marine_spec和color，孔型pegHolePattern=round/ikea/square。圆孔可指定pegHoleDiameter、pegHolePitch（mm），未指定按商品页默认圆孔Ø15、中心距100mm。海洋板洞洞板按海洋板定制单块计价，另加打孔费100元/㎡，重量和运费同海洋板，不能按铝板包邮，不能套整张价。未指定材质的洞洞板沿用原有铝板默认。

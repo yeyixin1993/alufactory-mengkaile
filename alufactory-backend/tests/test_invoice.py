@@ -137,6 +137,44 @@ class InvoiceTest(unittest.TestCase):
         explicit_none = {**legacy, 'invoice': {'type': 'none', 'rate': 0, 'fee': 0, 'info': None}}
         self.assertEqual(fingerprint_order_json(legacy), fingerprint_order_json(explicit_none))
 
+    def test_order_arithmetic_validation_rejects_tampered_amounts(self):
+        good_item = {'product_id': '2020', 'product_name': '2020', 'product_type': 'profile',
+                     'quantity': 3, 'unit_price': 33.333333, 'total_price': 100, 'config': {}}
+        valid = self.create(items=[good_item], subtotal=105, label_fee=5, shipping_fee=12, total_amount=117)
+        self.assertEqual(valid['total_amount'], 117)
+
+        tampered_cases = [
+            {'items': []},
+            {'items': [{**good_item, 'quantity': 0}]},
+            {'items': [{**good_item, 'quantity': -2}]},
+            {'items': [{**good_item, 'quantity': 1.5}]},
+            {'items': [{**good_item, 'quantity': True}]},
+            {'items': [{**good_item, 'unit_price': 0, 'total_price': 0}]},
+            {'items': [{**good_item, 'unit_price': -10, 'total_price': -30}]},
+            {'items': [{**good_item, 'unit_price': 0.01, 'total_price': 100}]},
+            {'items': [{**good_item, 'unit_price': 33.33, 'total_price': 0.01}]},
+            {'items': [good_item], 'subtotal': 99.5, 'total_amount': 119.5},
+            {'items': [good_item], 'subtotal': 102, 'label_fee': 5, 'total_amount': 122},
+            {'items': [good_item], 'shipping_fee': -5, 'total_amount': 107.5},
+            {'items': [good_item], 'overlength_fee': -1},
+            {'items': [good_item], 'subtotal': 100, 'shipping_fee': 20, 'total_amount': 0.01},
+        ]
+        for bad in tampered_cases:
+            with self.subTest(bad=bad):
+                res = self.client.post('/api/orders', headers=self.headers, json=self.payload(**bad))
+                self.assertEqual(res.status_code, 400, res.get_json())
+
+        endpoint = f"/api/orders/{valid['id']}"
+        for bad_put in (
+            {'subtotal': 50, 'total_amount': 62},
+            {'total_amount': 0.01},
+            {'shipping_fee': -10},
+            {'items': [{**good_item, 'total_price': 0.01}], 'subtotal': 0.01, 'total_amount': 12.01},
+        ):
+            with self.subTest(bad_put=bad_put):
+                res = self.client.put(endpoint, headers=self.headers, json=bad_put)
+                self.assertEqual(res.status_code, 400, res.get_json())
+
 
 class InvoiceMigrationTest(unittest.TestCase):
     def test_legacy_rows_survive_idempotent_migration(self):
