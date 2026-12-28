@@ -52,7 +52,7 @@ const orderResult = await request('/orders', jsonOptions('POST', {
   subtotal: 1,
   shipping_fee: 0,
   total_amount: 1,
-  shipping_method: 'local-test',
+  shipping_method: 'sf_collect',
 }, token));
 const orderId = orderResult.body?.order?.id;
 if (!orderId) throw new Error('Local order creation did not return an order id.');

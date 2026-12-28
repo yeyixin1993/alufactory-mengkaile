@@ -44,8 +44,8 @@ class OrderDeletionAndDuplicateTest(unittest.TestCase):
             'province': '上海',
             'address_detail': '测试地址1号',
             'subtotal': 20,
-            'shipping_fee': 8,
-            'total_amount': 28,
+            'shipping_fee': 12,
+            'total_amount': 32,
             'shipping_method': 'standard',
         }
 

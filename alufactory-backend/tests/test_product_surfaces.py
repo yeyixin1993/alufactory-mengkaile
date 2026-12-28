@@ -107,7 +107,7 @@ class ProductSurfacesTest(unittest.TestCase):
                                  diameter=15, mount={'type': 'panel'}) for i, cfg in enumerate(configs)]
         order = dict(items=[self.item('p1', cfg) for cfg in configs] + [self.item('p6', wood)],
                      recipient_name='客户', phone='13900000852', province='上海', address_detail='测试',
-                     subtotal=300, shipping_fee=0, total_amount=300, pegboard_drawings=drawings)
+                     subtotal=300, shipping_method='sf_collect', shipping_fee=0, total_amount=300, pegboard_drawings=drawings)
         drawings[0]['spec']['thickness'] = 12
         self.assertEqual(self.client.post('/api/orders', headers=self.headers, json=order).status_code, 400)
         self.assertEqual(PegboardDrawing.query.count(), 0)
@@ -136,7 +136,7 @@ class ProductSurfacesTest(unittest.TestCase):
         self.assertEqual({row['config']['pegHolePattern']: row['quantity'] for row in cart['items']},
                          {'round': 2, 'square': 1, 'ikea': 1})
         order = dict(items=items, recipient_name='客户', phone='13900000852', province='上海',
-                     address_detail='测试', subtotal=141.6, shipping_fee=0, total_amount=141.6)
+                     address_detail='测试', subtotal=141.6, shipping_method='sf_collect', shipping_fee=0, total_amount=141.6)
         order['pegboard_drawings'] = [
             self.drawing(i, material='marine', thickness=12, pattern=cfg['pegHolePattern'],
                          pitch=cfg['pegHolePitch'], diameter=15, mount={'type': 'panel'})
@@ -235,7 +235,7 @@ class ProductSurfacesTest(unittest.TestCase):
                                pattern='round', diameter=13.5, pitch=80, mount={'type': 'panel'})
         payload = dict(items=[self.item('p1', cfg)], pegboard_drawings=[drawing],
                        recipient_name='客户', phone='13900000852', province='上海',
-                       address_detail='测试', total_amount=100)
+                       address_detail='测试', shipping_method='sf_collect', total_amount=100)
         created = self.client.post('/api/orders', headers=self.headers, json=payload)
         self.assertEqual(created.status_code, 201, created.get_json())
         url = '/api/orders/' + created.json['order']['id']
@@ -281,7 +281,7 @@ class ProductSurfacesTest(unittest.TestCase):
         metal = dict(self.drawing(1, material='iron', thickness=1, pattern='round', pitch=25, mount={'type': 'none'}),
                      production_index=0, quantity=6)
         order = dict(items=[self.item('p1', cfg), parent], recipient_name='客户', phone='13900000852',
-                     province='上海', address_detail='测试', subtotal=300, total_amount=300)
+                     province='上海', address_detail='测试', shipping_method='sf_collect', subtotal=300, total_amount=300)
         for drawings in [[self.drawing(0, thickness=18, mount={'type': 'none'}), metal], [door_drawing, dict(metal, quantity=3)],
                          [self.drawing(0, mount={'type': 'side'}), metal]]:
             response = self.client.post('/api/orders', headers=self.headers, json=dict(order, pegboard_drawings=drawings))
@@ -423,7 +423,7 @@ class ProductSurfacesTest(unittest.TestCase):
         self.assertEqual(added.status_code, 200, added.get_json())
         self.assertEqual(added.json['cart']['items'][0]['config'], config)
         order = dict(items=[item], recipient_name='客户', phone='13900000852', province='上海',
-                     address_detail='测试', subtotal=2, shipping_fee=0, total_amount=2)
+                     address_detail='测试', subtotal=2, shipping_method='sf_collect', shipping_fee=0, total_amount=2)
         saved = self.client.post('/api/orders', headers=self.headers, json=order)
         self.assertEqual(saved.status_code, 201, saved.get_json())
         self.assertEqual(saved.json['order']['items'][0]['config'], config)

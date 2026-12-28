@@ -8,7 +8,9 @@ from app.order_snapshot import refresh_order_json
 from app.work_orders import record_work_order_upload
 from app.pegboard_drawings import replace_drawings
 from app.security import get_request_json_secure
+from app.shipping_address import shipping_address_error
 from app.shipping_phone import SHIPPING_PHONE_ERROR, validate_shipping_phone
+from app.order_freight import validate_order_freight
 from app.invoice import apply_order_invoice
 from app.profile_surface_validation import validate_surface_items
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -17,6 +19,26 @@ import os
 import base64
 
 order_bp = Blueprint('orders', __name__, url_prefix='/api/orders')
+
+
+def _shipping_error(data, items, user, existing=None):
+    """A partial draft edit must validate the resulting order, not just the patch."""
+    province = data.get('province', getattr(existing, 'province', None))
+    detail = data.get('address_detail', getattr(existing, 'address_detail', None))
+    error = shipping_address_error(province, detail)
+    if error:
+        return jsonify(error=error, reason='shipping_address'), 400
+
+    if items is None:
+        items = [row.to_dict() for row in existing.items]
+    try:
+        validate_order_freight(
+            items, province, data.get('shipping_method', getattr(existing, 'shipping_method', None)),
+            data.get('shipping_fee', getattr(existing, 'shipping_fee', 0)), user.membership_level,
+        )
+    except ValueError as exc:
+        return jsonify(error=str(exc), reason='shipping_fee'), 400
+    return None
 
 
 def _parse_decimal_money(value, field_name: str, *, allow_zero: bool = True) -> Decimal:
@@ -241,6 +263,9 @@ def create_order():
     try:
         validate_surface_items(data['items'])
         normalized_items, items_sum = _validate_and_normalize_order_items(data['items'])
+        error = _shipping_error(data, normalized_items, user)
+        if error:
+            return error
         has_explicit_remaining_cart = 'remaining_cart_items' in data and data.get('remaining_cart_items') is not None
         normalized_remaining_cart = (
             _normalize_remaining_cart_items(data['remaining_cart_items'])
@@ -397,8 +422,10 @@ def update_order(order_id):
             if 'items' in data:
                 validate_surface_items(data['items'])
                 normalized_items, items_sum = _validate_and_normalize_order_items(data['items'])
-                if 'subtotal' not in data and (order.subtotal is None or float(order.subtotal or 0) <= 0):
-                    order.subtotal = float(items_sum.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+            if any(key in data for key in ('province', 'address_detail', 'items', 'shipping_method', 'shipping_fee')):
+                error = _shipping_error(data, normalized_items, current_user, order)
+                if error:
+                    return error
 
             if 'recipient_name' in data:
                 order.recipient_name = data['recipient_name']

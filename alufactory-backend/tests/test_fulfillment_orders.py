@@ -49,8 +49,8 @@ class FulfillmentTest(unittest.TestCase):
                        'quantity': 1, 'unit_price': 1234.5, 'total_price': 1234.5,
                        'config': {'length': 600, 'nested': [{'unitPrice': 1234.5}]}}],
             'recipient_name': '张三', 'phone': '13800001111-3456', 'province': '上海',
-            'address_detail': '测试路1号', 'shipping_method': 'sf', 'shipping_fee': 10,
-            'memo': '折后 1234.5 元', 'subtotal': 1234.5, 'total_amount': 1244.5,
+            'address_detail': '测试路1号', 'shipping_method': 'sf', 'shipping_fee': 18,
+            'memo': '折后 1234.5 元', 'subtotal': 1234.5, 'total_amount': 1252.5,
         })
         self.assertEqual(result.status_code, 201, result.get_json())
         order = result.get_json()['order']
@@ -88,7 +88,7 @@ class FulfillmentTest(unittest.TestCase):
         self.assertFalse(self.get_orders(q='%'))
         self.assertFalse(self.get_orders(page=2, per_page=1))
         self.assertEqual(self.client.get('/api/admin/orders', headers=self.owner).get_json()
-                         ['orders'][0]['total_amount'], 1244.5)
+                         ['orders'][0]['total_amount'], 1252.5)
 
     def test_update_tracking_only_and_reject_stale_changes(self):
         def update(**body):
@@ -107,7 +107,7 @@ class FulfillmentTest(unittest.TestCase):
         order = self.client.get(self.original, headers=self.customer).get_json()
         self.assertEqual(order['tracking_number'], 'SF999')
         self.assertEqual(order['status'], 'pending')
-        self.assertEqual(order['total_amount'], 1244.5)
+        self.assertEqual(order['total_amount'], 1252.5)
         self.assertIsNone(order['shipped_at'])
         rows, count = query_order_snapshots(self.app.instance_path)
         self.assertGreater(count, 0)
@@ -122,7 +122,7 @@ class FulfillmentTest(unittest.TestCase):
         return self.client.get(self.staff_order + '/pdf?include_price=1&without_price=0', headers=self.worker)
 
     def test_no_priced_fallback_and_review_bound_to_exact_file(self):
-        self.upload(b'%PDF-1.4\n1244.5 CNY', 'with_price')
+        self.upload(b'%PDF-1.4\n1252.5 CNY', 'with_price')
         self.assertEqual(self.download().status_code, 404)
         legacy = b'%PDF-1.4\nold sheet'
         self.upload(legacy)
@@ -169,7 +169,7 @@ class FulfillmentTest(unittest.TestCase):
             self.assertEqual(self.client.get(self.review + '/source', headers=headers).status_code, 403)
             self.assertEqual(self.client.post(self.review, headers=headers, json={}).status_code, 403)
         revision = self.source_revision()
-        for content in (b'%PDF-1.4\n1244.5 CNY', self.sheet().replace(self.number.encode(), b'ORDOTHER')):
+        for content in (b'%PDF-1.4\n1252.5 CNY', self.sheet().replace(self.number.encode(), b'ORDOTHER')):
             self.assertEqual(self.publish(revision, content).status_code, 400)
         self.assertEqual(self.download().status_code, 404)
         self.assertEqual(self.publish(revision, self.sheet()).status_code, 200)
@@ -181,7 +181,7 @@ class FulfillmentTest(unittest.TestCase):
         self.assertEqual(self.download().status_code, 404)
 
     def test_owner_copy_does_not_replace_customer_files_or_accept_stale_reviews(self):
-        priced, legacy = b'%PDF-1.4\n1244.5 CNY', b'%PDF-1.4\nold'
+        priced, legacy = b'%PDF-1.4\n1252.5 CNY', b'%PDF-1.4\nold'
         self.upload(priced, 'with_price')
         self.upload(legacy)
         previous = self.source_revision()

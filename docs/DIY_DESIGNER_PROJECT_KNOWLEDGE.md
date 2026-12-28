@@ -668,7 +668,7 @@ Before releasing a designer change, verify at minimum:
 - **2026-10-09 角码转换纠正：** Angle bracket S30与原生No.1的局部安装平面和原点不同。转换采用源旋转右乘Ry(90°)，并以源旋转转换[0,-14.265,15]mm原点偏移；禁止仅保留旧变换后替换kind。原生No.1基准不变。详见术语表和scripts/fix-stool-no1-basis.mjs。
 - **2026-10-09 — 复用既有放行流程：** AI分支同步main已有生产放行确认（decideDesignerReleaseGate），取消新增的独立人工审批。实际模型失败/未识别未定价件列为blocking；实物安装与承载待核对列为advisories，复用原有勾选确认后继续购物车/导出，确认随订单和生产数据保存。同批同步固定件目录映射、共享源几何和三层紧固验证依赖。
 
-- **2026-10-10 — 设计器右侧报价新增省份选择，预览「到手价」（含运费）：** 业主场景：「宜家书法特柜子生成后，客户发广州，想知道除了柜子本身运费还要加多少」；并明确接受「购物车里因为还没地址所以数字变小，填了地址又变回预览值」——**不违和，不用改购物车**。落法：右侧「设计估价」卡片下方新增「收货省份」下拉（`data-testid="diy-estimate-province"`，省份列表直接取 `SHIPPING_RATES` 的键，31 个、排序，不手写第二份）。选中后显示**计费重量**（含超长标记）、**预估运费（快递名）**、**预估到手价**（`diy-estimate-landed`）。规则全部走**购物车同一套**：型材 `PROFILE_WEIGHTS` + 海洋板 `MARINE_BOARD_WEIGHT_PER_SQM`（取自 `utils/quickQuoteCatalog.ts` 唯一来源）+ 配件 1kg 津贴（`getAccessoryShippingWeightKg`，<¥30 且非 vip_plus 才计）、首重/续重分档、>1500mm 超长 +¥20（仅普通/顺丰，安能不计）、**默认取最低运费档**（与购物车 `auto` 一致）。纯函数模块 `utils/designerLandedEstimate.ts`；**省份只是预览状态，不进设计文件、不进订单**。未选省份（或未知省份）返回 null，面板只显示设计估价——与「购物车没地址」同形态。回归 `npm run test:designer-shipping-estimate`：凳子参考设计发浙江必须落在已冻结的 **¥952**（11kg・安能 ¥33），发新疆更贵；超长、零重量、无省份、未知省份均有断言。
+- **2026-10-10 — 设计器右侧报价新增省份选择，预览「到手价」（含运费）：** 业主场景：「宜家书法特柜子生成后，客户发广州，想知道除了柜子本身运费还要加多少」；并明确接受「购物车里因为还没地址所以数字变小，填了地址又变回预览值」——**不违和，不用改购物车**。落法：右侧「设计估价」卡片下方新增「收货省份」下拉（`data-testid="diy-estimate-province"`，省份列表直接取 `SHIPPING_RATES` 的键，31 个、排序，不手写第二份）。选中后显示**计费重量**（含超长标记）、**预估运费（快递名）**、**预估到手价**（`diy-estimate-landed`）。规则全部走**购物车同一套**：型材 `PROFILE_WEIGHTS` + 海洋板 `MARINE_BOARD_WEIGHT_PER_SQM`（取自 `utils/quickQuoteCatalog.ts` 唯一来源）+ 配件 1kg 津贴（`getAccessoryShippingWeightKg`，<¥30 且非 vip_plus 才计）、首重/续重分档、>1500mm 超长 +¥20（普通/德邦/顺丰，安能不计，2026-12-28 核对）、**默认取最低运费档**（与购物车 `auto` 一致）。纯函数模块 `utils/designerLandedEstimate.ts`；**省份只是预览状态，不进设计文件、不进订单**。未选省份（或未知省份）返回 null，面板只显示设计估价——与「购物车没地址」同形态。回归 `npm run test:designer-shipping-estimate`：凳子参考设计发浙江必须落在已冻结的 **¥952**（11kg・安能 ¥33），发新疆更贵；超长、零重量、无省份、未知省份均有断言。
 
 - **2026-10-10 — 零件库连接配件改为两级选择（业主要求，撤销 2026-10-09 之前的扁平列表）：** 业主反馈「连接件这些不同型号还是给个 2 级菜单选择，1号配件点进去可选 2020 3030」。连接与紧固组不再把每个配件 × 型号展开成一条扁平长列表；改为**一级一条配件**（1号角码连接件 / 2号挤压角码 / 5号隐藏角码 / 7L / 7T / 9号三维连接件），点击展开**二级型号列表**（1515/2020/3030/4040，仅显示该配件有价目表覆盖的型号），二级条目显示 本色/彩色 两个单价，点击或拖拽即以该型号加入场景（`data-testid="diy-add-<kind>-<series>"` 保留，一级为 `diy-library-accessory-<kind>`）。同一时间只展开一个配件，再点收起。其他配件（端盖/脚轮/支撑脚）与板材仍是一级直选。三语言提示语（`availableForSeries`）同步改为「点击配件名称展开适配型号」。加价规则、型号兼容表（`getAvailableAccessorySizes`）、加购与推断逻辑均未改动——只是选择入口换了层级。
 
@@ -1186,3 +1186,8 @@ Changing a profile color, including batch selection, chooses a permitted process
   - 相框装裱工作室（`#/product/p4`）UI 强调色统一接入 `ACTIVE_SITE_THEME` 全局品牌色变量；入车保存时将上传图片缩略为 `≤240px` 轻量预览（`<24 KB`），后端 MySQL `orders.order_json` 与 `profiles.pdf_no_price_base64` 自动升级为 `LONGTEXT`。
   - 快速报价（`#/quick-quote`）单独选购配件统一复用 `getAccessoryShippingWeightKg`（`VIP+` 免首重，普通/VIP 满 `¥30` 免 `1 kg` 配件运费）；首页「切一根型材」跳转 `#/product/p2` 透传所选根数 `qty`。
   - 共享层板与板材拆分规划模块抽离无 Three.js 依赖的轻量三维数学实现（`utils/lightMath3d.ts`），确保首页与常规目录首屏主包绝不静态打包 `Three.js`。
+
+## 2026-12-28 收货省份与订单运费复核
+
+- 首页、快速报价、设计器和无地址购物车仍可按省份试算。结算使用客户选中的收货地址。地址簿、购物车、后台新建或编辑订单及支付前均拦截明确的跨省冲突，提示客户自行修正。保留仅填写街道等无法确定省份的地址，不接外部查址服务。见[地址与订单记录生命周期](ORDER_RECORD_LIFECYCLE.md)。
+- 后台在创建订单或修改配送相关信息时按订单商品及成品家具生产清单核对预付运费下限，保留现有到付、包邮和配件会员规则。10 月 10 日的说明漏列了德邦。经核对购物车与设计器实现，单根型材超过 1500 mm 时普通、德邦、顺丰均加收一次 20 元，安能不加收。此次未调整费率。

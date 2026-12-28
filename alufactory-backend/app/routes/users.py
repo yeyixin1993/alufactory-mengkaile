@@ -4,6 +4,7 @@ from datetime import datetime
 from app.models.fulfillment import is_super_admin
 from app.models.user import db, User, Address, normalize_membership_level
 from app.security import get_request_json_secure
+from app.shipping_address import shipping_address_error
 from app.shipping_phone import SHIPPING_PHONE_ERROR, validate_shipping_phone
 from app.invoice import normalize_invoice_info
 import uuid
@@ -129,6 +130,10 @@ def add_user_address(user_id):
     if not data or not all(k in data for k in ['recipient_name', 'phone', 'province', 'detail']):
         return jsonify({'error': 'Missing required fields'}), 400
 
+    error = shipping_address_error(data['province'], data['detail'])
+    if error:
+        return jsonify(error=error, reason='shipping_address'), 400
+
     try:
         phone = validate_shipping_phone(data['phone'])
     except ValueError:
@@ -178,6 +183,11 @@ def update_address(address_id):
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
     
+    if 'province' in data or 'detail' in data:
+        error = shipping_address_error(data.get('province', address.province), data.get('detail', address.detail))
+        if error:
+            return jsonify(error=error, reason='shipping_address'), 400
+
     try:
         if 'phone' in data:
             data['phone'] = validate_shipping_phone(data['phone'])

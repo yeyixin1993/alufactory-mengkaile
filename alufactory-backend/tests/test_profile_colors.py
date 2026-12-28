@@ -36,7 +36,8 @@ class ProfileColorTest(unittest.TestCase):
 
     def order_payload(self, config=None):
         return {'items': [self.item(config)], 'recipient_name': '客户', 'phone': '13900000901',
-                'province': '上海', 'address_detail': '测试地址', 'subtotal': 10, 'shipping_fee': 0, 'total_amount': 10}
+                'province': '上海', 'address_detail': '测试地址', 'subtotal': 10,
+                'shipping_method': 'sf_collect', 'shipping_fee': 0, 'total_amount': 10}
 
     def test_seed_publishes_known_mappings_via_public_endpoints(self):
         for path in ('/api/profiles/color-processes', '/api/profiles/colors'):

@@ -403,37 +403,21 @@ class ApiServiceClass {
     };
   }
 
-  async updateUserAddresses(addresses: Address[]) {
-    // Get current user first
+  async saveUserAddress(userId: string, addr: Address) {
+    // Save only this address. A conflicting legacy entry must not block corrections to another.
+    const payload = {
+      recipient_name: addr.recipient_name,
+      phone: prepareShippingPhone(addr.phone),
+      province: addr.province,
+      detail: addr.detail,
+    };
+    const result = addr.id
+      ? await this.request('PUT', `/users/addresses/${addr.id}`, payload)
+      : await this.request('POST', `/users/${userId}/addresses`, { ...payload, is_default: addr.isDefault });
+    const addressId: string = result.address.id;
     const user = await this.getCurrentUser();
-    if (!user) throw new Error('Not logged in');
-
-    // Update addresses one by one
-    for (const addr of addresses) {
-      const phone = prepareShippingPhone(addr.phone);
-      if (addr.id?.startsWith('temp_')) {
-        // New address - POST and get response
-        await this.request('POST', `/users/${user.id}/addresses`, {
-          recipient_name: addr.recipient_name,
-          phone,
-          province: addr.province,
-          detail: addr.detail,
-          is_default: addr.isDefault,
-        });
-      } else if (addr.id) {
-        // Update existing
-        await this.request('PUT', `/users/addresses/${addr.id}`, {
-          recipient_name: addr.recipient_name,
-          phone,
-          province: addr.province,
-          detail: addr.detail,
-          is_default: addr.isDefault,
-        });
-      }
-    }
-
-    // Fetch fresh user data to get all updated addresses with real IDs from backend
-    return await this.getCurrentUser();
+    if (!user || user.id !== userId) throw new Error('Failed to fetch updated user');
+    return { user, addressId };
   }
 
   async deleteAddress(addressId: string) {

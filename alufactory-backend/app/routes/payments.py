@@ -7,6 +7,7 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 
 from app.models.user import Order, User, db
 from app.payment_settings import get_payment_settings, is_payment_configured
+from app.shipping_address import shipping_address_error
 
 payment_bp = Blueprint('payments', __name__, url_prefix='/api/payments')
 
@@ -156,6 +157,12 @@ def create_alipay_page_payment(order_id):
 
     if _is_paid_status(order.status):
         return jsonify({'error': 'Order already paid'}), 400
+
+    # Pre-existing drafts have an independent address snapshot. Check before
+    # initiating a payment, never refuse a callback for money already received.
+    error = shipping_address_error(order.province, order.address_detail)
+    if error:
+        return jsonify(error=error, reason='shipping_address'), 400
 
     alipay_client, client_error = _build_alipay_client()
     if not alipay_client:
@@ -335,6 +342,11 @@ def process_order_payment(order_id):
     method = str(data.get('payment_method') or '').strip().lower()
     if method not in ('alipay', 'wechat_pay'):
         return jsonify({'error': 'Unsupported payment method'}), 400
+
+    if not _is_paid_status(order.status):
+        error = shipping_address_error(order.province, order.address_detail)
+        if error:
+            return jsonify(error=error, reason='shipping_address'), 400
 
     transaction_no = str(data.get('transaction_no') or '').strip()
 

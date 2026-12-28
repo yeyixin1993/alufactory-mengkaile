@@ -55,6 +55,7 @@ import { describeHolePassage } from './utils/profileMachining';
 import { cartProjectName, groupCartItems, replaceCartProject, detachOrderProjects, type CartGroup } from './utils/cartProjects';
 import { partitionCartBySelection, reconcileCartSelection, toggleCartIdsSelection } from './utils/cartSelection';
 import { isValidShippingPhone, normalizeShippingPhone } from './utils/shippingPhone';
+import { shippingAddressError } from './utils/shippingAddress';
 import { getDesignSourceLabel, normalizeDesignSourceInfo } from './utils/designSource';
 import {
   expandFinishedFurnitureCartItems,
@@ -324,7 +325,18 @@ const DesignerOrderLinks: React.FC<{ items: CartItem[]; language: Language; cata
   </button>)}</>;
 };
 
-const UserProfile: React.FC<{ 
+const shippingRequestError = (error: unknown, language: Language): string => {
+  const failure = error as { status?: number; payload?: { reason?: string; error?: string } } | null;
+  if (failure?.status !== 400) return '';
+  const reason = failure.payload?.reason;
+  if (reason !== 'shipping_address' && reason !== 'shipping_fee') return '';
+  if (language === 'cn' && failure.payload?.error) return failure.payload.error;
+  return reason === 'shipping_address'
+    ? { cn: '请核对收货省市和详细地址。', en: 'Please check your shipping province and street address.', jp: '配送先の省・市と住所の詳細をご確認ください。' }[language]
+    : { cn: '请核对配送方式和运费后重新提交订单。', en: 'Check the shipping method and fee, then resubmit the order.', jp: '配送方法と送料を確認し、注文を再送信してください。' }[language];
+};
+
+const UserProfile: React.FC<{
   user: User, 
   language: Language, 
   setUser: (u: User) => void, 
@@ -350,17 +362,16 @@ const UserProfile: React.FC<{
       alert(notice(language, 'fillFields'));
       return;
     }
-    const nextAddrs = isEditingAddress === 'new' ? [...user.addresses, addr] : user.addresses.map(a => a.id === addr.id ? addr : a);
-    if (nextAddrs.length > 10) return alert(notice(language, 'addressLimit'));
+    if (isEditingAddress === 'new' && user.addresses.length >= 10) return alert(notice(language, 'addressLimit'));
     
-    ApiService.updateUserAddresses(nextAddrs)
-      .then(u => {
-        setUser(u!);
+    ApiService.saveUserAddress(user.id, addr)
+      .then(({ user }) => {
+        setUser(user);
         setIsEditingAddress(null);
       })
       .catch(err => {
         console.error("Failed to update address", err);
-        alert(notice(language, 'addressSave'));
+        alert(shippingRequestError(err, language) || notice(language, 'addressSave'));
       });
   };
 
@@ -814,15 +825,17 @@ const AddressModal: React.FC<{
 }> = ({ language, address, onClose, onSave }) => {
   const t = TRANSLATIONS[language];
   const [formData, setFormData] = useState<Omit<Address, 'id'>>(
-    address ? { ...address } : { name: '', phone: '', province: '', detail: '', isDefault: false }
+    address ? { ...address } : { recipient_name: '', phone: '', province: '', detail: '', isDefault: false }
   );
   const [errors, setErrors] = useState<Partial<Record<keyof Omit<Address, 'id'>, string>>>({});
+  const addressConflict = formData.province && formData.detail.trim() ? shippingAddressError(formData, language) : '';
+  const detailError = addressConflict || errors.detail;
 
   const validateForm = (data = formData): boolean => {
     const newErrors: Partial<Record<keyof Omit<Address, 'id'>, string>> = {};
 
     if (!data.recipient_name.trim()) {
-      newErrors.recipient_name = t.recipientNameRequired || '收件人姓名不能为空';
+      newErrors.recipient_name = { cn: '请填写收件人姓名。', en: 'Enter the recipient’s name.', jp: '受取人のお名前を入力してください。' }[language];
     }
     
     if (!data.phone.trim()) {
@@ -832,21 +845,20 @@ const AddressModal: React.FC<{
     }
     
     if (!data.province) {
-      newErrors.province = t.provinceRequired || '请选择省份/城市';
-    }
-    
-    if (!data.detail.trim()) {
-      newErrors.detail = t.addressRequired || '详细地址不能为空';
+      newErrors.province = t.selectProvince;
+    } else if (!data.detail.trim()) {
+      newErrors.detail = shippingAddressError(data, language);
     }
     
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return !addressConflict && Object.keys(newErrors).length === 0;
   };
 
   const handleSave = () => {
     const normalizedData = {
       ...formData,
       phone: normalizeShippingPhone(formData.phone),
+      detail: formData.detail.trim(),
     };
     setFormData(normalizedData);
 
@@ -856,7 +868,7 @@ const AddressModal: React.FC<{
     
     onSave({ 
       ...normalizedData,
-      id: address?.id || `temp_${Math.random().toString(36).substr(2, 9)}`
+      id: address?.id || ''
     });
   };
 
@@ -870,12 +882,12 @@ const AddressModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-[110] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-[2.5rem] shadow-2xl w-full max-w-md overflow-hidden border border-slate-200">
+      <div className="bg-white rounded-[2.5rem] shadow-2xl w-full max-w-md max-h-full overflow-y-auto overscroll-contain border border-slate-200">
         <div className="bg-slate-900 text-white p-6 flex justify-between items-center">
           <h3 className="font-black text-xl">{address ? t.edit : t.addNew}</h3>
           <button onClick={onClose} className="p-2 hover:bg-white/20 rounded-xl transition-colors"><X className="w-6 h-6" /></button>
         </div>
-        <div className="p-10 space-y-6">
+        <div className="p-6 space-y-5 sm:p-10 sm:space-y-6">
           {/* 收件人姓名 */}
           <div>
             <label className="block text-xs font-black text-slate-400 uppercase mb-2 tracking-widest">
@@ -923,6 +935,7 @@ const AddressModal: React.FC<{
               <span className="text-red-500 ml-1">*</span>
             </label>
             <select 
+              aria-label={t.provinceCity}
               value={formData.province} 
               onChange={e => handleInputChange('province', e.target.value)} 
               className={`w-full border rounded-2xl px-4 py-4 outline-none bg-slate-50/50 focus:ring-4 focus:ring-blue-100 font-bold cursor-pointer text-slate-700 ${
@@ -944,14 +957,18 @@ const AddressModal: React.FC<{
               <span className="text-red-500 ml-1">*</span>
             </label>
             <textarea 
+              aria-label={t.addressDetail}
+              placeholder={{ cn: '请填写市、区县、街道和门牌号', en: 'City, district, street and building number', jp: '市、区・県、通り、番地を入力' }[language]}
+              aria-invalid={!!detailError}
+              aria-describedby={detailError ? 'shipping-detail-error' : undefined}
               value={formData.detail} 
               onChange={e => handleInputChange('detail', e.target.value)} 
               rows={2} 
               className={`w-full border rounded-2xl px-4 py-4 outline-none focus:ring-4 focus:ring-blue-100 bg-slate-50/50 font-bold text-slate-700 ${
-                errors.detail ? 'border-red-300' : 'border-slate-200'
+                detailError ? 'border-red-300' : 'border-slate-200'
               }`}
             />
-            {errors.detail && <p className="text-red-500 text-xs mt-1">{errors.detail}</p>}
+            {detailError && <p id="shipping-detail-error" role="alert" className="text-red-600 text-sm mt-1">{detailError}</p>}
           </div>
           
           {/* 默认地址选项（如果支持） */}
@@ -965,7 +982,7 @@ const AddressModal: React.FC<{
                 className="w-5 h-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
               />
               <label htmlFor="defaultAddress" className="ml-2 text-sm font-medium text-slate-700">
-                设为默认地址
+                {{ cn: '设为默认地址', en: 'Set as default address', jp: '既定の配送先に設定' }[language]}
               </label>
             </div>
           )}
@@ -973,7 +990,8 @@ const AddressModal: React.FC<{
           {/* 保存按钮 */}
           <button 
             onClick={handleSave}
-            className="w-full bg-blue-600 text-white py-5 rounded-2xl font-black shadow-2xl shadow-blue-600/30 hover:bg-blue-700 transition-all uppercase tracking-widest"
+            disabled={!!addressConflict}
+            className="w-full bg-blue-600 text-white py-5 rounded-2xl font-black shadow-2xl shadow-blue-600/30 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all uppercase tracking-widest"
           >
             {address ? t.edit : t.addNew}
           </button>
@@ -1213,6 +1231,7 @@ const Cart: React.FC<{
   const printRef = useRef<HTMLDivElement>(null);
   const addresses = user?.addresses || [];
   const selectedAddress = addresses.find(a => a.id === selectedAddressId) || null;
+  const selectedAddressError = selectedAddress ? shippingAddressError(selectedAddress, language) : '';
 
   useEffect(() => {
     if (!addresses.some(address => address.id === selectedAddressId)) {
@@ -1416,6 +1435,7 @@ const Cart: React.FC<{
     }
 
     if (!selectedAddress) return alert(notice(language, 'selectAddress'));
+    if (selectedAddressError) return setIsEditingAddress(selectedAddress);
     if (boards.length && !reviewed) {
       setDrawingReview({ action: 'save', cart: selectedCart });
       return;
@@ -1441,7 +1461,9 @@ const Cart: React.FC<{
     } catch (error) {
       console.error('Manual cart save failed:', error);
       const message = String((error as any)?.message || '');
-      if (reviewed && (error as any)?.status === 400 && message) alert(message);
+      const shippingError = shippingRequestError(error, language);
+      if (shippingError) alert(shippingError);
+      else if (reviewed && (error as any)?.status === 400 && message) alert(message);
       setSaveCartStatus('error');
     } finally {
       setIsSavingCart(false);
@@ -1483,6 +1505,7 @@ const Cart: React.FC<{
       return navigate('/login?redirect=/cart');
     }
     if (!selectedAddress) return alert(notice(language, 'selectAddress'));
+    if (selectedAddressError) return setIsEditingAddress(selectedAddress);
     if (boards.length && !reviewed) {
       setDrawingReview({ action: 'checkout', cart: selectedCart });
       return;
@@ -1551,7 +1574,8 @@ const Cart: React.FC<{
       navigate(`/payment/${createdOrder.id}`, { state: { order: createdOrder } });
     } catch (e) {
       console.error(e);
-      alert(reviewed && (e as any)?.status === 400 && e instanceof Error ? e.message : notice(language, 'checkoutFailed'));
+      alert(shippingRequestError(e, language) ||
+        (reviewed && (e as any)?.status === 400 && e instanceof Error ? e.message : notice(language, 'checkoutFailed')));
     } finally {
       setPdfOrderItems(undefined);
       setIsExporting(false);
@@ -1705,24 +1729,16 @@ const Cart: React.FC<{
           address={isEditingAddress === 'new' ? undefined : isEditingAddress} 
           onClose={() => setIsEditingAddress(null)} 
           onSave={(a) => {
-            const next = isEditingAddress === 'new' ? [...addresses, a] : addresses.map(x => x.id === a.id ? a : x);
-            ApiService.updateUserAddresses(next)
-              .then(() => {
-                // Fetch fresh user data after address update
-                return ApiService.getCurrentUser();
-              })
-              .then(u => {
-                if (u) {
-                  updateUser(u);
-                  setSelectedAddressId(a.id);
-                  setIsEditingAddress(null);
-                } else {
-                  throw new Error('Failed to fetch updated user');
-                }
+            if (!user) return alert(notice(language, 'registerAddress'));
+            ApiService.saveUserAddress(user.id, a)
+              .then(({ user, addressId }) => {
+                updateUser(user);
+                setSelectedAddressId(addressId);
+                setIsEditingAddress(null);
               })
               .catch(err => {
                 console.error("Failed to update address in Cart", err);
-                alert(notice(language, 'addressSave'));
+                alert(shippingRequestError(err, language) || notice(language, 'addressSave'));
               });
           }} 
         />
@@ -1752,6 +1768,9 @@ const Cart: React.FC<{
                    {selectedAddressId === addr.id && <div className="absolute top-6 right-6 bg-blue-600 p-1.5 rounded-full text-white shadow-xl animate-in zoom-in"><CheckCircle className="w-5 h-5"/></div>}
                    <div className="font-black text-slate-900 text-xl mb-1">{addr.recipient_name} · {addr.phone}</div>
                    <div className="text-sm text-slate-500 leading-relaxed">{addr.province} {addr.detail}</div>
+                   {selectedAddressId === addr.id && selectedAddressError && (
+                     <p role="alert" className="mt-2 text-sm font-bold text-red-700">{selectedAddressError}</p>
+                   )}
                    <div className="mt-4 flex flex-wrap gap-2">
                      <button type="button" disabled={Boolean(deletingAddressId)} onClick={(e) => { e.stopPropagation(); setIsEditingAddress(addr); }} className="flex items-center gap-1.5 text-xs font-black text-blue-600 bg-white border border-blue-100 px-3 py-1.5 rounded-xl hover:bg-blue-600 hover:text-white transition-all disabled:opacity-50"><Pencil className="w-3 h-3"/>{t.edit}</button>
                      <button type="button" data-testid={`cart-delete-address-${addr.id}`} disabled={Boolean(deletingAddressId)} aria-busy={deletingAddressId === addr.id} onClick={(e) => { e.stopPropagation(); void handleDeleteAddress(addr); }} className="flex items-center gap-1.5 text-xs font-black text-red-600 bg-white border border-red-100 px-3 py-1.5 rounded-xl hover:bg-red-600 hover:text-white transition-all disabled:cursor-wait disabled:opacity-50"><Trash2 className="w-3 h-3"/>{t.remove}</button>
@@ -2448,9 +2467,17 @@ const Cart: React.FC<{
               <span>{currency}{finalTotal.toFixed(2)}</span>
             </div>
             <div className="space-y-3">
+              {selectedAddress && selectedAddressError && (
+                <div className="rounded-xl bg-red-50 p-4 text-sm font-bold text-red-800">
+                  {selectedAddressError}{' '}
+                  <button type="button" className="underline" disabled={!!deletingAddressId} onClick={() => setIsEditingAddress(selectedAddress)}>
+                    {language === 'cn' ? '编辑收货地址' : language === 'jp' ? '配送先を編集' : 'Edit shipping address'}
+                  </button>
+                </div>
+              )}
               <NumericActionButton
                 onClick={() => handleCheckout()}
-                disabled={selectedCart.length === 0 || isExporting || isSavingCart || invoiceLoading || !!invoiceLoadError}
+                disabled={selectedCart.length === 0 || !!selectedAddressError || isExporting || isSavingCart || invoiceLoading || !!invoiceLoadError}
                 className="w-full bg-blue-600 py-6 rounded-3xl font-black hover:bg-blue-500 transition-all shadow-2xl shadow-blue-600/30 disabled:bg-slate-800 disabled:text-slate-500 uppercase tracking-widest text-lg flex items-center justify-center gap-3"
               >
                 {isExporting ? (
@@ -2507,6 +2534,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
   const [submitting, setSubmitting] = useState(false);
   const [payingAlipay, setPayingAlipay] = useState(false);
   const [error, setError] = useState('');
+  const [shippingFailure, setShippingFailure] = useState<unknown>(null);
   const stateOrder = React.useMemo(() => {
     const candidate = (location.state as any)?.order as Order | undefined;
     if (!candidate || !orderId) return null;
@@ -2529,6 +2557,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
     const load = async () => {
       setLoading(true);
       setError('');
+      setShippingFailure(null);
       try {
         const loadedOrder = await ApiService.getOrderById(orderId);
         if (cancelled) return;
@@ -2544,6 +2573,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
         }
       } catch (e: any) {
         if (!cancelled) {
+          if (shippingRequestError(e, language)) setShippingFailure(e);
           if (stateOrder) {
             setOrder((prev) => prev || stateOrder);
             setError(notice(language, 'failed'));
@@ -2582,7 +2612,8 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
       const updated = await ApiService.processOrderPayment(orderId, paymentMethod, transactionNo);
       setOrder((prev) => ({ ...(prev || ({} as Order)), ...updated }));
     } catch (e: any) {
-      setError(notice(language, 'failed'));
+      if (shippingRequestError(e, language)) setShippingFailure(e);
+      else setError(notice(language, 'failed'));
     } finally {
       setSubmitting(false);
     }
@@ -2671,6 +2702,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
         if (popup && !popup.closed) popup.close();
       } catch {}
       setPayingAlipay(false);
+      if (shippingRequestError(e, language)) return setShippingFailure(e);
       setError(notice(language, 'failed'));
       alert(language === 'cn' ? '支付未成功，请在当前页面重试。' : language === 'jp' ? '支払いが完了していません。このページで再試行してください。' : 'Payment was not successful. Please retry on this page.');
     }
@@ -2678,6 +2710,28 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
 
   if (loading) {
     return <div className="max-w-3xl mx-auto p-10 text-center text-slate-500">Loading payment page...</div>;
+  }
+
+  const shippingIssue = shippingRequestError(shippingFailure, language) || (order?.status === 'pending'
+    ? (order.address ? shippingAddressError(order.address, language) : notice(language, 'selectAddress'))
+    : '');
+  if (shippingIssue) {
+    return (
+      <div className="mx-auto max-w-xl px-6 py-10">
+        <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="text-lg font-black text-slate-900">{language === 'cn' ? '订单' : language === 'jp' ? '注文' : 'Order'} #{order?.orderNumber || orderId}</h2>
+          <p role="alert" className="font-bold text-red-700">{shippingIssue}</p>
+          <p className="text-sm text-slate-600">
+            {language === 'cn' ? '请在「我的订单」中编辑这笔订单，核对收货地址和运费后再支付。'
+              : language === 'jp' ? '注文履歴からこの注文を編集し、配送先と送料を確認してからお支払いください。'
+              : 'Edit this order in My Orders and check the shipping address and fee before paying.'}
+          </p>
+          <Link to="/history" className="inline-block rounded-2xl bg-blue-600 px-5 py-3 font-bold text-white hover:bg-blue-500">
+            {language === 'cn' ? '前往我的订单' : language === 'jp' ? '注文履歴へ' : 'Go to My Orders'}
+          </Link>
+        </div>
+      </div>
+    );
   }
 
   if (!order) {
