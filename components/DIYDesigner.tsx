@@ -1,3 +1,4 @@
+import { humanScaleGeometry } from '../utils/humanScaleGeometry';
 import { createPegboardGeometry } from '../utils/pegboardGeometry';
 import { boardCutoutContours, buildBoardSolidCells, inspectBoardCutoutDependencies, readBoardCutouts } from '../utils/boardCutouts';
 import DesignerBoardType from './DesignerBoardType';
@@ -68,6 +69,11 @@ import {
   type LegacyLightCustomPresetId,
   type LightCustomConfig,
 } from '../utils/lightCustomPresets';
+import {
+  getPrinterBrandMeta,
+  getPrinterModelSpec,
+  PRINTER_TOP_AMS_HEIGHT_MM,
+} from '../data/printerModels';
 import DesignerStepExchange from './DesignerStepExchange';
 import { PROFILE_MACHINING_RATES } from '../data/profilePricing';
 import { hasHoleDimensions } from '../utils/customHole';
@@ -2619,7 +2625,7 @@ export const getDesignerKitLines = (item: DIYSceneItem, language: Language = 'cn
   if (item.installationKit === false) return [];
   const linked = item.kind === 'imported_component' ? getImportedComponentPrice(item, membershipLevel).linkedAccessory : null;
   const defId = linked?.defId || KIT_DEFINITION_BY_KIND[item.kind];
-  return defId ? buildAccessoryKitLines(defId, linked?.series || item.accessoryProfileSize || '2020', Math.max(1, item.quantity || 1), item.colorId === 'natural' ? 'natural' : 'colored', language, `${defId}::${linked?.series || item.accessoryProfileSize || '2020'}`, membershipLevel) : [];
+  return defId ? buildAccessoryKitLines(defId, linked?.series || item.accessoryProfileSize || '2020', Math.max(1, item.quantity || 1), item.colorId === 'natural' ? 'natural' : 'colored', language, `${defId}::${linked?.series || item.accessoryProfileSize || '2020'}`, membershipLevel, item.colorId) : [];
 };
 
 const getStandardAccessoryUnitPrice = (item: DIYSceneItem, membershipLevel?: unknown) => {
@@ -6278,6 +6284,87 @@ export const materializeLightCustomScene = (
     }
   }
 
+  // Visual-only 3D printer (& optional stacked AMS/CFS multicolor box) sitting on
+  // the dedicated printer deck inside the hollowed printer bay.
+  if (normalized.kind === 'printer_rack') {
+    const printer = getPrinterModelSpec(normalized.printerModelId);
+    const brand = getPrinterBrandMeta(printer.brandId);
+    const targetBayX = Number(payload.summary.printerBayCenterXMm || 0);
+    const deckBoard =
+      working.find(
+        (item) =>
+          item.kind === 'marine_board' &&
+          String(item.name || '').includes('主承载台面') &&
+          Math.abs(item.position[0] - targetBayX) < 12,
+      ) ||
+      working.find((item) => item.kind === 'marine_board' && String(item.name || '').includes('主承载台面'));
+    if (deckBoard) {
+      const deckTopY = deckBoard.position[1] + (deckBoard.thickness || 18) / 2;
+      const centerX = deckBoard.position[0];
+      const centerZ = deckBoard.position[2];
+      working = [
+        ...working,
+        {
+          id: makeId(),
+          kind: 'plate',
+          name: `${brand.name.en} ${printer.name} 3D printer visual reference`,
+          position: [centerX, Number((deckTopY + printer.heightMm / 2).toFixed(2)), centerZ],
+          rotation: [0, 0, 0],
+          colorId: 'british_grey',
+          quantity: 1,
+          width: printer.widthMm,
+          height: printer.heightMm,
+          thickness: printer.depthMm,
+          catalogPreviewOnly: true,
+          remark: `${brand.name.cn} ${printer.name} 打印机视觉参考（${printer.widthMm}×${printer.depthMm}×${printer.heightMm}mm，非制造件）`,
+        } as DIYSceneItem,
+        {
+          id: makeId(),
+          kind: 'plate',
+          name: `${printer.name} front glass visual reference`,
+          position: [
+            centerX,
+            Number((deckTopY + printer.heightMm * 0.52).toFixed(2)),
+            Number((centerZ + printer.depthMm / 2 - 2).toFixed(2)),
+          ],
+          rotation: [0, 0, 0],
+          colorId: 'black',
+          quantity: 1,
+          width: Math.max(120, Math.round(printer.widthMm * 0.72)),
+          height: Math.max(120, Math.round(printer.heightMm * 0.62)),
+          thickness: 6,
+          catalogPreviewOnly: true,
+          remark: '打印机前视窗视觉参考（非制造件）',
+        } as DIYSceneItem,
+      ];
+      if (normalized.printerTopAms) {
+        const amsWidth = Math.min(368, Math.round(printer.widthMm * 0.9));
+        const amsDepth = Math.min(283, Math.round(printer.depthMm * 0.72));
+        working = [
+          ...working,
+          {
+            id: makeId(),
+            kind: 'plate',
+            name: `${printer.name} top AMS visual reference`,
+            position: [
+              centerX,
+              Number((deckTopY + printer.heightMm + PRINTER_TOP_AMS_HEIGHT_MM / 2).toFixed(2)),
+              centerZ,
+            ],
+            rotation: [0, 0, 0],
+            colorId: 'silver',
+            quantity: 1,
+            width: amsWidth,
+            height: PRINTER_TOP_AMS_HEIGHT_MM,
+            thickness: amsDepth,
+            catalogPreviewOnly: true,
+            remark: '顶置多色供料盒视觉参考（+225mm，非制造件）',
+          } as DIYSceneItem,
+        ];
+      }
+    }
+  }
+
   return { normalized, payload, items: working, check: completed.check, warnings };
 };
 
@@ -9770,38 +9857,15 @@ const ThreeAssembly: React.FC<{
     const humanScaleGroup = new THREE.Group();
     humanScaleGroup.name = 'human-scale-reference';
     humanScaleGroup.visible = false;
-    const bodyShape = new THREE.Shape();
-    bodyShape.moveTo(-0.55, 0);
-    bodyShape.lineTo(-0.95, 0);
-    bodyShape.lineTo(-1.05, 8.6);
-    bodyShape.lineTo(-1.25, 8.6);
-    bodyShape.lineTo(-1.85, 9.2);
-    bodyShape.lineTo(-2.05, 13.8);
-    bodyShape.lineTo(-1.45, 14.95);
-    bodyShape.lineTo(-0.55, 15.1);
-    bodyShape.lineTo(0.55, 15.1);
-    bodyShape.lineTo(1.45, 14.95);
-    bodyShape.lineTo(2.05, 13.8);
-    bodyShape.lineTo(1.85, 9.2);
-    bodyShape.lineTo(1.25, 8.6);
-    bodyShape.lineTo(1.05, 8.6);
-    bodyShape.lineTo(0.95, 0);
-    bodyShape.lineTo(0.55, 0);
-    bodyShape.lineTo(0.18, 8.2);
-    bodyShape.lineTo(-0.18, 8.2);
-    bodyShape.closePath();
     const silhouetteMat = new THREE.MeshBasicMaterial({
       color: '#bcc3bc',
       transparent: true,
       opacity: 0.78,
       side: THREE.DoubleSide,
     });
-    const bodyMesh = new THREE.Mesh(new THREE.ShapeGeometry(bodyShape), silhouetteMat);
+    const bodyMesh = new THREE.Mesh(humanScaleGeometry(), silhouetteMat);
     bodyMesh.raycast = () => {};
-    const headMesh = new THREE.Mesh(new THREE.CircleGeometry(1.02, 28), silhouetteMat);
-    headMesh.position.set(0, 16.42, 0);
-    headMesh.raycast = () => {};
-    humanScaleGroup.add(bodyMesh, headMesh);
+    humanScaleGroup.add(bodyMesh);
     const labelCanvas = document.createElement('canvas');
     labelCanvas.width = 160;
     labelCanvas.height = 56;

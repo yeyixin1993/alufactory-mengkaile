@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import LightColumnEditor, { type ColumnEditorProps } from './LightColumnEditor';
 import { lightColumnDoor, lightHasDoors } from '../utils/lightCustomColumns';
 import {
@@ -57,6 +57,19 @@ import {
   getTvStandMiddleColumnCount,
   getTvStandMinWidth,
 } from '../utils/parametricFurniture';
+import {
+  getPrinterBrandMeta,
+  getPrinterChamberOpeningMm,
+  getPrinterMinFrameDimensionsMm,
+  getPrinterModelSpec,
+  planPrinterRackColumns,
+  planPrinterRackVertical,
+  PRINTER_BRANDS,
+  PRINTER_MODELS,
+  PRINTER_SIDE_MARGIN_MM,
+  PRINTER_TOP_AMS_HEIGHT_MM,
+  type PrinterBrandId,
+} from '../data/printerModels';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 
 export interface DesignerBomSummaryRow {
@@ -128,6 +141,11 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   const [showCustomAccessorySwatches, setShowCustomAccessorySwatches] = useState(false);
   const [showAllBoardColors, setShowAllBoardColors] = useState(false);
   const [showBomModal, setShowBomModal] = useState(false);
+  const activePrinter = useMemo(() => getPrinterModelSpec(normalized.printerModelId), [normalized.printerModelId]);
+  const [selectedPrinterBrand, setSelectedPrinterBrand] = useState<PrinterBrandId>(activePrinter.brandId);
+  useEffect(() => {
+    setSelectedPrinterBrand(activePrinter.brandId);
+  }, [activePrinter.brandId]);
 
   const allColors = useMemo(() => availableSurfaceColors(processCatalog), [processCatalog]);
   const accessorySurfaceColors = useMemo(
@@ -247,6 +265,58 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     }
   }
 
+  const printerOpening = useMemo(
+    () => getPrinterChamberOpeningMm(activePrinter.id, Boolean(normalized.printerTopAms)),
+    [activePrinter.id, normalized.printerTopAms],
+  );
+  const printerColPlan = useMemo(
+    () => planPrinterRackColumns(frame.widthMm, normalized.frameOption, activePrinter.id),
+    [frame.widthMm, normalized.frameOption, activePrinter.id],
+  );
+  const printerLift = normalized.baseOption === 'caster' ? 80 : normalized.baseOption === 'none' ? 0 : 50;
+  const printerVertPlan = useMemo(
+    () =>
+      planPrinterRackVertical(
+        Math.max(600, frame.heightMm - printerLift),
+        normalized.layers || 1,
+        normalized.upperLevels,
+        normalized.frameOption,
+        activePrinter.id,
+        Boolean(normalized.printerTopAms),
+      ),
+    [frame.heightMm, printerLift, normalized.layers, normalized.upperLevels, normalized.frameOption, activePrinter.id, normalized.printerTopAms],
+  );
+  const printerMinOuter = useMemo(() => {
+    const minFrame = getPrinterMinFrameDimensionsMm(
+      activePrinter.id,
+      Boolean(normalized.printerTopAms),
+      normalized.frameOption,
+      normalized.baseOption,
+      normalized.layers,
+    );
+    const wOffset = normalized.widthMm - frame.widthMm;
+    const dOffset = normalized.depthMm - frame.depthMm;
+    const hOffset = normalized.heightMm - frame.heightMm;
+    return {
+      widthMm: Math.min(preset.limits.widthMax, Math.max(preset.limits.widthMin, minFrame.minFrameWidthMm + wOffset)),
+      depthMm: Math.min(preset.limits.depthMax, Math.max(preset.limits.depthMin, minFrame.minFrameDepthMm + dOffset)),
+      heightMm: Math.min(preset.limits.heightMax, Math.max(preset.limits.heightMin, minFrame.minFrameHeightMm + hOffset)),
+    };
+  }, [activePrinter.id, normalized, frame, preset.limits]);
+  const printerClearDepthMm = Math.max(0, frame.depthMm - (normalized.frameOption === '2047_2020' ? 40 : 60));
+  const printerUndersized =
+    normalized.kind === 'printer_rack' &&
+    (printerColPlan.printerBayClearWidthMm < printerOpening.openWidthMm ||
+      printerClearDepthMm < printerOpening.openDepthMm ||
+      printerVertPlan.printerChamberClearHeightMm < printerOpening.openHeightMm);
+  if (printerUndersized && !clearanceNotice) {
+    clearanceNotice = L(
+      `当前外尺寸下打印仓实际净空为 ${printerColPlan.printerBayClearWidthMm} × ${printerClearDepthMm} × ${printerVertPlan.printerChamberClearHeightMm} mm，小于 ${activePrinter.name}${normalized.printerTopAms ? '+多色盒' : ''} 所需的 ${printerOpening.openWidthMm} × ${printerOpening.openDepthMm} × ${printerOpening.openHeightMm} mm，请调大尺寸或点击上方「一键扩至最小可放尺寸」。`,
+      `Current clear bay (${printerColPlan.printerBayClearWidthMm}×${printerClearDepthMm}×${printerVertPlan.printerChamberClearHeightMm} mm) is smaller than ${activePrinter.name} requirement (${printerOpening.openWidthMm}×${printerOpening.openDepthMm}×${printerOpening.openHeightMm} mm).`,
+      `現在のプリント倉内寸（${printerColPlan.printerBayClearWidthMm}×${printerClearDepthMm}×${printerVertPlan.printerChamberClearHeightMm} mm）が ${activePrinter.name} の必要寸法（${printerOpening.openWidthMm}×${printerOpening.openDepthMm}×${printerOpening.openHeightMm} mm）を下回っています。`,
+    );
+  }
+
   // Approximate full-overlay door width per front bay, left-to-right, used to
   // gate the per-door double / single choices (no double below 300mm, no single
   // above 500mm).
@@ -263,6 +333,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
       return sideWidth > 0
         ? [sideWidth + postWidth, ...middleBays, sideWidth + postWidth]
         : middleBays;
+    }
+    if (normalized.kind === 'printer_rack') {
+      return printerColPlan.bayOuterWidths;
     }
     const bayWidth = span / normalized.columns + postWidth;
     return Array.from({ length: Math.max(1, normalized.columns || 1) }, () => bayWidth);
@@ -320,6 +393,29 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
 
   const onTvSizeChange = (size: TvStandSize) => {
     updatePatch({ tvSize: size });
+  };
+
+  const onPrinterSelectionChange = (nextModelId: string, nextTopAms = Boolean(normalized.printerTopAms)) => {
+    const minFrame = getPrinterMinFrameDimensionsMm(
+      nextModelId,
+      nextTopAms,
+      normalized.frameOption,
+      normalized.baseOption,
+      normalized.layers,
+    );
+    const wOffset = normalized.widthMm - frame.widthMm;
+    const dOffset = normalized.depthMm - frame.depthMm;
+    const hOffset = normalized.heightMm - frame.heightMm;
+    const reqW = Math.min(preset.limits.widthMax, Math.max(preset.limits.widthMin, minFrame.minFrameWidthMm + wOffset));
+    const reqD = Math.min(preset.limits.depthMax, Math.max(preset.limits.depthMin, minFrame.minFrameDepthMm + dOffset));
+    const reqH = Math.min(preset.limits.heightMax, Math.max(preset.limits.heightMin, minFrame.minFrameHeightMm + hOffset));
+    updatePatch({
+      printerModelId: nextModelId,
+      printerTopAms: nextTopAms,
+      widthMm: Math.max(normalized.widthMm, reqW),
+      depthMm: Math.max(normalized.depthMm, reqD),
+      heightMm: Math.max(normalized.heightMm, reqH),
+    });
   };
 
   const onDoorOpeningSideChange = (index: number, side: 'left' | 'right' | 'double') => {
@@ -936,6 +1032,163 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             </div>
           )}
 
+          {/* 3D Printer Rack: brand-grouped printer model selector + top multicolor AMS toggle */}
+          {normalized.kind === 'printer_rack' && (
+            <div className="space-y-2.5 rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] p-3.5" data-testid="diy-light-printer-selector">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="text-xs font-black text-[#14211D]">
+                  {L(
+                    `选择 3D 打印机型号（四周留 ${PRINTER_SIDE_MARGIN_MM}mm 余量）`,
+                    `3D Printer Model (${PRINTER_SIDE_MARGIN_MM}mm clearance)`,
+                    `3Dプリンター機種選択（周囲${PRINTER_SIDE_MARGIN_MM}mm余裕）`,
+                  )}
+                </span>
+                <span className="text-[11px] font-bold text-brand-700">
+                  {getPrinterBrandMeta(activePrinter.brandId).name[language]} · {activePrinter.name}
+                </span>
+              </div>
+
+              {/* Brand Tabs */}
+              <div className="flex flex-wrap gap-1.5">
+                {PRINTER_BRANDS.map((brand) => {
+                  const activeBrand = selectedPrinterBrand === brand.id;
+                  return (
+                    <button
+                      key={brand.id}
+                      type="button"
+                      data-testid={`diy-light-printer-brand-${brand.id}`}
+                      onClick={() => setSelectedPrinterBrand(brand.id)}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-black transition ${
+                        activeBrand
+                          ? 'border-brand-600 bg-brand-600 text-white'
+                          : 'border-[#DCE1D9] bg-white text-[#52605A] hover:border-brand-600'
+                      }`}
+                    >
+                      {brand.name[language]}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Model Grid for Active Brand */}
+              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
+                {PRINTER_MODELS.filter((m) => m.brandId === selectedPrinterBrand).map((model) => {
+                  const selected = activePrinter.id === model.id;
+                  return (
+                    <button
+                      key={model.id}
+                      type="button"
+                      data-testid={`diy-light-printer-model-${model.id}`}
+                      title={`${model.name} (${model.widthMm}×${model.depthMm}×${model.heightMm} mm)`}
+                      onClick={() => onPrinterSelectionChange(model.id)}
+                      className={`flex flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition ${
+                        selected
+                          ? 'border-brand-600 bg-brand-50 text-brand-700 ring-1 ring-brand-600'
+                          : 'border-[#DCE1D9] bg-white text-[#37453F] hover:border-brand-600'
+                      }`}
+                    >
+                      <span className="w-full truncate text-[11px] font-black">{model.name}</span>
+                      <span className="text-[9px] font-bold text-[#7D8A84]">
+                        {model.widthMm}×{model.depthMm}×{model.heightMm}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Top Multicolor Unit (AMS / CFS / ACE Pro) Toggle */}
+              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[#DCE1D9] bg-white px-2.5 py-2 text-xs">
+                <span className="font-black text-[#14211D]">
+                  {L(
+                    `顶置多色盒（AMS / CFS 等，高度 +${PRINTER_TOP_AMS_HEIGHT_MM}mm）`,
+                    `Top Multicolor Box (AMS / CFS, +${PRINTER_TOP_AMS_HEIGHT_MM}mm H)`,
+                    `上部マルチカラーBOX（AMS等、高さ+${PRINTER_TOP_AMS_HEIGHT_MM}mm）`,
+                  )}
+                </span>
+                <input
+                  type="checkbox"
+                  data-testid="diy-light-printer-ams"
+                  checked={Boolean(normalized.printerTopAms)}
+                  onChange={(e) => onPrinterSelectionChange(activePrinter.id, e.target.checked)}
+                  className="h-4 w-4 cursor-pointer accent-brand-600"
+                />
+              </label>
+
+              {/* Chamber Clearance Summary + Quick Fit Buttons */}
+              <div className="space-y-1.5 rounded-xl bg-brand-50/70 px-2.5 py-2 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-1 font-black text-brand-700">
+                  <span>
+                    {L('专属打印仓净空：', 'Printer chamber clear: ', '専用プリント倉内寸：')}
+                    {printerOpening.openWidthMm} × {printerOpening.openDepthMm} × {printerOpening.openHeightMm} mm
+                  </span>
+                  {printerUndersized ? (
+                    <button
+                      type="button"
+                      data-testid="diy-light-printer-expand-fit"
+                      onClick={() =>
+                        updatePatch({
+                          widthMm: Math.max(normalized.widthMm, printerMinOuter.widthMm),
+                          depthMm: Math.max(normalized.depthMm, printerMinOuter.depthMm),
+                          heightMm: Math.max(normalized.heightMm, printerMinOuter.heightMm),
+                        })
+                      }
+                      className="rounded-lg bg-amber-600 px-2 py-0.5 text-[10px] font-black text-white shadow-sm hover:bg-amber-700"
+                    >
+                      {L('一键扩至最小可放尺寸', 'Expand to fit', '最小寸法に拡大')}
+                    </button>
+                  ) : (normalized.widthMm !== printerMinOuter.widthMm || normalized.depthMm !== printerMinOuter.depthMm) ? (
+                    <button
+                      type="button"
+                      data-testid="diy-light-printer-snug-fit"
+                      onClick={() =>
+                        updatePatch({
+                          widthMm: printerMinOuter.widthMm,
+                          depthMm: printerMinOuter.depthMm,
+                          heightMm: Math.max(normalized.heightMm, printerMinOuter.heightMm),
+                        })
+                      }
+                      className="rounded-lg border border-brand-300 bg-white px-2 py-0.5 text-[10px] font-black text-brand-700 hover:bg-brand-50"
+                    >
+                      {L(
+                        `紧凑贴合宽深 (${printerMinOuter.widthMm}×${printerMinOuter.depthMm})`,
+                        `Snug W×D (${printerMinOuter.widthMm}×${printerMinOuter.depthMm})`,
+                        `機種に密着 (${printerMinOuter.widthMm}×${printerMinOuter.depthMm})`,
+                      )}
+                    </button>
+                  ) : null}
+                </div>
+                <div className="font-bold text-[#5C6A64]">
+                  {printerColPlan.columns === 3
+                    ? L(
+                        `当前架宽充裕：中间居中镂空 ${printerOpening.openWidthMm}mm 专属打印仓，左右自动分出 2 列耗材收纳格`,
+                        `Wide rack: centered ${printerOpening.openWidthMm}mm printer bay + 2 side storage columns`,
+                        `中央に${printerOpening.openWidthMm}mm専用プリント倉を配置し、左右に収納列を自動分割`,
+                      )
+                    : printerColPlan.columns === 2
+                      ? L(
+                          `当前架宽分 2 列：左侧锁定 ${printerOpening.openWidthMm}mm 专属打印仓，右侧分出 1 列耗材收纳格`,
+                          `2 columns: ${printerOpening.openWidthMm}mm printer bay + 1 right storage column`,
+                          `左側${printerOpening.openWidthMm}mm専用プリント倉＋右側1列収納`,
+                        )
+                      : L(
+                          `单列抗振打印仓（仓内净宽 ${printerColPlan.printerBayClearWidthMm}mm × 净深 ${printerClearDepthMm}mm × 净高 ${printerVertPlan.printerChamberClearHeightMm}mm）`,
+                          `Single-bay printer chamber (${printerColPlan.printerBayClearWidthMm}×${printerClearDepthMm}×${printerVertPlan.printerChamberClearHeightMm}mm clear)`,
+                          `1列防振プリント倉（内寸 ${printerColPlan.printerBayClearWidthMm}×${printerClearDepthMm}×${printerVertPlan.printerChamberClearHeightMm}mm）`,
+                        )}
+                </div>
+                {activePrinter.bedslinger && (normalized.sidePanels?.back || hasDoors) && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 font-bold text-amber-900">
+                    {L(
+                      `提示：${activePrinter.name} 为热床前后移动机型，封闭背板或柜门时建议总深度预留 ≥ ${(activePrinter.motionDepthMm || activePrinter.depthMm + 120) + 60} mm。`,
+                      `Note: ${activePrinter.name} is a bed-slinger; allow ≥ ${(activePrinter.motionDepthMm || activePrinter.depthMm + 120) + 60} mm depth when enclosed.`,
+                      `注：${activePrinter.name} はベッド前後移動式のため、背板・扉追加時は奥行 ${(activePrinter.motionDepthMm || activePrinter.depthMm + 120) + 60} mm 以上を推奨します。`,
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* 175cm Human Scale Toggle */}
           <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl bg-brand-50 px-3 py-2 text-[11px] font-bold text-brand-800">
             <button
@@ -1260,22 +1513,48 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   <div className="mt-1.5 flex items-center justify-between">
                     <button
                       type="button"
-                      onClick={() => updatePatch({ upperLevels: Math.max(0, (normalized.upperLevels ?? 1) - 1) })}
-                      className="h-7 w-7 rounded-lg border border-[#D8DDD5] bg-white font-black"
+                      disabled={(normalized.upperLevels ?? 0) <= 0}
+                      onClick={() =>
+                        updatePatch({
+                          upperLevels: Math.max(0, (normalized.upperLevels ?? 0) - 1),
+                        })
+                      }
+                      className="h-7 w-7 rounded-lg border border-[#D8DDD5] bg-white font-black disabled:opacity-40"
                     >
                       −
                     </button>
-                    <span className="text-sm font-black">{normalized.upperLevels ?? 1} {L('层', 'shf', '段')}</span>
+                    <span className="text-sm font-black">{normalized.upperLevels ?? 0} {L('层', 'shf', '段')}</span>
                     <button
                       type="button"
-                      onClick={() => updatePatch({ upperLevels: Math.min(3, (normalized.upperLevels ?? 1) + 1) })}
-                      className="h-7 w-7 rounded-lg border border-[#D8DDD5] bg-white font-black"
+                      disabled={(normalized.upperLevels ?? 0) >= printerVertPlan.maxUpperLevels}
+                      onClick={() =>
+                        updatePatch({
+                          upperLevels: Math.min(
+                            printerVertPlan.maxUpperLevels,
+                            (normalized.upperLevels ?? 0) + 1,
+                          ),
+                        })
+                      }
+                      className="h-7 w-7 rounded-lg border border-[#D8DDD5] bg-white font-black disabled:opacity-40"
                     >
                       +
                     </button>
                   </div>
                 </div>
               </div>
+              <p className="text-[11px] font-bold text-[#62706A]">
+                {(normalized.upperLevels ?? 0) === 0
+                  ? L(
+                      `默认 0 层上部耗材板（打印主台面直通顶盖，仓内净高 ${printerVertPlan.printerChamberClearHeightMm} mm），可按需增加层板。`,
+                      `Default 0 upper shelves (open chamber to top cap, ${printerVertPlan.printerChamberClearHeightMm} mm clear height); add shelves as needed.`,
+                      `初期値0段（天板まで吹抜け・内高 ${printerVertPlan.printerChamberClearHeightMm} mm）、必要に応じて追加可能。`,
+                    )
+                  : L(
+                      `已设 ${normalized.upperLevels} 层上部耗材板（打印仓净高 ${printerVertPlan.printerChamberClearHeightMm} mm），可随时减回 0 层。`,
+                      `${normalized.upperLevels} upper shelf tier(s) (${printerVertPlan.printerChamberClearHeightMm} mm printer chamber clear height); can be set back to 0.`,
+                      `上部耗材棚 ${normalized.upperLevels}段（プリント倉内高 ${printerVertPlan.printerChamberClearHeightMm} mm）、0段に戻せます。`,
+                    )}
+              </p>
 
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-black text-[#37453F]">{L('骨架规格', 'Frame Series', 'フレーム規格')}</span>

@@ -70,6 +70,14 @@ import {
   type WardrobeFrameOption,
 } from './parametricFurniture';
 import { getProfilePricePerMeter } from './profileMaterialPricing';
+import {
+  DEFAULT_PRINTER_MODEL_ID,
+  getPrinterBrandMeta,
+  getPrinterChamberOpeningMm,
+  getPrinterModelSpec,
+  planPrinterRackColumns,
+  planPrinterRackVertical,
+} from '../data/printerModels';
 import { surfaceSnapshotFields } from './profileSurfaceSnapshot';
 import { lightColumnsFromFrame, lightColumnDoor, lightColumnLayers, lightHasDoors, readLightColumns, type LightColumnMap } from './lightCustomColumns';
 import { applyLightCustomFittings } from './lightCustomFittings';
@@ -195,6 +203,10 @@ export interface LightCustomConfig {
   tvSize?: TvStandSize;
   /** TV stand: `'wrapped'` puts the TV inside the frame, `'on_top'` on the top shelf. */
   tvPlacement?: TvStandPlacement;
+  /** 3D printer rack: selected 3D printer model ID (e.g. `'bambu_p1s'`, `'bambu_h2d'`). */
+  printerModelId?: string;
+  /** 3D printer rack: whether a top-mounted multicolor box (AMS / CFS, +225mm) is stacked on the printer. */
+  printerTopAms?: boolean;
   /** Mirror preset: frame profile (`'2020'` default; `'3030'` selectable, `'1515'` hidden). */
   mirrorProfileId?: '1515' | '2020' | '3030';
   /** Mirror preset: mirror thickness mm (defaults to the frame's max = groove depth). */
@@ -411,6 +423,8 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       columns: 1,
       layers: 1,
       upperLevels: 0,
+      printerModelId: DEFAULT_PRINTER_MODEL_ID,
+      printerTopAms: false,
       frameOption: '3030',
       baseOption: 'foot',
       profileColorId: 'black',
@@ -423,7 +437,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       doorOverlay: 'full',
       doorMaterial: 'aluminum',
     },
-    limits: { widthMin: 500, widthMax: 1600, heightMin: 950, heightMax: 2400, depthMin: 450, depthMax: 750 },
+    limits: { widthMin: 450, widthMax: 2400, heightMin: 850, heightMax: 2400, depthMin: 420, depthMax: 880 },
   },
   {
     id: 'display-rack-3',
@@ -799,6 +813,9 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
 
   if (config.kind === 'printer_rack') {
     const frameOption: WardrobeFrameOption = config.frameOption === '2047_2020' ? '2047_2020' : '3030';
+    const printerSpec = getPrinterModelSpec(config.printerModelId);
+    const printerModelId = printerSpec.id;
+    const printerTopAms = Boolean(config.printerTopAms);
     const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(config.widthMm || 680)));
     const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(config.heightMm || 1650)));
     const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(config.depthMm || 600)));
@@ -807,25 +824,32 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
         ? 'half'
         : config.doorOverlay || (frameOption === '3030' ? 'half' : 'full');
     const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm, frameOption, doorOverlay });
-    const maxCols = frameSize.widthMm >= 1000 ? 2 : 1;
-    const columns = Math.max(1, Math.min(maxCols, Math.round(config.columns || 1)));
+    const colPlan = planPrinterRackColumns(frameSize.widthMm, frameOption, printerModelId);
     const baseOption: WardrobeBaseOption =
       config.baseOption === 'caster' || config.baseOption === 'none' ? config.baseOption : 'foot';
     const lift = baseOption === 'foot' ? 50 : baseOption === 'caster' ? 80 : 0;
-    const maxDrawers = Math.max(1, Math.min(4, Math.floor((frameSize.heightMm - lift - 460) / 145)));
-    const layers = Math.max(1, Math.min(maxDrawers, Math.round(config.layers || 1)));
-    const maxUpper = frameSize.heightMm - lift >= 1150 ? 3 : frameSize.heightMm - lift >= 900 ? 2 : 1;
-    const upperLevels = Math.max(0, Math.min(maxUpper, Math.round(config.upperLevels ?? 0)));
+    const cabinetHeight = Math.max(600, frameSize.heightMm - lift);
+    const vertPlan = planPrinterRackVertical(
+      cabinetHeight,
+      config.layers || 1,
+      config.upperLevels,
+      frameOption,
+      printerModelId,
+      printerTopAms,
+    );
+    const layers = Math.max(1, Math.min(vertPlan.maxDrawerLevels, Math.round(config.layers || 1)));
     return {
       ...config,
       frameOption,
       baseOption,
+      printerModelId,
+      printerTopAms,
       widthMm,
       heightMm,
       depthMm,
-      columns,
+      columns: colPlan.columns,
       layers,
-      upperLevels,
+      upperLevels: vertPlan.effectiveUpperLevels,
       doorOverlay,
     };
   }
@@ -979,9 +1003,11 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
   const widthMm = config.widthMm;
   const depthMm = config.depthMm;
   const heightMm = config.heightMm;
-  const columns = Math.max(1, config.columns || 1);
-  const drawerLevels = Math.max(1, config.layers || 2);
-  const upperLevels = Math.max(0, config.upperLevels ?? 1);
+  const printerSpec = getPrinterModelSpec(config.printerModelId);
+  const printerBrand = getPrinterBrandMeta(printerSpec.brandId);
+  const printerTopAms = Boolean(config.printerTopAms);
+  const printerOpening = getPrinterChamberOpeningMm(printerSpec.id, printerTopAms);
+  const drawerLevels = Math.max(1, config.layers || 1);
   const baseOption: WardrobeBaseOption = config.baseOption || 'foot';
   const lift = baseOption === 'foot' ? 50 : baseOption === 'caster' ? 80 : 0;
   const cabinetHeight = Math.max(600, heightMm - lift);
@@ -993,35 +1019,24 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
 
   let serial = 0;
   const id = (part: string) => `wardrobe-3030-printer-${part}-${++serial}`;
-  const boundaryXs = Array.from({ length: columns + 1 }, (_, index) =>
-    Number((-widthMm / 2 + railHalf + (index * (widthMm - railHalf * 2)) / columns).toFixed(3)),
-  );
+  const colPlan = planPrinterRackColumns(widthMm, config.frameOption, printerSpec.id);
+  const { boundaryXs, columns, printerBayIndex, printerBayCenterX, printerBayClearWidthMm } = colPlan;
   const frontPostZ = depthMm / 2 - postHalf;
   const backPostZ = -frontPostZ;
   const frontZ = depthMm / 2 - railHalf;
   const backZ = -frontZ;
 
-  // Allocate bottom drawer bay height leaving an ergonomic upper printer chamber
-  const maxDeckY = Math.max(255, cabinetHeight - 380);
-  const targetDeckY = Math.round(Math.min(maxDeckY, Math.max(255, 115 + drawerLevels * 195)));
-  const yBottom = railHalf;
-  const yDeck = targetDeckY;
-  const yTop = cabinetHeight - railHalf;
-
-  // Upper horizontal shelf stations above the printer chamber
-  const upperShelfYs: number[] = [];
-  if (upperLevels === 1) {
-    const candidate = Math.round(yDeck + (yTop - yDeck) * 0.66);
-    if (candidate - yDeck >= 160 && yTop - candidate >= 120) upperShelfYs.push(candidate);
-  } else if (upperLevels > 1) {
-    const printerClear = Math.min(Math.round((yTop - yDeck) * 0.5), 520);
-    const firstUpper = yDeck + Math.max(180, printerClear);
-    const remainingSpan = yTop - firstUpper;
-    for (let i = 0; i < upperLevels; i++) {
-      const y = Math.round(firstUpper + (remainingSpan * i) / upperLevels);
-      if (y > yDeck + 110 && y < yTop - 95) upperShelfYs.push(y);
-    }
-  }
+  // Plan bottom drawer deck + upper filament shelves so the first shelf above the printer deck
+  // ALWAYS locks the selected 3D printer's required clear height (H + 20mm, plus +225mm if top AMS is active).
+  const vertPlan = planPrinterRackVertical(
+    cabinetHeight,
+    drawerLevels,
+    config.upperLevels,
+    config.frameOption,
+    printerSpec.id,
+    printerTopAms,
+  );
+  const { yBottom, yDeck, yTop, upperShelfYs, effectiveUpperLevels, printerChamberClearHeightMm } = vertPlan;
 
   // Clear vertical window for drawer fronts (strictly clearing [30..60] bottom brackets and [yDeck-45..yDeck-15] deck underside brackets)
   const drawerClearBottom = 64;
@@ -1169,8 +1184,17 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
   const supportRemark = is2047 ? '12mm板专用层板托套装；每板8套；2元/套' : '18mm层板托套装；每板8套；2.5元/套';
   fullFrameLevels.forEach((y, levelIdx) => {
     const isIntermediateUpperShelf = y > yDeck && y < yTop;
+    const isPrinterCeilingShelf = upperShelfYs.length > 0 && y === upperShelfYs[0];
     const levelLabel =
-      y === yBottom ? '底部防尘底板' : y === yDeck ? `打印机${boardThickness}mm主承载台面` : y === yTop ? '顶层封顶台面' : `上部第${levelIdx - 1}层耗材层板`;
+      y === yBottom
+        ? '底部防尘底板'
+        : y === yDeck
+          ? `打印机${boardThickness}mm主承载台面`
+          : y === yTop
+            ? '顶层封顶台面'
+            : isPrinterCeilingShelf
+              ? `打印仓封顶耗材层板（适配${printerBrand.name.cn} ${printerSpec.name}${printerTopAms ? '+顶置多色盒' : ''}，仓净高${printerChamberClearHeightMm}mm）`
+              : `上部第${levelIdx - 1}层耗材层板`;
     boundaryXs.slice(0, -1).forEach((startX, colIdx) => {
       const endX = boundaryXs[colIdx + 1];
       const boardWidth = Math.round(endX - startX - boardInset);
@@ -1351,8 +1375,19 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
     heightMm,
     columns,
     storageLayers: drawerLevels,
-    upperLevels,
+    upperLevels: effectiveUpperLevels,
     printerDeckHeightMm: yDeck + lift + railHalf,
+    printerModelId: printerSpec.id,
+    printerModelName: `${printerBrand.name.cn} ${printerSpec.name}`,
+    printerTopAms: printerTopAms ? 1 : 0,
+    printerBayIndex,
+    printerBayCenterXMm: printerBayCenterX,
+    printerBayClearWidthMm,
+    printerBayClearDepthMm: Math.max(0, depthMm - (is2047 ? 40 : 60)),
+    printerChamberClearHeightMm,
+    printerTargetOpenWidthMm: printerOpening.openWidthMm,
+    printerTargetOpenDepthMm: printerOpening.openDepthMm,
+    printerTargetOpenHeightMm: printerOpening.openHeightMm,
   };
 
   return {
@@ -2090,8 +2125,22 @@ export function estimateLightCustomPriceCny(
 
   // Cabinet door pricing when enabled (e.g. default on `wardrobe-closet`)
   if (lightHasDoors(config)) {
+    const printerVert =
+      config.kind === 'printer_rack'
+        ? planPrinterRackVertical(
+            Math.max(600, frameHeightMm),
+            config.layers || 1,
+            config.upperLevels,
+            config.frameOption,
+            config.printerModelId,
+            Boolean(config.printerTopAms),
+          )
+        : null;
+    const printerRailHalf = config.frameOption === '2047_2020' ? 10 : 15;
     const doorHeightMm =
-      config.kind === 'printer_rack' ? Math.max(400, Math.round(frameHeightMm * 0.62)) : frameHeightMm;
+      config.kind === 'printer_rack' && printerVert
+        ? Math.max(300, Math.round(frameHeightMm - printerVert.yDeck + printerRailHalf))
+        : frameHeightMm;
     const leafCountPerBay = (bayIndex: number) => {
       const explicit = config.doorOpeningSides?.[bayIndex];
       if (explicit === 'double') return 2;
@@ -2248,5 +2297,13 @@ export function lightCustomConfigFromSummary(
         : (baseDefaults.tvSize || '55'),
     tvPlacement:
       summaryAny.tvPlacement === 'on_top' ? 'on_top' : (baseDefaults.tvPlacement || 'wrapped'),
+    printerModelId:
+      typeof summaryAny.printerModelId === 'string' && summaryAny.printerModelId
+        ? getPrinterModelSpec(summaryAny.printerModelId).id
+        : baseDefaults.printerModelId,
+    printerTopAms:
+      summaryAny.printerTopAms !== undefined
+        ? Boolean(Number(summaryAny.printerTopAms))
+        : Boolean(baseDefaults.printerTopAms),
   });
 }

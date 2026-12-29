@@ -282,7 +282,7 @@ const AccessoryQuoteEditor: React.FC<{
     [colorMode, language, qtyMap, shaftLengthMm, user?.membershipLevel],
   );
 
-  const kitLines = baseSummary.lines.flatMap(({ row, quantity }) => kitEnabled[row.key] === false ? [] : buildAccessoryKitLines(row.defId, row.series, quantity, colorMode, language, `${row.defId}::${row.series}`, user?.membershipLevel));
+  const kitLines = baseSummary.lines.flatMap(({ row, quantity }) => kitEnabled[row.key] === false ? [] : buildAccessoryKitLines(row.defId, row.series, quantity, colorMode, language, `${row.defId}::${row.series}`, user?.membershipLevel, surface.colorId));
   const summary = { ...baseSummary, total: roundKitMoney(baseSummary.total + kitLinesTotal(kitLines)), totalQuantity: baseSummary.totalQuantity + kitLines.reduce((n, line) => n + line.quantity, 0) };
   const hasColoredEligibleRows = colorMode === 'colored' && baseSummary.lines.some(({ row }) => !row.naturalOnly);
   const surfaceKind = canAnodizeAccessorySelection(baseSummary.lines.map(({ row, quantity }) => ({
@@ -537,7 +537,7 @@ const AccessoryQuoteEditor: React.FC<{
                 const qty = Math.max(0, Number(qtyMap[row.key] ?? 0));
                 const unitPrice = resolveAccessoryUnitPrice(row, colorMode, qty, shaftLengthMm, user?.membershipLevel);
                 const isBulk = !row.naturalOnly && qty > 0 && isAccessoryBulkEligible(qty, user?.membershipLevel);
-                const kitTotal = kitEnabled[row.key] === false ? 0 : kitLinesTotal(buildAccessoryKitLines(row.defId, row.series, qty, colorMode, language, `${row.defId}::${row.series}`, user?.membershipLevel));
+                const kitTotal = kitEnabled[row.key] === false ? 0 : kitLinesTotal(buildAccessoryKitLines(row.defId, row.series, qty, colorMode, language, `${row.defId}::${row.series}`, user?.membershipLevel, surface.colorId));
                 const subtotal = roundKitMoney(round1(unitPrice * qty) + kitTotal);
                 const previousRow = filteredRows[rowIndex - 1];
                 const startsGroup = !previousRow || previousRow.defId !== row.defId;

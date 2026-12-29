@@ -717,6 +717,10 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                     ? `${row.screwThreadSize}×${row.screwLengthMm}`
                     : '';
                   const colorName = profileSnapshotColorLabel(row, language);
+                  // Older screw rows can inherit an aluminum accessory's anodizing label.
+                  const screwProcess = row.surfaceProcess === 'water_based' && row.colorId !== 'natural'
+                    ? productSnapshotProcessLabel({ surfaceProcess: 'water_based', surfaceProcessName: '水性漆' }, language)
+                    : '';
                   const showRowPrice = !row.hideComponentPrice && row.quantity > 0;
                   const modelLabel = getProfileModelLabel(row.profileModel, language);
                   const profileSpec = row.profileModel === row.profileSize
@@ -735,7 +739,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, user, language, order
                       </td>
                       <td className="border border-slate-100 p-2">
                         <strong>{colorName}</strong>
-                        {row.surfaceProcess && <div className="mt-1 text-[10px]">{productSnapshotProcessLabel(row, language)}</div>}
+                        {screwProcess && <div className="mt-1 text-[10px]">{screwProcess}</div>}
                       </td>
                       <td className="border border-slate-100 p-2 text-right font-black">{row.quantity || '—'}</td>
                       {packingScrews > 0 && <td className="border border-slate-100 p-2 text-right">{row.packingQuantity || '—'}</td>}

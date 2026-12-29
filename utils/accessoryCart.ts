@@ -144,6 +144,7 @@ export function buildSingleAccessoryCartItem({
         language,
         `${row.defId}::${row.series}`,
         membershipLevel,
+        surface.colorId,
       )
     : [];
 

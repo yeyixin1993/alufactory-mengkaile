@@ -8,6 +8,13 @@ import { consolidateFactoryPanelRemarks } from '../utils/cartAccessories';
 import { partitionCartBySelection, reconcileCartSelection, toggleCartIdsSelection } from '../utils/cartSelection';
 import { DESIGNER_SHIPPING_PROVINCES, estimateDesignerShipping } from '../utils/designerLandedEstimate';
 import { calculateMirrorFrame } from '../utils/mirrorFrame';
+import {
+  getPrinterChamberOpeningMm,
+  getPrinterModelSpec,
+  PRINTER_BRANDS,
+  PRINTER_MODELS,
+  PRINTER_TOP_AMS_HEIGHT_MM,
+} from '../data/printerModels';
 import { ProductType } from '../types';
 import { syncAutoShelves } from '../utils/designerShelves';
 import './verify-light-custom-studio';
@@ -618,4 +625,98 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
   assert.equal(selectedCart.reduce((s, i) => s + i.totalPrice, 0), 10 + 30 + 40);
 }
 
-console.log('PASS: 9 light presets, independent columns and BOM, mirror BOM parity + independent colors, 5mm pegboard 4mm blank inset, province shipping, PDF remark consolidation, cart partial selection.');
+// 3D Printer Rack: multi-brand printer catalog, +20mm per-side chamber clearance, locked first upper shelf height,
+// centered hollowed printer bay on wide racks, visual-only 3D printer preview, and summary round-trip
+{
+  assert.equal(PRINTER_BRANDS.length, 6);
+  assert.equal(PRINTER_BRANDS[0].id, 'bambu');
+  assert.ok(PRINTER_MODELS.length >= 38);
+
+  // Verify Bambu Lab P1S (+20mm per side => 429 × 429 × 478 mm; +AMS => 429 × 429 × 703 mm) & H2D (532 × 554 × 646 mm)
+  const p1sOpen = getPrinterChamberOpeningMm('bambu_p1s', false);
+  assert.deepEqual([p1sOpen.openWidthMm, p1sOpen.openDepthMm, p1sOpen.openHeightMm], [429, 429, 478]);
+  const p1sAmsOpen = getPrinterChamberOpeningMm('bambu_p1s', true);
+  assert.deepEqual([p1sAmsOpen.openWidthMm, p1sAmsOpen.openDepthMm, p1sAmsOpen.openHeightMm], [429, 429, 478 + PRINTER_TOP_AMS_HEIGHT_MM]);
+  const h2dOpen = getPrinterChamberOpeningMm('bambu_h2d', false);
+  assert.deepEqual([h2dOpen.openWidthMm, h2dOpen.openDepthMm, h2dOpen.openHeightMm], [532, 554, 646]);
+
+  // Default upperLevels MUST be 0, and 0 MUST always remain selectable and preserved across normalize & summary round-trip!
+  const printerDefaults = getLightCustomPreset('printer-rack').defaults;
+  assert.equal(printerDefaults.upperLevels, 0, 'printer-rack upperLevels must default to 0');
+  const normDefaultPrinter = normalizeLightCustomConfig(printerDefaults);
+  assert.equal(normDefaultPrinter.upperLevels, 0, 'normalized printer-rack upperLevels must stay 0');
+  const zeroUpperScene = materializeLightCustomScene({ ...printerDefaults, upperLevels: 0 });
+  assert.equal(zeroUpperScene.check.valid, true);
+  assert.equal(zeroUpperScene.payload.summary.upperLevels, 0);
+  assert.ok(
+    !zeroUpperScene.items.some((i) => i.kind === 'marine_board' && String(i.name).includes('耗材层板')),
+    '0 upperLevels must not generate any intermediate upper filament shelf',
+  );
+  const restoredZeroUpper = lightCustomConfigFromSummary(
+    zeroUpperScene.payload.summary,
+    zeroUpperScene.payload.source,
+    'printer-rack',
+  );
+  assert.equal(restoredZeroUpper.upperLevels, 0, 'summary round-trip must preserve upperLevels = 0');
+
+  // Verify upperLevels = 0, 1, 2, 3, 4 all build cleanly and preserve exact W×D×H + centered printer bay
+  for (const [modelId, topAms, expectedH] of [
+    ['bambu_a1_mini', false, 385],
+    ['bambu_p1s', false, 478],
+    ['bambu_p1s', true, 703],
+    ['bambu_h2d', false, 646],
+    ['creality_k2_plus', false, 660],
+  ] as const) {
+    for (const upperLevels of [0, 1, 2, 3, 4]) {
+      const cfg = normalizeLightCustomConfig({
+        ...printerDefaults,
+        widthMm: 1180,
+        depthMm: 660,
+        heightMm: 1850,
+        printerModelId: modelId,
+        printerTopAms: topAms,
+        upperLevels,
+      });
+      assert.equal(cfg.upperLevels, upperLevels);
+      const scene = materializeLightCustomScene(cfg);
+      assert.equal(scene.check.valid, true, `${modelId}/${upperLevels}: ${scene.check.issues.join(',')}`);
+      assert.deepEqual(scene.warnings, []);
+      assert.deepEqual(envelope(scene.items), [1180, 1850, 660]);
+      // Wide 1180mm rack centers the printer bay in column 1 with exact openWidthMm clear width!
+      const expectedOpenW = getPrinterModelSpec(modelId).widthMm + 40;
+      assert.equal(cfg.columns, 3);
+      assert.equal(scene.payload.summary.printerBayIndex, 1);
+      assert.equal(scene.payload.summary.printerBayClearWidthMm, expectedOpenW);
+
+      const bayCenterX = Number(scene.payload.summary.printerBayCenterXMm);
+      const deckBoard = scene.items.find(
+        (i) => i.kind === 'marine_board' && String(i.name).includes('主承载台面') && Math.abs(i.position[0] - bayCenterX) < 5,
+      )!;
+      const ceilingBoard = scene.items.find(
+        (i) => i.kind === 'marine_board' && String(i.name).includes('打印仓封顶') && Math.abs(i.position[0] - bayCenterX) < 5,
+      );
+      assert.ok(deckBoard, `${modelId} missing deck board`);
+      if (upperLevels === 0) {
+        assert.equal(ceilingBoard, undefined, 'upperLevels=0 must have no intermediate upper shelf');
+      } else {
+        assert.ok(ceilingBoard, `${modelId} missing ceiling board when upperLevels=${upperLevels}`);
+        assert.equal(scene.payload.summary.printerChamberClearHeightMm, expectedH);
+      }
+
+      // Visual-only 3D printer preview exists, costs ¥0, and is excluded from production BOM
+      const previews = scene.items.filter((i) => i.catalogPreviewOnly);
+      assert.equal(previews.length, topAms ? 3 : 2);
+      assert.ok(previews.every((p) => calculatePrice(p) === 0));
+      const prod = buildProductionData(scene.items, 'cn');
+      assert.ok(previews.every((p) => !prod.parts.some((part) => part.id === p.id)));
+
+      // Summary round-trip preserves printerModelId, printerTopAms, and exact upperLevels (including 0!)
+      const restored = lightCustomConfigFromSummary(scene.payload.summary, scene.payload.source, 'printer-rack');
+      assert.equal(restored.printerModelId, modelId);
+      assert.equal(restored.printerTopAms, topAms);
+      assert.equal(restored.upperLevels, upperLevels);
+    }
+  }
+}
+
+console.log('PASS: 9 light presets, independent columns and BOM, 3D printer rack 38-model clearance & locked chamber, mirror BOM parity + independent colors, 5mm pegboard 4mm blank inset, province shipping, PDF remark consolidation, cart partial selection.');
