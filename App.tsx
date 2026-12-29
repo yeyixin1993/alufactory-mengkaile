@@ -3487,7 +3487,7 @@ const App: React.FC = () => {
       if (targetIndex < 0) return [...previous, ...prepareCartAdditions(replacements)];
       const existing = previous[targetIndex];
       const first = preserveCartEntryMetadata(existing, replacements[0]);
-      const extras = replacements.length > 1 ? prepareCartAdditions(replacements.slice(1)) : [];
+      const extras = prepareCartAdditions(replacements.slice(1).map(row => preserveCartEntryMetadata(existing, row)));
       return [
         ...previous.slice(0, targetIndex),
         first,

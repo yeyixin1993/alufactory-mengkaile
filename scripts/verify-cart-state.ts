@@ -23,6 +23,13 @@ assert.equal(ensureCartEntryIds([old])[0].config.cartAddedAt, undefined, 'Do not
 const edited = preserveCartEntryMetadata(first, { ...first, config: { length: 700 }, quantity: 3 });
 assert.equal(edited.config.cartAddedAt, first.config.cartAddedAt);
 assert.equal(edited.config.cartEntryId, first.config.cartEntryId);
+const designSource = { channel: 'manual_designer', designerMode: 'pro', importedFromJson: false };
+const changedSpec = preserveCartEntryMetadata(
+  { ...first, config: { ...first.config, designSource, designerSnapshot: 'old' } },
+  { ...first, config: { length: 700 } },
+);
+assert.deepEqual(changedSpec.config.designSource, designSource);
+assert.equal(changedSpec.config.designerSnapshot, undefined);
 
 let cached = [first, second];
 let server = structuredClone(cached);

@@ -73,6 +73,7 @@ export const createDesignSourceInfo = (
     exportedAt: cleanText(details.exportedAt, 48),
     importedAt: cleanText(details.importedAt, 48),
     sourceSummary: cleanText(details.sourceSummary, 400),
+    ...(details.importedFromJson === true ? { importedFromJson: true } : {}),
     warningsCount: Number.isFinite(Number(details.warningsCount))
       ? Math.max(0, Math.round(Number(details.warningsCount)))
       : undefined,
@@ -96,6 +97,7 @@ export const normalizeDesignSourceInfo = (value: unknown): DesignSourceInfo | nu
     exportedAt: source.exportedAt as string,
     importedAt: source.importedAt as string,
     sourceSummary: (source.sourceSummary || source.summary) as string,
+    importedFromJson: source.importedFromJson === true,
     warningsCount: source.warningsCount as number,
     containedChannels: uniqueChannels(Array.isArray(source.containedChannels) ? source.containedChannels : [channel]),
     verification: source.verification as DesignSourceInfo['verification'],
@@ -184,11 +186,23 @@ export const designSourceFromDocument = (
   });
 };
 
+// File import is a user action. Opening a saved project, a draft or a cart
+// also sets importedAt, but must not count as opening an external JSON file.
+export const designSourceFromJsonFile = (document: any, name: string): DesignSourceInfo => ({
+  ...designSourceFromDocument(document, Array.isArray(document?.order_json?.items) ? 'system_order' : 'designer_json', { modelName: name }),
+  importedFromJson: true,
+});
+
+export const designerCartSource = (source: DesignSourceInfo, mode: 'light' | 'pro'): DesignSourceInfo => ({
+  ...source, designerMode: mode, importedFromJson: source.importedFromJson === true,
+});
+
 export const mergeDesignSourceInfo = (
   existing: DesignSourceInfo,
   incoming: DesignSourceInfo,
 ): DesignSourceInfo => {
-  if (existing.documentId === incoming.documentId) return incoming;
+  const importedFromJson = existing.importedFromJson || incoming.importedFromJson;
+  if (existing.documentId === incoming.documentId) return importedFromJson ? { ...incoming, importedFromJson } : incoming;
   const containedChannels = uniqueChannels([
     ...existing.containedChannels,
     existing.channel,
@@ -196,6 +210,7 @@ export const mergeDesignSourceInfo = (
     incoming.channel,
   ]);
   return createDesignSourceInfo('mixed', {
+    importedFromJson,
     producerId: 'mengkaile.mixed-design',
     documentId: makeDocumentId(),
     importedAt: new Date().toISOString(),

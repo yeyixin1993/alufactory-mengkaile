@@ -18,12 +18,18 @@ if (!rootElement) {
 
 const root = ReactDOM.createRoot(rootElement);
 const workOrder = window.location.hash.match(/^#\/admin-work-order\/([0-9a-f-]{36})$/i);
+const designPreview = window.location.hash.match(/^#\/admin-design-preview\/([0-9a-f-]{36})$/i);
 const AdminWorkOrder = React.lazy(() => import('./components/AdminWorkOrder'));
+const AdminDesignPreview = React.lazy(() => import('./components/AdminDesignPreview'));
 root.render(
   <React.StrictMode>
     {workOrder ? (
       <React.Suspense fallback={<p role="status">正在加载工单…</p>}>
         <AdminWorkOrder orderId={workOrder[1]} />
+      </React.Suspense>
+    ) : designPreview ? (
+      <React.Suspense fallback={<p role="status">正在加载设计器…</p>}>
+        <AdminDesignPreview orderId={designPreview[1]} />
       </React.Suspense>
     ) : <App />}
   </React.StrictMode>

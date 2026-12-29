@@ -23,7 +23,7 @@ import {
 } from '../utils/lightCustomPresets';
 import {
   buildProductionData, calculatePrice, completeParametricFurnitureTemplate, createAccessoryObject, designerProductSurfaceKind,
-  inspectDesignerSurfaceSelections, materializeLightCustomScene, normalizeDesignItems,
+  inspectDesignerSurfaceSelections, materializeLightCustomScene, normalizeDesignItems, validateDisplayRackConnectionSystem,
   type DIYSceneItem,
 } from '../components/DIYDesigner';
 
@@ -396,6 +396,14 @@ for (const frameOption of ['3030', '2040_2020', '2047_2020'] as const) {
     assert.deepEqual(scene.warnings, []);
     assert.deepEqual(envelope(scene.items), [1200, heightMm, 300]);
     assert.equal(scene.payload.summary.tvShelfTopMm, heightMm);
+    const screen = scene.items.find(item => item.catalogPreviewOnly && item.name.includes('TV visual reference'));
+    assert.ok(screen && screen.position[0] === 0);
+    const feet = scene.items.filter(i => i.catalogPreviewOnly && i.name.includes('TV foot'));
+    assert.equal(feet.length, 2);
+    assert.ok(feet.every(foot => foot.position[1] - foot.height! / 2 === heightMm));
+    const topBoards = scene.items.filter(i => i.kind === 'marine_board' && i.rotation[0] === 90
+      && i.position[1] + i.thickness! / 2 === heightMm);
+    assert.equal(topBoards.length, 2, 'each top board must stop before the shared divider');
     assert.equal(scene.items.filter(i => i.shelfSupportType === 'drawer_slide_pair').length, 2);
     assert.equal(scene.payload.summary.storageLayers, scene.normalized.layers);
     if (layers === 0 || heightMm === 300) assert.equal(scene.normalized.layers, 0);
@@ -423,6 +431,28 @@ for (const openingSide of ['short', 'long'] as const) {
     assert.equal(items.filter(i => i.shelfSupportType === 'linear').length, count * rows * 2);
   }
 }
+
+// Final panel installation must leave the rear ties connected and clear of the back panel.
+for (const id of ['open-rack', 'rolling-cart', 'printer-rack', 'wardrobe-closet', 'tv-stand'] as const) {
+  for (const sidePanelType of ['marine', 'aluminum'] as const) {
+    const { items, check, warnings } = materializeLightCustomScene({
+      ...getLightCustomPreset(id).defaults, frameOption: '3030', heightMm: 300, layers: 0,
+      sidePanels: { back: true }, backPanelOverlay: 'inset', sidePanelType,
+    });
+    assert.ok(check.valid, check.issues.join(', '));
+    assert.deepEqual(warnings, []);
+    assert.ok(sideBoardsOf(items).length > 0);
+    const finalCheck = validateDisplayRackConnectionSystem(items);
+    assert.ok(finalCheck.valid, id + finalCheck.issues.join(', '));
+  }
+}
+
+const printerWithoutChamber = normalizeLightCustomConfig({
+  ...getLightCustomPreset('printer-rack').defaults,
+  heightMm: 300, widthMm: 2000, depthMm: 1290, withDoors: true,
+});
+assert.equal(printerWithoutChamber.columns, 2);
+assert.deepEqual(normalizeLightCustomConfig(printerWithoutChamber), printerWithoutChamber);
 
 // Pegboard mount invariants: non-door metal pegboards never resolve to 'none' ('不另开安装孔'), including short 150mm boards.
 for (const height of [101, 150, 206, 207, 800]) {
@@ -593,4 +623,4 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
   assert.equal(selectedCart.reduce((s, i) => s + i.totalPrice, 0), 10 + 30 + 40);
 }
 
-console.log('PASS: 9 light presets, mirror BOM parity + independent colors, 5mm pegboard 4mm blank inset, province shipping, PDF remark consolidation, cart partial selection.');
+console.log('PASS: 9 light presets, 300–3000 mm envelopes, zero shelves, drawer-only racks, fixed TROFAST openings, inset backs, mirror BOM parity + independent colors, 5mm pegboard 4mm blank inset, province shipping, PDF remark consolidation, cart partial selection.');

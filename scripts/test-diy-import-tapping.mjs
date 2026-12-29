@@ -36,11 +36,14 @@ for (const format of ['design', 'order', 'boards', 'cancel', 'invalid']) {
     validateImportedSourceMeshFileSize: size => assert.ok(Number.isFinite(size) && size > 0),
     inspectDesignerImportItems: () => ({ valid: true, issues: [] }),
     normalizeDesignItems: items => items,
-    mapSystemOrderProfileItemsToDesignerItems: items => items,
-    createItem: () => ({}),
-    designSourceFromDocument: () => ({}),
+    expandImportedSourceGeometries: items => items,
+    INITIAL_PRODUCTS: [],
+    restoreCartDesign: rows => ({ items: rows.map(row => row.config) }),
+    designSourceFromJsonFile: () => ({ importedFromJson: true }),
+    setImportCheck: () => {}, setMoreTools: () => {},
     normalizeFinishedFurnitureQuote: () => null,
-    applyImportedDesign: async incoming => {
+    applyImportedDesign: async (incoming, source) => {
+      assert.equal(source.importedFromJson, true);
       importedOnce = true;
       // Append imports remap IDs; the prompt must use the result, not input IDs.
       return format === 'cancel' ? null : incoming.map(item => ({ ...item, id: `remapped-${item.id}` }));
@@ -49,7 +52,7 @@ for (const format of ['design', 'order', 'boards', 'cancel', 'invalid']) {
     showNotice: () => {}, t: {}, console: { warn: () => warning = true },
   });
   const json = format === 'invalid' ? '{bad json' : JSON.stringify(format === 'order'
-    ? { order_json: { items: [imported] } }
+    ? { order_json: { items: [{ config: imported }] } }
     : { items: format === 'boards' ? [board] : [imported, board] });
   importJson({ name: 'design.json', size: Buffer.byteLength(json), contents: json });
   await reader.onload();

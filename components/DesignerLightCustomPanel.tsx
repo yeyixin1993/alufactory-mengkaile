@@ -50,10 +50,10 @@ import {
   getTvStandLayout,
   selectDrawerSlideOption,
   TV_STAND_MARGIN_MM,
+  TV_STAND_BOTTOM_CLEARANCE_MM,
   TV_STAND_MIN_SIDE_COLUMN_MM,
   TV_STAND_SCREEN_SIZE_MM,
   getTvStandMiddleColumnCount,
-  getTvStandMinWidth,
 } from '../utils/parametricFurniture';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 
@@ -225,8 +225,8 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   ) : null;
   const slide = normalized.kind === 'printer_rack' || (normalized.bottomDrawerLevels ?? 0) > 0
     ? selectDrawerSlideOption(frame.depthMm) : null;
-  const supportsDoors =
-    normalized.kind === 'wardrobe' || (normalized.kind === 'printer_rack' && !normalized.printerDrawerOnly) || normalized.kind === 'calligraphy_cabinet' || normalized.kind === 'tv_stand';
+  const supportsDoors = normalized.kind === 'wardrobe' || normalized.kind === 'calligraphy_cabinet'
+    || normalized.kind === 'tv_stand' || (normalized.kind === 'printer_rack' && !normalized.printerDrawerOnly);
   // The 3.0 display rack already has drawer backs in its lower cabinet and an
   // open display area above, so a full-height back panel cannot be fitted.
   const supportsBackPanel = normalized.kind !== 'display_rack_3_0';
@@ -241,23 +241,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   const postWidth = normalized.kind === 'calligraphy_cabinet'
     ? CALLIGRAPHY_PROFILE_MM
     : (normalized.frameOption || '3030') === '3030' ? 30 : 20;
-  let clearanceNotice = '';
-  if (normalized.kind === 'tv_stand') {
-    if (normalized.tvPlacement === 'wrapped' && tvLayout?.placement === 'on_top') {
-      clearanceNotice = L(
-        '当前尺寸不足以包裹电视并保留底部抽屉，电视已放在架顶。请增加柜体宽度或高度。',
-        'The TV is on top. Increase the width or height to fit the TV inside with the drawers below.',
-        '引き出しを残してテレビを収納するには幅または高さを増やしてください。現在は天板上に配置しています。',
-      );
-    } else if (frame.widthMm < getTvStandMinWidth(normalized.tvSize || '55', normalized.frameOption)) {
-      const clearWidth = frame.widthMm - 2 * postWidth;
-      clearanceNotice = L(
-        `为严格保持总宽 ${normalized.widthMm} mm，电视位当前净宽为 ${clearWidth} mm，请核对电视实际宽度。`,
-        `To preserve outer width ${normalized.widthMm} mm, clear TV width is ${clearWidth} mm.`,
-        `外幅 ${normalized.widthMm} mm を優先したため、テレビ部の内幅は ${clearWidth} mm です。`,
-      );
-    }
-  }
+  const tvMovedToTop = normalized.tvPlacement === 'wrapped' && tvLayout?.placement === 'on_top';
 
   // Approximate full-overlay door width per front bay, left-to-right, used to
   // gate the per-door double / single choices (no double below 300mm, no single
@@ -291,7 +275,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     if (normalized.kind === 'wardrobe' || normalized.kind === 'l_corner_rack') {
       if (key === 'widthMm') {
         patch.columns = naturalWardrobeColumns(candidateFrame.widthMm, normalized.frameOption || '3030');
-      } else if (key === 'heightMm') {
+      } else if (key === 'heightMm' && !(normalized.kind === 'l_corner_rack' && normalized.layers === 0)) {
         patch.layers = naturalWardrobeLayers(Math.max(100, candidateFrame.heightMm - lift));
       } else if (key === 'returnSpanMm' && normalized.kind === 'l_corner_rack') {
         patch.returnColumns = naturalWardrobeColumns(
@@ -890,6 +874,30 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             </div>
           )}
 
+          {printerLayout && (
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-[#52605A]">{L('上部空间', 'Upper section', '上部スペース')}</div>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { drawerOnly: false, label: L('带打印仓', 'Printer chamber', 'プリンター収納付き') },
+                  { drawerOnly: true, label: L('仅底部抽屉', 'Drawers only', '引き出しのみ') },
+                ].map(({ drawerOnly, label }) => (
+                  <button type="button" key={label} aria-pressed={normalized.printerDrawerOnly === drawerOnly}
+                    disabled={!drawerOnly && printerLayout.drawerOnlyRequired}
+                    onClick={() => updatePatch({ printerDrawerOnly: drawerOnly })}
+                    className="rounded-xl border border-[#DCE1D9] bg-white px-2 py-2 text-xs font-black text-[#52605A] aria-pressed:border-brand-600 aria-pressed:bg-brand-50 aria-pressed:text-brand-600 disabled:opacity-40">
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {printerLayout.drawerOnlyRequired && (
+                <p className="text-[11px] font-bold text-[#62706A]">
+                  {L('当前高度只能放抽屉。增加高度后可加打印仓。', 'Increase the height to fit a printer chamber.', '高さを増やすとプリンター収納を追加できます。')}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* TV stand: placement + screen size */}
           {normalized.kind === 'tv_stand' && (
             <div className="space-y-2.5 rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] p-3.5">
@@ -918,7 +926,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                 ))}
               </div>
               <div className="text-xs font-bold text-[#52605A]">
-                {L('电视尺寸（四周留 20mm 余量）', 'TV Size (20mm clearance)', 'テレビサイズ（20mm余裕）')}
+                {L('电视尺寸', 'TV Size', 'テレビサイズ')}
               </div>
               <div className="grid grid-cols-3 gap-2">
                 {(
@@ -944,9 +952,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
               </div>
               {tvLayout?.placement === 'wrapped' && (
                 <div className="pt-1 text-xs font-black text-brand-600">
-                  {L('电视开口', 'TV opening', 'テレビ開口')}{' '}
+                  {L('电视位（含底座）', 'TV space with feet', 'テレビ収納部（脚を含む）')}{' '}
                   {TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'].width + TV_STAND_MARGIN_MM * 2} ×{' '}
-                  {TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'].height + TV_STAND_MARGIN_MM * 2} mm
+                  {TV_STAND_SCREEN_SIZE_MM[normalized.tvSize || '55'].height + TV_STAND_MARGIN_MM + TV_STAND_BOTTOM_CLEARANCE_MM} mm
                 </div>
               )}
               <CountControl label={L('中间层数', 'Intermediate shelves', '中間段数')} value={normalized.layers}
@@ -954,8 +962,12 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
               <p className="text-[11px] font-bold text-[#62706A]">
                 {L('设为 0 层，电视下方只留底部抽屉。', 'Set to 0 to keep only drawers below the TV.', '0段にするとテレビ下は引き出しのみになります。')}
               </p>
-              {clearanceNotice && (
-                <p role="status" className="rounded-xl bg-amber-50 px-2.5 py-2 text-xs font-bold text-amber-900">{clearanceNotice}</p>
+              {tvMovedToTop && (
+                <p role="status" className="rounded-xl bg-amber-50 px-2.5 py-2 text-xs font-bold text-amber-900">
+                  {L('当前尺寸放不下电视和底部抽屉，电视已放在架顶。增加柜体宽度或高度后可放回架内。',
+                    'The TV is on top. Increase the width or height to fit it inside with the drawers below.',
+                    '引き出しを残してテレビを収納するには幅または高さを増やしてください。現在は天板上に配置しています。')}
+                </p>
               )}
             </div>
           )}
@@ -1275,24 +1287,6 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             </div>
           ) : normalized.kind === 'printer_rack' && printerLayout ? (
             <div className="space-y-2.5">
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { drawerOnly: false, label: L('带打印仓', 'Printer chamber', 'プリンター収納付き') },
-                  { drawerOnly: true, label: L('仅底部抽屉', 'Drawers only', '引き出しのみ') },
-                ].map(({ drawerOnly, label }) => (
-                  <button type="button" key={label} aria-pressed={normalized.printerDrawerOnly === drawerOnly}
-                    disabled={!drawerOnly && printerLayout.drawerOnlyRequired}
-                    onClick={() => updatePatch({ printerDrawerOnly: drawerOnly })}
-                    className="rounded-xl border border-[#DCE1D9] bg-white px-2 py-2 text-xs font-black text-[#52605A] aria-pressed:border-brand-600 aria-pressed:bg-brand-50 aria-pressed:text-brand-600 disabled:opacity-40">
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {printerLayout.drawerOnlyRequired && (
-                <p className="text-[11px] font-bold text-[#62706A]">
-                  {L('当前高度只能放抽屉。增加高度后可加打印仓。', 'Increase the height to fit a printer chamber.', '高さを増やすとプリンター収納を追加できます。')}
-                </p>
-              )}
               <div className="grid grid-cols-2 gap-2.5">
                 <CountControl label={L('底部滑轨抽屉', 'Bottom Drawers', '下部引出し')}
                   min={printerLayout.minLayers} max={printerLayout.maxLayers} value={normalized.layers}

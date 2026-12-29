@@ -211,6 +211,10 @@ export interface DesignSourceInfo {
   importedAt?: string;
   sourceSummary?: string;
   warningsCount?: number;
+  /** A local JSON file was explicitly opened, independent of its original producer. */
+  importedFromJson?: boolean;
+  /** Active editor when this project was added to the cart. */
+  designerMode?: 'light' | 'pro';
   containedChannels: DesignSourceChannel[];
   verification: 'local' | 'self_declared' | 'legacy_inferred' | 'server_verified';
 }

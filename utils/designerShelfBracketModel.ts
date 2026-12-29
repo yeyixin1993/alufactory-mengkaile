@@ -25,7 +25,10 @@ export function createNo3ShelfBracket(series: '2020' | '3030', id: string): DIYS
   };
 }
 
-export function no3ShelfBracketPrice(item: DIYSceneItem, membershipLevel?: unknown): ImportedComponentPrice {
+export function no3ShelfBracketPrice(
+  item: Pick<DIYSceneItem, 'accessoryProfileSize' | 'colorId' | 'quantity'>,
+  membershipLevel?: unknown,
+): ImportedComponentPrice {
   const row = ACCESSORY_ROWS.find(entry => entry.defId === '3' && entry.series === item.accessoryProfileSize);
   if (!row) return { unitPrice: 0, category: 'unknown', basis: 'piece', status: 'pending', lengthMm: null, linkedAccessory: null };
   return {

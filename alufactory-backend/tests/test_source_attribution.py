@@ -119,3 +119,54 @@ def test_cart_addition_metadata_does_not_split_duplicate_fingerprint():
     second['items'][0]['config']['length'] = 800
     second['items'][0]['quantity'] = 3
     assert fingerprint_order_json(first) != fingerprint_order_json(second)
+
+
+def test_design_checkout_source_is_separate_from_document_provenance():
+    from app.order_snapshot import build_order_json
+    from app.source_attribution import designer_usage
+
+    light = {'designerSnapshot': 'sample', 'designSource': {'channel': 'parametric_template', 'designerMode': 'light'}}
+    pro = {'parametricSummary': {'lightPresetId': 'open-rack'}, 'designSource': {
+        'channel': 'parametric_template', 'designerMode': 'pro', 'importedFromJson': False,
+    }}
+    imported = {'designSource': {
+        'channel': 'manual_designer', 'designerMode': 'pro', 'importedFromJson': True,
+    }}
+    order = Order([Item(1, light), Item(2, pro), Item(3, pro), Item(4, imported), Item(5, {})])
+    snapshot = build_order_json(order)
+    assert snapshot['designer_usage'] == {
+        'used_designer': True, 'modes': ['light', 'pro'], 'imported_from_json': True,
+        'inferred': False, 'sources': ['designer_light', 'designer_pro', 'external_json'],
+    }
+    assert designer_usage([imported])['sources'] == ['external_json']
+    assert designer_usage([pro])['sources'] == ['designer_pro']
+    assert not designer_usage([{}, None])['used_designer']
+    stats = build_source_statistics([order, Order([Item(1, imported)])])
+    assert stats['designer_order_count'] == 2
+    assert stats['inferred_order_count'] == 0
+    assert {row['channel']: row['order_count'] for row in stats['breakdown']} == {
+        'designer_light': 1, 'designer_pro': 1, 'external_json': 2,
+    }
+    assert {row['channel']: row['item_quantity'] for row in stats['breakdown']} == {
+        'designer_light': 1, 'designer_pro': 5, 'external_json': 5,
+    }
+    old = {k: v for k, v in snapshot.items() if k != 'designer_usage'}
+    assert fingerprint_order_json(snapshot) == fingerprint_order_json(old)
+
+
+def test_historical_design_orders_use_only_available_evidence():
+    from app.source_attribution import designer_usage
+    light = {'parametricSummary': {'lightPresetId': 'trofast-cabinet'}, 'designerSnapshot': 'sample',
+             'designSource': {'channel': 'parametric_template'}}
+    manual = {'designerProjectId': 'id', 'designerSnapshot': 'sample', 'designSource': {
+        'channel': 'manual_designer', 'importedAt': '2026-12-28T10:54:20Z',
+    }}
+    assert designer_usage([light])['modes'] == ['light']
+    assert designer_usage([manual])['modes'] == ['pro']
+    assert not designer_usage([manual])['imported_from_json']
+    assert designer_usage([{'designSource': {'channel': 'designer_json'}}])['imported_from_json']
+    for origin in ('parametric_template', 'system_order'):
+        assert designer_usage([{'designSource': {'channel': origin}}])['sources'] == ['designer_unknown']
+    stats = build_source_statistics([Order([Item(1, light)]), Order([Item(2, manual)] * 12)])
+    assert stats['designer_order_count'] == stats['inferred_order_count'] == 2
+    assert {row['channel']: row['order_count'] for row in stats['breakdown']} == {'designer_light': 1, 'designer_pro': 1}

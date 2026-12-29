@@ -29,6 +29,7 @@ import type { DrillHole, Language, ProfileFinish, ProfileSide } from '../types';
 import { build3030CabinetFrame } from './parametricCabinetFrame';
 import { evenlySpacedShelfTops, planCornerWardrobe } from './parametricCornerWardrobe';
 import { normalizeMembershipLevel } from './membership';
+import { no3ShelfBracketPrice } from './designerShelfBracketModel';
 import { calculateMirrorFrame, MIRROR_BRACKET_SCREW_OFFSETS_MM, MIRROR_FASTENER_RULES, MIRROR_MAX_THICKNESS_MM, MIRROR_PROFILE_SPECS, mirrorColorSupportsPaintedScrews } from './mirrorFrame';
 import {
   buildDisplayRack3Template,
@@ -2056,6 +2057,8 @@ export function estimateLightCustomPriceCny(
         (MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[thickness] || 155) +
         (coloredBoard ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0);
       total += roundMarineUnitPrice(areaSqm * sqmRate) * qty;
+    } else if (item.kind === 'imported_component' && item.variantId === 'catalog-no3') {
+      total += no3ShelfBracketPrice(item, membership).unitPrice * qty;
     } else if (item.kind === 'connector') {
       total += connectorUnit * qty;
     } else if (item.kind === 'shelf_support') {

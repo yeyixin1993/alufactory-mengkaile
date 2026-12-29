@@ -49,6 +49,42 @@ class OrderDeletionAndDuplicateTest(unittest.TestCase):
             'shipping_method': 'standard',
         }
 
+    def test_designer_mode_in_admin_json_and_statistics_with_legacy_fallback(self):
+        payload = self._order_payload()
+        source = {'channel': 'parametric_template', 'designerMode': 'pro', 'importedFromJson': False}
+        payload['items'][0]['config'].update({
+            'designSource': source, 'parametricSummary': {'lightPresetId': 'trofast-cabinet'},
+        })
+        response = self.client.post('/api/orders', headers=self.headers, json=payload)
+        self.assertEqual(response.status_code, 201, response.get_json())
+        order_id = response.get_json()['order']['id']
+        url = f'/api/admin/orders/{order_id}/json'
+        self.assertEqual(self.client.get(url, headers=self.headers).status_code, 403)
+        with self.app.app_context():
+            db.session.get(User, self.user_id).is_admin = True
+            db.session.commit()
+        detail = self.client.get(url, headers=self.headers).get_json()
+        self.assertEqual(detail['id'], order_id)
+        self.assertEqual(detail['order_json']['designer_usage']['modes'], ['pro'])
+        self.assertFalse(detail['order_json']['designer_usage']['inferred'])
+        stats = self.client.get('/api/admin/statistics', headers=self.headers).get_json()['source_statistics']
+        self.assertEqual(stats['breakdown'][0]['channel'], 'designer_pro')
+        self.assertEqual(stats['designer_order_count'], 1)
+
+        with self.app.app_context():
+            order = db.session.get(Order, order_id)
+            archived = dict(order.order_json)
+            archived.pop('designer_usage')
+            archived['items'][0]['config']['designSource'] = {'channel': 'parametric_template'}
+            order.order_json = archived
+            db.session.commit()
+        legacy = self.client.get(url, headers=self.headers).get_json()
+        self.assertEqual(legacy['order_json']['designer_usage']['modes'], ['light'])
+        self.assertTrue(legacy['order_json']['designer_usage']['inferred'])
+        self.assertEqual(legacy['duplicate_fingerprint'], detail['duplicate_fingerprint'])
+        with self.app.app_context():
+            self.assertNotIn('designer_usage', db.session.get(Order, order_id).order_json)
+
     def test_address_delete_order_status_guard_json_and_duplicate_warning(self):
         address = self.client.post(
             f'/api/users/{self.user_id}/addresses',

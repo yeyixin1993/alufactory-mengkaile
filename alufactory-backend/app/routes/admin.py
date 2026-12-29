@@ -43,7 +43,7 @@ from app.accessory_inventory import (
     seed_accessory_inventory,
     serialize_accessory_inventory,
 )
-from app.source_attribution import build_source_statistics
+from app.source_attribution import build_source_statistics, designer_usage
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/api/admin')
 
@@ -449,7 +449,13 @@ def get_order_json(order_id):
     if not order.order_json or not order.duplicate_fingerprint:
         refresh_order_json(order)
         db.session.commit()
-    return jsonify({'order_json': order.order_json, 'duplicate_fingerprint': order.duplicate_fingerprint})
+    snapshot = order.order_json
+    if 'designer_usage' not in snapshot:
+        # Project the legacy metadata for review without rewriting an archived order.
+        usage = designer_usage(row.get('config') for row in snapshot.get('items', []) if isinstance(row, dict))
+        snapshot = {**snapshot, 'designer_usage': usage}
+    return jsonify({'id': order.id, 'order_number': order.order_number,
+                    'order_json': snapshot, 'duplicate_fingerprint': order.duplicate_fingerprint})
 
 
 @admin_bp.route('/orders/<order_id>/pegboard-drawings/<drawing_id>/<file_type>', methods=['GET'])

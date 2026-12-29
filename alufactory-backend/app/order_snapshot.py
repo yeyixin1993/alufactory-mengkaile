@@ -37,6 +37,7 @@ def _sanitize_order_item_config(config):
 
 def build_order_json(order):
     """Build the stable order-content JSON used for admin review and duplicate checks."""
+    from .source_attribution import designer_usage
     items = []
     for item in list(getattr(order, 'items', []) or []):
         items.append({
@@ -53,6 +54,7 @@ def build_order_json(order):
     items.sort(key=lambda item: json.dumps(item, ensure_ascii=False, sort_keys=True, separators=(',', ':')))
     return {
         'schema_version': 1,
+        'designer_usage': designer_usage(item['config'] for item in items),
         'user_id': str(getattr(order, 'user_id', '') or ''),
         'shipping_address': {
             'recipient_name': str(getattr(order, 'recipient_name', '') or ''),
@@ -87,6 +89,7 @@ def fingerprint_order_json(order_json):
     # A legacy order without invoice fields and an explicit "no invoice" order
     # have identical purchasing content. Preserve their duplicate fingerprints.
     if isinstance(fingerprint_payload, dict):
+        fingerprint_payload.pop('designer_usage', None)
         invoice = fingerprint_payload.get('invoice')
         if isinstance(invoice, dict) and invoice.get('type', 'none') == 'none':
             fingerprint_payload.pop('invoice', None)

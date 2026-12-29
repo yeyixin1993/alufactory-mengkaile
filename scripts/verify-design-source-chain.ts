@@ -1,6 +1,8 @@
 import {
   createDesignSourceInfo,
   designSourceFromDocument,
+  designSourceFromJsonFile,
+  designerCartSource,
   mergeDesignSourceInfo,
   normalizeDesignSourceInfo,
 } from '../utils/designSource';
@@ -72,5 +74,16 @@ const cartRoundTrip = JSON.parse(JSON.stringify({
 const restored = normalizeDesignSourceInfo(cartRoundTrip.config.designSource);
 assert(restored?.channel === 'sketchup_plugin', 'cart JSON round trip lost plugin source');
 assert(restored?.documentId === 'plugin-export-001', 'cart JSON round trip lost document id');
+
+const template = createDesignSourceInfo('parametric_template');
+const pro = designerCartSource(template, 'pro');
+assert(pro.designerMode === 'pro' && pro.importedFromJson === false, 'switching to pro keeps the active mode');
+assert(designerCartSource(template, 'light').designerMode === 'light', 'light checkout has its own mode');
+const imported = designSourceFromJsonFile({ provenance: template }, 'design.json');
+assert(imported.channel === 'parametric_template' && imported.importedFromJson, 'file import keeps both the event and original source');
+assert(designSourceFromJsonFile({ order_json: {items: []} }, 'order.json').importedFromJson, 'order file import');
+assert(!designSourceFromDocument({ provenance: template }).importedFromJson, 'project restore is not JSON file import');
+const reopened = designSourceFromDocument({ provenance: mergeDesignSourceInfo(canonicalPlugin, imported) });
+assert(reopened.importedFromJson && reopened.containedChannels.includes('sketchup_plugin'), 'mixed project preserves import after reopening');
 
 console.log('Design source chain regression checks passed.');

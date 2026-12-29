@@ -29,6 +29,72 @@ SOURCE_LABELS = {
     'legacy_unspecified': '旧数据（来源未记录）',
 }
 
+DESIGNER_LABELS = {
+    'designer_light': '设计器轻定制',
+    'designer_pro': '设计器专业定制',
+    'external_json': '外部直接导入 JSON',
+    'designer_unknown': '设计器（模式未记录）',
+}
+
+
+def _design_evidence(config):
+    if not isinstance(config, dict):
+        return None
+    source = config.get('designSource')
+    source = source if isinstance(source, dict) else {}
+    channel = source.get('channel')
+    mode = source.get('designerMode')
+    imported = source.get('importedFromJson') is True
+    inferred = mode not in ('light', 'pro')
+    if inferred:
+        mode = None
+        summary = config.get('parametricSummary')
+        quote = config.get('finishedFurnitureQuote')
+        params = quote.get('parameters') if isinstance(quote, dict) else None
+        light_preset = any(isinstance(obj, dict) and obj.get('lightPresetId') for obj in (summary, params))
+        description = str(source.get('sourceSummary') or '')
+        # The old system_order channel also covered in-app reopen. Only
+        # count a file when there is a file name or the new explicit flag.
+        if channel in ('designer_json', 'external_json') or (
+            channel == 'system_order' and str(source.get('modelName') or '').lower().endswith('.json')
+        ):
+            imported = True
+        elif light_preset or description.startswith('参数化轻定制'):
+            mode = 'light'
+        elif channel == 'manual_designer' or description.startswith('参数化模板'):
+            mode = 'pro'
+        elif not (imported or config.get('designerSnapshot') or config.get('designerProjectId')
+                  or channel in ('parametric_template', 'system_order')):
+            return None
+    # File import takes precedence over the active tab for that project.
+    category = 'external_json' if imported else 'designer_' + (mode or 'unknown')
+    return category, mode, inferred
+
+
+def designer_usage(configs):
+    """Keep the checkout mode separate from a document's original producer.
+
+    In particular a file may contain a template or a hand-made design. Merely
+    reopening a saved project also sets importedAt, so it is not file evidence.
+    """
+    modes, categories = set(), set()
+    inferred = False
+    for config in configs:
+        evidence = _design_evidence(config)
+        if evidence:
+            category, mode, legacy = evidence
+            categories.add(category)
+            if mode:
+                modes.add(mode)
+            inferred |= legacy
+    return {
+        'used_designer': bool(categories),
+        'modes': sorted(modes),
+        'imported_from_json': 'external_json' in categories,
+        'inferred': inferred,
+        'sources': [key for key in DESIGNER_LABELS if key in categories],
+    }
+
 
 def _clean_channel(value):
     channel = str(value or '').strip()
@@ -67,14 +133,18 @@ def normalize_source_info(value):
     }
 
 
+def _item_quantity(item):
+    try:
+        return max(0, int(getattr(item, 'quantity', 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def summarize_order_source(order):
     sources = []
     total_quantity = 0
     for item in list(getattr(order, 'items', []) or []):
-        try:
-            total_quantity += max(0, int(getattr(item, 'quantity', 0) or 0))
-        except (TypeError, ValueError):
-            pass
+        total_quantity += _item_quantity(item)
         config = getattr(item, 'config', None)
         source = normalize_source_info(config.get('designSource') if isinstance(config, dict) else None)
         sources.append(source or {
@@ -125,13 +195,30 @@ def build_source_statistics(orders):
     attributed_order_count = 0
     sketchup_plugin_order_count = 0
     server_verified_order_count = 0
+    designer_order_count = 0
+    inferred_order_count = 0
 
     for order in list(orders or []):
         source = summarize_order_source(order)
-        channel = source['channel']
-        breakdown[channel]['order_count'] += 1
-        breakdown[channel]['item_quantity'] += source['item_quantity']
-        if channel != 'legacy_unspecified':
+        # Multiple projects can share an order. Count each category once,
+        # and only sum the quantities of the rows attributed to that category.
+        quantities = defaultdict(int)
+        inferred = False
+        for item in getattr(order, 'items', None) or []:
+            evidence = _design_evidence(getattr(item, 'config', None))
+            if evidence:
+                category, _, legacy = evidence
+                inferred |= legacy
+                quantities[category] += _item_quantity(item)
+        if quantities:
+            designer_order_count += 1
+            inferred_order_count += int(inferred)
+        else:
+            quantities[source['channel']] = source['item_quantity']
+        for channel, quantity in quantities.items():
+            breakdown[channel]['order_count'] += 1
+            breakdown[channel]['item_quantity'] += quantity
+        if 'legacy_unspecified' not in quantities:
             attributed_order_count += 1
         if 'sketchup_plugin' in source['contained_channels']:
             sketchup_plugin_order_count += 1
@@ -141,7 +228,7 @@ def build_source_statistics(orders):
     rows = [
         {
             'channel': channel,
-            'label': SOURCE_LABELS[channel],
+            'label': DESIGNER_LABELS.get(channel) or SOURCE_LABELS[channel],
             'order_count': values['order_count'],
             'item_quantity': values['item_quantity'],
         }
@@ -149,6 +236,8 @@ def build_source_statistics(orders):
     ]
     rows.sort(key=lambda row: (-row['order_count'], row['channel']))
     return {
+        'designer_order_count': designer_order_count,
+        'inferred_order_count': inferred_order_count,
         'attributed_order_count': attributed_order_count,
         'sketchup_plugin_order_count': sketchup_plugin_order_count,
         'server_verified_order_count': server_verified_order_count,

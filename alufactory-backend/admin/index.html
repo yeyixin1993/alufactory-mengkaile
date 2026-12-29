@@ -129,6 +129,7 @@
 
         .analytics-card h3 { margin-bottom: 16px; color: #1f2937; }
         .metric-row { display: grid; grid-template-columns: 90px 1fr auto; gap: 12px; align-items: center; margin: 10px 0; font-size: 13px; }
+        #orderSourceChart .metric-row { grid-template-columns: 124px 1fr auto; }
         .metric-track { height: 10px; overflow: hidden; border-radius: 999px; background: #e5e7eb; }
         .metric-bar { height: 100%; border-radius: inherit; background: #3b82f6; }
         .inventory-input { width: 90px; padding: 7px 9px; border: 1px solid #d1d5db; border-radius: 6px; }
@@ -200,6 +201,16 @@
         .btn-primary:hover {
             background: #2563eb;
         }
+
+        .btn-design-preview {
+            display: inline-block;
+            white-space: nowrap;
+            text-decoration: none;
+            background: #e6f4ee;
+            color: #065d47;
+        }
+
+        .btn-design-preview:hover { background: #cceade; }
         
         .btn-success {
             background: #10b981;
@@ -451,6 +462,7 @@
                         <h3>订单来源统计</h3>
                         <div id="orderSourceSummary" style="margin-bottom:10px;color:#6b7280;font-size:13px;">暂无来源数据</div>
                         <div id="orderSourceChart">暂无来源数据</div>
+                        <p style="font-size:12px;line-height:1.6;color:#6b7280;margin-top:12px;">按全部订单统计，同一单每种来源只计一次。直接导入 JSON 的项目单列，其他项目按加购时的设计器模式统计。</p>
                     </div>
                 </div>
             </div>
@@ -687,10 +699,12 @@
     <div id="orderJsonModal" class="modal">
         <div class="modal-content" style="max-width: 900px;">
             <div class="modal-header">订单 JSON</div>
+            <div id="orderDesignerUsage" style="margin-bottom:12px;color:#0f766e;font-weight:600;"></div>
             <div id="orderJsonDuplicateWarning" style="display:none; margin-bottom:12px; padding:10px 12px; border:1px solid #fdba74; border-radius:8px; background:#fff7ed; color:#9a3412; font-weight:700;"></div>
             <pre id="orderJsonPreview" class="json-preview"></pre>
             <div class="form-actions">
                 <button class="btn btn-primary" onclick="downloadOrderJson()">保存 JSON</button>
+                <a class="btn btn-design-preview" id="orderJsonDesignPreview" target="_blank" rel="noopener noreferrer">在设计器里查看</a>
                 <button class="btn" onclick="closeModal('orderJsonModal')" style="background: #e5e7eb; color: #1f2937;">关闭</button>
             </div>
         </div>
@@ -1234,10 +1248,14 @@
                 const sourceStatistics = data.source_statistics || {};
                 document.getElementById('sketchupSourceOrders').textContent = Number(sourceStatistics.sketchup_plugin_order_count || 0);
                 document.getElementById('orderSourceSummary').textContent =
-                    `已记录来源 ${Number(sourceStatistics.attributed_order_count || 0)} 单 · 官网验证 ${Number(sourceStatistics.server_verified_order_count || 0)} 单`;
+                    `设计器共 ${Number(sourceStatistics.designer_order_count || 0)} 单，其中 ${Number(sourceStatistics.inferred_order_count || 0)} 单根据历史记录推断`;
                 renderMetricChart('monthlyRevenueChart', data.monthly_revenue || [], 'month', 'revenue', (value) => '¥' + Number(value).toFixed(2));
                 renderMetricChart('topColorsChart', data.top_profile_colors || [], 'color_name', 'meters', (value) => Number(value).toFixed(2) + ' m', '#8b5cf6');
-                renderMetricChart('orderSourceChart', sourceStatistics.breakdown || [], 'label', 'order_count', (value) => Number(value) + ' 单', '#0f766e');
+                const sources = sourceStatistics.breakdown || [];
+                const designerRows = Object.entries(designerLabels).map(([channel, label]) =>
+                    sources.find(row => row.channel === channel) || { channel, label, order_count: 0 });
+                renderMetricChart('orderSourceChart', [...designerRows, ...sources.filter(row => !(row.channel in designerLabels))],
+                    'label', 'order_count', (value) => Number(value) + ' 单', '#0f766e');
             } catch (error) {
                 console.error('Error loading dashboard:', error);
             }
@@ -1253,7 +1271,7 @@
             const max = Math.max(...rows.map(row => Number(row[valueKey]) || 0), 1);
             container.innerHTML = rows.map(row => {
                 const value = Number(row[valueKey]) || 0;
-                const width = Math.max(2, (value / max) * 100);
+                const width = value ? Math.max(2, (value / max) * 100) : 0;
                 return `<div class="metric-row"><span>${escapeHtml(row[labelKey])}</span><span class="metric-track"><span class="metric-bar" style="display:block;width:${width}%;background:${color}"></span></span><strong>${formatValue(value)}</strong></div>`;
             }).join('');
         }
@@ -1632,6 +1650,7 @@
                             <td class="order-pdfs">${pdfLinkProfile}${pegboardDrawingLinks(order)}</td>
                             <td>
                                 <button class="btn btn-warning" onclick="showOrderJson('${profileOrderId}')">查看JSON</button>
+                                <a class="btn btn-design-preview" href="${orderDesignPreviewUrl(profileOrderId)}" target="_blank" rel="noopener noreferrer">在设计器里查看</a>
                                 <button class="btn btn-primary" onclick="editOrder('${profileOrderId}')">编辑</button>
                                 ${deleteOrderButton}
                             </td>
@@ -1950,7 +1969,16 @@
             }
         }
 
+        const designerLabels = {
+            designer_light: '设计器轻定制',
+            designer_pro: '设计器专业定制',
+            external_json: '外部直接导入 JSON',
+        };
         let activeOrderJsonDownload = null;
+
+        function orderDesignPreviewUrl(orderId) {
+            return '/#/admin-design-preview/' + encodeURIComponent(orderId);
+        }
 
         async function showOrderJson(orderId) {
             const order = ordersCache[orderId];
@@ -1976,6 +2004,10 @@
                 duplicateWarning.style.display = 'none';
                 duplicateWarning.textContent = '';
             }
+            const usage = order.order_json?.designer_usage;
+            const sourceLabel = usage?.sources?.map(key => designerLabels[key] || '设计器（模式未记录）').join('、');
+            document.getElementById('orderDesignerUsage').textContent = sourceLabel
+                ? sourceLabel + (usage.inferred ? ' · 根据历史记录推断' : '') : '未发现设计器下单记录';
             activeOrderJsonDownload = {
                 id: order.id,
                 order_number: order.order_number,
@@ -1987,6 +2019,7 @@
                 order_json: order.order_json,
             };
             document.getElementById('orderJsonPreview').textContent = JSON.stringify(activeOrderJsonDownload, null, 2);
+            document.getElementById('orderJsonDesignPreview').href = orderDesignPreviewUrl(orderId);
             openModal('orderJsonModal');
         }
 

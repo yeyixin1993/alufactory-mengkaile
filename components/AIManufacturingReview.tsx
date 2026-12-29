@@ -1,10 +1,10 @@
 import { aiProfileSurfaceMetadata } from '../utils/aiProfileSurface';
 import { profileSnapshotColorLabel, profileSnapshotFinishLabel } from '../utils/profileSurfaceSnapshot';
 import {useAIText} from '../utils/aiLocale';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ProfileEditor from './ProfileEditor';
-import { ShoppingCart, Pencil } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { CartItem, ProfileConfig, ProfileSide, User } from '../types';
 import { INITIAL_PRODUCTS } from '../constants';
@@ -18,8 +18,8 @@ export function configuration(row:any, accessories:string):ProfileConfig {
     miterCut:row.miter_cut||undefined,unitPrice:row.unit_price,
     remark:row.spec.remark || (accessories==='self_purchase'?'AI加工已确认；配件由客户自行购买。':accessories==='later'?'AI加工已确认；本单仅型材，配件稍后另配。':'AI加工已确认；本单仅包含型材。')};
 }
-export default function AIManufacturingReview({review,requestId,visitorToken,onAdd,onEdited,user,cart=[],active=true}:{user?:User|null;onEdited?:(result:any)=>void;active?:boolean;review:any;requestId:string;visitorToken:string;cart?:CartItem[];onAdd?:(items:CartItem[],mode?:'append'|'replace')=>void;onReply?:(text:string)=>void}) {
- const {language,tr}=useAIText();
+export default function AIManufacturingReview({review,requestId,visitorToken,onAdd,onEdited,user,active=true}:{user?:User|null;onEdited?:(result:any)=>void;active?:boolean;review:any;requestId:string;visitorToken:string;cart?:CartItem[];onAdd?:(items:CartItem[],mode?:'append'|'replace')=>void;onReply?:(text:string)=>void}) {
+  const {language,tr}=useAIText();
   const [index,setIndex]=useState(0), [side,setSide]=useState<ProfileSide>('A');
   const [checked,setChecked]=useState<number[]>([]), [busy,setBusy]=useState(false), [error,setError]=useState('');
   const navigate=useNavigate();
@@ -27,41 +27,19 @@ export default function AIManufacturingReview({review,requestId,visitorToken,onA
   const [editorDrafts,setEditorDrafts]=useState<CartItem[]>([]);
   const [editError,setEditError]=useState('');
   const [saving,setSaving]=useState(false);
-  const [chooseCart,setChooseCart]=useState(false);
-  const dialogRef=useRef<HTMLDivElement>(null);
-  useEffect(()=>{
-    if(!chooseCart)return;
-    const previous=document.activeElement as HTMLElement|null;
-    const previousOverflow=document.body.style.overflow;
-    document.body.style.overflow='hidden';
-    dialogRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
-    const onKey=(event:KeyboardEvent)=>{
-      if(event.key==='Escape'){event.preventDefault();setChooseCart(false);}
-      if(event.key==='Tab'){
-        const buttons=dialogRef.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
-        if(!buttons?.length)return;
-        const first=buttons[0],last=buttons[buttons.length-1];
-        if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
-        else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
-      }
-    };
-    document.addEventListener('keydown',onKey);
-    return()=>{document.removeEventListener('keydown',onKey);document.body.style.overflow=previousOverflow;previous?.focus();};
-  },[chooseCart]);
   const configs=useMemo(()=>review.items.map((row:any)=>configuration(row,review.accessories)),[review]);
   if(!configs.length)return null;
   const config=configs[index]||configs[0];
   const allChecked=checked.length===configs.length;
-  const add=async(mode?:'append'|'replace')=>{
-    if(cart.length&&!mode){setChooseCart(true);return;}
-    setChooseCart(false);
+  const add=async()=>{
     setBusy(true);setError('');
     try{
       const fresh=await ApiService.aiRequest('/quote',{request_id:requestId,visitor_token:visitorToken,for_cart:true,confirmed:true,profile_only:true});
       const rows=fresh.quote.items||[fresh.quote];
       if(rows.length!==review.items.length||rows.some((r:any,i:number)=>r.unit_price!==review.items[i].unit_price))throw new Error(tr("价格已更新，请在聊天中重新确认报价。"));
       const product=INITIAL_PRODUCTS.find(p=>p.id==='p2');if(!product||!onAdd)throw new Error(tr("购物车暂不可用"));
-      onAdd(rows.map((r:any,i:number)=>({id:`ai-confirmed-${requestId}-${i}`,product,quantity:r.spec.quantity,totalPrice:r.subtotal,config:configuration(fresh.review.items[i],fresh.review.accessories)})),mode);
+      // 购物车支持部分加入，AI 清单固定追加到原有商品之后，不再弹覆盖询问。
+      onAdd(rows.map((r:any,i:number)=>({id:`ai-confirmed-${requestId}-${i}`,product,quantity:r.spec.quantity,totalPrice:r.subtotal,config:configuration(fresh.review.items[i],fresh.review.accessories)})),'append');
       navigate('/cart');
     }catch(e:any){setError(e.message);}finally{setBusy(false);}
   };
@@ -93,24 +71,7 @@ export default function AIManufacturingReview({review,requestId,visitorToken,onA
       <label className="ai-quote-ack"><input type="checkbox" disabled={busy} checked={allChecked} onChange={e=>setChecked(e.target.checked?configs.map((_:any,i:number)=>i):[])}/>{tr("一键确认全部型材")}</label>
       <button className="ai-add-config" disabled={busy||!allChecked} onClick={()=>void add()}>{busy?tr("正在核对…"):tr("加入购物车")}</button>
       <small>{tr("本次仅加入型材，配件可自行购买或稍后另配。")}</small>
-    </div>:<p className="ai-review-old">{tr("历史方案，请在最新回复中确认。")}</p>}
-    {chooseCart&&createPortal(<div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="ai-cart-conflict-title" aria-describedby="ai-cart-conflict-description">
-      <div ref={dialogRef} className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl border border-white/70 bg-white p-6 shadow-2xl">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600"><ShoppingCart className="h-6 w-6"/></div>
-        <h2 id="ai-cart-conflict-title" className="mt-4 text-xl font-black text-slate-950">{tr("购物车已有商品")}</h2>
-        <p id="ai-cart-conflict-description" className="mt-2 text-sm font-bold leading-relaxed text-slate-600">{tr("要在原购物车基础上添加本次清单，还是用本次清单覆盖原购物车？")}</p>
-        <div className="mt-4 rounded-2xl bg-slate-50 p-4 text-sm leading-relaxed text-slate-600">
-          <p>{tr("原有商品")} ¥{cart.reduce((n,item)=>n+item.totalPrice,0).toFixed(2)}</p>
-          <p>{tr("本次型材及加工")} ¥{review.items.reduce((n:number,item:any)=>n+item.unit_price*item.spec.quantity,0).toFixed(2)}</p>
-        </div>
-        <p className="mt-3 text-xs leading-relaxed text-slate-500">{tr("追加保留原有商品及配件；覆盖只留下本次型材。运费在购物车按地址计算。")}</p>
-        <div className="mt-6 grid gap-3 sm:grid-cols-2">
-          <button type="button" disabled={busy} onClick={()=>void add('append')} className="rounded-2xl bg-blue-600 px-4 py-3.5 text-sm font-black text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-500">{tr("追加到购物车")}</button>
-          <button type="button" disabled={busy} onClick={()=>void add('replace')} className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3.5 text-sm font-black text-red-600 transition hover:bg-red-100">{tr("覆盖原购物车")}</button>
-          <button type="button" onClick={()=>setChooseCart(false)} className="rounded-2xl border border-slate-200 px-4 py-3 text-sm font-black text-slate-600 transition hover:bg-slate-50 sm:col-span-2">{tr("取消")}</button>
-        </div>
-      </div>
-    </div>,document.body)}
+     </div>:<p className="ai-review-old">{tr("历史方案，请在最新回复中确认。")}</p>}
     {error&&<p role="alert" className="ai-confirm-error">{error}</p>}
   </div>;
 }

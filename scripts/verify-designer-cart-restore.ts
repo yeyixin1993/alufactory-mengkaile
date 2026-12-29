@@ -5,6 +5,9 @@ import { createDesignSourceInfo } from '../utils/designSource';
 import { encodeDesignerSnapshot, decodeDesignerSnapshot } from '../utils/designerCartSnapshot';
 import { INITIAL_PRODUCTS } from '../constants';
 import { ProductType } from '../types';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { orderPreviewGroups, restoreOrderPreview, StaticDesignPreview } from '../components/AdminDesignPreview';
 const payload = buildWardrobeTemplate(1200, 600, 2200, 2, 2, '3030');
 const { items } = completeParametricFurnitureTemplate(payload);
 const document = buildDesignDocument(items, 'cn', createDesignSourceInfo('parametric_template'), payload.finishedFurniture);
@@ -27,6 +30,31 @@ assert.equal(originalCartRowForSceneItem({ ...flat.items[0], length: 700 }), nul
 assert.equal(originalCartRowForSceneItem({ ...flat.items[0], quantity: 6 })?.totalPrice, 196);
 assert.throws(() => restoreCartDesign([{ ...row, config: { designerSnapshot: 'bad' } }]));
 console.log('PASS: complete snapshot, project deduplication, stable relations, surviving row, flat layout, unchanged reorder, edited repricing, invalid snapshot.');
+
+const ordinary = { product_id: '2040', product_name: '型材', product_type: 'profile', quantity: 2, config: { length: 620 } };
+const project = { ...ordinary, config: row.config };
+const second = { ...ordinary, config: { ...row.config, designerProjectId: 'assembly-2' } };
+const groups = orderPreviewGroups([ordinary, project, second, project, { ...ordinary, product_id: 'accessory', product_type: 'ACCESSORY' }]);
+assert.equal(groups.length, 3, 'separate coincident projects and the ordinary parts layout');
+assert.deepEqual(restoreOrderPreview(groups[0]).items.map(item => item.position),
+  reopened.items.filter(item => !item.hiddenInScene).map(item => item.position), 'no repeated BOM copies');
+assert.equal(restoreOrderPreview(groups[1]).items.length, restoreOrderPreview(groups[0]).items.length);
+assert.deepEqual(restoreOrderPreview(groups[2]).items.map(item => item.variantId), ['2040'], 'do not render placeholder plates for catalog hardware');
+const corrupt = { ...ordinary, config: { ...ordinary.config, designerSnapshot: 'broken' } };
+const fallback = restoreOrderPreview(orderPreviewGroups([corrupt])[0]);
+assert.match(fallback.note, /快照损坏/);
+assert.equal(fallback.items[0].length, ordinary.config.length);
+assert.equal(corrupt.config.designerSnapshot, 'broken', 'a read-only preview never repairs the saved data in place');
+const cornerSnapshot = encodeDesignerSnapshot({ ...document, finishedFurniture: {
+  ...payload.finishedFurniture, parameters: { layout: 'corner', returnSide: 'right' },
+} });
+const [corner] = orderPreviewGroups([{ ...project, config: { ...row.config, designerSnapshot: cornerSnapshot } }]);
+assert.equal(restoreOrderPreview(corner).lookFromLeft, true, 'look into the open side of a right-hand return');
+const staticOverview = renderToStaticMarkup(createElement(StaticDesignPreview, { group: corner }));
+assert.match(staticOverview, /<polygon/);
+assert.match(staticOverview, /原设计静态示意图/);
+assert.doesNotMatch(staticOverview, /[￥¥]|designerSnapshot/);
+console.log('PASS: admin project switching, original positions, mixed rows, legacy model IDs, right returns and static fallback.');
 
 for (const type of [ProductType.ALUMINUM_PLATE, ProductType.PEGBOARD, ProductType.MARINE_BOARD, ProductType.CABINET_DOOR, ProductType.FRAME].filter(Boolean)) {
   const product = INITIAL_PRODUCTS.find(p => p.type === type)!;

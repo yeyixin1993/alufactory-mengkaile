@@ -62,7 +62,12 @@ export const prepareCartAdditions = (items: CartItem[], now = new Date().toISOSt
 
 export const preserveCartEntryMetadata = (previous: CartItem, updated: CartItem): CartItem => ({
   ...updated, id: previous.id,
-  config: { ...updated.config, cartEntryId: previous.config?.cartEntryId, cartAddedAt: previous.config?.cartAddedAt },
+  config: {
+    // A product editor may rebuild the spec. Preserve its origin without
+    // attaching the obsolete 3D snapshot to a changed part.
+    ...(previous.config?.designSource ? { designSource: previous.config.designSource } : {}),
+    ...updated.config, cartEntryId: previous.config?.cartEntryId, cartAddedAt: previous.config?.cartAddedAt,
+  },
 });
 
 /** Apply edits/deletions/additions made while the initial server GET was pending. */
