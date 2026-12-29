@@ -71,6 +71,7 @@ def restrict_staff_tokens(jwt):
     allowed = {
         'auth.get_current_user', 'auth.logout', 'fulfillment.orders',
         'fulfillment.tracking', 'fulfillment.download_pdf',
+        'fulfillment.ship_order', 'fulfillment.design_preview',
     }
 
     @jwt.token_verification_loader

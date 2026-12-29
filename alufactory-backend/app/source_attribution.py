@@ -53,10 +53,11 @@ def _design_evidence(config):
         params = quote.get('parameters') if isinstance(quote, dict) else None
         light_preset = any(isinstance(obj, dict) and obj.get('lightPresetId') for obj in (summary, params))
         description = str(source.get('sourceSummary') or '')
-        # The old system_order channel also covered in-app reopen. Only
-        # count a file when there is a file name or the new explicit flag.
-        if channel in ('designer_json', 'external_json') or (
-            channel == 'system_order' and str(source.get('modelName') or '').lower().endswith('.json')
+        # The old designer_json and system_order fallbacks were also used
+        # for in-app reopen when an older document had no provenance.
+        if channel == 'external_json' or (
+            channel in ('designer_json', 'system_order')
+            and str(source.get('modelName') or '').lower().endswith('.json')
         ):
             imported = True
         elif light_preset or description.startswith('参数化轻定制'):
@@ -64,7 +65,7 @@ def _design_evidence(config):
         elif channel == 'manual_designer' or description.startswith('参数化模板'):
             mode = 'pro'
         elif not (imported or config.get('designerSnapshot') or config.get('designerProjectId')
-                  or channel in ('parametric_template', 'system_order')):
+                  or channel in ('parametric_template', 'designer_json', 'system_order')):
             return None
     # File import takes precedence over the active tab for that project.
     category = 'external_json' if imported else 'designer_' + (mode or 'unknown')

@@ -49,7 +49,7 @@ Do not copy competitor branding, source code, or assets. Competitor products are
   - The legacy `"保存购物车 / Save Cart"` button in `#/cart` is hidden; logged-in carts continue to sync automatically to the cloud, and guests/users without a saved address can preview shipping fees by province directly in `#/cart`.
   - Accessories added to `#/cart` (from `#/product/accessory`, 3D DIY Designer, MayCAD/STEP/JSON imports, or AI quotes) are never lumped into a single multi-SKU `"铝型材配件 (数量: 1)"` bundle: each distinct accessory SKU/specification is added as its own categorized `CartItem` titled with the specific accessory name & series and carrying its real piece count as `item.quantity` (with legacy multi-SKU bundles automatically split on load). Adjusting an accessory's quantity, color/surface process, or installation kit directly in `#/cart` reprices that specific accessory row independently (including `≥20` piece bulk tiers and `VIP+` bulk pricing).
   - Product-order WeChat Pay customer self-confirmation (`"我已支付，确认并更新订单状态"`) is intentionally retained for now per owner instruction. Full administrator endpoints require an active administrator (`is_admin && is_active`). The public `/api/auth/create-test-accounts` endpoint remains removed.
-  - **2026-12-21 工单权限**：原后台手机号登录保留，超级管理员在「工单账号」新增、删除员工和重置密码。员工用独立用户名在同一登录页进入「订单发货」，仅可查订单与收货物流信息、修改物流单号、下载本订单已开放的无价工单。修改物流单号不变更支付或发货状态。员工无权访问完整订单、订单 JSON、含价 PDF、用户、库存、统计及其他后台功能。详见 [订单记录生命周期](ORDER_RECORD_LIFECYCLE.md)。
+  - **工单权限（2026-12-29 更新）**　原后台手机号登录保留，超级管理员在「工单账号」新增、删除员工和重置密码。员工用独立用户名在同一登录页进入「订单发货」，可查订单与收货物流信息、修改物流单号、将已付款订单标记为已发货、只读预览订单设计、下载本订单已开放的无价工单。修改物流单号不变更支付或发货状态。员工无权访问完整订单、订单 JSON、含价 PDF、用户、库存、统计及其他后台功能。详见 [订单记录生命周期](ORDER_RECORD_LIFECYCLE.md)。
 - The designer must remain usable on mobile. Do not implement desktop-only assumptions that leave the WebGL canvas blank.
 - A special full-screen mode was considered and explicitly deferred. Do not add it unless requested again.
 
@@ -1200,3 +1200,13 @@ Changing a profile color, including batch selection, chooses a permitted process
 - 打印机架的「仅底部抽屉」将抽屉上方台面作为柜顶，不产生打印仓、上部耗材层板或打印仓柜门。高度不足以保留底抽和打印仓时自动采用此模式。带打印仓时，耗材层板设为 0 只取消耗材层板。
 - 舒法特柜优先保证 300 × 420 mm 托盘净空，替代 12 月 26 日按外尺寸拉伸该柜的规则。宽、高、深只读。短边朝前时每列节距 320 mm、框深 460 mm，长边朝前时节距 440 mm、框深 340 mm。框宽为列数乘节距再加 20 mm，框高为层数乘 130 mm 再加 105 mm。成品另计 12 mm 顶板、全盖侧背板和外置柜门。默认 3 列 5 层成品宽 980、高 767、深 460 mm。重新打开旧轻定制参数时，按列、层和朝向重算。
 - 用 `npm run test:light-custom` 检查实际零件外包尺寸、板幅、滑轨、装配后连接、零层模型、托盘开口及参数回读。
+
+## 2026-12-29 设计器订单来源、后台只读预览与工单示意图
+
+- 设计器加购时把当前模式写入每行 `config.designSource.designerMode`（`light` 轻定制、`pro` 专业定制），另用 `importedFromJson` 标记通过文件导入 JSON 的项目。原始来源和 SketchUp 插件记录继续保留。打开草稿、云项目、购物车、站内历史订单或后台预览不会触发文件导入标记。导入后合并、保存再打开时保留该标记。
+- 订单 JSON 在 `order_json.designer_usage` 记录是否使用设计器、模式列表、是否导入 JSON、来源分类及是否根据旧记录推断。统计中直接导入 JSON 的项目单列，其他项目按加购模式归类。每单每类只计一次，总数按订单去重。多项目订单可以计入多类。来源记录不参与判重。
+- 旧订单根据已存轻定制参数、模板说明、手工设计和文件来源等信息推断，无法还原加购时最后一次模式切换。仅有导入时间或通用 JSON 渠道不足以认定文件导入。有设计记录但模式不明的单独列出。查看已归档的旧 JSON 时在响应中补充判断，无需批量改写旧单。
+- 后台总订单管理和查看 JSON 弹窗的「在设计器里查看」使用管理员权限读取订单并按项目还原设计。只读预览允许旋转、平移、缩放、重置和切换项目，不写草稿、购物车或云设计。无快照时仅平铺可识别的型材与板件。浏览器无法显示 3D 时优先显示原设计静态图。
+- 员工从「订单发货」点「设计预览」使用同一只读视图。员工接口按项目提供显示所需的几何和颜色，隐藏项目名称、原始文件、贴图、备注、价格和付款信息。预览与无价工单 PDF 的审核和下载权限相互独立。
+- 新生成的带价与无价 PDF 在型材米数和型材汇总前按项目各显示一次原设计示意图。按加购快照中构件的位置、旋转、尺寸及颜色绘制简化外形，导入网格使用外包尺寸，省略细小五金和加工特征。分批结算时仍显示完整原设计，实际生产以本单明细为准。缺失、损坏或无法绘图的快照不阻塞出单。历史 PDF 保留原文件。
+- 回归检查包括 `npm run test:factory-design`、`npm run test:designer-cart-restore`、`npm run test:design-source-chain` 及后端的 `test_source_attribution.py`、`test_order_deletion_and_duplicates.py`。

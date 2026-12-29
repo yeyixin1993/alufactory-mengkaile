@@ -2325,7 +2325,7 @@ export const originalCartRowForSceneItem = (item: DIYSceneItem): CartItem | null
   };
 };
 
-export const restoreCartDesign = (rows: CartItem[]) => {
+export const restoreCartDesign = (rows: CartItem[], options?: { preview: boolean }) => {
   const seen = new Set<string>();
   const restored: DIYSceneItem[] = [];
   let quote: FinishedFurnitureQuote | null = null;
@@ -2389,16 +2389,17 @@ export const restoreCartDesign = (rows: CartItem[]) => {
     const key = config.designerProjectId || config.designerSnapshot;
     if (seen.has(key)) return;
     seen.add(key);
-    const document = decodeDesignerSnapshot(config.designerSnapshot);
+    const document = decodeDesignerSnapshot(config.designerSnapshot, options?.preview);
     if (document.format !== 'mengkaile-diy' || !Array.isArray(document.items)) throw new Error('Invalid saved design');
     const expanded = expandImportedSourceGeometries(document.items as DIYSceneItem[], document.sourceGeometries);
     const checked = inspectDesignerImportItems(expanded);
     if (!checked.valid) throw new Error(checked.issues.map(issue => issue.message).join(' '));
     // Remap only when combining projects; a single project's stable IDs survive intact.
     restored.push(...(projectCount ? rekeyImportedDesignItems(expanded) : expanded));
+    const source = designSourceFromDocument(document, 'designer_json');
+    provenance = projectCount ? mergeDesignSourceInfo(provenance, source) : source;
     projectCount++;
     quote = normalizeFinishedFurnitureQuote(document.finishedFurniture);
-    provenance = designSourceFromDocument(document, 'designer_json');
   });
   return {
     items: normalizeDesignItems(restored), provenance,

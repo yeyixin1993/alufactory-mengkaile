@@ -3,6 +3,7 @@ import type { CartItem } from '../types';
 import { groupCartItems } from './cartProjects';
 import { holeFaceDimensions } from './customHole';
 import { decodeDesignerSnapshot } from './designerCartSnapshot';
+import { expandImportedSourceGeometries } from './importedSourceGeometrySharing';
 import { PROFILE_COLOR_HEX } from './lightCustomPresets';
 import { LightEuler, LightMathUtils, LightVector3 } from './lightMath3d';
 
@@ -16,26 +17,41 @@ const vector = (v: unknown): v is Vector =>
 // Only geometry and swatches cross the preview-window boundary. Never print
 // editable project names, price notes, source textures or scene metadata.
 function outlinePart(item: DIYSceneItem): Part | undefined {
-  if (!item || item.hiddenInScene || item.importedBomOnly || item.sourceMesh?.source?.visible === false
+  if (!item || item.hiddenInScene || item.catalogPreviewOnly || item.importedBomOnly || item.sourceMesh?.source?.visible === false
     || !vector(item.position) || !vector(item.rotation)) return;
   let center = item.position;
+  const worldCenter = (offset: Vector) => new LightVector3(...offset)
+    .applyEuler(new LightEuler(...item.rotation.map(LightMathUtils.degToRad)))
+    .add(new LightVector3(...item.position)).toArray();
   let size: Vector;
-  if (item.kind === 'profile' || item.kind === 'end_cap') {
+  if (item.kind === 'imported_component' && item.sourceMesh?.boundsMm) {
+    // An imported mesh can have its origin outside the part. Its local
+    // bounding box gives the outline without copying triangles or textures.
+    const { min, max } = item.sourceMesh.boundsMm;
+    if (!vector(min) || !vector(max)) return;
+    size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+    center = worldCenter([(max[0] + min[0]) / 2, (max[1] + min[1]) / 2, (max[2] + min[2]) / 2]);
+  } else if (item.kind === 'profile' || item.kind === 'end_cap') {
     const { span, thickness } = holeFaceDimensions(item.variantId || item.accessoryProfileSize || '2020', 'A');
     size = [item.kind === 'profile' ? item.length : item.thickness, thickness, span];
   } else if (item.kind === 'foot' || item.kind === 'caster') {
     // The designer uses the floor contact as the origin of these supports.
     size = [item.width, item.height, item.thickness];
-    center = [center[0], center[1] + item.height / 2, center[2]];
+    center = worldCenter([0, item.height / 2, 0]);
   } else if (item.kind === 'plate' || item.kind === 'pegboard' || item.kind === 'marine_board'
     || item.kind === 'cabinet_door' || item.kind === 'tee_connector'
     || (item.kind === 'shelf_support' && item.shelfSupportType === 'linear')) {
-    size = [item.width, item.height, item.thickness];
+    size = [item.width, item.height, item.kind === 'cabinet_door' ? item.thickness || 18 : item.thickness];
   } else return;
   if (!size.every(n => Number.isFinite(n) && n > 0)) return;
   const hex = item.colorHex || PROFILE_COLOR_HEX[item.colorId];
   const color = /^#[0-9a-f]{6}$/i.test(hex) ? hex : '#c5cdd5';
   return { center, size, rotation: item.rotation, color };
+}
+
+export function factoryDesignFromItems(items: DIYSceneItem[], lookFromLeft: boolean): FactoryDesign | undefined {
+  const parts = items.map(outlinePart).filter((part): part is Part => Boolean(part));
+  return parts.length ? { parts, lookFromLeft } : undefined;
 }
 
 // Read the top-level project before expanding furniture or merging identical
@@ -46,12 +62,13 @@ export function factoryDesigns(cart: CartItem[]): FactoryDesign[] {
     const snapshot = rows.find(row => row.config?.designerSnapshot)?.config.designerSnapshot;
     if (typeof snapshot !== 'string') return [];
     try {
-      const doc = decodeDesignerSnapshot(snapshot);
+      const doc = decodeDesignerSnapshot(snapshot, true);
       if (doc?.format !== 'mengkaile-diy' || !Array.isArray(doc.items)) return [];
-      const parts = doc.items.map(outlinePart).filter(Boolean);
+      const items = expandImportedSourceGeometries(doc.items as DIYSceneItem[], doc.sourceGeometries);
       const params = doc.finishedFurniture?.parameters;
       const lookFromLeft = params?.layout === 'corner' && params.returnSide === 'right';
-      return parts.length ? [{ parts, lookFromLeft }] : [];
+      const design = factoryDesignFromItems(items, lookFromLeft);
+      return design ? [design] : [];
     } catch {
       // An unreadable historical snapshot must not prevent issuing the BOM.
       return [];
@@ -121,7 +138,10 @@ export function projectFactoryDesign({ parts, lookFromLeft }: FactoryDesign) {
     }
     faces.push(...box.faces);
   };
-  boxes.forEach(paint);
+  // On large assemblies retain all parts, with a depth sort only. Pairwise
+  // ordering otherwise costs quadratic time and can exhaust the call stack.
+  if (boxes.length <= 512) boxes.forEach(paint);
+  else for (const box of boxes) faces.push(...box.faces);
   const width = rightEdge - left, height = bottom - top;
   const scale = Math.min(640 / width, 276 / height);
   return {

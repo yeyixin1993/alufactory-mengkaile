@@ -8,7 +8,16 @@ export const encodeDesignerSnapshot = (document: unknown): string => {
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary);
 };
-export const decodeDesignerSnapshot = (value: string): any => {
+export const decodeDesignerSnapshot = (value: string, preview = false): any => {
   const binary = atob(value);
-  return JSON.parse(strFromU8(decompressSync(Uint8Array.from(binary, c => c.charCodeAt(0)))));
+  const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+  if (preview) {
+    // Automatic previews read order data. Check the gzip output allocation
+    // against the designer's 128 MiB file limit before asking fflate to inflate.
+    if (bytes.length < 18 || bytes[0] !== 31 || bytes[1] !== 139 || bytes[2] !== 8
+      || new DataView(bytes.buffer).getUint32(bytes.length - 4, true) > 128 * 1024 * 1024) {
+      throw new Error('Invalid or oversized preview snapshot');
+    }
+  }
+  return JSON.parse(strFromU8(decompressSync(bytes)));
 };

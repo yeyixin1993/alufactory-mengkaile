@@ -1,14 +1,18 @@
 """Price-free shipping API, order write isolation, and work sheet release lifecycle."""
 from base64 import b64encode
+import gzip
+import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from app import create_app
-from app.models.user import db, User
-from app.product_order_db import query_order_snapshots
+from app.fulfillment_preview import order_design_preview
+from app.models.user import db, Order, User
+from app.product_order_db import query_order_snapshots, update_product_order_task_progress
 
 LIST = '/api/fulfillment/orders'
 FIELDS = {'id', 'order_number', 'recipient_name', 'phone', 'province', 'address_detail',
@@ -17,6 +21,11 @@ FIELDS = {'id', 'order_number', 'recipient_name', 'phone', 'province', 'address_
 
 def bearer(login):
     return {'Authorization': 'Bearer ' + login.get_json()['access_token']}
+
+
+def snapshot(items, **extra):
+    doc = {'format': 'mengkaile-diy', 'items': items, **extra}
+    return b64encode(gzip.compress(json.dumps(doc).encode())).decode()
 
 
 class FulfillmentTest(unittest.TestCase):
@@ -69,7 +78,8 @@ class FulfillmentTest(unittest.TestCase):
 
     def test_allowlist_protects_list_and_all_other_order_surfaces(self):
         self.assertEqual(self.client.get(LIST).status_code, 401)
-        for method, suffix in [('GET', ''), ('PUT', '/' + self.id + '/tracking'), ('GET', '/' + self.id + '/pdf')]:
+        for method, suffix in [('GET', ''), ('PUT', '/' + self.id + '/tracking'),
+                               ('PUT', '/' + self.id + '/status'), ('GET', '/' + self.id + '/pdf')]:
             self.assertEqual(self.client.open(LIST + suffix, headers=self.customer, method=method).status_code, 403)
         for method, url in [
             ('GET', '/api/admin/orders'), ('GET', '/api/admin/product-orders'),
@@ -112,6 +122,118 @@ class FulfillmentTest(unittest.TestCase):
         rows, count = query_order_snapshots(self.app.instance_path)
         self.assertGreater(count, 0)
         self.assertTrue(all(row['tracking_number'] == 'SF999' for row in rows))
+
+    def test_staff_design_preview_releases_only_geometry(self):
+        url = self.staff_order + '/design-preview'
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.assertEqual(self.client.get(url, headers=self.customer).status_code, 403)
+        self.assertEqual(self.client.get(LIST + '/missing/design-preview', headers=self.worker).status_code, 404)
+        self.assertEqual(self.client.get(self.admin_order + '/json', headers=self.worker).status_code, 403)
+        self.assertEqual(self.client.get(url, headers=self.worker).json['parts'], [
+            {'type': 'PROFILE', 'shape': {'length': 600, 'variantId': '2020'}},
+        ])
+        part = dict(kind='profile', position=[10, 500, 30], rotation=[0, 0, 90], length=600,
+                    variantId='2020', colorId='natural', id='private-id', name='private-label',
+                    remark='private-note', accessoryPrice=1234.5, originalCartItem={'totalPrice': 1234.5},
+                    holes=[{'positionMm': 200, 'side': 'A', 'type': 'through', 'unitPrice': 1234.5}])
+        config = dict(designerProjectId='private-id', designerProjectName='private-name',
+                      designerSnapshot=snapshot([part, dict(part, hiddenInScene=True)],
+                                                finishedFurniture={'totalPriceCny': 1234.5,
+                                                  'parameters': {'layout': 'corner', 'returnSide': 'right'}},
+                                                production={'note': 'private-note'}),
+                      unitPrice=1234.5, productionItems=[{'subtotal': 1234.5}])
+        with self.app.app_context():
+            db.session.get(Order, self.id).items[0].config = config
+            db.session.commit()
+        response = self.client.get(url + '?include_price=1', headers=self.worker)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.cache_control.no_store)
+        self.assertEqual(set(response.json), {'id', 'order_number', 'designs', 'parts'})
+        self.assertEqual(response.json['id'], self.id)
+        self.assertEqual(response.json['parts'], [])
+        design, = response.json['designs']
+        self.assertTrue(design['lookFromLeft'])
+        item, = design['items']
+        self.assertEqual(item['position'], part['position'])
+        self.assertEqual(item['rotation'], part['rotation'])
+        self.assertEqual(item['holes'], [{'id': '0', 'side': 'A', 'type': 'through', 'positionMm': 200}])
+        for token in ('private-', '1234.5', '1252.5', '13800001111', 'price', 'memo', 'order_json',
+                      'designersnapshot', 'config', 'invoice', 'production', 'remark', 'originalcartitem'):
+            self.assertNotIn(token, response.text.lower())
+        with self.app.app_context():
+            self.assertEqual(db.session.get(Order, self.id).items[0].config, config)
+
+    def test_staff_preview_deduplicates_projects_and_handles_broken_and_shared_geometry(self):
+        def row(project, data):
+            return SimpleNamespace(product_type='PROFILE', product_id='3030',
+                                   config=dict(designerProjectId=project, designerSnapshot=data, length=500))
+        mesh = dict(positionsMm=[0, 0, 0, 10, 0, 0, 0, 10, 0], indices=[0, 1, 2],
+                    boundsMm=dict(min=[0, 0, 0], max=[10, 10, 0], note='private'),
+                    materials=[dict(name='private', rgba=[255, 0, 0, 255], texture={'base64': 'private'})],
+                    groups=[dict(start=0, count=3, materialIndex=0, price=1234.5)])
+        part = dict(kind='imported_component', position=[0, 0, 0], rotation=[0, 0, 0],
+                    sourceMesh=dict(geometryRef='shared', source=dict(fileSha256='a' * 64, instancePath='private')))
+        data = snapshot([part, dict(part, position=[0, 20, 0])], sourceGeometries={'shared': mesh})
+        preview = order_design_preview([row('a', data), row('a', data), row('b', data), row('c', 'broken')])
+        self.assertEqual(len(preview['designs']), 2)
+        self.assertEqual(len(preview['designs'][0]['meshes']), 1)
+        self.assertEqual([i['meshIndex'] for i in preview['designs'][0]['items']], [0, 0])
+        self.assertEqual(preview['parts'], [{'type': 'PROFILE', 'shape': {'length': 500, 'variantId': '3030'}}])
+        self.assertNotIn('private', str(preview))
+        self.assertNotIn('1234.5', str(preview))
+
+    def test_staff_can_ship_a_paid_order_once_without_changing_other_data(self):
+        self.upload(self.sheet())
+        result = self.client.put(self.admin_order + '/status', headers=self.owner, json={
+            'status': 'confirmed', 'tracking_number': 'SF999', 'admin_memo': 'internal',
+        })
+        self.assertEqual(result.status_code, 200)
+        before = self.client.get(self.original, headers=self.customer).get_json()
+        rows, count = query_order_snapshots(self.app.instance_path)
+        self.assertGreater(count, 1)
+        update_product_order_task_progress(self.app.instance_path, rows[0]['id'], 'finished')
+        url = self.staff_order + '/status'
+        body = {'status': 'shipped'}
+        for invalid in ([], {}, {'status': 'confirmed'}, {'status': 'delivered'}, {'status': 'cancelled'},
+                        {**body, 'memo': 'changed'}, {**body, 'tracking_number': 'SF000'},
+                        {**body, 'admin_memo': 'changed'}, {**body, 'total_amount': 0}):
+            self.assertEqual(self.client.put(url, headers=self.worker, json=invalid).status_code, 400)
+        response = self.client.put(url, headers=self.worker, json=body)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.cache_control.no_store)
+        self.assertEqual(set(response.json), {'order'})
+        self.assertEqual(set(response.json['order']), FIELDS)
+        self.assertNotIn('1234.5', response.text)
+        self.assertEqual(response.json['order']['status'], 'shipped')
+        self.assertEqual(response.json['order']['tracking_number'], 'SF999')
+        self.assertTrue(response.json['order']['pdf_available'])
+        self.assertEqual(self.download().data, self.sheet())
+        after = self.client.get(self.original, headers=self.customer).get_json()
+        self.assertTrue(after['shipped_at'].endswith('+08:00'))
+        self.assertEqual(after['shipped_at'], after['updated_at'])
+        self.assertEqual(after, {**before, 'status': 'shipped', 'shipped_at': after['shipped_at'],
+                                 'updated_at': after['updated_at']})
+        self.assertEqual(self.client.put(url, headers=self.worker, json=body).status_code, 409)
+        self.assertEqual(self.client.get(self.original, headers=self.customer).get_json(), after)
+        updated, total = query_order_snapshots(self.app.instance_path, status='shipped')
+        self.assertEqual(total, count)
+        self.assertTrue(all(row['tracking_number'] == 'SF999' for row in updated))
+        self.assertEqual({row['id']: row['task_progress'] for row in updated}[rows[0]['id']], 'finished')
+
+    def test_shipping_requires_confirmed_state_but_tracking_is_optional(self):
+        body = {'status': 'shipped'}
+        url = self.staff_order + '/status'
+        self.assertEqual(self.client.put(url, json=body).status_code, 401)
+        self.assertEqual(self.client.put(LIST + '/missing/status', headers=self.worker, json=body).status_code, 404)
+        for status in ['pending', 'cancelled', 'delivered', 'confirmed']:
+            changed = self.client.put(self.admin_order + '/status', headers=self.owner, json={'status': status})
+            self.assertEqual(changed.status_code, 200)
+            result = self.client.put(url, headers=self.worker, json=body)
+            self.assertEqual(result.status_code, 200 if status == 'confirmed' else 409)
+            row, = self.get_orders()
+            self.assertEqual(row['status'], 'shipped' if status == 'confirmed' else status)
+            self.assertIsNone(row['tracking_number'])
+            self.assertFalse(row['pdf_available'])
 
     def upload(self, raw, pdf_type='without_price'):
         res = self.client.post(self.original + '/pdf', headers=self.customer,

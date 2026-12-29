@@ -7,7 +7,7 @@ import { INITIAL_PRODUCTS } from '../constants';
 import { ProductType } from '../types';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { orderPreviewGroups, restoreOrderPreview, StaticDesignPreview } from '../components/AdminDesignPreview';
+import { fulfillmentPreviewGroups, orderPreviewGroups, restoreOrderPreview, StaticDesignPreview } from '../components/AdminDesignPreview';
 const payload = buildWardrobeTemplate(1200, 600, 2200, 2, 2, '3030');
 const { items } = completeParametricFurnitureTemplate(payload);
 const document = buildDesignDocument(items, 'cn', createDesignSourceInfo('parametric_template'), payload.finishedFurniture);
@@ -19,6 +19,10 @@ assert.equal(reopened.items.length, items.length, 'one assembly, not a copy per 
 assert.deepEqual(reopened.items.map(i => i.id), items.map(i => i.id));
 assert.deepEqual(reopened.items.map(i => i.position), JSON.parse(JSON.stringify(items.map(i => i.position))));
 assert.equal(reopened.finishedFurniture?.productId, 'p8');
+const importedRow = { ...row, config: { designerProjectId: 'from-file', designerSnapshot: encodeDesignerSnapshot({
+  ...document, provenance: createDesignSourceInfo('manual_designer', { importedFromJson: true }),
+}) } };
+assert.equal(restoreCartDesign([importedRow, row]).provenance.importedFromJson, true, 'keep the JSON origin across projects');
 assert.equal(restoreCartDesign([{ ...row, id: 'surviving-line' }]).items.length, items.length, 'a surviving line retains the whole scene');
 const profile = { id: 'ordinary', product: INITIAL_PRODUCTS.find(p => p.type === ProductType.PROFILE)!, quantity: 3, totalPrice: 98, config: { variantId: '2040', length: 620, colorId: 'natural', tapping: { left: [true, false], right: [false, false] }, holes: [{ id: 'h1', side: 'A', type: 'through', positionMm: 100 }], remark: 'keep', miterCut: { left: 45 } } };
 const flat = restoreCartDesign([profile, { ...profile, id: 'ordinary2' }]);
@@ -55,6 +59,23 @@ assert.match(staticOverview, /<polygon/);
 assert.match(staticOverview, /原设计静态示意图/);
 assert.doesNotMatch(staticOverview, /[￥¥]|designerSnapshot/);
 console.log('PASS: admin project switching, original positions, mixed rows, legacy model IDs, right returns and static fallback.');
+
+const staffGroups = fulfillmentPreviewGroups({
+  designs: [{
+    items: [{ id: '0', kind: 'profile', name: 'profile', quantity: 1, variantId: '2020',
+      length: 760, colorId: 'natural', position: [500, 380, 0], rotation: [0, 0, 90] }],
+    meshes: [], lookFromLeft: true,
+  }],
+  parts: [{ type: 'PROFILE', shape: { variantId: '3030', length: 400 } }],
+});
+assert.equal(staffGroups.length, 2);
+const staffPreview = restoreOrderPreview(staffGroups[0]);
+assert.equal(staffPreview.lookFromLeft, true);
+assert.deepEqual(staffPreview.items[0].position, [500, 380, 0]);
+assert.match(renderToStaticMarkup(createElement(StaticDesignPreview, { group: staffGroups[0] })), /<polygon/);
+assert.equal(restoreOrderPreview(staffGroups[1]).items[0].length, 400);
+assert.match(restoreOrderPreview(staffGroups[1]).note, /平铺/);
+console.log('PASS: staff scene, static drawing and flat layout require no order JSON or cart snapshot.');
 
 for (const type of [ProductType.ALUMINUM_PLATE, ProductType.PEGBOARD, ProductType.MARINE_BOARD, ProductType.CABINET_DOOR, ProductType.FRAME].filter(Boolean)) {
   const product = INITIAL_PRODUCTS.find(p => p.type === type)!;

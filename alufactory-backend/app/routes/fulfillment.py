@@ -1,4 +1,4 @@
-"""Fulfillment staff may read dispatch details, set tracking and download work sheets."""
+"""Price-free order fulfillment and work sheets."""
 from datetime import datetime
 from io import BytesIO
 
@@ -8,8 +8,9 @@ from sqlalchemy import or_
 from sqlalchemy.orm import load_only
 
 from app.models.user import db, User, Order
+from app.fulfillment_preview import order_design_preview
 from app.order_utils import build_order_pdf_filename, to_east8_isoformat
-from app.product_order_db import update_snapshot_tracking
+from app.product_order_db import update_snapshot_dispatch
 from app.work_orders import read_work_order, released_ids, work_order_path
 
 
@@ -51,6 +52,13 @@ def _row(order, released):
         'created_at': to_east8_isoformat(order.created_at),
         'pdf_available': order.id in released and work_order_path(order).is_file(),
     }
+
+
+def _dispatch_result(order_id, now):
+    db.session.commit()
+    order = _query().filter_by(id=order_id).first_or_404()
+    update_snapshot_dispatch(current_app.instance_path, order.id, order.status, order.tracking_number, now)
+    return jsonify(order=_row(order, released_ids([order])))
 
 
 @fulfillment_bp.get('/orders')
@@ -97,10 +105,25 @@ def tracking(order_id):
         if not _query().filter_by(id=order_id).first():
             return jsonify(error='订单不存在。'), 404
         return jsonify(error='物流单号已有变化，请刷新后再试。'), 409
-    db.session.commit()
-    order = _query().filter_by(id=order_id).first_or_404()
-    update_snapshot_tracking(current_app.instance_path, order.id, order.tracking_number, now)
-    return jsonify(order=_row(order, released_ids([order])))
+    return _dispatch_result(order_id, now)
+
+
+@fulfillment_bp.put('/orders/<order_id>/status')
+def ship_order(order_id):
+    if request.get_json(silent=True) != {'status': 'shipped'}:
+        return jsonify(error='只能将已付款订单标记为已发货。'), 400
+    # Check the current state in the write itself. A retry or a stale tab
+    # cannot replace the shipment time or advance a cancelled order.
+    now = datetime.utcnow()
+    changed = Order.query.filter_by(id=order_id, status='confirmed').update(
+        {Order.status: 'shipped', Order.shipped_at: now, Order.updated_at: now},
+        synchronize_session=False)
+    if not changed:
+        db.session.rollback()
+        if not _query().filter_by(id=order_id).first():
+            return jsonify(error='订单不存在。'), 404
+        return jsonify(error='仅已付款订单可标记为已发货，请刷新订单。'), 409
+    return _dispatch_result(order_id, now)
 
 
 @fulfillment_bp.get('/orders/<order_id>/pdf')
@@ -113,3 +136,11 @@ def download_pdf(order_id):
         return jsonify(error='暂无可下载的工单，请联系管理员。'), 404
     return send_file(BytesIO(data), mimetype='application/pdf', as_attachment=True,
                      download_name=build_order_pdf_filename(order)[:-4] + '_no_price.pdf')
+
+
+@fulfillment_bp.get('/orders/<order_id>/design-preview')
+def design_preview(order_id):
+    order = Order.query.options(load_only(Order.id, Order.order_number)).filter_by(id=order_id).first()
+    if not order:
+        return jsonify(error='订单不存在。'), 404
+    return jsonify(id=order.id, order_number=order.order_number, **order_design_preview(order.items))

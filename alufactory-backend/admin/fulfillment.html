@@ -30,6 +30,8 @@ button.primary:hover:enabled {background:#1d46a5}
 #filters {background:white; border:1px solid #dce3ed; padding:16px; border-radius:12px 12px 0 0}
 #query {flex:1; max-width:440px}
 #count {margin-left:auto}
+#feedback:not(:empty) {flex-basis:100%; color:#146343; overflow-wrap:anywhere}
+#feedback.conflict:not(:empty) {color:#904500}
 table {width:100%; table-layout:fixed; border-spacing:0; text-align:left; background:white; border:1px solid #dce3ed; border-top:0; border-radius:0 0 12px 12px}
 th,td {padding:16px 14px; overflow-wrap:anywhere}
 th {background:#f8fafc; color:#475569; padding-block:10px; font-size:13px}
@@ -40,7 +42,9 @@ small,.number {display:block; font-variant-numeric:tabular-nums}
 .status[data-status=pending] {background:#fff4d8; color:#904500}
 .status[data-status=confirmed] {background:#dbeafe; color:#1e40af}
 .status[data-status=shipped],.status[data-status=delivered] {background:#dcfce7; color:#146343}
-.edit {margin-top:4px; font-size:13px; padding:4px 10px}
+.edit,.ship {margin-top:4px; font-size:13px; padding:4px 10px}
+.ship {display:block; margin-top:9px; padding-inline:8px}
+.preview {display:block; width:max-content; padding:5px 0; color:#1d4ed8; font-weight:600; text-underline-offset:3px}
 [role=alert] {color:#ae241b; margin-top:8px; overflow-wrap:anywhere}
 [role=alert]:empty,#message:empty {display:none}
 #message {padding:36px 0; text-align:center}
@@ -60,13 +64,12 @@ dialog .flex {justify-content:flex-end; margin-top:22px}
   #count {flex-basis:100%}
   table,tbody {display:block; background:none; border:none}
   thead {position:absolute; height:1px; width:1px; overflow:hidden; clip-path:inset(50%)}
-  tbody tr {display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; background:white; border:1px solid #dce3ed; border-radius:10px; padding:14px; gap:12px; margin-top:12px}
+  tbody tr {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; background:white; border:1px solid #dce3ed; border-radius:10px; padding:14px; gap:12px; margin-top:12px}
   td {padding:0; border:none}
-  td:first-child {grid-column:span 2}
   td:nth-child(3) {grid-column:1/-1; border-block:1px solid #e5eaf1; padding-block:10px}
   td:nth-child(2),td:last-child {text-align:right}
-  td:last-child {grid-column:span 2}
-  .edit {padding:7px 12px}
+  .edit,.ship {padding:7px 10px}
+  .preview,.ship {margin-left:auto}
 }
 </style>
 </head>
@@ -94,11 +97,12 @@ dialog .flex {justify-content:flex-end; margin-top:22px}
     <button class="primary">查询</button>
     <button type="button" id="refresh">刷新</button>
     <span class="muted" id="count" role="status"></span>
+    <span id="feedback" role="status"></span>
   </form>
   <table aria-label="发货订单" hidden>
-    <colgroup><col style="width:24%"><col style="width:10%"><col style="width:28%"><col style="width:22%"><col></colgroup>
+    <colgroup><col style="width:22%"><col style="width:14%"><col style="width:26%"><col style="width:20%"><col></colgroup>
     <thead>
-      <tr><th>订单号 / 下单时间</th><th>状态</th><th>收件信息</th><th>物流信息</th><th>生产工单</th></tr>
+      <tr><th>订单号 / 下单时间</th><th>状态</th><th>收件信息</th><th>物流信息</th><th>设计与工单</th></tr>
     </thead>
     <tbody id="orders"></tbody>
   </table>
@@ -112,13 +116,13 @@ dialog .flex {justify-content:flex-end; margin-top:22px}
 <template id="row">
   <tr>
     <td><strong class="number"></strong><small></small></td>
-    <td><span class="status"></span></td>
+    <td><span class="status"></span><button class="ship" hidden aria-haspopup="dialog">标记已发货</button></td>
     <td><strong class="recipient"></strong><small></small></td>
     <td><div class="shipment"></div><button class="edit"></button><small role="status"></small></td>
-    <td><button class="download primary">下载工单 PDF</button><small role="alert"></small></td>
+    <td><a class="preview" target="_blank" rel="noopener noreferrer">设计预览</a><button class="download primary">下载工单 PDF</button><small role="alert"></small></td>
   </tr>
 </template>
-<dialog aria-labelledby="editTitle">
+<dialog id="trackingDialog" aria-labelledby="editTitle">
   <form id="editor">
     <h2 id="editTitle">更新物流单号</h2>
     <div id="context"></div>
@@ -132,13 +136,26 @@ dialog .flex {justify-content:flex-end; margin-top:22px}
     </div>
   </form>
 </dialog>
+<dialog id="dispatch" aria-labelledby="dispatchTitle">
+  <form id="dispatchForm">
+    <h2 id="dispatchTitle">确认这笔订单已发货？</h2>
+    <div>订单号：<strong id="dispatchNumber"></strong></div>
+    <div>物流单号：<strong id="dispatchTracking"></strong></div>
+    <small>请确认货物已寄出。发货后仍可补填或修改物流单号。</small>
+    <div id="dispatchError" role="alert"></div>
+    <div class="flex">
+      <button id="dispatchCancel" type="button" autofocus>取消</button>
+      <button id="dispatchSubmit" class="primary">确认发货</button>
+    </div>
+  </form>
+</dialog>
 <script>
 /* __safe_json_shim__: 后端宕机时 nginx 返回 502 HTML，response.json() 会抛 "Unexpected token '<'"。统一兜底为解析失败返回 {}，交由各调用处已有的 response.ok / try-catch 处理，不改变正常登录与数据逻辑。 */
 (function(){try{if(window.Response&&Response.prototype&&!Response.prototype.__safeJsonPatched){var o=Response.prototype.json;Response.prototype.json=function(){return o.call(this).catch(function(){return {};});};Response.prototype.__safeJsonPatched=true;}}catch(e){}})();
 
 'use strict';
 const byId = id => document.getElementById(id);
-const dialog = document.querySelector('dialog');
+const dialog = byId('trackingDialog');
 const token = localStorage.getItem('authToken');
 const headers = {Authorization: 'Bearer ' + token};
 const ordersUrl = '/api/fulfillment/orders';
@@ -176,7 +193,8 @@ async function request(url, options = {}) {
   }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    if (response.status === 409) throw Error('物流单号已被其他人更新。请取消并刷新订单，核对后再保存。');
+    if (response.status === 409 && url.endsWith('/tracking')) throw Error('物流单号已被其他人更新。请取消并刷新订单，核对后再保存。');
+    if (response.status === 409 && url.endsWith('/status')) throw Object.assign(Error('订单状态已变化，请核对最新状态。'), {status:409});
     throw Error(data.error || '操作失败，请重试。');
   }
   return response;
@@ -242,6 +260,54 @@ function editTracking(order, row) {
 dialog.oncancel = event => { if (byId('save').disabled) event.preventDefault(); };
 byId('cancel').onclick = () => dialog.close();
 
+function confirmShipment(order, row) {
+  if (order.status !== 'confirmed') return;
+  const modal = byId('dispatch');
+  const submit = byId('dispatchSubmit');
+  const cancel = byId('dispatchCancel');
+  byId('dispatchNumber').textContent = order.order_number;
+  byId('dispatchTracking').textContent = order.tracking_number || '未填写';
+  byId('dispatchError').textContent = '';
+  cancel.onclick = () => modal.close();
+  modal.oncancel = event => { if (submit.disabled) event.preventDefault(); };
+  byId('dispatchForm').onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled || !modal.open) return;
+    submit.disabled = cancel.disabled = true;
+    submit.textContent = '提交中…';
+    byId('dispatchError').textContent = '';
+    try {
+      const result = await request(endpoint(order) + '/status', {
+        method:'PUT', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({status:'shipped'})
+      });
+      const {order:updated} = await result.json();
+      if (updated?.id !== order.id || updated.status !== 'shipped') throw Error('发货结果未确认，请刷新订单核对。');
+      modal.close();
+      if (statusFilter) {
+        await load(page, order.order_number + ' 已确认发货。');
+      } else {
+        const next = renderRow(updated);
+        row.replaceWith(next);
+        next.querySelector('.edit').focus({preventScroll:true});
+        byId('feedback').textContent = '';
+        next.querySelector('[role=status]').textContent = '已确认发货';
+      }
+    } catch (error) {
+      if (error.status === 409) {
+        modal.close();
+        await load(page, order.order_number + ' ' + error.message, true);
+      } else {
+        byId('dispatchError').textContent = error.message;
+      }
+    } finally {
+      submit.disabled = cancel.disabled = false;
+      submit.textContent = '确认发货';
+    }
+  };
+  modal.showModal();
+}
+
 function renderRow(order) {
   const row = byId('row').content.firstElementChild.cloneNode(true);
   const cell = selector => row.querySelector(selector);
@@ -252,6 +318,11 @@ function renderRow(order) {
   });
   cell('.status').dataset.status = order.status;
   cell('.status').textContent = statuses.get(order.status) || '未知';
+  if (order.status === 'confirmed') {
+    cell('.ship').hidden = false;
+    cell('.ship').onclick = () => confirmShipment(order, row);
+  }
+  cell('.preview').href = '/#/fulfillment-design-preview/' + encodeURIComponent(order.id);
   cell('.recipient').textContent = [order.recipient_name, order.phone].join('　');
   cell('.recipient + small').textContent = [order.province, order.address_detail].join(' ');
   const carrier = carriers.get((order.shipping_method || '').toLowerCase());
@@ -263,7 +334,7 @@ function renderRow(order) {
   return row;
 }
 
-async function load(targetPage) {
+async function load(targetPage, feedback = '', conflict = false) {
   if (loading) return;
   loading = true;
   const controls = Array.from(byId('filters').elements);
@@ -271,6 +342,8 @@ async function load(targetPage) {
   document.querySelector('table').hidden = document.querySelector('nav').hidden = true;
   byId('message').textContent = '正在加载订单…';
   byId('count').textContent = '';
+  byId('feedback').textContent = feedback;
+  byId('feedback').classList.toggle('conflict', conflict);
   try {
     if (!verified) {
       const {user} = await (await request('/api/auth/me')).json();
@@ -280,7 +353,11 @@ async function load(targetPage) {
       verified = true;
     }
     const params = new URLSearchParams({page:targetPage, per_page:20, q:query, status:statusFilter});
-    const data = await (await request(ordersUrl + '?' + params)).json();
+    let data = await (await request(ordersUrl + '?' + params)).json();
+    if (data.page > Math.max(1, data.pages)) {
+      params.set('page', Math.max(1, data.pages));
+      data = await (await request(ordersUrl + '?' + params)).json();
+    }
     page = data.page;
     byId('orders').replaceChildren(...data.orders.map(renderRow));
     byId('count').textContent = '共 ' + data.total + ' 笔订单';

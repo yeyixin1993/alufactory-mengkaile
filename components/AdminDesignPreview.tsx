@@ -5,8 +5,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { INITIAL_PRODUCTS, PROFILE_VARIANTS } from '../constants';
 import type { CartItem, ProductType } from '../types';
 import { groupCartItems, type CartGroup } from '../utils/cartProjects';
-import { factoryDesigns, projectFactoryDesign } from '../utils/factoryDesign';
-import { buildLightCustomPreviewGroup, restoreCartDesign } from './DIYDesigner';
+import { factoryDesignFromItems, factoryDesigns, projectFactoryDesign } from '../utils/factoryDesign';
+import { inspectDesignerImportItems } from '../utils/designerImportPreflight';
+import type { ImportedSourceMesh } from '../utils/importedSourceMesh';
+import { buildLightCustomPreviewGroup, restoreCartDesign, type DIYSceneItem } from './DIYDesigner';
 
 interface OrderLine {
   product_id: string;
@@ -14,6 +16,31 @@ interface OrderLine {
   product_name: string;
   quantity: number;
   config?: CartItem['config'];
+}
+
+type PreviewGroup = CartGroup | { items: DIYSceneItem[]; lookFromLeft: boolean };
+interface FulfillmentPreview {
+  designs: {
+    items: (DIYSceneItem & { meshIndex?: number; meshSource?: ImportedSourceMesh['source'] })[];
+    meshes: Omit<ImportedSourceMesh, 'source'>[];
+    lookFromLeft: boolean;
+  }[];
+  parts: { type: string; shape: CartItem['config'] }[];
+}
+
+// Staff receive geometry only. Neither an order JSON nor an editable
+// snapshot is needed to render these parts with the designer's own viewer.
+export function fulfillmentPreviewGroups({ designs, parts }: FulfillmentPreview): PreviewGroup[] {
+  const groups: PreviewGroup[] = designs.map(({ items, meshes, lookFromLeft }) => ({
+    lookFromLeft,
+    items: items.map(({ meshIndex, meshSource, ...item }) => meshIndex !== undefined && meshSource
+      ? { ...item, sourceMesh: { ...meshes[meshIndex], source: meshSource } }
+      : item),
+  }));
+  const flat = parts.map(({ type, shape }) => ({
+    product_id: type, product_name: type, product_type: type, config: shape, quantity: 1,
+  }));
+  return groups.concat(orderPreviewGroups(flat));
 }
 
 // Keep only the manufacturing rows in memory. Never open the editor, restore
@@ -35,13 +62,17 @@ export function orderPreviewGroups(lines: OrderLine[]) {
   return groupCartItems(rows, true).sort((a, b) => Number(b.project) - Number(a.project));
 }
 
-export function restoreOrderPreview(group: CartGroup) {
+export function restoreOrderPreview(group: PreviewGroup) {
+  if ('items' in group) {
+    if (!inspectDesignerImportItems(group.items).valid) throw new Error('Invalid preview geometry');
+    return { ...group, note: '仅预览原设计外形。分批购买的范围和数量请以本单明细为准。' };
+  }
   // Every project row normally repeats the same snapshot. Restore it once,
   // without also laying out any older snapshot-less rows from that project.
   const saved = group.rows.find(row => row.config.designerSnapshot);
   if (saved) {
     try {
-      const { items, finishedFurniture } = restoreCartDesign([saved]);
+      const { items, finishedFurniture } = restoreCartDesign([saved], { preview: true });
       const params = finishedFurniture?.parameters;
       return {
         items: items.filter(item => !item.hiddenInScene && !item.importedBomOnly && item.sourceMesh?.source?.visible !== false),
@@ -61,8 +92,8 @@ export function restoreOrderPreview(group: CartGroup) {
   };
 }
 
-export function StaticDesignPreview({ group }: { group: CartGroup }) {
-  const [design] = factoryDesigns(group.rows);
+export function StaticDesignPreview({ group }: { group: PreviewGroup }) {
+  const design = 'items' in group ? factoryDesignFromItems(group.items, group.lookFromLeft) : factoryDesigns(group.rows)[0];
   if (!design) return <p role="alert" className="p-6 text-center">无法显示 3D 预览，请检查订单数据和浏览器 WebGL 支持。</p>;
   const { faces, viewBox, strokeWidth } = projectFactoryDesign(design);
   return (
@@ -78,7 +109,7 @@ export function StaticDesignPreview({ group }: { group: CartGroup }) {
   );
 }
 
-function ProjectView({ group }: { group: CartGroup }) {
+function ProjectView({ group }: { group: PreviewGroup }) {
   const host = useRef<HTMLDivElement>(null);
   const reset = useRef<() => void>(null);
   const [note, setNote] = useState('');
@@ -187,8 +218,8 @@ function ProjectView({ group }: { group: CartGroup }) {
   );
 }
 
-export default function AdminDesignPreview({ orderId }: { orderId: string }) {
-  const [source, setSource] = useState<{ number: string; groups: CartGroup[] } | null>(null);
+export default function AdminDesignPreview({ orderId, fulfillment = false }: { orderId: string; fulfillment?: boolean }) {
+  const [source, setSource] = useState<{ number: string; groups: PreviewGroup[] } | null>(null);
   const [active, setActive] = useState(0);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -204,20 +235,25 @@ export default function AdminDesignPreview({ orderId }: { orderId: string }) {
     };
     const load = async () => {
       if (!checkSession()) return;
-      const response = await fetch('/api/admin/orders/' + encodeURIComponent(orderId) + '/json', {
+      const url = fulfillment ? '/api/fulfillment/orders/' + encodeURIComponent(orderId) + '/design-preview'
+        : '/api/admin/orders/' + encodeURIComponent(orderId) + '/json';
+      const response = await fetch(url, {
         headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', signal: controller.signal,
       });
       if (!response.ok) {
-        setError([401, 403].includes(response.status) ? '请使用有权查看订单的管理员账号登录。' : '无法读取该订单，请返回后台核对。');
+        setError([401, 403].includes(response.status) ? '请使用有权查看订单的账号登录。' : '无法读取该订单，请返回后台核对。');
         return;
       }
       const data = await response.json();
       if (controller.signal.aborted || !checkSession()) return;
-      if (data.id !== orderId || !Array.isArray(data.order_json?.items) || !data.order_json.items.length) {
+      if (data.id !== orderId || (fulfillment ? !Array.isArray(data.designs) || !Array.isArray(data.parts)
+        : !Array.isArray(data.order_json?.items) || !data.order_json.items.length)) {
         setError('订单明细缺失或不匹配，无法预览。');
         return;
       }
-      setSource({ number: data.order_number || orderId, groups: orderPreviewGroups(data.order_json.items) });
+      const groups = fulfillment ? fulfillmentPreviewGroups(data) : orderPreviewGroups(data.order_json.items);
+      if (!groups.length) return setError('该订单没有可预览的设计、型材或板件。');
+      setSource({ number: data.order_number || orderId, groups });
     };
     window.addEventListener('storage', checkSession);
     window.addEventListener('pageshow', checkSession);
@@ -227,19 +263,19 @@ export default function AdminDesignPreview({ orderId }: { orderId: string }) {
       window.removeEventListener('storage', checkSession);
       window.removeEventListener('pageshow', checkSession);
     };
-  }, [orderId]);
+  }, [orderId, fulfillment]);
 
   return (
     <main className="flex h-dvh min-h-[440px] flex-col text-slate-900" lang="zh-CN">
       <header className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b bg-white px-5 py-4">
-        <a className="flex items-center gap-1 text-sm text-brand-700" href="/admin/#orders_profile"><ArrowLeft size={16} />返回订单</a>
+        <a className="flex items-center gap-1 text-sm text-brand-700" href={fulfillment ? '/admin/fulfillment.html' : '/admin/#orders_profile'}><ArrowLeft size={16} />返回订单</a>
         <h1 className="font-bold">订单设计预览 <span className="ml-1 rounded bg-slate-100 px-2 py-1 text-xs text-slate-600">只读</span></h1>
         {source && <span className="grow break-all text-sm text-slate-600">{source.number}</span>}
         {source && source.groups.length > 1 && (
           <select aria-label="切换设计项目" className="max-w-full rounded-lg border px-3 py-2 text-sm"
             value={active} onChange={event => setActive(Number(event.target.value))}>
             {source.groups.map((group, index) => (
-              <option key={index} value={index}>{group.project
+              <option key={index} value={index}>{'items' in group ? '设计 ' + (index + 1) : group.project
                 ? '设计 ' + (index + 1) + ' · ' + (group.rows[0].config.designerProjectName || group.rows[0].product.name.cn)
                 : '其他商品明细'}</option>
             ))}

@@ -164,8 +164,10 @@ def test_historical_design_orders_use_only_available_evidence():
     assert designer_usage([light])['modes'] == ['light']
     assert designer_usage([manual])['modes'] == ['pro']
     assert not designer_usage([manual])['imported_from_json']
-    assert designer_usage([{'designSource': {'channel': 'designer_json'}}])['imported_from_json']
-    for origin in ('parametric_template', 'system_order'):
+    for origin in ('designer_json', 'system_order'):
+        file = {'designSource': {'channel': origin, 'modelName': 'backup.JSON'}}
+        assert designer_usage([file])['imported_from_json']
+    for origin in ('parametric_template', 'designer_json', 'system_order'):
         assert designer_usage([{'designSource': {'channel': origin}}])['sources'] == ['designer_unknown']
     stats = build_source_statistics([Order([Item(1, light)]), Order([Item(2, manual)] * 12)])
     assert stats['designer_order_count'] == stats['inferred_order_count'] == 2

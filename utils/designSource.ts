@@ -73,7 +73,8 @@ export const createDesignSourceInfo = (
     exportedAt: cleanText(details.exportedAt, 48),
     importedAt: cleanText(details.importedAt, 48),
     sourceSummary: cleanText(details.sourceSummary, 400),
-    ...(details.importedFromJson === true ? { importedFromJson: true } : {}),
+    ...(typeof details.importedFromJson === 'boolean' ? { importedFromJson: details.importedFromJson } : {}),
+    ...(details.designerMode === 'light' || details.designerMode === 'pro' ? { designerMode: details.designerMode } : {}),
     warningsCount: Number.isFinite(Number(details.warningsCount))
       ? Math.max(0, Math.round(Number(details.warningsCount)))
       : undefined,
@@ -97,7 +98,8 @@ export const normalizeDesignSourceInfo = (value: unknown): DesignSourceInfo | nu
     exportedAt: source.exportedAt as string,
     importedAt: source.importedAt as string,
     sourceSummary: (source.sourceSummary || source.summary) as string,
-    importedFromJson: source.importedFromJson === true,
+    importedFromJson: source.importedFromJson as boolean,
+    designerMode: source.designerMode as DesignSourceInfo['designerMode'],
     warningsCount: source.warningsCount as number,
     containedChannels: uniqueChannels(Array.isArray(source.containedChannels) ? source.containedChannels : [channel]),
     verification: source.verification as DesignSourceInfo['verification'],

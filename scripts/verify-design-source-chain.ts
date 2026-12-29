@@ -78,6 +78,8 @@ assert(restored?.documentId === 'plugin-export-001', 'cart JSON round trip lost 
 const template = createDesignSourceInfo('parametric_template');
 const pro = designerCartSource(template, 'pro');
 assert(pro.designerMode === 'pro' && pro.importedFromJson === false, 'switching to pro keeps the active mode');
+const savedPro = normalizeDesignSourceInfo(JSON.parse(JSON.stringify(pro)));
+assert(savedPro?.designerMode === 'pro' && savedPro.importedFromJson === false, 'recorded checkout metadata survives normalization');
 assert(designerCartSource(template, 'light').designerMode === 'light', 'light checkout has its own mode');
 const imported = designSourceFromJsonFile({ provenance: template }, 'design.json');
 assert(imported.channel === 'parametric_template' && imported.importedFromJson, 'file import keeps both the event and original source');

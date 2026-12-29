@@ -45,6 +45,17 @@ assert.ok(designs[0].parts.length > 10);
 assert.equal(designs[1].parts.length, 4);
 assert.deepEqual(designs[1].parts[0].rotation, [0, 0, 90]);
 assert.equal(designs[1].parts[0].color, '#c51f2f');
+const hugeHeader = btoa(atob(snapshot).slice(0, -4) + '\xff\xff\xff\xff');
+assert.deepEqual(factoryDesigns([{ ...pro, config: { ...pro.config, designerSnapshot: hugeHeader } }]), []);
+const large = { ...designs[1], parts: Array(600).fill(designs[1].parts[0]) };
+assert.equal(projectFactoryDesign(large).faces.length, large.parts.length * 3);
+const meshSnapshot = encodeDesignerSnapshot({ format: 'mengkaile-diy', items: [{
+  kind: 'imported_component', sourceMesh: { boundsMm: { min: [0, 0, 0], max: [20, 40, 30] } },
+  position: [30, 0, 0], rotation: [0, 0, 90],
+}] });
+const mesh = factoryDesigns([{ ...pro, config: { ...pro.config, designerSnapshot: meshSnapshot } }])[0];
+assert.deepEqual(mesh.parts[0].size, [20, 40, 30]);
+assert.deepEqual(mesh.parts[0].center.map(Math.round), [10, 10, 15]);
 assert.deepEqual(factoryDesigns([pro]), [designs[1]], 'partial checkout retains original design');
 const legacy = { ...pro, config: { ...catalog.config, designerSnapshot: snapshot } };
 assert.equal(factoryDesigns([legacy, { ...legacy, id: 'legacy-2' }]).length, 1);
