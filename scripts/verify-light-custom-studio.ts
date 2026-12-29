@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { buildLightCustomPreviewGroup, materializeLightCustomScene } from '../components/DIYDesigner';
 import { getLightCustomPreset } from '../utils/lightCustomPresets';
 import { createLightCustomStudio, studioViewDistance } from '../utils/lightCustomStudio';
+import { LightDoorPreview } from '../utils/lightDoorPreview';
 
 const { items } = materializeLightCustomScene({
   ...getLightCustomPreset('open-rack').defaults,
@@ -68,6 +69,60 @@ assert.ok(beam.material.metalness < 0.25);
 assert.equal(beam.material.opacity, 0.24);
 assert.equal(beam.castShadow, false);
 compact.dispose();
+
+// Compare the same frame with and without its inset leaf. No closed-door
+// silhouette may be baked into the floor or a shelf once the leaf moves.
+const cabinet = materializeLightCustomScene({
+  ...getLightCustomPreset('open-rack').defaults, widthMm: 460, heightMm: 500, depthMm: 260,
+  columns: 1, layers: 1, baseOption: 'none', bottomDrawerLevels: 0, withDoors: true,
+  doorLeafMode: 'single', doorOverlay: 'inset', doorMaterial: 'marine',
+}).items;
+const doorIndex = cabinet.findIndex(item => item.kind === 'cabinet_door');
+assert.ok(doorIndex >= 0);
+type StudioPanel = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+function inspectCabinet(parts: typeof cabinet) {
+  const assembly = buildLightCustomPreviewGroup(parts);
+  assembly.children.forEach((group, i) => { group.userData.itemId = parts[i].id; });
+  const lighting = createLightCustomStudio(scene, true, false);
+  const box = lighting.update(assembly, parts)!;
+  const shelfGroup = assembly.children[parts.findIndex(item => item.kind === 'marine_board')];
+  const shelf = shelfGroup.getObjectByProperty('receiveShadow', true) as StudioPanel;
+  const contact = scene.getObjectsByProperty('isMesh', true)
+    .find(obj => obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshBasicMaterial) as THREE.Mesh;
+  return {
+    assembly, lighting, box, shelfAO: shelf.material.aoMap as THREE.DataTexture,
+    floorAO: (contact.material as THREE.MeshBasicMaterial).map as THREE.DataTexture,
+  };
+}
+const bare = inspectCabinet(cabinet.filter(item => item.kind !== 'cabinet_door'));
+bare.lighting.dispose();
+const fitted = inspectCabinet(cabinet);
+assert.deepEqual(fitted.box, bare.box);
+assert.deepEqual(fitted.floorAO.image.data, bare.floorAO.image.data);
+assert.deepEqual(fitted.shelfAO.image.data, bare.shelfAO.image.data);
+const face = fitted.assembly.children[doorIndex].getObjectByProperty('receiveShadow', true) as StudioPanel;
+assert.ok(face.castShadow && face.receiveShadow && face.material.map);
+assert.equal(face.material.aoMap, null);
+assert.ok(face.geometry.getAttribute('uv').array.every(Number.isFinite));
+const light = scene.getObjectsByProperty('castShadow', true).find(obj => obj instanceof THREE.DirectionalLight)!;
+scene.updateMatrixWorld();
+light.shadow.updateMatrices(light);
+const preview = new LightDoorPreview();
+const door = cabinet[doorIndex];
+preview.bind('open-rack', cabinet, new Map([[door.id, fitted.assembly.children[doorIndex] as THREE.Group]]), [], 100);
+preview.toggle(0);
+for (const time of [0, 260, 600]) {
+  preview.step(time, false);
+  const { min, max } = face.geometry.boundingBox!;
+  for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
+    const corner = face.localToWorld(new THREE.Vector3(x, y, z));
+    assert.ok(light.shadow.getFrustum().containsPoint(corner), 'shadow map must cover the full swing');
+  }
+}
+light.shadow.needsUpdate = false;
+fitted.lighting.refreshShadow();
+assert.equal(light.shadow.needsUpdate, true);
+fitted.lighting.dispose();
 
 const bounds = new THREE.Box3().setFromObject(content);
 bounds.min.x -= 5.7; // Include the optional scale reference to the left.

@@ -52,6 +52,7 @@ import DesignerLightCustomPanel, { type DesignerBomSummaryRow } from './Designer
 import { createLightCustomStudio, studioViewDistance } from '../utils/lightCustomStudio';
 import { lightColumnsFromFrame, lightColumnDoor, lightHasDoors } from '../utils/lightCustomColumns';
 import { createLightColumnMarker, pickLightColumn, type LightColumnPicker } from '../utils/lightColumnPicking';
+import { cabinetDoorRenderedThickness, doorHandleMm, LightDoorPreview } from '../utils/lightDoorPreview';
 import {
   buildLightCustomTemplatePayload,
   getLightCustomPreset,
@@ -94,6 +95,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  DoorClosed,
+  DoorOpen,
   Download,
   Eye,
   FileJson,
@@ -3756,12 +3759,6 @@ export const detectCabinetDoorOpenings = (
   }
   return detect(allProfiles);
 };
-
-const cabinetDoorRenderedThickness = (item: DIYSceneItem) => (
-  item.doorMaterial === 'marine'
-    ? Math.max(12, item.thickness || 18)
-    : CABINET_DOOR_DEPTH_MM
-);
 
 const cabinetDoorBounds = (opening: CabinetDoorOpening, overlay: DIYDoorOverlay) => {
   if (overlay === 'full') {
@@ -7458,7 +7455,7 @@ const createCabinetDoorObject = (
   const renderedThickness = cabinetDoorRenderedThickness(item) / SCENE_SCALE;
   const hingeOnLeft = (item.openingSide || 'left') === 'left';
   const hingeX = (hingeOnLeft ? -1 : 1) * (width / 2 - 0.035);
-  const handleX = (hingeOnLeft ? 1 : -1) * Math.max(0, width / 2 - 0.24);
+  const handleX = (hingeOnLeft ? 1 : -1) * Math.max(0, width / 2 - doorHandleMm.inset / SCENE_SCALE);
   const hardwareZ = renderedThickness / 2 + 0.035;
   const overlayColor = item.doorOverlay === 'inset' ? '#8b5cf6' : item.doorOverlay === 'half' ? '#f59e0b' : '#2563eb';
   const hardwareMaterial = new THREE.MeshStandardMaterial({
@@ -7481,10 +7478,10 @@ const createCabinetDoorObject = (
     });
   }
   const handle = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.035, Math.min(1.4, Math.max(0.35, height * 0.12)), 6, 14),
+    new THREE.CapsuleGeometry(doorHandleMm.radius / SCENE_SCALE, Math.min(1.4, Math.max(0.35, height * 0.12)), 6, 14),
     new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.84, roughness: 0.2 }),
   );
-  handle.position.set(handleX, 0, hardwareZ + 0.055);
+  handle.position.set(handleX, 0, renderedThickness / 2 + doorHandleMm.offset / SCENE_SCALE);
   group.add(handle);
 
   if (selected) addSelectionOutline(group);
@@ -8505,7 +8502,8 @@ const accessoryPlacementFaceLabel = (placement: AccessoryPlacement) => {
 
 const ThreeAssembly: React.FC<{
   columnPicker?: LightColumnPicker;
-  lightStudio?: boolean;
+  lightPresetId?: string;
+  doorsHidden?: boolean;
   items: DIYSceneItem[];
   cornerSide?: 'left' | 'right';
   selectedId: string | null;
@@ -8558,6 +8556,9 @@ const ThreeAssembly: React.FC<{
     installed: string;
   };
   displayLabels: {
+    openDoors: string;
+    closeDoors: string;
+    toggleDoor: string;
     transparentProfiles: string;
     machiningMarks: string;
     machiningLegend: string;
@@ -8606,7 +8607,7 @@ const ThreeAssembly: React.FC<{
   repairInterferenceLabel?: string;
   showHumanScale?: boolean;
 }> = ({
-  items,
+  items: allItems,
   cornerSide,
   selectedId,
   selectedIds,
@@ -8658,9 +8659,18 @@ const ThreeAssembly: React.FC<{
   onRepairInterference,
   repairInterferenceLabel = '一键修复干涉',
   showHumanScale = false,
-  lightStudio = false,
+  lightPresetId,
+  doorsHidden = false,
   columnPicker,
 }) => {
+  const lightStudio = !!lightPresetId;
+  const items = useMemo(() => doorsHidden ? allItems.filter(i => i.kind !== 'cabinet_door') : allItems, [allItems, doorsHidden]);
+  const [doorPreview] = useState(() => new LightDoorPreview());
+  const [doorAction, setDoorAction] = useState<'open' | 'close' | null>(null);
+  const toggleDoor = (id?: string) => {
+    doorPreview.toggle(performance.now(), id);
+    setDoorAction(doorPreview.action);
+  };
   const columnPickerRef = useRef(columnPicker);
   const hoverColumnRef = useRef<ReturnType<typeof createLightColumnMarker> | null>(null);
   const mountRef = useRef<HTMLDivElement>(null);
@@ -9993,7 +10003,10 @@ const ThreeAssembly: React.FC<{
     };
     let freeMoveState: FreeMoveState | null = null;
     let marqueeState: { pointerId: number; startX: number; startY: number; currentX: number; currentY: number } | null = null;
-    let pointerStart: { x: number; y: number; button: number } | null = null;
+    let pointerStart: {
+      x: number; y: number; button: number;
+      doorId?: string; pointerId?: number; moved?: boolean;
+    } | null = null;
     let rightPointerMoved = false;
     const setPointerRay = (clientX: number, clientY: number) => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -10649,6 +10662,12 @@ const ThreeAssembly: React.FC<{
     };
     const onPointerDown = (event: PointerEvent) => {
       hoverColumn.show();
+      // A second touch belongs to OrbitControls. Neither finger should
+      // toggle a leaf when a pinch ends.
+      if (studioRef.current && !event.isPrimary) {
+        pointerStart = null;
+        return;
+      }
       setOperationEditor(null);
       hideSnapVisual();
       if (event.button === 2) rightPointerMoved = false;
@@ -10934,10 +10953,20 @@ const ThreeAssembly: React.FC<{
       }
       pointerStart = { x: event.clientX, y: event.clientY, button: event.button };
       if (event.button === 0) {
+        if (doorPreview.action && !event.shiftKey && !drillModeRef.current) {
+          // Capture the actual frontmost part now. A moving leaf may already
+          // have cleared this pixel by the time the user releases the button.
+          pointerStart.doorId = doorPreview.hit(getHitItemId(event.clientX, event.clientY))?.id;
+          pointerStart.pointerId = event.pointerId;
+        }
         setContextMenu(null);
       }
     };
     const onPointerMove = (event: PointerEvent) => {
+      if (pointerStart && pointerStart.pointerId === event.pointerId &&
+        Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 7) {
+        pointerStart.moved = true;
+      }
       if (marqueeState) {
         const rect = renderer.domElement.getBoundingClientRect();
         marqueeState.currentX = event.clientX - rect.left;
@@ -11242,10 +11271,13 @@ const ThreeAssembly: React.FC<{
           ? transformHandleHit.object.name
           : null;
         const picker = columnPickerRef.current;
-        const bay = picker && event.target === renderer.domElement && !event.shiftKey && !hoveredLengthSide && !transform.axis
-          ? pickLightColumn(raycaster.ray, picker, SCENE_SCALE) : undefined;
+        const canPreview = event.target === renderer.domElement && !event.shiftKey && !hoveredLengthSide && !transform.axis;
+        const door = canPreview && doorPreview.action ? doorPreview.hover(raycaster) : undefined;
+        const bay = picker && canPreview
+          ? door ? picker.columns.find(c => c.key === door.column) : pickLightColumn(raycaster.ray, picker, SCENE_SCALE)
+          : undefined;
         hoverColumn.show(bay === picker?.selected ? undefined : bay, picker?.overlay);
-        renderer.domElement.style.cursor = hoveredLengthSide || transform.axis ? 'grab' : bay ? 'pointer' : '';
+        renderer.domElement.style.cursor = hoveredLengthSide || transform.axis ? 'grab' : door || bay ? 'pointer' : '';
         return;
       }
       setPointerRay(event.clientX, event.clientY);
@@ -11567,16 +11599,24 @@ const ThreeAssembly: React.FC<{
         transformWasDragging = false;
         return;
       }
-      if (distance > 7) return;
+      if (distance > 7 || start.moved || event.type === 'pointercancel') return;
       // Use the original pointer-down coordinate for click selection. OrbitControls
       // may rotate the camera by a tiny amount between down/up, which previously
       // made narrow profiles and end caps appear to dodge the pointer.
       const picker = columnPickerRef.current;
-      if (picker && start.button === 0 && !event.shiftKey && event.type === 'pointerup') {
-        setPointerRay(start.x, start.y);
-        const bay = pickLightColumn(raycaster.ray, picker, SCENE_SCALE);
-        picker.onSelect(bay?.key ?? null);
-        if (bay) return;
+      if (start.button === 0 && !event.shiftKey && event.type === 'pointerup') {
+        const door = start.doorId && start.pointerId === event.pointerId ? doorPreview.hit(start.doorId) : undefined;
+        if (door) {
+          toggleDoor(door.id);
+          if (door.column !== undefined) picker?.onSelect(door.column);
+          return;
+        }
+        if (picker) {
+          setPointerRay(start.x, start.y);
+          const bay = pickLightColumn(raycaster.ray, picker, SCENE_SCALE);
+          picker.onSelect(bay?.key ?? null);
+          if (bay) return;
+        }
       }
       onSelectRef.current(getHitItemId(start.x, start.y), event.shiftKey);
     };
@@ -11776,6 +11816,7 @@ const ThreeAssembly: React.FC<{
     if (!resizeObserver) window.addEventListener('resize', resize);
     resize();
 
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let animationFrame = 0;
     const animate = () => {
       const profileDrawActive = profileDrawTemplateRef.current?.kind === 'profile';
@@ -11804,7 +11845,7 @@ const ThreeAssembly: React.FC<{
         const guideDistance = camera.position.distanceTo(snapGuide.position);
         snapGuide.scale.setScalar(THREE.MathUtils.clamp(guideDistance * 0.055, 0.75, 2.6));
       }
-      if (transform.dragging) studioRef.current?.refreshShadow();
+      if (doorPreview.step(performance.now(), reducedMotion.matches) || transform.dragging) studioRef.current?.refreshShadow();
       renderer.render(scene, camera);
       animationFrame = requestAnimationFrame(animate);
     };
@@ -12107,7 +12148,10 @@ const ThreeAssembly: React.FC<{
     }
     lastFrameSignatureRef.current = frameSignature;
     lastFrameItemIdsRef.current = items.map((item) => item.id);
-  }, [items, selectedId, selectedIds, showMachiningMarks, transparentProfiles, accessoryEditMode, drillMode, cornerSide, lightStudio]);
+    // Compute the studio and initial camera from the closed assembly first.
+    doorPreview.bind(lightPresetId, allItems, groups, columnPickerRef.current?.columns || [], SCENE_SCALE);
+    setDoorAction(doorPreview.action);
+  }, [items, selectedId, selectedIds, showMachiningMarks, transparentProfiles, accessoryEditMode, drillMode, cornerSide, lightPresetId, doorPreview]);
 
   const installAccessoryFace = (candidate: AccessoryPlacementOverlay) => {
     if (!accessoryPlacementTemplate) return;
@@ -12407,7 +12451,7 @@ const ThreeAssembly: React.FC<{
           <div className="flex flex-wrap items-center gap-2">
             <MousePointer2 className="h-3.5 w-3.5 shrink-0 text-sky-300" />
             <div className="flex flex-wrap items-center gap-1.5 text-[9px] font-black leading-none">
-              {[interactionLabels.orbit, interactionLabels.pan, interactionLabels.zoom].map((label) => (
+              {[...(doorAction ? [displayLabels.toggleDoor] : []), interactionLabels.orbit, interactionLabels.pan, interactionLabels.zoom].map((label) => (
                 <span key={label} className="whitespace-nowrap rounded-lg border border-white/15 bg-white/10 px-2 py-1.5">
                   {label}
                 </span>
@@ -12625,6 +12669,19 @@ const ThreeAssembly: React.FC<{
         </div>
       )}
       <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
+        {doorAction && (
+          <button
+            type="button"
+            data-testid="diy-toggle-doors"
+            onClick={() => toggleDoor()}
+            title={doorAction === 'close' ? displayLabels.closeDoors : displayLabels.openDoors}
+            aria-label={doorAction === 'close' ? displayLabels.closeDoors : displayLabels.openDoors}
+            className="flex items-center gap-2 rounded-xl border border-brand-200 bg-white/95 px-3 py-2 text-[11px] font-black text-brand-700 shadow-lg backdrop-blur transition hover:bg-brand-50"
+          >
+            {doorAction === 'close' ? <DoorClosed size={16} /> : <DoorOpen size={16} />}
+            <span className="hidden md:inline">{doorAction === 'close' ? displayLabels.closeDoors : displayLabels.openDoors}</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setTransparentProfiles((current) => !current)}
@@ -13443,8 +13500,6 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       projectPanelRef.current?.scrollTo({ top: 0 });
     },
   } : undefined, [lightColumns, selectedColumnKey, hideLightDoors, lightCustomConfig.doorOverlay]);
-  const viewportItems = useMemo(() => hideLightDoors && lightColumns.length
-    ? items.filter(item => item.kind !== 'cabinet_door') : items, [items, hideLightDoors, lightColumns]);
   useEffect(() => {
     setHideLightDoors(false);
     setSelectedColumnKey(null);
@@ -16037,8 +16092,9 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           </button>
           <ThreeAssembly
             columnPicker={columnPicker}
-            lightStudio={designerMode === 'light'}
-            items={viewportItems}
+            lightPresetId={designerMode === 'light' ? lightCustomConfig.presetId : undefined}
+            doorsHidden={hideLightDoors && lightColumns.length > 0}
+            items={items}
             cornerSide={finishedFurnitureQuote?.parameters?.layout === 'corner'
               ? (finishedFurnitureQuote.parameters.returnSide === 'right' ? 'right' : 'left') : undefined}
             selectedId={selectedId}
@@ -16098,6 +16154,9 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
               installed: t.connectionInstalled,
             }}
             displayLabels={{
+              openDoors: language === 'cn' ? '全部开门' : language === 'jp' ? '全扉を開く' : 'Open all doors',
+              closeDoors: language === 'cn' ? '全部关门' : language === 'jp' ? '全扉を閉じる' : 'Close all doors',
+              toggleDoor: language === 'cn' ? '点门板 · 开关' : language === 'jp' ? '扉をタップして開閉' : 'Tap a door to toggle',
               transparentProfiles: t.transparentProfiles,
               machiningMarks: t.machiningMarks,
               machiningLegend: t.machiningLegend,

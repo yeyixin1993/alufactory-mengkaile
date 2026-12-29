@@ -11,6 +11,7 @@ import { calculateMirrorFrame } from '../utils/mirrorFrame';
 import { ProductType } from '../types';
 import { syncAutoShelves } from '../utils/designerShelves';
 import './verify-light-custom-studio';
+import './verify-light-door-preview';
 import { lightColumnsFromFrame, readLightColumns } from '../utils/lightCustomColumns';
 import {
   buildLightCustomTemplatePayload,

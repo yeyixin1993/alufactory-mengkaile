@@ -153,20 +153,24 @@ function shadePanel({ mesh, item, bounds }: Panel, solids: THREE.Box3[], wood: T
       material.map = wood;
     }
   }
-  const map = contactMap(mesh, solids, bounds);
-  map.channel = 1;
-  material.aoMap = map;
-  material.aoMapIntensity = 0.66;
-  material.addEventListener('dispose', () => map.dispose());
-  const { width, height } = map.image;
+  // A swinging leaf must not carry the closed cabinet's occlusion with it.
+  // Keep its wood UVs, but let the live shadow map light both moving faces.
+  const map = item.kind === 'cabinet_door' ? null : contactMap(mesh, solids, bounds);
+  if (map) {
+    map.channel = 1;
+    material.aoMap = map;
+    material.aoMapIntensity = 0.66;
+    material.addEventListener('dispose', () => map.dispose());
+  } else if (!raw) return;
   const size = geometry.boundingBox!.getSize(new THREE.Vector3());
   const p = geometry.getAttribute('position'), n = geometry.getAttribute('normal');
-  const ao = new THREE.BufferAttribute(new Float32Array(p.count * 2), 2);
+  const ao = map && new THREE.BufferAttribute(new Float32Array(p.count * 2), 2);
   const uv = raw ? new THREE.BufferAttribute(new Float32Array(p.count * 2), 2) : null;
   const offset = (item.position[0] * 0.0031 + item.position[1] * 0.0017 + item.position[2] * 0.005) % 1;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    if (Math.abs(n.getZ(i)) > 0.9) {
+    if (ao && Math.abs(n.getZ(i)) > 0.9) {
+      const { width, height } = map.image;
       ao.setXY(i, 0.5 + x / size.x * (1 - 1 / width),
         (n.getZ(i) > 0 ? 0.25 : 0.75) + y / size.y * (0.5 - 1 / height));
     }
@@ -178,7 +182,7 @@ function shadePanel({ mesh, item, bounds }: Panel, solids: THREE.Box3[], wood: T
       uv.setXY(i, (size.x > size.y ? v : u) / 6 + offset, (size.x > size.y ? u : v) / 18 + 0.5);
     }
   }
-  geometry.setAttribute('uv1', ao);
+  if (ao) geometry.setAttribute('uv1', ao);
   if (uv) geometry.setAttribute('uv', uv);
 }
 
@@ -228,6 +232,7 @@ export function createLightCustomStudio(scene: THREE.Scene, mobile: boolean, ref
     const byId = new Map(items.map(item => [item.id, item]));
     const bounds = new THREE.Box3();
     const panels: Panel[] = [], solids: THREE.Box3[] = [];
+    let openFront = -Infinity;
     content.updateMatrixWorld(true);
     content.children.forEach(group => {
       const item = byId.get(group.userData.itemId);
@@ -258,21 +263,29 @@ export function createLightCustomStudio(scene: THREE.Scene, mobile: boolean, ref
         if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
         const box = child.geometry.boundingBox.clone().applyMatrix4(child.matrixWorld);
         bounds.union(box);
-        if (child.castShadow) solids.push(box);
+        // Exclude leaves from the static shelf and floor contact maps. In
+        // the closed pose their X span is their reach during a 90° swing.
+        if (item.kind === 'cabinet_door') openFront = Math.max(openFront, box.max.z + box.max.x - box.min.x);
+        else if (child.castShadow) solids.push(box);
         if (isPanel) panels.push({ mesh: child as Surface, item, bounds: box });
       });
     });
     shadow.visible = contact.visible = !bounds.isEmpty();
     if (bounds.isEmpty()) return;
     for (const panel of panels) shadePanel(panel, solids, wood);
-    const { center, radius } = bounds.getBoundingSphere(new THREE.Sphere());
+    // Reserve the sweep once, without changing the cabinet bounds used by
+    // the floor texture, scale figure or view fitting.
+    const shadowBounds = bounds.clone();
+    shadowBounds.max.z = Math.max(shadowBounds.max.z, openFront);
+    const { center, radius } = shadowBounds.getBoundingSphere(new THREE.Sphere());
     const span = radius * 1.1;
     key.target.position.copy(center);
     key.position.set(-4, 14, 8).setLength(span * 3).add(center);
     Object.assign(key.shadow.camera, { left: -span, right: span, top: span, bottom: -span, far: span * 6 });
     key.shadow.camera.updateProjectionMatrix();
     key.shadow.needsUpdate = true;
-    shadow.position.set(center.x, bounds.min.y - 0.008, center.z);
+    bounds.getCenter(shadow.position);
+    shadow.position.y = bounds.min.y - 0.008;
     shadow.scale.setScalar(span * 5);
     contact.position.copy(shadow.position);
     contact.updateMatrixWorld(true);
