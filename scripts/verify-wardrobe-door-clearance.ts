@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { buildWardrobeTemplate } from '../utils/parametricFurniture';
 import { completeParametricFurnitureTemplate, detectCabinetDoorOpenings, fitCabinetDoorToOpening, synchronizeDesignerSceneItems, validateDisplayRackConnectionSystem } from '../components/DIYDesigner';
+import { getLightCustomPreset, normalizeLightCustomConfig, CABINET_DOOR_SINGLE_MAX_WIDTH_MM, insetDoorClashesWithNo1Bracket, clampDoorOverlayForFrame } from '../utils/lightCustomPresets';
+import { materializeLightCustomScene } from '../components/DIYDesigner';
 
 for (const frame of ['2040_2020', '2047_2020', '3030'] as const) {
   for (const edge of ['open', 'sealed'] as const) {
@@ -41,4 +43,73 @@ for (const frame of ['2040_2020', '2047_2020', '3030'] as const) {
     }
     console.log(`${frame}/${edge}: flush by default; inset-only column clearance; full/half/delete restore; stable sync passed`);
   }
+}
+
+// Single-door max bay width is 610mm. At the boundary a single leaf is kept; one
+// millimetre past it, the mode is forced 对开 regardless of the requested single.
+assert.equal(CABINET_DOOR_SINGLE_MAX_WIDTH_MM, 610, '单门最大宽度锁定 610mm');
+for (const widthMm of [500, 610, 611]) {
+  const r = materializeLightCustomScene(normalizeLightCustomConfig({
+    ...getLightCustomPreset('wardrobe-closet').defaults,
+    widthMm, columns: 1, layers: 1, withDoors: true, doorLeafMode: 'single',
+  })) as any;
+  const doors = r.items.filter((i: any) => i.kind === 'cabinet_door');
+  const leafMode = doors[0]?.doorLeafMode;
+  const expect = widthMm > CABINET_DOOR_SINGLE_MAX_WIDTH_MM ? 'double' : 'single';
+  assert.equal(leafMode, expect, `width ${widthMm} bay → ${expect}, got ${leafMode} (${doors.length} leaves)`);
+  console.log(`door width ${widthMm} → ${doors.length} leaves, mode=${leafMode}`);
+}
+
+// 3030 inset doors clash with the No.1 corner bracket → inset is unsupported on 3030.
+assert.equal(insetDoorClashesWithNo1Bracket('3030'), true, '3030 must reject inset doors');
+assert.equal(insetDoorClashesWithNo1Bracket('2040_2020'), false, '2040 keeps inset doors');
+assert.equal(insetDoorClashesWithNo1Bracket('2047_2020'), false, '2047 keeps inset doors');
+assert.equal(insetDoorClashesWithNo1Bracket(undefined), false, 'an unset (2020-only) frame must not be guessed as 3030');
+for (const [frameOption, expect] of [['3030', 'full'], ['2040_2020', 'inset']] as const) {
+  const r = materializeLightCustomScene(normalizeLightCustomConfig({
+    ...getLightCustomPreset('wardrobe-closet').defaults,
+    widthMm: 900, heightMm: 1800, depthMm: 500, columns: 2, layers: 2,
+    frameOption, withDoors: true, doorMaterial: 'marine', doorOverlay: 'inset',
+  })) as any;
+  const door = r.items.find((i: any) => i.kind === 'cabinet_door');
+  assert.ok(door, `${frameOption}: door built`);
+  assert.equal(door.doorOverlay, expect, `${frameOption} inset → ${expect}, got ${door.doorOverlay}`);
+  console.log(`inset on ${frameOption} (marine leaf) → ${door.doorOverlay}`);
+}
+// A 3030 ALUMINUM leaf also rejects inset, and cannot go full either → half.
+{
+  const r = materializeLightCustomScene(normalizeLightCustomConfig({
+    ...getLightCustomPreset('wardrobe-closet').defaults,
+    widthMm: 900, heightMm: 1800, depthMm: 500, columns: 2, layers: 2,
+    frameOption: '3030', withDoors: true, doorMaterial: 'aluminum', doorOverlay: 'inset',
+  })) as any;
+  const door = r.items.find((i: any) => i.kind === 'cabinet_door');
+  assert.equal(door.doorOverlay, 'half', `3030 aluminum inset → half, got ${door.doorOverlay}`);
+  console.log(`inset on 3030 (aluminum leaf) → ${door.doorOverlay}`);
+}
+// TROFAST cabinet is 2020-only with no frameOption: its inset door must survive.
+const trofastInset = materializeLightCustomScene(normalizeLightCustomConfig({
+  ...getLightCustomPreset('trofast-cabinet').defaults, withDoors: true, doorOverlay: 'inset',
+})) as any;
+const trofastDoor = trofastInset.items.find((i: any) => i.kind === 'cabinet_door');
+if (trofastDoor) assert.equal(trofastDoor.doorOverlay, 'inset', '2020-only TROFAST keeps its inset leaf');
+
+// Professional designer clamp: inset is rejected on a 3030 bay (aluminum → 半盖, marine → 全盖),
+// and left alone on a non-3030 bay.
+assert.equal(clampDoorOverlayForFrame('inset', true, 'aluminum'), 'half', '3030 aluminum inset → half');
+assert.equal(clampDoorOverlayForFrame('inset', true, 'marine'), 'full', '3030 marine inset → full');
+assert.equal(clampDoorOverlayForFrame('inset', false, 'aluminum'), 'inset', 'non-3030 keeps inset');
+assert.equal(clampDoorOverlayForFrame('half', true, 'aluminum'), 'half', 'half is unaffected');
+assert.equal(clampDoorOverlayForFrame('full', true, 'marine'), 'full', 'full is unaffected');
+{
+  // The opening detector the pro designer relies on must actually flag 3030 bays.
+  const rack3030 = completeParametricFurnitureTemplate(buildWardrobeTemplate(1200, 500, 1800, 2, 2, '3030', 'none', 'open')).items;
+  const rack2040 = completeParametricFurnitureTemplate(buildWardrobeTemplate(1200, 500, 1800, 2, 2, '2040_2020', 'none', 'open')).items;
+  const openings3030 = detectCabinetDoorOpenings(rack3030);
+  const openings2040 = detectCabinetDoorOpenings(rack2040);
+  assert.ok(openings3030.length && openings3030.every(o => o.has3030Frame), '3030 rack bays report has3030Frame');
+  assert.ok(openings2040.length && openings2040.every(o => !o.has3030Frame), '2040 rack bays do not');
+  assert.ok(openings3030.every(o => clampDoorOverlayForFrame('inset', o.has3030Frame, 'aluminum') === 'half'));
+  assert.ok(openings2040.every(o => clampDoorOverlayForFrame('inset', o.has3030Frame, 'aluminum') === 'inset'));
+  console.log(`pro-designer clamp: ${openings3030.length} 3030 bays reject inset, ${openings2040.length} 2040 bays keep it`);
 }

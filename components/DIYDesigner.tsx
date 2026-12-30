@@ -1,3 +1,4 @@
+import { END_CAP_THICKNESS_MM, adjustCapCut, endKey, planEndCaps, rackEndCapMode, syncCapCutouts, tappedJointEnd, type CapEnd, type EndCapMode } from '../utils/designerEndCaps';
 import { humanScaleGeometry } from '../utils/humanScaleGeometry';
 import { createPegboardGeometry } from '../utils/pegboardGeometry';
 import { boardCutoutContours, buildBoardSolidCells, inspectBoardCutoutDependencies, readBoardCutouts } from '../utils/boardCutouts';
@@ -9,7 +10,7 @@ import { scaleAccessoryKitConfig } from '../utils/accessoryKit';
 import { encodeDesignerSnapshot, decodeDesignerSnapshot } from '../utils/designerCartSnapshot';
 import { syncWardrobeDoorClearance, type WardrobeDoorClearance } from '../utils/wardrobeDoorClearance';
 import AccessoryKitOption from './AccessoryKitOption';
-import { buildAccessoryKitLines, getAccessoryKit, kitLinesTotal, roundKitMoney } from '../utils/accessoryKit';
+import { buildAccessoryKitLines, buildEndCapKitLines, getAccessoryKit, kitLinesTotal, roundKitMoney, type KitCustomization } from '../utils/accessoryKit';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 import { useDeleteConfirmation } from './useDeleteConfirmation';
 import { synchronizeDesignerSceneItems as synchronizeStoolScene, completeStoolConnectionSystem, inspectGuidedConnectionSystem, createAccessoryObject as createStoolAccessoryObject, getAccessoryDimensions as getStoolAccessoryDimensions, type DIYSceneItem as StoolSceneItem } from '../utils/stoolDesignerEngine';
@@ -66,6 +67,9 @@ import {
   resolveLightCustomBoardColorId,
   resolveLightCustomPanelThickness,
   resolveLightCustomSurface,
+  CABINET_DOOR_SINGLE_MAX_WIDTH_MM,
+  CABINET_DOOR_DOUBLE_MIN_WIDTH_MM,
+  clampDoorOverlayForFrame,
   type LegacyLightCustomPresetId,
   type LightCustomConfig,
 } from '../utils/lightCustomPresets';
@@ -83,7 +87,7 @@ import { detachAssistantJoints, throughScrewEntryFace } from '../utils/designerD
 import { createNo3ShelfBracket, createNo3ShelfBracketObject, isNo3ShelfBracket, no3ShelfBracketPrice } from '../utils/designerShelfBracket';
 import ProfileSurfaceSelector, { useColorProcessCatalog } from './ProfileSurfaceSelector';
 import ProductSurfaceSelector from './ProductSurfaceSelector';
-import { getProductSurfaceError, isUnpaintedProductColor, selectProductSurface, type ProductSurfaceKind } from '../data/productSurfaceProcesses';
+import { clearProductSurface, getProductSurfaceError, isUnpaintedProductColor, selectProductSurface, type ProductSurfaceKind } from '../data/productSurfaceProcesses';
 import { surfaceSnapshotFields } from '../utils/profileSurfaceSnapshot';
 import { isSurfaceProcess, assertSurfaceIdentity, validateSurfaceSelection, getSurfaceMaxLength, getColorProcessCatalog, selectProfileSurface, finishForCutEnd, type ColorProcessCatalog, type SurfaceProcess } from '../data/profileColorProcesses';
 import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
@@ -106,6 +110,7 @@ import {
   DoorOpen,
   Download,
   Eye,
+  EyeOff,
   FileJson,
   Grid3X3,
   Hammer,
@@ -290,6 +295,7 @@ export interface DIYSceneItem extends StoolSceneItem {
   shaftDiameterMm?: number;
   accessoryPrice?: number;
   installationKit?: boolean;
+  kitCustomization?: KitCustomization;
   accessoryProfileSize?: DIYAccessoryProfileSize;
   accessoryThreadSize?: DIYAccessoryThreadSize;
   hasBrake?: boolean;
@@ -380,7 +386,6 @@ function pegFields(item: DIYSceneItem, language: Language) {
 const FOOT_UNIT_PRICE = 10;
 const END_CAP_FALLBACK_ESTIMATED_PRICE = { natural: 6, colored: 8 };
 /** 端盖轴向厚度 mm（与镜框下料公式里的端盖扣减量一致）。 */
-const END_CAP_THICKNESS_MM = 4;
 const DOOR_HINGE_UNIT_PRICE = 10;
 const VIP_PLUS_ALUMINUM_DOOR_PRICE = 420;
 const VIP_PLUS_PEGBOARD_DOOR_PRICE = 520;
@@ -527,6 +532,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     doorFullOverlay: '全盖（覆盖全部型材）',
     doorHalfOverlay: '半盖（覆盖一半型材）',
     doorInsetOverlay: '大弯（内嵌，不盖型材）',
+    doorInsetUnsupported: '3030 型材的角码占住内凹槽，内嵌门会打架，暂不支持；请改用半盖或全盖。',
     doorLeafMode: '开门形式',
     doorSingleLeaf: '单开门',
     doorDoubleLeaf: '对开门（左右各一扇）',
@@ -863,6 +869,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     doorFullOverlay: 'Full overlay (covers profiles)',
     doorHalfOverlay: 'Half overlay (covers half)',
     doorInsetOverlay: 'Large bend (inset)',
+    doorInsetUnsupported: 'On 3030 the corner bracket fills the inset recess, so an inset door clashes. Use half or full overlay instead.',
     doorLeafMode: 'Door arrangement',
     doorSingleLeaf: 'Single door',
     doorDoubleLeaf: 'Pair doors (left + right)',
@@ -1202,6 +1209,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     doorFullOverlay: '全かぶせ（形材全体を覆う）',
     doorHalfOverlay: '半かぶせ（形材半分を覆う）',
     doorInsetOverlay: '大曲げ（インセット）',
+    doorInsetUnsupported: '3030ではアングル金具がインセット溝を占有するため干渉します。半かぶせまたは全かぶせをご利用ください。',
     doorLeafMode: '扉の構成',
     doorSingleLeaf: '片開き',
     doorDoubleLeaf: '両開き（左右各1枚）',
@@ -1454,7 +1462,10 @@ const isStoolItem = (item: DIYSceneItem) => item.id.startsWith('parametric-stool
   || Boolean(item.linkedProfileId?.startsWith('parametric-stool-'));
 
 export const synchronizeDesignerSceneItems = (source: DIYSceneItem[]): DIYSceneItem[] => {
-  const clearance = syncWardrobeDoorClearance(normalizeManufacturingMeasurements(syncAutoShelves(source) as DIYSceneItem[]));
+  const mode = source.find(i => i.kind === 'profile' && i.endCapMode)?.endCapMode
+    ?? (source.some(i => i.kind === 'end_cap' && i.autoEndCap) ? 'inside' : undefined);
+  const frame = mode ? nominalRack(source) : source;
+  const clearance = syncWardrobeDoorClearance(normalizeManufacturingMeasurements(syncAutoShelves(frame) as DIYSceneItem[]));
   const normalized = clearance.items;
   const stool = normalized.filter(isStoolItem);
   let ordinary: DIYSceneItem[] = normalized.filter(item => !isStoolItem(item));
@@ -1468,10 +1479,11 @@ export const synchronizeDesignerSceneItems = (source: DIYSceneItem[]): DIYSceneI
     ...synchronizeStoolScene(stool),
   ].map(item => [item.id, item]));
   const originalIds = new Set(normalized.map(item => item.id));
-  return [
+  const assembly = [
     ...normalized.flatMap(item => synchronized.has(item.id) ? [synchronized.get(item.id) as DIYSceneItem] : []),
     ...[...synchronized.values()].filter(item => !originalIds.has(item.id)),
   ].map(withCurrentScrewPrice);
+  return mode ? assembleRackCaps(assembly, source, mode) : assembly;
 };
 
 /**
@@ -1856,12 +1868,16 @@ export const buildProductionData = (items: DIYSceneItem[], language: Language) =
     wardrobeDoorClearance: item.wardrobeDoorClearance,
     wardrobeFrontSetbackMm: item.wardrobeFrontSetbackMm,
     installationKit: item.installationKit,
+    ...(item.kitCustomization ? { kitCustomization: item.kitCustomization } : {}),
     installationKitLines: getDesignerKitLines(item, language),
     accessoryProfileSize: item.accessoryProfileSize,
     accessoryThreadSize: item.accessoryThreadSize,
     hasBrake: item.hasBrake,
     attachedEnd: item.attachedEnd,
     autoAddedTapping: item.autoAddedTapping,
+    ...(item.endCapMode ? { endCapMode: item.endCapMode } : {}),
+    ...(item.autoCapTrim?.length ? { autoCapTrim: item.autoCapTrim } : {}),
+    ...(item.autoEndCap ? { autoEndCap: true } : {}),
     autoTappedEnds: item.autoTappedEnds,
     doorMaterial: item.doorMaterial,
     doorOverlay: item.doorOverlay,
@@ -2122,6 +2138,7 @@ export const buildImportedComponentCartItem = (
   const config = {
     type: 'profile_accessory',
     installationKit: item.installationKit !== false,
+    ...(item.kitCustomization ? { kitCustomization: { [lineId]: item.kitCustomization } } : {}),
     profileSize: linkedAccessory?.series || item.accessoryProfileSize || '',
     colorMode: coating && coating.colorId !== 'natural' ? 'colored' : 'natural',
     colorId: item.colorId || 'natural',
@@ -2628,9 +2645,24 @@ const getAccessoryDimensions = (kind: DIYConnectionKind, profileSeries: DIYAcces
 const KIT_DEFINITION_BY_KIND: Record<string, string> = { connector: '1', extruded_connector: '2', l_connector: '7L', t_connector: '7T', tee_connector: '9' };
 export const getDesignerKitLines = (item: DIYSceneItem, language: Language = 'cn', membershipLevel?: unknown) => {
   if (item.installationKit === false) return [];
+  if (item.kind === 'end_cap') {
+    const series = getEndCapConfirmedProfileSize(item);
+    return series ? buildEndCapKitLines(series, item.quantity, language, 'diy-profile-end-cap', membershipLevel) : [];
+  }
   const linked = item.kind === 'imported_component' ? getImportedComponentPrice(item, membershipLevel).linkedAccessory : null;
   const defId = linked?.defId || KIT_DEFINITION_BY_KIND[item.kind];
-  return defId ? buildAccessoryKitLines(defId, linked?.series || item.accessoryProfileSize || '2020', Math.max(1, item.quantity || 1), item.colorId === 'natural' ? 'natural' : 'colored', language, `${defId}::${linked?.series || item.accessoryProfileSize || '2020'}`, membershipLevel, { colorId: item.colorId, boardCover: isNo3ShelfBracket(item) }) : [];
+  return defId
+    ? buildAccessoryKitLines(
+        defId,
+        linked?.series || item.accessoryProfileSize || '2020',
+        Math.max(1, item.quantity || 1),
+        item.colorId === 'natural' ? 'natural' : 'colored',
+        language,
+        `${defId}::${linked?.series || item.accessoryProfileSize || '2020'}`,
+        membershipLevel,
+        { colorId: item.colorId, boardCover: isNo3ShelfBracket(item), ...item.kitCustomization },
+      )
+    : [];
 };
 
 const getStandardAccessoryUnitPrice = (item: DIYSceneItem, membershipLevel?: unknown) => {
@@ -2865,6 +2897,8 @@ export const designerProductSurfaceKind = (item: DIYSceneItem): ProductSurfaceKi
   if (item.kind === 'plate') return 'aluminum_plate';
   if (item.kind === 'pegboard' || item.kind === 'marine_board') return item.kind;
   if (isFixedRackHardware(item) || item.kind === 'caster' || item.kind === 'foot') return null;
+  // T-nuts and self-tapping wood screws sit hidden inside grooves/under boards and stay locked to 304 natural.
+  if (item.kind === 'screw' && (findManualNut(item.variantId) || item.variantId === '10_2020_m5x12_st')) return null;
   if (usesAccessoryColorMode(item.kind) || item.kind === 'screw' || item.kind === 'shelf_support') {
     return ['extruded_connector', 'l_connector', 't_connector'].includes(item.kind)
       || (item.kind === 'tee_connector' && item.accessoryProfileSize === '1515')
@@ -3020,6 +3054,10 @@ export const itemsFromProductionWorkbook = (production: ProductionWorkbookData):
     hasBrake: part.hasBrake ?? base.hasBrake,
     attachedEnd: part.attachedEnd === 'left' || part.attachedEnd === 'right' ? part.attachedEnd : undefined,
     autoAddedTapping: part.autoAddedTapping,
+    autoEndCap: kind === 'end_cap' && part.autoEndCap === true,
+    endCapMode: kind === 'profile' && (part.endCapMode === 'inside' || part.endCapMode === 'outside') ? part.endCapMode : undefined,
+    autoCapTrim: kind === 'profile' && part.endCapMode === 'inside' && Array.isArray(part.autoCapTrim)
+      ? part.autoCapTrim.filter(end => end === 'left' || end === 'right') : undefined,
     autoTappedEnds: Array.isArray((part as any).autoTappedEnds) ? (part as any).autoTappedEnds : undefined,
     doorMaterial: (part.doorMaterial === 'marine' || part.doorMaterial === 'pegboard' || part.doorMaterial === 'aluminum')
       ? part.doorMaterial
@@ -3061,6 +3099,7 @@ export const itemsFromProductionWorkbook = (production: ProductionWorkbookData):
     wardrobeDoorClearance: part.wardrobeDoorClearance,
     wardrobeFrontSetbackMm: part.wardrobeFrontSetbackMm,
     installationKit: part.installationKit,
+    ...((part as any).kitCustomization ? { kitCustomization: (part as any).kitCustomization } : {}),
     colorId: workbookColorId(part, kind),
     quantity: Math.max(1, Math.round(part.quantity || 1)),
     position,
@@ -3682,7 +3721,7 @@ export const detectCabinetDoorOpenings = (
     const worldY = new THREE.Vector3(0, 1, 0);
     const worldZ = new THREE.Vector3(0, 0, 1);
     const entries = profiles.map((profile) => {
-      const box = profileBoxFromItem(profile);
+      const box = profileBoxFromItem(profile.autoCapTrim?.length ? adjustCapCut(profile, profile.autoCapTrim, true) : profile);
       const longAxis = box.axes[0];
       const xExtent = projectedBoxExtent(box, worldX);
       const yExtent = projectedBoxExtent(box, worldY);
@@ -3907,15 +3946,15 @@ const buildSheetSizedCabinetDoors = (opening: CabinetDoorOpening, template: DIYS
 const endCapPlacementForProfile = (profile: DIYSceneItem, end: 'left' | 'right') => {
   const box = profileBoxFromItem(profile);
   const direction = end === 'left' ? -1 : 1;
-  const capThickness = 3 / SCENE_SCALE;
+  const capThickness = END_CAP_THICKNESS_MM / SCENE_SCALE;
   const position = box.center.clone().addScaledVector(
     box.axes[0],
-    direction * (box.halfSizes[0] + capThickness / 2 + 0.002),
+    direction * (box.halfSizes[0] + capThickness / 2),
   );
   return {
-    position: scenePositionToMm(position),
+    position: position.toArray().map(n => Number((n * SCENE_SCALE).toFixed(8)) || 0) as Vec3,
     rotation: profile.rotation,
-    key: `${profile.id}:END:${end}`,
+    key: endKey(profile.id, end),
   };
 };
 
@@ -4927,19 +4966,81 @@ const profileEndStillRequiresTapping = (
     }
     if (other.id !== profile.id && other.kind === 'profile' && other.holes?.length) {
       const jointKey = `${[profile.id, other.id].sort().join(':JOINT:')}:DRILL-TAP`;
-      const otherBox = profileBoxFromItem(other);
-      return other.holes.some((hole) => {
-        if (hole.jointKey !== jointKey) return false;
-        const holeWorld = otherBox.center.clone().addScaledVector(
-          otherBox.axes[0],
-          hole.positionMm / SCENE_SCALE - otherBox.halfSizes[0],
-        );
-        const along = holeWorld.sub(box.center).dot(box.axes[0]);
-        return (along < 0 ? 'left' : 'right') === end;
-      });
+      return other.holes.some(hole => hole.jointKey === jointKey && tappedJointEnd(profile, other, hole) === end);
     }
     return false;
   });
+};
+
+// Joints, fitted panels and accessory seats belong to the nominal frame.
+// Rebuild that frame before every edit, even if the user deleted the cap itself.
+const nominalRack = (source: DIYSceneItem[]) => {
+  const bare = source.filter(i => !i.autoEndCap || (i.kind !== 'end_cap' && i.kind !== 'screw'));
+  const owned = new Set(source.flatMap(i => i.autoEndCap && i.autoAddedTapping && i.attachedEnd && i.attachedProfileIds?.[0]
+    ? [endKey(i.attachedProfileIds[0], i.attachedEnd)] : []));
+  const restored = bare.map(item => item.kind === 'profile' && item.autoCapTrim?.length
+    ? adjustCapCut(item, item.autoCapTrim, true) : item);
+  const released = restored.map(item => {
+    if (item.kind !== 'profile') return item;
+    const release = (end: CapEnd) => owned.has(endKey(item.id, end)) && !profileEndStillRequiresTapping(restored, item, end);
+    return { ...item, ...(release('left') ? { tappingLeft: false } : {}), ...(release('right') ? { tappingRight: false } : {}) };
+  });
+  return syncCapCutouts(bare, released);
+};
+
+const assembleRackCaps = (nominal: DIYSceneItem[], previous: DIYSceneItem[], mode: EndCapMode) => {
+  const plan = planEndCaps(nominal, mode);
+  const oldCaps = new Map(previous.flatMap(cap => cap.autoEndCap && cap.attachedEnd && cap.attachedProfileIds?.[0]
+    ? [[endKey(cap.attachedProfileIds[0], cap.attachedEnd), cap] as const] : []));
+  const caps: DIYSceneItem[] = [];
+  const cut = nominal.map(item => {
+    if (item.kind !== 'profile' || item.catalogPreviewOnly || isStoolItem(item) || item.id.startsWith('mirror-')
+      || item.sourceMesh || item.importedBomOnly) return item;
+    const profile = { ...item, endCapMode: item.endCapMode ?? mode };
+    const ends = plan.get(item.id);
+    if (!ends?.length) return profile;
+    const member = profile.endCapMode === 'inside' ? adjustCapCut(profile, ends) : profile;
+    for (const end of ends) {
+      const key = endKey(item.id, end);
+      const previousCap = oldCaps.get(key);
+      const cap = createAutoEndCap(member, end);
+      caps.push(previousCap ? {
+        ...previousCap, ...cap, id: previousCap.id, colorId: previousCap.colorId, remark: previousCap.remark,
+      } : cap);
+    }
+    return { ...member, ...(ends.includes('left') ? { tappingLeft: true } : {}), ...(ends.includes('right') ? { tappingRight: true } : {}) };
+  });
+  return [...syncCapCutouts(nominal, cut), ...caps];
+};
+
+export const applyAutoEndCaps = (source: DIYSceneItem[], mode: EndCapMode = 'inside'): DIYSceneItem[] =>
+  assembleRackCaps(nominalRack(source), source, mode);
+
+const createAutoEndCap = (profile: DIYSceneItem, end: 'left' | 'right'): DIYSceneItem => {
+  const [width, height] = profileSize(profile.variantId);
+  const series = profileAccessorySeriesFromVariant(profile.variantId);
+  const placement = endCapPlacementForProfile(profile, end);
+  return {
+    ...createItem('end_cap', 0, profile.variantId),
+    name: `${series} 端盖`,
+    quantity: profile.quantity || 1,
+    width,
+    height,
+    thickness: END_CAP_THICKNESS_MM,
+    colorId: profile.colorId || 'natural',
+    accessoryProfileSize: series,
+    accessoryPrice: getEndCapUnitPrice({ variantId: profile.variantId, accessoryProfileSize: series, colorId: profile.colorId || 'natural', quantity: profile.quantity || 1 }),
+    position: placement.position,
+    rotation: placement.rotation,
+    attachedEnd: end,
+    autoAddedTapping: end === 'left' ? !profile.tappingLeft : !profile.tappingRight,
+    autoEndCap: true,
+    autoGenerated: true,
+    lockedPosition: true,
+    attachedProfileIds: [profile.id],
+    attachmentKey: placement.key,
+    remark: '默认端盖（露出端面自动配发，含1颗随件沉头螺丝）',
+  };
 };
 
 const syncAttachedAccessories = (source: DIYSceneItem[]) => {
@@ -5719,7 +5820,8 @@ const connectorSeatBoxes = (placement: Pick<AccessoryPlacement, 'rotation' | 'po
 
 type DisplayRackConnectionCheck = { valid: boolean; issues: string[] };
 
-export const validateDisplayRackConnectionSystem = (source: DIYSceneItem[]): DisplayRackConnectionCheck => {
+export const validateDisplayRackConnectionSystem = (items: DIYSceneItem[]): DisplayRackConnectionCheck => {
+  const source = items.some(i => i.autoCapTrim?.length) ? nominalRack(items) : items;
   const issues: string[] = [];
   const required = displayRackPhysicalConnections(source);
   const requiredByJoint = new Map(required.map((connection) => [connection.joint.key, connection]));
@@ -5996,13 +6098,21 @@ export const completeDisplayRackConnectionSystem = (source: DIYSceneItem[], inse
   return { items, check: validateDisplayRackConnectionSystem(items) };
 };
 
-export const completeParametricFurnitureTemplate = (payload: ParametricTemplatePayload) => {
+const prepareFurnitureFrame = (payload: ParametricTemplatePayload) => {
   const normalized = normalizeDesignItems(payload.items as DIYSceneItem[]);
   if (payload.source === 'display_rack_3_0' || (payload.source === 'wardrobe' && payload.summary.frameOption === '3030')) {
     const insetBack = payload.summary.sidePanelBack === 1 && payload.summary.backPanelOverlay === 'inset';
     return completeDisplayRackConnectionSystem(normalized, insetBack);
   }
   return { items: syncAttachedAccessories(withAutoFilledScrews(normalized)), check: { valid: true, issues: [] as string[] } };
+};
+
+// Product-page templates go straight to professional editing. Light
+// customization fits panels and doors first, then reserves the same allowances.
+export const completeParametricFurnitureTemplate = (payload: ParametricTemplatePayload) => {
+  const result = prepareFurnitureFrame(payload);
+  const mode = rackEndCapMode(payload.source, payload.summary);
+  return mode && result.check.valid ? { ...result, items: applyAutoEndCaps(result.items, mode) } : result;
 };
 
 /**
@@ -6016,7 +6126,7 @@ export const materializeLightCustomScene = (
 ) => {
   const normalized = normalizeLightCustomConfig(rawConfig);
   const payload = buildLightCustomTemplatePayload(normalized, processCatalog);
-  const completed = completeParametricFurnitureTemplate(payload);
+  const completed = prepareFurnitureFrame(payload);
   if (!completed.check.valid) {
     return { normalized, payload, items: [] as DIYSceneItem[], check: completed.check, warnings: [] as string[] };
   }
@@ -6127,9 +6237,10 @@ export const materializeLightCustomScene = (
         side = normalized.doorOpeningSide || (isRightmost ? 'right' : 'left');
       }
       // Enforce the width limits regardless of the requested mode: no double
-      // below 300mm and no single above 500mm.
-      if (widthMm < 300) leafMode = 'single';
-      else if (widthMm > 500) leafMode = 'double';
+      // below CABINET_DOOR_DOUBLE_MIN_WIDTH_MM, and no single above
+      // CABINET_DOOR_SINGLE_MAX_WIDTH_MM (currently 610mm).
+      if (widthMm < CABINET_DOOR_DOUBLE_MIN_WIDTH_MM) leafMode = 'single';
+      else if (widthMm > CABINET_DOOR_SINGLE_MAX_WIDTH_MM) leafMode = 'double';
       return { leafMode, side };
     };
     const openings = detectCabinetDoorOpenings(working);
@@ -6236,6 +6347,9 @@ export const materializeLightCustomScene = (
         return { ...item, ...fitDesignerColor(item, { colorId: accessoryColorId }, processCatalog) };
       }
       if (item.kind === 'screw') {
+        if (findManualNut(item.variantId) || item.variantId === '10_2020_m5x12_st') {
+          return { ...item, colorId: 'natural', ...clearProductSurface };
+        }
         const targetColorId = item.linkedHoleId ? mirrorFrameScrewColorId : screwAccessoryColorId;
         return { ...item, ...fitDesignerColor(item, { colorId: targetColorId }, processCatalog) };
       }
@@ -6251,7 +6365,9 @@ export const materializeLightCustomScene = (
     }
     return item;
   });
-  working = normalizeManufacturingMeasurements(synchronizeDesignerSceneItems(normalizeManufacturingMeasurements(working)));
+  const capMode = rackEndCapMode(payload.source, payload.summary);
+  if (capMode) working = working.map(item => item.kind === 'profile' ? { ...item, endCapMode: capMode } : item);
+  working = synchronizeDesignerSceneItems(normalizeManufacturingMeasurements(working));
 
   // Use the finished support plane for both the inset top panels and the wrapped TV shelf.
   if (normalized.kind === 'tv_stand') {
@@ -7590,6 +7706,8 @@ const createCabinetDoorObject = (
     new THREE.CapsuleGeometry(doorHandleMm.radius / SCENE_SCALE, Math.min(1.4, Math.max(0.35, height * 0.12)), 6, 14),
     new THREE.MeshStandardMaterial({ color: '#334155', metalness: 0.84, roughness: 0.2 }),
   );
+  handle.geometry.computeBoundingBox();
+  handle.userData.doorHandle = true;
   handle.position.set(handleX, 0, renderedThickness / 2 + doorHandleMm.offset / SCENE_SCALE);
   group.add(handle);
 
@@ -7721,7 +7839,7 @@ export const createAccessoryObject = (
 
   if (item.kind === 'end_cap') {
     const [profileWidthMm, profileHeightMm] = profileSize(item.variantId || item.accessoryProfileSize || '2020');
-    const capThickness = Math.max(2, item.thickness || 3) / SCENE_SCALE;
+    const capThickness = Math.max(2, item.thickness || END_CAP_THICKNESS_MM) / SCENE_SCALE;
     const profileWidth = profileWidthMm / SCENE_SCALE;
     const profileHeight = profileHeightMm / SCENE_SCALE;
     const cap = new THREE.Mesh(
@@ -8613,6 +8731,9 @@ const ThreeAssembly: React.FC<{
   columnPicker?: LightColumnPicker;
   lightPresetId?: string;
   doorsHidden?: boolean;
+  onToggleDoorsHidden?: () => void;
+  toggleColumnDoorRef?: React.MutableRefObject<((columnKey: string) => void) | null>;
+  onOpenColumnsChange?: (openColumns: string[]) => void;
   items: DIYSceneItem[];
   cornerSide?: 'left' | 'right';
   selectedId: string | null;
@@ -8667,6 +8788,8 @@ const ThreeAssembly: React.FC<{
   displayLabels: {
     openDoors: string;
     closeDoors: string;
+    hideDoors: string;
+    showDoors: string;
     toggleDoor: string;
     transparentProfiles: string;
     machiningMarks: string;
@@ -8770,17 +8893,37 @@ const ThreeAssembly: React.FC<{
   showHumanScale = false,
   lightPresetId,
   doorsHidden = false,
+  onToggleDoorsHidden,
+  toggleColumnDoorRef,
+  onOpenColumnsChange,
   columnPicker,
 }) => {
-  const lightStudio = !!lightPresetId;
+  const lightMode = !!lightPresetId;
+  const lightModeRef = useRef(lightMode);
+  lightModeRef.current = lightMode;
+  const hasLightDoors = useMemo(() => lightMode && allItems.some(i => i.kind === 'cabinet_door'), [lightMode, allItems]);
   const items = useMemo(() => doorsHidden ? allItems.filter(i => i.kind !== 'cabinet_door') : allItems, [allItems, doorsHidden]);
   const [doorPreview] = useState(() => new LightDoorPreview());
   const [doorAction, setDoorAction] = useState<'open' | 'close' | null>(null);
+  const [openColumnKeys, setOpenColumnKeys] = useState<string[]>([]);
+  const columnPickerRef = useRef(columnPicker);
+  const syncDoorPreviewUi = () => {
+    setDoorAction(doorPreview.action);
+    const nextOpenCols = columnPickerRef.current?.columns
+      .filter(c => doorPreview.isColumnOpen(c.key))
+      .map(c => c.key) || [];
+    setOpenColumnKeys(prev => (prev.join('|') === nextOpenCols.join('|') ? prev : nextOpenCols));
+    onOpenColumnsChange?.(nextOpenCols);
+  };
   const toggleDoor = (id?: string) => {
     doorPreview.toggle(performance.now(), id);
-    setDoorAction(doorPreview.action);
+    syncDoorPreviewUi();
   };
-  const columnPickerRef = useRef(columnPicker);
+  const toggleColumnDoors = (columnKey: string) => {
+    doorPreview.toggleColumn(performance.now(), columnKey);
+    syncDoorPreviewUi();
+  };
+  if (toggleColumnDoorRef) toggleColumnDoorRef.current = toggleColumnDoors;
   const hoverColumnRef = useRef<ReturnType<typeof createLightColumnMarker> | null>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
@@ -8855,7 +8998,6 @@ const ThreeAssembly: React.FC<{
   const collidingProfileIds = useMemo(() => findCollidingProfileIds(items), [items]);
   const selectedSceneItem = selectedId ? items.find((item) => item.id === selectedId) : undefined;
   const sceneRef = useRef<THREE.Scene | null>(null);
-  const workbenchRef = useRef<THREE.Group | null>(null);
   const studioRef = useRef<ReturnType<typeof createLightCustomStudio> | null>(null);
   const initialStudioView = useRef(false);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -8926,7 +9068,7 @@ const ThreeAssembly: React.FC<{
     }
     const bounds = new THREE.Box3().setFromObject(content);
     if (bounds.isEmpty()) return;
-    if (lightStudio && humanScaleRef.current?.visible) bounds.expandByObject(humanScaleRef.current);
+    if (humanScaleRef.current?.visible) bounds.expandByObject(humanScaleRef.current);
     const sphere = bounds.getBoundingSphere(new THREE.Sphere());
     if (!Number.isFinite(sphere.radius) || sphere.radius <= 0) return;
     const direction = requestedDirection.clone();
@@ -8934,10 +9076,7 @@ const ThreeAssembly: React.FC<{
     direction.normalize();
     const verticalHalfFov = THREE.MathUtils.degToRad(camera.fov * 0.5);
     const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * Math.max(0.1, camera.aspect));
-    const limitingHalfFov = Math.min(verticalHalfFov, horizontalHalfFov);
-    const distance = lightStudio
-      ? studioViewDistance(bounds, direction, verticalHalfFov, horizontalHalfFov, VIEW_FIT_PADDING)
-      : Math.max(4, (sphere.radius / Math.sin(limitingHalfFov)) * VIEW_FIT_PADDING);
+    const distance = studioViewDistance(bounds, direction, verticalHalfFov, horizontalHalfFov, VIEW_FIT_PADDING);
 
     // OrbitControls clamps the camera during update(). A fixed 55-unit cap
     // silently pulled large or spatially separated imports back inside the
@@ -8967,10 +9106,19 @@ const ThreeAssembly: React.FC<{
 
   const resetView = () => {
     // Look into the open side of an L instead of through its return.
-    fitContentToView(lightStudio && !cornerSide
+    fitContentToView(lightMode && !cornerSide
       ? new THREE.Vector3(-5, 3, 16)
       : new THREE.Vector3(cornerSide === 'right' ? -14 : 14, 11, 16));
   };
+
+  useEffect(() => {
+    if (!lightMode) return;
+    setContextMenu(null);
+    setOperationEditor(null);
+    setAccessoryEditMode(null);
+    setTransparentProfiles(false);
+    setHoleDraft(null);
+  }, [lightMode]);
 
   useEffect(() => { itemsRef.current = items; }, [items]);
   useEffect(() => {
@@ -9153,11 +9301,10 @@ const ThreeAssembly: React.FC<{
     const mount = mountRef.current;
     if (!mount) return;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#f4f5f1');
     // Large assemblies must keep their material contrast at every zoom level.
     // Distance fog made profiles, panels, and accessories fade into the background.
     scene.fog = null;
-    const camera = new THREE.PerspectiveCamera(42, 1, 0.02, 200);
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.02, 200);
     camera.position.set(14, 11, 16);
     let renderer: THREE.WebGLRenderer;
     try {
@@ -9170,6 +9317,13 @@ const ThreeAssembly: React.FC<{
     }
     // Limit the initial WebGL framebuffer on high-density phones.
     const mobileCanvas = window.matchMedia('(max-width: 768px) and (pointer: coarse)').matches;
+    const studio = createLightCustomStudio(
+      scene,
+      mobileCanvas,
+      renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'),
+    );
+    studioRef.current = studio;
+    initialStudioView.current = true;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobileCanvas ? 1.5 : 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -9851,30 +10005,6 @@ const ThreeAssembly: React.FC<{
     transform.addEventListener('objectChange', onObjectChange);
     transform.addEventListener('mouseUp', onTransformMouseUp);
 
-    const workbench = new THREE.Group();
-    workbench.visible = !lightStudio;
-    workbenchRef.current = workbench;
-    scene.add(workbench);
-    workbench.add(new THREE.HemisphereLight('#ffffff', '#728196', 2.1));
-    const keyLight = new THREE.DirectionalLight('#ffffff', 3.4);
-    keyLight.position.set(8, 16, 10);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
-    workbench.add(keyLight);
-    const fillLight = new THREE.DirectionalLight('#8bb8ff', 1.2);
-    fillLight.position.set(-10, 7, -8);
-    workbench.add(fillLight);
-    const grid = new THREE.GridHelper(40, 40, '#b5beb5', '#dce1da');
-    grid.position.y = -0.01;
-    workbench.add(grid);
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(40, 40),
-      new THREE.ShadowMaterial({ color: '#1d2b24', opacity: 0.10 }),
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    workbench.add(ground);
-
     // 1:1 architectural 175 cm (17.5 scene units) human scale reference figure
     const humanScaleGroup = new THREE.Group();
     humanScaleGroup.name = 'human-scale-reference';
@@ -10091,7 +10221,7 @@ const ThreeAssembly: React.FC<{
     let marqueeState: { pointerId: number; startX: number; startY: number; currentX: number; currentY: number } | null = null;
     let pointerStart: {
       x: number; y: number; button: number;
-      doorId?: string; pointerId?: number; moved?: boolean;
+      doorId?: string; doorHandle?: boolean; pointerId?: number; moved?: boolean;
     } | null = null;
     let rightPointerMoved = false;
     const setPointerRay = (clientX: number, clientY: number) => {
@@ -10830,7 +10960,7 @@ const ThreeAssembly: React.FC<{
         event.stopImmediatePropagation();
         return;
       }
-      if (event.button === 0 && lengthHandles.visible) {
+      if (event.button === 0 && !lightModeRef.current && lengthHandles.visible) {
         setPointerRay(event.clientX, event.clientY);
         const handleHit = raycaster.intersectObjects(lengthHandles.children, true)[0];
         if (handleHit) {
@@ -10908,7 +11038,7 @@ const ThreeAssembly: React.FC<{
       // picker meshes are still raycast-able (three does not skip invisible
       // objects), so skip the axis pick outright or it would swallow the
       // surface click the customer is using to describe the hole.
-      if (event.button === 0 && !isMoveGizmoSuppressed(drillModeRef.current)) {
+      if (event.button === 0 && !lightModeRef.current && !isMoveGizmoSuppressed(drillModeRef.current)) {
         setPointerRay(event.clientX, event.clientY);
         const translatePicker = (transform as TransformGizmoInternals)._gizmo?.picker.translate;
         const transformHandleHit = translatePicker
@@ -11017,7 +11147,7 @@ const ThreeAssembly: React.FC<{
           }
         }
       }
-      if (event.button === 0 && event.shiftKey && !getHitItemId(event.clientX, event.clientY)) {
+      if (event.button === 0 && !lightModeRef.current && event.shiftKey && !getHitItemId(event.clientX, event.clientY)) {
         const rect = renderer.domElement.getBoundingClientRect();
         const startX = event.clientX - rect.left;
         const startY = event.clientY - rect.top;
@@ -11042,7 +11172,10 @@ const ThreeAssembly: React.FC<{
         if (doorPreview.action && !event.shiftKey && !drillModeRef.current) {
           // Capture the actual frontmost part now. A moving leaf may already
           // have cleared this pixel by the time the user releases the button.
-          pointerStart.doorId = doorPreview.hit(getHitItemId(event.clientX, event.clientY))?.id;
+          setPointerRay(event.clientX, event.clientY);
+          const doorHit = doorPreview.hit(getHitItemId(event.clientX, event.clientY));
+          pointerStart.doorId = doorHit?.id;
+          pointerStart.doorHandle = doorHit ? doorPreview.hitsHandle(doorHit.id, raycaster.ray, SCENE_SCALE) : false;
           pointerStart.pointerId = event.pointerId;
         }
         setContextMenu(null);
@@ -11360,9 +11493,14 @@ const ThreeAssembly: React.FC<{
         const canPreview = event.target === renderer.domElement && !event.shiftKey && !hoveredLengthSide && !transform.axis;
         const door = canPreview && doorPreview.action ? doorPreview.hover(raycaster) : undefined;
         const bay = picker && canPreview
-          ? door ? picker.columns.find(c => c.key === door.column) : pickLightColumn(raycaster.ray, picker, SCENE_SCALE)
+          ? door
+            ? picker.columns.find(c => c.key === door.column)
+            : pickLightColumn(raycaster.ray, picker, SCENE_SCALE, colKey => doorPreview.isColumnOpen(colKey))
           : undefined;
-        hoverColumn.show(bay === picker?.selected ? undefined : bay, picker?.overlay);
+        hoverColumn.show(
+          bay === picker?.selected ? undefined : bay,
+          Boolean(picker?.overlay && bay && !doorPreview.isColumnOpen(bay.key)),
+        );
         renderer.domElement.style.cursor = hoveredLengthSide || transform.axis ? 'grab' : door || bay ? 'pointer' : '';
         return;
       }
@@ -11693,21 +11831,34 @@ const ThreeAssembly: React.FC<{
       if (start.button === 0 && !event.shiftKey && event.type === 'pointerup') {
         const door = start.doorId && start.pointerId === event.pointerId ? doorPreview.hit(start.doorId) : undefined;
         if (door) {
-          toggleDoor(door.id);
-          if (door.column !== undefined) picker?.onSelect(door.column);
+          const hasColumn = Boolean(picker && door.column !== undefined);
+          if (!hasColumn || start.doorHandle || doorPreview.isOpen(door.id)) {
+            toggleDoor(door.id);
+          } else if (picker!.selected?.key !== door.column) {
+            picker!.onSelect(door.column!, '3d');
+          } else {
+            toggleDoor(door.id);
+          }
           return;
         }
         if (picker) {
           setPointerRay(start.x, start.y);
-          const bay = pickLightColumn(raycaster.ray, picker, SCENE_SCALE);
-          picker.onSelect(bay?.key ?? null);
-          if (bay) return;
+          const bay = pickLightColumn(raycaster.ray, picker, SCENE_SCALE, colKey => doorPreview.isColumnOpen(colKey));
+          picker.onSelect(bay?.key ?? null, '3d');
+          return;
         }
+        if (lightModeRef.current) return;
       }
+      if (lightModeRef.current) return;
       onSelectRef.current(getHitItemId(start.x, start.y), event.shiftKey);
     };
     const onContextMenu = (event: MouseEvent) => {
       event.preventDefault();
+      if (lightModeRef.current) {
+        rightPointerMoved = false;
+        setContextMenu(null);
+        return;
+      }
       if (rightPointerMoved) {
         rightPointerMoved = false;
         return;
@@ -11931,7 +12082,14 @@ const ThreeAssembly: React.FC<{
         const guideDistance = camera.position.distanceTo(snapGuide.position);
         snapGuide.scale.setScalar(THREE.MathUtils.clamp(guideDistance * 0.055, 0.75, 2.6));
       }
-      if (doorPreview.step(performance.now(), reducedMotion.matches) || transform.dragging) studioRef.current?.refreshShadow();
+      if (
+        doorPreview.step(performance.now(), reducedMotion.matches)
+        || transform.dragging
+        || Boolean(freeMoveState)
+        || Boolean(lengthResizeState)
+      ) {
+        studioRef.current?.refreshShadow();
+      }
       renderer.render(scene, camera);
       animationFrame = requestAnimationFrame(animate);
     };
@@ -11997,9 +12155,8 @@ const ThreeAssembly: React.FC<{
       scene.remove(accessoryPlacementPreview);
       orbit.dispose();
       disposeObject(content);
-      disposeObject(workbench);
-      keyLight.shadow.dispose();
-      workbenchRef.current = null;
+      studio.dispose();
+      studioRef.current = null;
       if (humanScaleRef.current) {
         disposeObject(humanScaleRef.current);
         scene.remove(humanScaleRef.current);
@@ -12020,60 +12177,26 @@ const ThreeAssembly: React.FC<{
   }, []);
 
   useEffect(() => {
-    const scene = sceneRef.current, renderer = rendererRef.current, workbench = workbenchRef.current;
-    const camera = cameraRef.current;
-    if (!lightStudio || !scene || !renderer || !workbench || !camera) return;
-    // A freshly mounted camera can already have all its items from a saved
-    // draft. Initialise the view once even if no new part IDs are added.
-    initialStudioView.current = true;
-    const previousFov = camera.fov;
-    camera.fov = 32;
-    camera.updateProjectionMatrix();
-    workbench.visible = false;
-    const mobile = window.matchMedia('(max-width: 768px) and (pointer: coarse)').matches;
-    const studio = createLightCustomStudio(scene, mobile, renderer.extensions.has('EXT_color_buffer_float')
-      || renderer.extensions.has('EXT_color_buffer_half_float'));
-    studioRef.current = studio;
-    return () => {
-      studio.dispose();
-      initialStudioView.current = false;
-      camera.fov = previousFov;
-      camera.updateProjectionMatrix();
-      workbench.visible = true;
-      studioRef.current = null;
-    };
-  }, [lightStudio]);
-
-  useEffect(() => {
     columnPickerRef.current = columnPicker;
     hoverColumnRef.current?.show();
     if (!sceneRef.current || !columnPicker?.selected) return;
     const marker = createLightColumnMarker(sceneRef.current, SCENE_SCALE, true);
-    marker.show(columnPicker.selected, columnPicker.overlay);
+    const selectedOpen = openColumnKeys.includes(columnPicker.selected.key);
+    marker.show(columnPicker.selected, columnPicker.overlay && !selectedOpen);
     return marker.dispose;
-  }, [columnPicker]);
+  }, [columnPicker, openColumnKeys]);
 
   useEffect(() => {
     const humanGroup = humanScaleRef.current;
     if (!humanGroup) return;
     humanGroup.visible = Boolean(showHumanScale);
-    if (showHumanScale && !lightStudio) {
-      let minXMm = Infinity;
-      items.forEach((item) => {
-        if (item.kind === 'screw') return;
-        const halfSpan =
-          item.kind === 'profile'
-            ? (Math.abs(item.rotation[1] % 180) === 90 ? 20 : (item.length || 400) / 2)
-            : (item.width || 200) / 2;
-        minXMm = Math.min(minXMm, item.position[0] - halfSpan);
-      });
-      const leftSceneX = Number.isFinite(minXMm) ? minXMm / SCENE_SCALE : -6;
-      humanGroup.position.set(leftSceneX - 3.6, 0, 0);
+    if (showHumanScale && !items.length) {
+      humanGroup.position.set(-9.6, 0, 0);
     }
     if (rendererRef.current && sceneRef.current && cameraRef.current) {
       rendererRef.current.render(sceneRef.current, cameraRef.current);
     }
-  }, [showHumanScale, items, lightStudio]);
+  }, [showHumanScale, items.length]);
 
   useEffect(() => {
     const content = contentRef.current;
@@ -12188,7 +12311,7 @@ const ThreeAssembly: React.FC<{
     // translate gizmo and the length handles sit exactly on that surface, so
     // they would swallow the click and mis-place the hole. Suppress both while
     // placing holes; they come back the moment drill mode ends.
-    const suppressManipulators = isMoveGizmoSuppressed(drillMode);
+    const suppressManipulators = lightMode || isMoveGizmoSuppressed(drillMode);
     if (!suppressManipulators && selected && selectedIds.length === 1 && selectedCanMove) {
       transformAnchor.position.copy(selected.position);
       transformAnchor.userData.targetObject = selected;
@@ -12229,15 +12352,15 @@ const ThreeAssembly: React.FC<{
       && !profileDrawTemplateRef.current
       && !accessoryPlacementTemplateRef.current
     ) {
-      if ((lightStudio && !previousItemIds.size) || (cornerSide && !items.some(item => previousItemIds.has(item.id)))) resetView();
+      if ((lightMode && !previousItemIds.size) || (cornerSide && !items.some(item => previousItemIds.has(item.id)))) resetView();
       else frameAll();
     }
     lastFrameSignatureRef.current = frameSignature;
     lastFrameItemIdsRef.current = items.map((item) => item.id);
     // Compute the studio and initial camera from the closed assembly first.
     doorPreview.bind(lightPresetId, allItems, groups, columnPickerRef.current?.columns || [], SCENE_SCALE);
-    setDoorAction(doorPreview.action);
-  }, [items, selectedId, selectedIds, showMachiningMarks, transparentProfiles, accessoryEditMode, drillMode, cornerSide, lightPresetId, doorPreview]);
+    syncDoorPreviewUi();
+  }, [items, allItems, selectedId, selectedIds, showMachiningMarks, transparentProfiles, accessoryEditMode, drillMode, cornerSide, lightMode, lightPresetId, doorPreview]);
 
   const installAccessoryFace = (candidate: AccessoryPlacementOverlay) => {
     if (!accessoryPlacementTemplate) return;
@@ -12259,7 +12382,7 @@ const ThreeAssembly: React.FC<{
 
   return (
     <div
-      className="relative h-[52vh] min-h-[380px] max-h-[620px] w-full bg-[#eef3f8] sm:h-[62vh] xl:h-full xl:min-h-0 xl:max-h-none"
+      className="relative h-[52vh] min-h-[380px] max-h-[620px] w-full bg-[#DFDCD9] sm:h-[62vh] xl:h-full xl:min-h-0 xl:max-h-none"
       data-testid="diy-assembly-viewport"
       onPointerDown={() => {
         if (operationEditor) setOperationEditor(null);
@@ -12479,7 +12602,7 @@ const ThreeAssembly: React.FC<{
           </button>
         );
       })}
-      {selectedSceneItem && selectedIds.length === 1 && !selectedSceneItem.lockedPosition && !drillMode && (
+      {!lightMode && selectedSceneItem && selectedIds.length === 1 && !selectedSceneItem.lockedPosition && !drillMode && (
         <div
           className="absolute left-3 top-28 z-20 w-[190px] rounded-2xl border border-slate-200 bg-white/95 p-2.5 shadow-xl backdrop-blur"
           data-testid="diy-scene-rotation-toolbar"
@@ -12755,35 +12878,59 @@ const ThreeAssembly: React.FC<{
         </div>
       )}
       <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5">
-        {doorAction && (
+        {hasLightDoors && (
+          <div className="flex items-center overflow-hidden rounded-xl border border-brand-200 bg-white/95 shadow-lg backdrop-blur">
+            {doorAction && (
+              <button
+                type="button"
+                data-testid="diy-toggle-doors"
+                onClick={() => toggleDoor()}
+                title={doorAction === 'close' ? displayLabels.closeDoors : displayLabels.openDoors}
+                aria-label={doorAction === 'close' ? displayLabels.closeDoors : displayLabels.openDoors}
+                className="flex items-center gap-1.5 border-r border-brand-100 px-3 py-2 text-[11px] font-black text-brand-700 transition hover:bg-brand-50"
+              >
+                {doorAction === 'close' ? <DoorClosed size={15} /> : <DoorOpen size={15} />}
+                <span className="hidden md:inline">{doorAction === 'close' ? displayLabels.closeDoors : displayLabels.openDoors}</span>
+              </button>
+            )}
+            {onToggleDoorsHidden && (
+              <button
+                type="button"
+                data-testid="diy-toggle-doors-hidden"
+                aria-pressed={doorsHidden}
+                onClick={onToggleDoorsHidden}
+                title={doorsHidden ? displayLabels.showDoors : displayLabels.hideDoors}
+                aria-label={doorsHidden ? displayLabels.showDoors : displayLabels.hideDoors}
+                className={`flex items-center gap-1.5 px-3 py-2 text-[11px] font-black transition ${
+                  doorsHidden
+                    ? 'bg-brand-600 text-white'
+                    : 'text-slate-700 hover:bg-brand-50 hover:text-brand-700'
+                }`}
+              >
+                {doorsHidden ? <Eye size={15} /> : <EyeOff size={15} />}
+                <span className="hidden md:inline">{doorsHidden ? displayLabels.showDoors : displayLabels.hideDoors}</span>
+              </button>
+            )}
+          </div>
+        )}
+        {!lightMode && (
           <button
             type="button"
-            data-testid="diy-toggle-doors"
-            onClick={() => toggleDoor()}
-            title={doorAction === 'close' ? displayLabels.closeDoors : displayLabels.openDoors}
-            aria-label={doorAction === 'close' ? displayLabels.closeDoors : displayLabels.openDoors}
-            className="flex items-center gap-2 rounded-xl border border-brand-200 bg-white/95 px-3 py-2 text-[11px] font-black text-brand-700 shadow-lg backdrop-blur transition hover:bg-brand-50"
+            onClick={() => setTransparentProfiles((current) => !current)}
+            title={displayLabels.transparentProfiles}
+            aria-label={displayLabels.transparentProfiles}
+            aria-pressed={transparentProfiles}
+            data-testid="diy-transparent-profiles"
+            className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-[11px] font-black shadow-lg backdrop-blur transition ${
+              transparentProfiles
+                ? 'border-sky-400 bg-sky-500 text-white'
+                : 'border-slate-200 bg-white/95 text-slate-700 hover:border-sky-300 hover:text-sky-700'
+            }`}
           >
-            {doorAction === 'close' ? <DoorClosed size={16} /> : <DoorOpen size={16} />}
-            <span className="hidden md:inline">{doorAction === 'close' ? displayLabels.closeDoors : displayLabels.openDoors}</span>
+            <Eye className="h-4 w-4" />
+            <span className="hidden md:inline">{displayLabels.transparentProfiles}</span>
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => setTransparentProfiles((current) => !current)}
-          title={displayLabels.transparentProfiles}
-          aria-label={displayLabels.transparentProfiles}
-          aria-pressed={transparentProfiles}
-          data-testid="diy-transparent-profiles"
-          className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-[11px] font-black shadow-lg backdrop-blur transition ${
-            transparentProfiles
-              ? 'border-sky-400 bg-sky-500 text-white'
-              : 'border-slate-200 bg-white/95 text-slate-700 hover:border-sky-300 hover:text-sky-700'
-          }`}
-        >
-          <Eye className="h-4 w-4" />
-          <span className="hidden md:inline">{displayLabels.transparentProfiles}</span>
-        </button>
         <button
           type="button"
           onClick={resetView}
@@ -13126,8 +13273,8 @@ export const calculatePrice = (item: DIYSceneItem, user?: User | null) => {
       hole.type === 'threaded' ? PROFILE_MACHINING_RATES.threaded_hole_count :
       hole.type === 'countersunk' ? PROFILE_MACHINING_RATES.countersunk_count : PROFILE_MACHINING_RATES.through_hole_count
     ), 0);
-    const tapPortCount = getProfileTapPortCount(item.variantId);
-    const tapping = (sceneTappingPorts(item, 'left').filter(Boolean).length + sceneTappingPorts(item, 'right').filter(Boolean).length) * 1.5;
+    const tapping = (sceneTappingPorts(item, 'left').filter(Boolean).length + sceneTappingPorts(item, 'right').filter(Boolean).length)
+      * PROFILE_MACHINING_RATES.end_tapping;
     const danger = membership !== 'vip_plus' && (item.length || 0) > 20 && (item.length || 0) <= 100 ? 5 : 0;
     return Number(((material + milling + holes + tapping + danger) * quantity).toFixed(1));
   }
@@ -13444,8 +13591,12 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     ...createItem('cabinet_door', 0), doorOverlay: newDoorOverlay, doorLeafMode: newDoorLeafMode,
   }).length, 0), [cabinetDoorOpenings, newDoorOverlay, newDoorLeafMode]);
   const newDoorFullDisabled = cabinetDoorOpenings.some(opening => opening.has3030Frame);
-  const selectedDoorFullDisabled = selected?.kind === 'cabinet_door' && selected.doorMaterial !== 'marine'
+  // 3030 corner brackets fill the inset recess, so an inset leaf clashes with them.
+  const newDoorInsetDisabled = newDoorFullDisabled;
+  const selectedDoor3030Frame = selected?.kind === 'cabinet_door'
     && items.some(item => selected.attachedProfileIds?.includes(item.id) && item.kind === 'profile' && item.variantId?.startsWith('3030'));
+  const selectedDoorFullDisabled = selected?.kind === 'cabinet_door' && selected.doorMaterial !== 'marine' && selectedDoor3030Frame;
+  const selectedDoorInsetDisabled = selectedDoor3030Frame;
   const selectedTapPortCount = selected?.kind === 'profile' ? getProfileTapPortCount(selected.variantId) : 0;
   const selectedTappingMode = selected?.kind === 'profile'
     ? selected.tappingLeft && selected.tappingRight
@@ -13581,29 +13732,35 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       ? lightCustomConfigFromSummary(params, 'wardrobe') : lastLightConfig;
   }, [finishedFurnitureQuote, lastLightConfig, items.length]);
   const [selectedColumnKey, setSelectedColumnKey] = useState<string | null>(null);
+  const [columnPickSignal, setColumnPickSignal] = useState(0);
   const [hideLightDoors, setHideLightDoors] = useState(false);
+  const [openDoorColumns, setOpenDoorColumns] = useState<string[]>([]);
+  const toggleColumnDoorRef = useRef<((columnKey: string) => void) | null>(null);
   const lightColumns = useMemo(() => designerMode === 'light' && finishedFurnitureQuote?.parameters?.lightKind === 'wardrobe'
     ? lightColumnsFromFrame(lightCustomConfig, items) : [], [designerMode, lightCustomConfig, items, finishedFurnitureQuote]);
   const columnPicker = useMemo<LightColumnPicker | undefined>(() => lightColumns.length ? {
     columns: lightColumns,
     selected: lightColumns.find(c => c.key === selectedColumnKey),
     overlay: !hideLightDoors && lightCustomConfig.doorOverlay !== 'inset',
-    onSelect(key) {
+    onSelect(key, source) {
       setSelectedColumnKey(key);
       if (!key) return;
       setSelectedIdState(null);
       setSelectedIds(ids => ids.length ? [] : ids);
-      projectPanelRef.current?.scrollTo({ top: 0 });
+      if (source === '3d') {
+        setColumnPickSignal(n => n + 1);
+      }
     },
   } : undefined, [lightColumns, selectedColumnKey, hideLightDoors, lightCustomConfig.doorOverlay]);
   useEffect(() => {
     setHideLightDoors(false);
     setSelectedColumnKey(null);
+    setOpenDoorColumns([]);
   }, [designerMode, lightCustomConfig.presetId]);
   useEffect(() => {
     if (!columnPicker?.selected) setSelectedColumnKey(null);
-    if (!lightColumns.some(c => c.door)) setHideLightDoors(false);
-  }, [columnPicker, lightColumns]);
+    if (!items.some(i => i.kind === 'cabinet_door')) setHideLightDoors(false);
+  }, [columnPicker, items]);
   const lightBomRows = useMemo<DesignerBomSummaryRow[]>(() => {
     return projectDisplayGroups
       .filter((g) => !g.representative.catalogPreviewOnly || Boolean(originalCartRowForSceneItem(g.representative)))
@@ -13740,7 +13897,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   const updateSelected = (patch: Partial<DIYSceneItem>) => {
     if (!selected) return;
     if (isNo3ShelfBracket(selected) && Object.keys(patch).some(key => ![
-      'quantity', 'position', 'rotation', 'remark', 'installationKit', 'colorId', 'colorNames', 'colorHex',
+      'quantity', 'position', 'rotation', 'remark', 'installationKit', 'kitCustomization', 'colorId', 'colorNames', 'colorHex',
       'colorImageUrl', 'surfaceProcess', 'surfaceProcessName', 'surfaceCutEnd', 'anodizedFinish', 'finish',
     ].includes(key))) return;
     if (selected.catalogPreviewOnly && Object.keys(patch).some(key => !['quantity', 'position', 'rotation', 'remark'].includes(key))) {
@@ -14278,7 +14435,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       }
       const doorGroups = availableOpenings.map((opening, openingIndex) => buildSheetSizedCabinetDoors(opening, {
         ...createItem('cabinet_door', items.length + openingIndex),
-        doorOverlay: newDoorOverlay, doorLeafMode: newDoorLeafMode,
+        // Clamp per opening: a 3030 bay cannot take an inset leaf (No.1 bracket clash).
+        // New doors default to an aluminum leaf, whose full overlay is also blocked on 3030.
+        doorOverlay: clampDoorOverlayForFrame(newDoorOverlay, opening.has3030Frame, 'aluminum'),
+        doorLeafMode: newDoorLeafMode,
       }));
       const doors = doorGroups.flat();
       if (doorGroups.some(group => !group.length) || !doors.every(cabinetDoorFitsSheet)) {
@@ -14292,6 +14452,13 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     if (kind === 'end_cap') {
       if (!selected || selected.kind !== 'profile') {
         showNotice(t.endCapSelectProfile);
+        return;
+      }
+      // Rack ends are managed by the assembly. A missing cap here means a
+      // joint/cover occupies that end; manual insertion would double-book it.
+      if (selected.endCapMode && getEndCapConfirmedProfileSize(selected)) {
+        showNotice(language === 'cn' ? '外露端面已自动配盖，连接或板件遮盖的端面无需加盖。'
+          : language === 'jp' ? '露出した端面にはキャップを自動装着します。' : 'Exposed frame ends are already capped automatically.');
         return;
       }
       const occupiedEnds = new Set(items
@@ -14588,7 +14755,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       else undo();
       return;
     }
-    if (!selectedIds.length) return;
+    if (designerMode === 'light' || !selectedIds.length) return;
     if ((event.metaKey || event.ctrlKey) && key === 'd') {
       event.preventDefault();
       duplicateSelected();
@@ -15422,6 +15589,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           finish: item.kind === 'shelf_support' && !board12ShelfSupport && !fixedRackHardware ? (item.finish || 'oxidized') : undefined,
           shelfSupportType: item.kind === 'shelf_support' ? (item.shelfSupportType || 'linear') : undefined,
           installationKit: item.installationKit !== false,
+          ...(item.kitCustomization ? { kitCustomization: { [accessoryId]: item.kitCustomization } } : {}),
           quantities: Object.fromEntries([[accessoryId, item.quantity], ...kitLines.map(line => [line.id, line.quantity])]),
           totalQuantity: item.quantity + kitLines.reduce((n, line) => n + line.quantity, 0),
           unitTotal: totalPrice,
@@ -15707,6 +15875,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 aria-selected={designerMode === 'light'}
                 onClick={() => {
                   restorePointerMode();
+                  setSelectedId(null);
+                  setDrillMode(false);
+                  setJsonMenuOpen(false);
+                  setMoreTools(false);
                   setDesignerMode('light');
                   setShowHumanScale(true);
                   setMobileTab('project');
@@ -15776,68 +15948,72 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
               aria-label={t.clearDesign} title={t.clearDesign} className="diy-toolbar-button designer-clear gap-2">
               <Trash2 className="h-4 w-4" /><span className="sm:hidden">{t.clearShort}</span><span className="hidden sm:inline">{t.clearDesign}</span>
             </button>
-            <button type="button" className="diy-toolbar-button designer-more" aria-expanded={moreTools} onClick={()=>setMoreTools(!moreTools)}>
-              {language === 'cn' ? (moreTools ? '收起' : '更多') : language === 'jp' ? (moreTools ? '閉じる' : '詳細') : (moreTools ? 'Close' : 'More')}<ChevronDown size={14}/>
-            </button>
-            <div className="relative designer-json">
-              <button
-                type="button"
-                data-testid="diy-json-menu"
-                aria-expanded={jsonMenuOpen}
-                onClick={() => setJsonMenuOpen(current => !current)}
-                className={`diy-toolbar-button gap-2 ${jsonMenuOpen ? 'diy-toolbar-active' : ''}`}
-              >
-                <FileJson className="h-4 w-4" />{t.jsonFiles}<ChevronDown className="h-3.5 w-3.5" />
-              </button>
-              {jsonMenuOpen && (
-                <div className="absolute right-0 top-full z-50 mt-2 w-52 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl">
-                  <NumericActionButton type="button" onClick={() => { save(); setJsonMenuOpen(false); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Save className="h-4 w-4" />{t.save}</NumericActionButton>
-                  <button type="button" onClick={() => { load(); setJsonMenuOpen(false); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Upload className="h-4 w-4" />{t.load}</button>
-                  <NumericActionButton type="button" onClick={() => { exportJson(); setJsonMenuOpen(false); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Download className="h-4 w-4" />{t.export}</NumericActionButton>
+            {designerMode !== 'light' && (
+              <>
+                <button type="button" className="diy-toolbar-button designer-more" aria-expanded={moreTools} onClick={()=>setMoreTools(!moreTools)}>
+                  {language === 'cn' ? (moreTools ? '收起' : '更多') : language === 'jp' ? (moreTools ? '閉じる' : '詳細') : (moreTools ? 'Close' : 'More')}<ChevronDown size={14}/>
+                </button>
+                <div className="relative designer-json">
+                  <button
+                    type="button"
+                    data-testid="diy-json-menu"
+                    aria-expanded={jsonMenuOpen}
+                    onClick={() => setJsonMenuOpen(current => !current)}
+                    className={`diy-toolbar-button gap-2 ${jsonMenuOpen ? 'diy-toolbar-active' : ''}`}
+                  >
+                    <FileJson className="h-4 w-4" />{t.jsonFiles}<ChevronDown className="h-3.5 w-3.5" />
+                  </button>
+                  {jsonMenuOpen && (
+                    <div className="absolute right-0 top-full z-50 mt-2 w-52 rounded-2xl border border-slate-200 bg-white p-2 shadow-2xl">
+                      <NumericActionButton type="button" onClick={() => { save(); setJsonMenuOpen(false); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Save className="h-4 w-4" />{t.save}</NumericActionButton>
+                      <button type="button" onClick={() => { load(); setJsonMenuOpen(false); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Upload className="h-4 w-4" />{t.load}</button>
+                      <NumericActionButton type="button" onClick={() => { exportJson(); setJsonMenuOpen(false); }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-black text-slate-700 hover:bg-blue-50 hover:text-blue-700"><Download className="h-4 w-4" />{t.export}</NumericActionButton>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-            <DesignerStepExchange
-              language={language} items={items} id={makeId}
-              onOpen={() => setJsonMenuOpen(false)}
-              solids={() => assemblySolids(items, stepProfileSection, COLOR_HEX)}
-              prepare={item => {
-                const surface = fitDesignerColor(item, { colorId: item.colorId, surfaceProcess: item.surfaceProcess }, processCatalog);
-                const prepared = { ...item, ...surface };
-                const kind = designerProductSurfaceKind(prepared);
-                const unpainted = kind && isUnpaintedProductColor(kind, prepared.colorId);
-                if ((processCatalog.enabled && !prepared.surfaceProcess && !unpainted)
-                  || inspectDesignerSurfaceSelections([prepared], processCatalog).length
-                  || (prepared.kind === 'profile' && prepared.length! > getSurfaceMaxLength(prepared, processCatalog))) {
-                  throw new Error(language === 'cn' ? '尺寸或颜色工艺不可用，请更改后重试。' : language === 'jp' ? '寸法または表面仕上げを確認してください。' : 'Check dimensions and color availability.');
-                }
-                return prepared;
-              }}
-              price={item => calculatePrice(item, user)}
-              failed={showNotice}
-              apply={async (incoming, modelName, warningsCount) => {
-                const imported = await applyImportedDesign(incoming, createDesignSourceInfo('step_assembly', {
-                  modelName, importedAt: new Date().toISOString(), warningsCount,
-                }));
-                if (!imported) return;
-                restorePointerMode();
-                setMoreTools(false);
-                setMobileTab('project');
-                setProjectPanelCollapsed(false);
-                setImportCheck(imported.map(part => part.id));
-                showNotice(`STEP · ${imported.length} ${t.partsCount}`);
-              }}
-            />
-            <button
-              type="button"
-              data-testid="diy-load-maycad"
-              disabled={maycadImporting}
-              onClick={() => maycadImportRef.current?.click()}
-              className="diy-toolbar-button gap-2 disabled:cursor-wait disabled:opacity-60"
-              title={t.maycadSceneOnly}
-            >
-              <Upload className="h-4 w-4" />{maycadImporting ? t.maycadImporting : t.maycadImport}
-            </button>
+                <DesignerStepExchange
+                  language={language} items={items} id={makeId}
+                  onOpen={() => setJsonMenuOpen(false)}
+                  solids={() => assemblySolids(items, stepProfileSection, COLOR_HEX)}
+                  prepare={item => {
+                    const surface = fitDesignerColor(item, { colorId: item.colorId, surfaceProcess: item.surfaceProcess }, processCatalog);
+                    const prepared = { ...item, ...surface };
+                    const kind = designerProductSurfaceKind(prepared);
+                    const unpainted = kind && isUnpaintedProductColor(kind, prepared.colorId);
+                    if ((processCatalog.enabled && !prepared.surfaceProcess && !unpainted)
+                      || inspectDesignerSurfaceSelections([prepared], processCatalog).length
+                      || (prepared.kind === 'profile' && prepared.length! > getSurfaceMaxLength(prepared, processCatalog))) {
+                      throw new Error(language === 'cn' ? '尺寸或颜色工艺不可用，请更改后重试。' : language === 'jp' ? '寸法または表面仕上げを確認してください。' : 'Check dimensions and color availability.');
+                    }
+                    return prepared;
+                  }}
+                  price={item => calculatePrice(item, user)}
+                  failed={showNotice}
+                  apply={async (incoming, modelName, warningsCount) => {
+                    const imported = await applyImportedDesign(incoming, createDesignSourceInfo('step_assembly', {
+                      modelName, importedAt: new Date().toISOString(), warningsCount,
+                    }));
+                    if (!imported) return;
+                    restorePointerMode();
+                    setMoreTools(false);
+                    setMobileTab('project');
+                    setProjectPanelCollapsed(false);
+                    setImportCheck(imported.map(part => part.id));
+                    showNotice(`STEP · ${imported.length} ${t.partsCount}`);
+                  }}
+                />
+                <button
+                  type="button"
+                  data-testid="diy-load-maycad"
+                  disabled={maycadImporting}
+                  onClick={() => maycadImportRef.current?.click()}
+                  className="diy-toolbar-button gap-2 disabled:cursor-wait disabled:opacity-60"
+                  title={t.maycadSceneOnly}
+                >
+                  <Upload className="h-4 w-4" />{maycadImporting ? t.maycadImporting : t.maycadImport}
+                </button>
+              </>
+            )}
             <input ref={importRef} type="file" accept="application/json,.json" className="hidden" onChange={(event) => {
               importJson(event.target.files?.[0]);
               event.target.value = '';
@@ -15993,13 +16169,18 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                         <span className="mb-1 block text-[8px] font-black uppercase tracking-widest text-blue-700">{t.doorOverlay}</span>
                         <select
                           data-testid="diy-new-door-overlay"
-                          value={newDoorFullDisabled && newDoorOverlay === 'full' ? 'half' : newDoorOverlay}
+                          value={
+                            (newDoorFullDisabled && newDoorOverlay === 'full')
+                            || (newDoorInsetDisabled && newDoorOverlay === 'inset')
+                              ? 'half'
+                              : newDoorOverlay
+                          }
                           onChange={(event) => setNewDoorOverlay(event.target.value as DIYDoorOverlay)}
                           className="diy-select !py-2 !text-[10px]"
                         >
                           <option value="full" disabled={newDoorFullDisabled}>{t.doorFullOverlay}</option>
                           <option value="half">{t.doorHalfOverlay}</option>
-                          <option value="inset">{t.doorInsetOverlay}</option>
+                          <option value="inset" disabled={newDoorInsetDisabled} title={newDoorInsetDisabled ? t.doorInsetUnsupported : undefined}>{t.doorInsetOverlay}</option>
                         </select>
                       </label>
                     </div>
@@ -16156,7 +16337,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         </aside>
 
         <main
-          className="order-2 relative overflow-hidden rounded-3xl border border-[#DCE1D9] bg-[#F4F5F1] shadow-sm xl:h-full xl:min-h-0"
+          className="order-2 relative overflow-hidden rounded-3xl border border-[#DCE1D9] bg-[#DFDCD9] shadow-sm xl:h-full xl:min-h-0"
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => {
             event.preventDefault();
@@ -16168,22 +16349,27 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             }
           }}
         >
-          <button
-            type="button"
-            data-testid="diy-toggle-project-panel"
-            aria-expanded={!projectPanelCollapsed}
-            aria-controls="diy-project-panel"
-            aria-label={projectPanelCollapsed ? t.expandProjectPanel : t.collapseProjectPanel}
-            title={projectPanelCollapsed ? t.expandProjectPanel : t.collapseProjectPanel}
-            onClick={() => setProjectPanelCollapsed((current) => !current)}
-            className="absolute right-2 top-1/2 z-40 hidden h-16 w-8 -translate-y-1/2 items-center justify-center rounded-2xl border border-slate-200 bg-white/95 text-slate-400 shadow-lg backdrop-blur transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 xl:flex"
-          >
-            {projectPanelCollapsed ? <ChevronLeft className="h-5 w-5" /> : <ChevronRight className="h-5 w-5" />}
-          </button>
+          {designerMode !== 'light' && (
+            <button
+              type="button"
+              data-testid="diy-toggle-project-panel"
+              aria-expanded={!projectPanelCollapsed}
+              aria-controls="diy-project-panel"
+              aria-label={projectPanelCollapsed ? t.expandProjectPanel : t.collapseProjectPanel}
+              title={projectPanelCollapsed ? t.expandProjectPanel : t.collapseProjectPanel}
+              onClick={() => setProjectPanelCollapsed((current) => !current)}
+              className="absolute right-2 top-1/2 z-40 hidden h-16 w-8 -translate-y-1/2 items-center justify-center rounded-2xl border border-slate-200 bg-white/95 text-slate-400 shadow-lg backdrop-blur transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 xl:flex"
+            >
+              {projectPanelCollapsed ? <ChevronLeft className="h-5 w-5" /> : <ChevronRight className="h-5 w-5" />}
+            </button>
+          )}
           <ThreeAssembly
             columnPicker={columnPicker}
             lightPresetId={designerMode === 'light' ? lightCustomConfig.presetId : undefined}
-            doorsHidden={hideLightDoors && lightColumns.length > 0}
+            doorsHidden={designerMode === 'light' && hideLightDoors}
+            onToggleDoorsHidden={designerMode === 'light' ? () => setHideLightDoors(value => !value) : undefined}
+            toggleColumnDoorRef={toggleColumnDoorRef}
+            onOpenColumnsChange={setOpenDoorColumns}
             items={items}
             cornerSide={finishedFurnitureQuote?.parameters?.layout === 'corner'
               ? (finishedFurnitureQuote.parameters.returnSide === 'right' ? 'right' : 'left') : undefined}
@@ -16246,7 +16432,9 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
             displayLabels={{
               openDoors: language === 'cn' ? '全部开门' : language === 'jp' ? '全扉を開く' : 'Open all doors',
               closeDoors: language === 'cn' ? '全部关门' : language === 'jp' ? '全扉を閉じる' : 'Close all doors',
-              toggleDoor: language === 'cn' ? '点门板 · 开关' : language === 'jp' ? '扉をタップして開閉' : 'Tap a door to toggle',
+              hideDoors: language === 'cn' ? '隐藏柜门' : language === 'jp' ? '扉を隠す' : 'Hide doors',
+              showDoors: language === 'cn' ? '显示柜门' : language === 'jp' ? '扉を表示' : 'Show doors',
+              toggleDoor: language === 'cn' ? '点拉手/已选列门 · 开关' : language === 'jp' ? '取手・選択列の扉で開閉' : 'Click handle or selected door to toggle',
               transparentProfiles: t.transparentProfiles,
               machiningMarks: t.machiningMarks,
               machiningLegend: t.machiningLegend,
@@ -16395,11 +16583,13 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
               {t.restoreCursor}
             </button>
           )}
-          <div className={`designer-total pointer-events-none absolute left-4 rounded-2xl border border-white/80 bg-white/85 px-4 py-3 shadow-lg backdrop-blur transition-[top] ${profileDrawTemplate || accessoryPlacementTemplate || drillMode ? 'top-20' : 'top-4'}`}>
-            <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">{t.total}</div>
-            <div className="text-2xl font-black text-slate-900">{currency}{total.toFixed(2)}</div>
-            <div className="text-[11px] font-bold text-slate-400">{items.length} {t.partsCount}</div>
-          </div>
+          {designerMode !== 'light' && (
+            <div className={`designer-total pointer-events-none absolute left-4 rounded-2xl border border-white/80 bg-white/85 px-4 py-3 shadow-lg backdrop-blur transition-[top] ${profileDrawTemplate || accessoryPlacementTemplate || drillMode ? 'top-20' : 'top-4'}`}>
+              <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">{t.total}</div>
+              <div className="text-2xl font-black text-slate-900">{currency}{total.toFixed(2)}</div>
+              <div className="text-[11px] font-bold text-slate-400">{items.length} {t.partsCount}</div>
+            </div>
+          )}
           {maycadReview && (
             <div className="absolute left-4 top-24 z-30 max-w-md rounded-2xl border border-amber-300 bg-amber-50/95 p-3 text-[10px] font-bold text-amber-950 shadow-xl backdrop-blur">
               <div className="flex items-start justify-between gap-3">
@@ -16423,7 +16613,11 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         <aside
           id="diy-project-panel"
           ref={projectPanelRef}
-          className={`order-3 rounded-3xl border border-[#DCE1D9] bg-white p-4 shadow-sm xl:min-h-0 xl:overflow-y-auto ${designerMode !== 'light' && projectPanelCollapsed ? 'xl:hidden' : ''}`}
+          className={`order-3 rounded-3xl border border-[#DCE1D9] bg-white shadow-sm xl:min-h-0 ${
+            designerMode === 'light'
+              ? 'flex flex-col overflow-hidden p-0'
+              : `p-4 xl:overflow-y-auto ${projectPanelCollapsed ? 'xl:hidden' : ''}`
+          }`}
         >
           {designerMode === 'light' ? (
             <DesignerLightCustomPanel
@@ -16432,6 +16626,9 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
               membershipLevel={user?.membershipLevel}
               config={lightCustomConfig}
               columnPicker={columnPicker}
+              columnPickSignal={columnPickSignal}
+              openDoorColumns={openDoorColumns}
+              onToggleColumnDoor={(colKey) => toggleColumnDoorRef.current?.(colKey)}
               doorsHidden={hideLightDoors}
               onToggleDoorsHidden={() => setHideLightDoors(value => !value)}
               onChangeConfig={applyLightCustomConfig}
@@ -16780,10 +16977,20 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                   )}
                   <label className="mt-3 block">
                     <span className="diy-field-label">{t.doorOverlay}</span>
-                    <select data-testid="diy-door-overlay" value={selected.doorOverlay || 'full'} onChange={(event) => updateSelectedDoor({ doorOverlay: event.target.value as DIYDoorOverlay })} className="diy-select">
+                    <select
+                      data-testid="diy-door-overlay"
+                      value={
+                        (selectedDoorFullDisabled && selected.doorOverlay === 'full')
+                        || (selectedDoorInsetDisabled && selected.doorOverlay === 'inset')
+                          ? 'half'
+                          : selected.doorOverlay || 'full'
+                      }
+                      onChange={(event) => updateSelectedDoor({ doorOverlay: event.target.value as DIYDoorOverlay })}
+                      className="diy-select"
+                    >
                       <option value="full" disabled={selectedDoorFullDisabled}>{t.doorFullOverlay}</option>
                       <option value="half">{t.doorHalfOverlay}</option>
-                      <option value="inset">{t.doorInsetOverlay}</option>
+                      <option value="inset" disabled={selectedDoorInsetDisabled} title={selectedDoorInsetDisabled ? t.doorInsetUnsupported : undefined}>{t.doorInsetOverlay}</option>
                     </select>
                   </label>
                   <div className="mt-3 rounded-xl border border-white bg-white px-3 py-2.5">
@@ -16955,7 +17162,22 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                       ? (language === 'cn' ? '3号角码按目录规格供货；三维外形仅为安装示意，不是加工尺寸。' : language === 'jp' ? '3番ブラケットはカタログ仕様です。3D形状は取付概略図です。' : 'Catalog No.3 bracket. The 3D shape is an installation schematic, not manufacturing dimensions.')
                       : selected.sourceMesh?.source.semanticType || t.importedSourceUnknown}
                   </div>
-                  {selectedImportedPrice?.linkedAccessory && <AccessoryKitOption defId={selectedImportedPrice.linkedAccessory.defId} series={selectedImportedPrice.linkedAccessory.series} language={language} enabled={selected.installationKit !== false} onChange={installationKit => updateSelected({ installationKit })} />}
+                  {selectedImportedPrice?.linkedAccessory && (
+                    <AccessoryKitOption
+                      defId={selectedImportedPrice.linkedAccessory.defId}
+                      series={selectedImportedPrice.linkedAccessory.series}
+                      language={language}
+                      quantity={selected.quantity}
+                      parentColorMode={selected.colorId === 'natural' ? 'natural' : 'colored'}
+                      parentColorId={selected.colorId}
+                      parentColorLabel={getSceneItemColorName(selected, language)}
+                      enabled={selected.installationKit !== false}
+                      onChange={installationKit => updateSelected({ installationKit })}
+                      customization={selected.kitCustomization}
+                      onChangeCustomization={kitCustomization => updateSelected({ kitCustomization })}
+                      forcedBoardCover={isNo3ShelfBracket(selected) ? true : undefined}
+                    />
+                  )}
                   {selectedImportedPrice?.linkedAccessory && (
                     <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-3" data-testid="diy-imported-linked-accessory">
                       <div className="mb-2 text-[10px] font-black uppercase tracking-widest text-blue-700">{t.importedLinkedAccessory}</div>
@@ -17081,7 +17303,19 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                           ))}
                         </select>
                       </label>
-                      <AccessoryKitOption defId={KIT_DEFINITION_BY_KIND[selected.kind] || ''} series={selected.accessoryProfileSize || '2020'} language={language} enabled={selected.installationKit !== false} onChange={installationKit => updateSelected({ installationKit })} />
+                      <AccessoryKitOption
+                        defId={KIT_DEFINITION_BY_KIND[selected.kind] || ''}
+                        series={selected.accessoryProfileSize || '2020'}
+                        language={language}
+                        quantity={selected.quantity}
+                        parentColorMode={selected.colorId === 'natural' ? 'natural' : 'colored'}
+                        parentColorId={selected.colorId}
+                        parentColorLabel={getSceneItemColorName(selected, language)}
+                        enabled={selected.installationKit !== false}
+                        onChange={installationKit => updateSelected({ installationKit })}
+                        customization={selected.kitCustomization}
+                        onChangeCustomization={kitCustomization => updateSelected({ kitCustomization })}
+                      />
                       <label className="mt-3 block">
                         <span className="diy-field-label">{t.replaceAccessory}</span>
                         <select
@@ -17245,7 +17479,16 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
 
               {selected.kind === 'profile' && (processCatalog.enabled || processPreview || selected.surfaceProcess) && <ProfileSurfaceSelector preferWaterBased initializeLegacy={false} language={language} value={{ surfaceProcess: selected.surfaceProcess, surfaceProcessName: selected.surfaceProcessName, surfaceCutEnd: selected.surfaceCutEnd, anodizedFinish: selected.anodizedFinish, colorNames: selected.colorNames, colorHex: selected.colorHex, colorImageUrl: selected.colorImageUrl, colorId: selected.colorId, finish: selected.finish || profileFinishForColor(selected.colorId) }} milled={!!selected.aPillarMilling} onChange={value => updateSelected(value)} />}
               {!isAccessorySurface(selectedSurface) && selectedProductColor}
-              {!(processCatalog.enabled && (selected.kind === 'profile' || designerProductSurfaceKind(selected))) && !selected.surfaceProcess && selected.kind !== 'caster' && selected.kind !== 'foot' && !isFixedRackHardware(selected) && <div>
+              {selected.kind === 'screw' && (findManualNut(selected.variantId) || selected.variantId === '10_2020_m5x12_st') && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[10px] font-bold text-slate-600">
+                  {language === 'cn'
+                    ? '槽内 / 板底隐藏紧固件：锁定 304 不锈钢本色，无需额外上色（免喷漆费）。'
+                    : language === 'jp'
+                      ? '溝内・板裏隠蔽部品：304素地固定（追加塗装不要）。'
+                      : 'Hidden fastener: locked to 304 natural finish (no paint needed).'}
+                </div>
+              )}
+              {!(processCatalog.enabled && (selected.kind === 'profile' || designerProductSurfaceKind(selected))) && !selected.surfaceProcess && selected.kind !== 'caster' && selected.kind !== 'foot' && !(selected.kind === 'screw' && (findManualNut(selected.variantId) || selected.variantId === '10_2020_m5x12_st')) && !isFixedRackHardware(selected) && <div>
                 <div className="mb-2 flex items-center gap-2"><Paintbrush className="h-4 w-4 text-blue-600" /><span className="diy-field-label !mb-0">{t.color}</span></div>
                 {usesAccessoryColorMode(selected.kind) ? (
                   <>

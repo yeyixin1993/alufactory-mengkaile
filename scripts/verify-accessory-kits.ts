@@ -124,3 +124,29 @@ const goldOrder = { ...historical, config: { ...historical.config, profileSize: 
 const goldHtml = renderToStaticMarkup(React.createElement(FactorySheet, { cart: [goldOrder], user: null, language: 'cn', orderRef: 'KIT-GOLD', dateStr: '2026-12-29', shippingFee: 0 }));
 assert.equal(goldHtml.match(/金色\(苹果金\) · 水性漆/g)?.length, 1);
 assert.equal(goldHtml.match(/原色 · 不上漆/g)?.length, 1);
+assert.match(goldHtml, /factory-kit-fastener-summary/);
+assert.match(goldHtml, /配件配套螺丝螺母汇总/);
+
+// Manual override checks:
+// 1. Colored No.3 defaults to +¥0.50/pc paint fee on exterior screws (2 screws × 4 pcs = 8 × ¥0.50 = ¥4.00), while reverting screwColorId to 'natural' waives the paint fee (¥0) and keeps T-nuts natural.
+const coloredNo3Default = buildAccessoryKitLines('3', '2020', 4, 'colored', 'cn', '3::2020', undefined, { colorId: 'green' });
+assert.equal(kitLinesTotal(coloredNo3Default), 4);
+assert.equal(coloredNo3Default[0].colorId, 'green');
+assert.equal(coloredNo3Default[1].colorId, undefined);
+const coloredNo3NaturalScrews = buildAccessoryKitLines('3', '2020', 4, 'colored', 'cn', '3::2020', undefined, { colorId: 'green', screwColorId: 'natural' });
+assert.equal(kitLinesTotal(coloredNo3NaturalScrews), 0);
+assert.equal(coloredNo3NaturalScrews[0].colorId, undefined);
+
+// 2. Manual screw color & quantity override on No.2 bracket, plus price-free work-order safety.
+const customNo2 = buildAccessoryKitLines('2', '2020', 2, 'colored', 'cn', '2::2020', undefined, {
+  colorId: 'green',
+  screwColorId: 'black',
+  screwQty: 6,
+  nutQty: 0,
+});
+assert.equal(customNo2.length, 1, 'nutQty=0 omits T-nut line');
+assert.equal(customNo2[0].quantity, 6);
+assert.equal(customNo2[0].colorId, 'black');
+const priceFreeGoldHtml = renderToStaticMarkup(React.createElement(FactorySheet, { cart: [goldOrder], user: null, language: 'cn', showPrice: false, orderRef: 'KIT-WORK', dateStr: '2026-12-30', shippingFee: 0 }));
+assert.doesNotMatch(priceFreeGoldHtml, /[￥¥]|套装五折|暂免喷漆费|仅收喷漆费|不另收费/);
+console.log('Kit manual color/quantity overrides, consolidated PDF kit fastener summary, and price-free work-order checks passed.');

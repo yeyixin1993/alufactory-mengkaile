@@ -1,4 +1,9 @@
-import { Euler, MathUtils, Quaternion, Vector3 } from 'three';
+// The storefront calculator uses these predicates before the 3D editor loads.
+import { Euler } from 'three/src/math/Euler.js';
+import { degToRad } from 'three/src/math/MathUtils.js';
+import { Vector3 } from 'three/src/math/Vector3.js';
+import { Quaternion } from 'three/src/math/Quaternion.js';
+import { END_CAP_THICKNESS_MM } from './designerSceneUnits';
 import { BOARD_PRODUCT_RULES } from '../data/boardProductRules';
 import { buildBoardSolidCells, readBoardCutouts } from './boardCutouts';
 import { buildFittedPanelSolidCells, readFittedPanelDraftMarker } from './fittedPanelPlanner';
@@ -33,8 +38,8 @@ const radius = (box: Pick<Box, 'axes' | 'half'>, axis: Vector3) =>
 const basis = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
 const boxesFor = (item: DIYSceneItem & { catalogPreviewOnly?: boolean }): Box[] => {
   if (item.importedBomOnly || item.sourceMesh || item.catalogPreviewOnly) return [];
-  if (!['profile', 'marine_board', 'plate', 'pegboard', 'cabinet_door', 'tee_connector'].includes(item.kind)) return [];
-  const [rx, ry, rz] = item.rotation.map(MathUtils.degToRad);
+  if (!['profile', 'marine_board', 'plate', 'pegboard', 'cabinet_door', 'tee_connector', 'end_cap'].includes(item.kind)) return [];
+  const [rx, ry, rz] = item.rotation.map(degToRad);
   const rotation = new Quaternion().setFromEuler(new Euler(rx, ry, rz, 'XYZ'));
   const axes = basis.map((axis) => axis.clone().applyQuaternion(rotation).normalize());
   const makeBox = (x: number, y: number, z: number, dx = 0, dy = 0): Box => {
@@ -50,6 +55,11 @@ const boxesFor = (item: DIYSceneItem & { catalogPreviewOnly?: boolean }): Box[] 
   if (item.kind === 'profile') {
     const size = String(item.variantId).match(/^(\d{2})(\d{2,3})/);
     return [makeBox(Math.max(20, item.length || 1000), Number(size?.[2] ?? 20), Number(size?.[1] ?? 20))];
+  }
+  if (item.kind === 'end_cap') {
+    // The cap uses the profile's local axes, with thickness along local X.
+    const size = String(item.variantId || item.accessoryProfileSize).match(/^(\d{2})(\d{2,3})/);
+    return [makeBox(item.thickness || END_CAP_THICKNESS_MM, Number(size?.[2]) || item.height || 20, Number(size?.[1]) || item.width || 20)];
   }
   const w = Math.max(1, item.width || 900);
   const h = Math.max(1, item.height || 500);
@@ -92,6 +102,34 @@ function contact(a: Box, b: Box, margin = 0): Contact | null {
     && axes.every((axis) => Math.abs(axis.dot(normal)) > 1 - EPS
       || radius(a, axis) + radius(b, axis) - Math.abs(offset.dot(axis)) > OVERLAP_MM);
   return { depth, normal: normal.clone().multiplyScalar(offset.dot(normal) < 0 ? -1 : 1), face };
+}
+
+/** End-to-end and end-to-face contacts, including the actual solid cells of
+ * notched panels. A neighbour along the side of an upright is not on its end.
+ * All positions here refer to the uncut frame, before reserving cap space. */
+export function profileEndContacts(
+  items: DIYSceneItem[], candidates: ReadonlySet<string>, outside: boolean, thickness: number,
+) {
+  const boxes = items.flatMap(boxesFor);
+  const contacts: Array<{ id: string; end: 'left' | 'right'; otherId: string }> = [];
+  for (const box of boxes) {
+    if (box.item.kind !== 'profile' || !candidates.has(box.item.id)) continue;
+    const axis = box.axes[0];
+    for (const sign of [-1, 1]) {
+      const center = box.center.clone().addScaledVector(axis, sign * box.half[0]);
+      const tip: Box = { ...box, center, half: [thickness, box.half[1], box.half[2]] };
+      tip.extent = new Vector3().fromArray(basis.map(direction => radius(tip, direction)));
+      for (const other of boxes) {
+        if (box.item === other.item) continue;
+        const hit = contact(tip, other);
+        if (!hit || hit.depth <= OVERLAP_MM + EPS) continue;
+        const gap = sign * other.center.clone().sub(center).dot(axis) - radius(other, axis);
+        if (gap > (outside ? thickness - OVERLAP_MM : OVERLAP_MM) + EPS) continue;
+        contacts.push({ id: box.item.id, end: sign < 0 ? 'left' : 'right', otherId: other.item.id });
+      }
+    }
+  }
+  return contacts;
 }
 
 function faceContacts(a: Box, b: Box): Contact[] {
@@ -183,7 +221,16 @@ export function planInterferenceRepair<T extends DIYSceneItem>(
   const pairIds = ({i, j}: Collision): [string, string] => [boxes[i].item.id, boxes[j].item.id];
   const initial = collisions(boxes);
   if (!initial.length) return { items, moves: [] };
-  const boards = initial.find(({ i, j }) => boxes[i].item.kind !== 'profile' && boxes[j].item.kind !== 'profile');
+  // A default cap moves rigidly with its profile. A manual fitting keeps its
+  // normal lock. Neither cap body may be omitted from collision detection.
+  const members = new Map<string, number[]>();
+  const ownerOf = (item: DIYSceneItem) => item.kind === 'profile' ? item.id
+    : item.kind === 'end_cap' && item.autoEndCap ? item.attachedProfileIds?.[0] : undefined;
+  for (let index = 0; index < boxes.length; index++) {
+    const owner = ownerOf(boxes[index].item);
+    if (owner) members.set(owner, [...(members.get(owner) || []), index]);
+  }
+  const boards = initial.find(({ i, j }) => !ownerOf(boxes[i].item) && !ownerOf(boxes[j].item));
   if (boards) {
     return fail(`板件 ${boxes[boards.i].item.id} 与 ${boxes[boards.j].item.id} 重叠，仅移动型材无法消除，请先核对板件的位置和朝向。`, pairIds(boards));
   }
@@ -195,15 +242,19 @@ export function planInterferenceRepair<T extends DIYSceneItem>(
     if (item.lockedPosition || item.linkedProfileId || item.attachedPartIds?.length || item.attachedProfileIds?.length) fixed.add(item.id);
     if (item.linkedProfileId) fixed.add(item.linkedProfileId);
     if (Array.isArray(item.attachedPartIds)) item.attachedPartIds.forEach((id) => fixed.add(id));
-    if (Array.isArray(item.attachedProfileIds) && !CONNECTION_ACCESSORY_KINDS.has(item.kind)) {
+    if (Array.isArray(item.attachedProfileIds) && !item.autoEndCap && !CONNECTION_ACCESSORY_KINDS.has(item.kind)) {
       item.attachedProfileIds.forEach((id) => fixed.add(id));
     }
     if (Array.isArray(item.boardCutouts)) item.boardCutouts.forEach((cut) => fixed.add(cut?.sourceId));
     readFittedPanelDraftMarker(item.fittedPanel, item.width || 1, item.height || 1)
       ?.cutouts.forEach((cut) => fixed.add(cut.sourceId));
   }
-  const movable = boxes.map(({ item }) => item.kind === 'profile' && !fixed.has(item.id)
-    && (!movableIds || movableIds.has(item.id)));
+  const movable = boxes.map(({ item }) => {
+    const owner = ownerOf(item);
+    return !!owner && !fixed.has(owner) && (!movableIds || movableIds.has(owner))
+      && members.get(owner)?.some(index => boxes[index].item.kind === 'profile');
+  });
+  const rigidGroup = (index: number) => members.get(ownerOf(boxes[index].item)!) ?? [index];
   const blocked = initial.find(({ i, j }) => !movable[i] && !movable[j]);
   if (blocked) {
     return fail(`${boxes[blocked.i].item.id} 与 ${boxes[blocked.j].item.id} 干涉，涉及锁定、已关联或不可移动的零件，请手动调整。`, pairIds(blocked));
@@ -228,7 +279,7 @@ export function planInterferenceRepair<T extends DIYSceneItem>(
       for (const k of [i, j]) {
         if (!movable[k]) continue;
         const updated = scene.slice();
-        const group = new Set([k]);
+        const group = new Set(rigidGroup(k));
         const shiftedHits: Collision[] = [];
         let valid = true;
         // A Set iterator picks up members added during traversal.
@@ -251,7 +302,7 @@ export function planInterferenceRepair<T extends DIYSceneItem>(
             const next = contact(after, other, CONTACT_MM);
             if (!canStay(before, after, other, old, next)) {
               if (!isFlushSupport(old) || !movable[index] || index === i || index === j) return false;
-              group.add(index);
+              for (const member of rigidGroup(index)) group.add(member);
             } else if (next && next.depth > OVERLAP_MM + EPS) {
               shiftedHits.push({ i: m, j: index, ...next });
             }
@@ -294,7 +345,7 @@ export function planInterferenceRepair<T extends DIYSceneItem>(
     if (box === boxes[index]) return;
     const delta = box.center.clone().sub(boxes[index].center).toArray().map(roundMm) as Vec3;
     if (!delta.some(Boolean)) return;
-    moves.push({ id: box.item.id, delta });
+    if (!box.item.autoEndCap) moves.push({ id: box.item.id, delta });
     positions.set(box.item.id, box.item.position.map((v, axis) => v + delta[axis]) as Vec3);
   });
   const repaired = items.map((item) => {

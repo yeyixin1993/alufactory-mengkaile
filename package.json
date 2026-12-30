@@ -70,6 +70,8 @@
     "test:profile-visible-faces": "vite build --target esnext --ssr scripts/verify-profile-visible-faces.ts --outDir .verify-profile-faces-dist --emptyOutDir && node .verify-profile-faces-dist/verify-profile-visible-faces.js",
     "test:ai-chat-3d-preview": "vite build --target esnext --ssr scripts/verify-ai-chat-3d-preview.ts --outDir .verify-ai-chat-3d-dist --emptyOutDir && node .verify-ai-chat-3d-dist/verify-ai-chat-3d-preview.js",
     "test:accessory-kits": "vite build --target esnext --ssr scripts/verify-accessory-kits.ts --outDir .verify-accessory-kits-dist --emptyOutDir && node .verify-accessory-kits-dist/verify-accessory-kits.js",
+    "test:end-cap-packing": "vite build --target esnext --ssr scripts/verify-end-cap-packing.ts --outDir .verify-end-cap-packing-dist --emptyOutDir && node .verify-end-cap-packing-dist/verify-end-cap-packing.js",
+    "test:default-end-caps": "vite build --target esnext --ssr scripts/verify-default-end-caps.ts --outDir .verify-default-end-caps-dist --emptyOutDir && node .verify-default-end-caps-dist/verify-default-end-caps.js",
     "test:wardrobe-door-clearance": "vite build --target esnext --ssr scripts/verify-wardrobe-door-clearance.ts --outDir .verify-wardrobe-door-clearance-dist --emptyOutDir && node .verify-wardrobe-door-clearance-dist/verify-wardrobe-door-clearance.js",
     "test:custom-holes": "vite build --ssr scripts/verify-custom-hole-order.tsx --outDir .verify-custom-hole-order-dist --emptyOutDir && node .verify-custom-hole-order-dist/verify-custom-hole-order.js",
     "test:designer-cart-restore": "vite build --ssr scripts/verify-designer-cart-restore.ts --outDir .verify-designer-cart-dist --emptyOutDir && node .verify-designer-cart-dist/verify-designer-cart-restore.js",

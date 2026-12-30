@@ -11,6 +11,7 @@ import CartBoardDiagram, { pegboardHoleLabel } from './components/CartBoardDiagr
 import { useDeleteConfirmation } from './components/useDeleteConfirmation';
 import { prepareCartAdditions, reconcileCartItems, restoreCartSnapshot, finishCartHydration, preserveCartEntryMetadata } from './utils/cartState';
 import { readCachedArray, writeCachedArray, removeCachedArray, acceptCachedArray } from './utils/cartCache';
+import AccessoryKitOption from './components/AccessoryKitOption';
 import { scaleAccessoryKitConfig, getAccessoryKit } from './utils/accessoryKit';
 import {
   getAccessoryCartDisplayTitle,
@@ -1917,12 +1918,14 @@ const Cart: React.FC<{
                         const sizeText = cfg?.profileSize || cfg?.size || cfg?.variantId || '-';
                         const rawColorMode = String(cfg?.colorMode || '').toLowerCase();
                         const selectedAccessoryColorName = cfg?.colorNames?.[language] || (cfg?.colorId ? PROFILE_COLORS.find(c => c.id === cfg.colorId)?.name?.[language] : '') || cfg?.colorName;
-                        const colorModeText = (catalogRow?.naturalOnly || rawColorMode === 'natural' || cfg?.colorId === 'natural')
-                          ? (language === 'cn' ? '银白（本色）' : language === 'jp' ? 'シルバーホワイト（素地）' : 'Silver White (Natural)')
+                        const colorModeText = (catalogRow?.naturalOnly || catalogRow?.unpaintedOnly || rawColorMode === 'natural' || cfg?.colorId === 'natural')
+                          ? (catalogRow?.unpaintedOnly
+                            ? (language === 'cn' ? '304本色（隐藏件）' : language === 'jp' ? '304素地（隠蔽）' : '304 Natural (Hidden)')
+                            : (language === 'cn' ? '银白（本色）' : language === 'jp' ? 'シルバーホワイト（素地）' : 'Silver White (Natural)'))
                           : rawColorMode === 'colored'
                             ? (selectedAccessoryColorName || (language === 'cn' ? '彩色' : language === 'jp' ? 'カラー' : 'Colored'))
                             : (cfg?.colorMode || '-');
-                        const showAccessorySwatch = !catalogRow?.naturalOnly && rawColorMode === 'colored' && !!cfg?.colorId && cfg?.colorId !== 'natural';
+                        const showAccessorySwatch = !catalogRow?.naturalOnly && !catalogRow?.unpaintedOnly && rawColorMode === 'colored' && !!cfg?.colorId && cfg?.colorId !== 'natural';
                         const accessorySwatchSrc = showAccessorySwatch ? cfg.colorImageUrl || getColorSwatchPhotoSrc(String(cfg.colorId), cfg.anodizedFinish) : '';
                         const mainQty = mainLines.reduce((sum: number, l: any) => sum + Number(l?.quantity || 0), 0) || item.quantity;
                         const kitQty = kitLines.reduce((sum: number, l: any) => sum + Number(l?.quantity || 0), 0);
@@ -1973,9 +1976,11 @@ const Cart: React.FC<{
 
                             {canInlineEdit && catalogRow && (
                               <div className="mb-4 space-y-3">
-                                {catalogRow.naturalOnly || cfg?.colorModeFixed === 'natural' ? (
+                                {catalogRow.naturalOnly || catalogRow.unpaintedOnly || cfg?.colorModeFixed === 'natural' ? (
                                   <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600">
-                                    {language === 'cn' ? '颜色说明：该配件为原色专供规格，不支持额外上色。' : language === 'jp' ? '原色専用部品のため着色はできません。' : 'Natural finish only for this hardware SKU.'}
+                                    {catalogRow.unpaintedOnly
+                                      ? (language === 'cn' ? '颜色说明：T型螺母与木板自攻螺丝隐藏在槽内/板底看不到，固定 304 本色供应，免收喷漆费。' : language === 'jp' ? '溝内・板裏の隠蔽部品のため304素地固定（塗装費不要）です。' : 'Hidden fastener locked to 304 natural finish (no paint fee).')
+                                      : (language === 'cn' ? '颜色说明：该配件为原色专供规格，不支持额外上色。' : language === 'jp' ? '原色専用部品のため着色はできません。' : 'Natural finish only for this hardware SKU.')}
                                   </div>
                                 ) : (
                                   <ProductSurfaceSelector
@@ -2001,23 +2006,24 @@ const Cart: React.FC<{
                                     }
                                   />
                                 )}
-                                <div className="flex flex-wrap items-center gap-4">
+                                <div className="space-y-3">
                                   {hasKitSupport && (
-                                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700">
-                                      <input
-                                        type="checkbox"
-                                        checked={kitChecked}
-                                        onChange={(e) => updateAccessoryItemOptions(item.id, { kitEnabled: e.target.checked })}
-                                        className="h-4 w-4 rounded border-slate-300 text-blue-600"
-                                      />
-                                      <span>
-                                        {language === 'cn'
-                                          ? (['1', '3'].includes(catalogRow.defId) ? '附带原装螺丝螺母（已含配发，不另收费）' : '配齐安装螺丝螺母（套装 5 折）')
-                                          : language === 'jp'
-                                            ? '取付ねじ・ナットを同梱する'
-                                            : 'Include mounting screws & T-nuts'}
-                                      </span>
-                                    </label>
+                                    <AccessoryKitOption
+                                      defId={catalogRow.defId}
+                                      series={catalogRow.series}
+                                      language={language}
+                                      quantity={mainQty}
+                                      parentColorMode={showAccessorySwatch ? 'colored' : 'natural'}
+                                      parentColorId={showAccessorySwatch ? String(cfg.colorId) : 'natural'}
+                                      parentColorLabel={selectedAccessoryColorName}
+                                      enabled={kitChecked}
+                                      onChange={(nextEnabled) => updateAccessoryItemOptions(item.id, { kitEnabled: nextEnabled })}
+                                      customization={cfg?.kitCustomization?.[catalogRow.key]}
+                                      onChangeCustomization={(nextCustom) =>
+                                        updateAccessoryItemOptions(item.id, { kitCustomization: nextCustom })
+                                      }
+                                      allowBoardCoverToggle={catalogRow.defId === '3'}
+                                    />
                                   )}
                                   {catalogRow.lengthPriced && (
                                     <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700">

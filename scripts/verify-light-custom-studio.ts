@@ -45,6 +45,11 @@ const first = samples.subarray(0, samples.length / 2), second = samples.subarray
 assert.notEqual(first.some(v => v < 255), second.some(v => v < 255));
 const key = scene.getObjectsByProperty('castShadow', true).find(obj => obj instanceof THREE.DirectionalLight);
 assert.ok(key && key.shadow.camera.right > 10 && key.shadow.needsUpdate);
+const profileEdge = profile.children.find(c => c instanceof THREE.LineSegments) as THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+const firstEdgeOpacity = profileEdge.material.opacity;
+studio.update(content, items);
+assert.equal(profileEdge.material.opacity, firstEdgeOpacity, 'repeated studio updates keep stable CAD edge opacity');
+assert.equal(studio.update(new THREE.Group(), []), undefined, 'empty pro canvas leaves floor shadows hidden while keeping studio lighting');
 let disposed = 0;
 for (const map of [board.material.aoMap, board.material.map, scene.environment, profile.material.roughnessMap]) {
   map.addEventListener('dispose', () => disposed++);
@@ -72,13 +77,16 @@ compact.dispose();
 
 // Compare the same frame with and without its inset leaf. No closed-door
 // silhouette may be baked into the floor or a shelf once the leaf moves.
+// Inset is only selectable on a non-3030 frame (a 3030 corner bracket fills the
+// inset recess), so this uses the 2040 section to keep exercising the inset path.
 const cabinet = materializeLightCustomScene({
   ...getLightCustomPreset('open-rack').defaults, widthMm: 460, heightMm: 500, depthMm: 260,
   columns: 1, layers: 1, baseOption: 'none', bottomDrawerLevels: 0, withDoors: true,
-  doorLeafMode: 'single', doorOverlay: 'inset', doorMaterial: 'marine',
+  frameOption: '2040_2020', doorLeafMode: 'single', doorOverlay: 'inset', doorMaterial: 'marine',
 }).items;
 const doorIndex = cabinet.findIndex(item => item.kind === 'cabinet_door');
 assert.ok(doorIndex >= 0);
+assert.equal(cabinet[doorIndex].doorOverlay, 'inset', '2040 frame must keep the inset leaf');
 type StudioPanel = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 function inspectCabinet(parts: typeof cabinet) {
   const assembly = buildLightCustomPreviewGroup(parts);

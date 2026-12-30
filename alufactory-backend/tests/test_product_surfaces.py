@@ -377,13 +377,33 @@ class ProductSurfacesTest(unittest.TestCase):
             config = dict(self.accessory([row], 'water_based'), profileSize=series,
                           screwHead=head, screwThreadSize=thread, screwLengthMm=length)
             validate_surface_config(config, product_id='accessory')
-        for series, bolt, nut in [('2020', 'm5x8_cap', 'm5_tnut'), ('3030', 'm6x12_cap', 'm6_tnut')]:
+        for series, bolt, nut in [('2020', 'm5x10_cap', 'm5_tnut'), ('3030', 'm6x14_cap', 'm6_tnut')]:
             for process in ['water_based', 'anodized']:
                 config = self.accessory([catalog[f'3::{series}']], process)
-                for role, spec in [('screw', bolt), ('nut', nut)]:
-                    key = catalog[f'10_{series}_{spec}::{series}']['key']
-                    config['lines'].append(dict(id=key, code=10, series=series, kitRole=role, quantity=2))
+                bolt_key = catalog[f'10_{series}_{bolt}::{series}']['key']
+                nut_key = catalog[f'10_{series}_{nut}::{series}']['key']
+                # Exterior kit screw follows bracket color via water-based paint; hidden T-nut stays unpainted 304
+                config['lines'].append(dict(id=bolt_key, catalogKey=bolt_key, code=10, series=series,
+                                            kitRole='screw', surfaceProcess='water_based', colorId='black', quantity=2))
+                config['lines'].append(dict(id=nut_key, catalogKey=nut_key, code=10, series=series,
+                                            kitRole='nut', quantity=2))
                 validate_surface_config(config, product_id='accessory')
+                # Custom overridden kit screw color (e.g. red screw on black bracket) is also valid
+                custom_screw = dict(config, lines=[
+                    config['lines'][0],
+                    dict(config['lines'][1], colorId='red'),
+                    config['lines'][2],
+                ])
+                validate_surface_config(custom_screw, product_id='accessory')
+                # Hidden T-nut and self-tapping wood screw must never accept paint
+                with self.assertRaises(ValueError):
+                    validate_surface_config(dict(config, lines=[
+                        config['lines'][0], config['lines'][1],
+                        dict(config['lines'][2], surfaceProcess='water_based', colorId='black'),
+                    ]), product_id='accessory')
+        for hidden_key in ['10_1515_m4_tnut::1515', '10_2020_m5_tnut::2020', '10_3030_m6_tnut::3030', '10_2020_m5x12_st::2020']:
+            with self.assertRaises(ValueError):
+                validate_surface_config(self.accessory([catalog[hidden_key]], 'water_based'), product_id='accessory')
 
     def test_designer_screw_families_accept_paint_without_exposing_internal_skus(self):
         public_keys = {row['key'] for row in ACCESSORIES}

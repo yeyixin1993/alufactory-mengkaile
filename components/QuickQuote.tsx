@@ -1,4 +1,13 @@
 import { DANGER_FEE_THRESHOLD_MM as PROFILE_DANGER_FEE_THRESHOLD_MM } from '../data/profilePricing';
+import AccessoryKitOption from './AccessoryKitOption';
+import {
+  buildAccessoryKitLines,
+  getFastenerPairingMeta,
+  isPrimaryAccessoryRow,
+  kitLinesTotal,
+  roundKitMoney,
+  type KitCustomization,
+} from '../utils/accessoryKit';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
 import { ENABLED_METAL_BOARD_THICKNESSES, PEGBOARD_PRICE_PER_SQM, ALUMINUM_PLATE_PRICE_PER_SQM, VIP_PLUS_PEGBOARD_PRICE_PER_SQM, VIP_PLUS_ALUMINUM_PLATE_PRICE_PER_SQM, MARINE_BOARD_FULL_SHEET_PRICE, roundMarineUnitPrice, MARINE_BOARD_SPEC_PRICE_PER_SQM, MARINE_BOARD_COLORED_SURCHARGE_PER_SQM, MARINE_BOARD_WEIGHT_PER_SQM, IRON_BOARD_WEIGHT_PER_SQM, MARINE_BOARD_THICKNESSES, MARINE_PEGBOARD_SURCHARGE_PER_SQM, MIN_BOARD_CHARGE_AREA_SQM, MAX_PROFILE_LENGTH_MM, MAX_BOARD_WIDTH_MM, MAX_BOARD_HEIGHT_MM, MARINE_BOARD_MAX_WIDTH_MM, MARINE_BOARD_MAX_HEIGHT_MM } from '../utils/quickQuoteCatalog';
 import { calculateFrameUnitPrice } from '../utils/framePricing';
@@ -269,6 +278,9 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
   ]);
   const [frameRows, setFrameRows] = useState<FrameRow[]>([createFrameRow()]);
   const [accessoryQtyMap, setAccessoryQtyMap] = useState<Record<string, number>>({});
+  const [accessoryKitEnabled, setAccessoryKitEnabled] = useState<Record<string, boolean>>({});
+  const [accessoryKitCustom, setAccessoryKitCustom] = useState<Record<string, KitCustomization>>({});
+  const [accessoryTab, setAccessoryTab] = useState<'accessories' | 'fasteners' | 'all'>('accessories');
   const [invalidAccessoryKeys, setInvalidAccessoryKeys] = useState<Record<string, boolean>>({});
   const [accessoryColorMode, setAccessoryColorMode] = useState<AccessoryColorMode>('natural');
   const [accessorySurface, setAccessorySurface] = useState<ProductSurfaceSelection>({colorId: 'silver'});
@@ -301,6 +313,8 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
     }
     if (key === 'accessory') {
       setAccessoryQtyMap({});
+      setAccessoryKitEnabled({});
+      setAccessoryKitCustom({});
       setInvalidAccessoryKeys({});
     }
   };
@@ -418,11 +432,39 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
     () => summarizeAccessoryQuote(accessoryQtyMap, accessoryColorMode, language, 1000, membershipLevel),
     [accessoryColorMode, accessoryQtyMap, language, membershipLevel],
   );
+  const accessoryKitLines = useMemo(
+    () =>
+      rawAccessorySummary.lines.flatMap(({ row, quantity }) =>
+        accessoryKitEnabled[row.key] === false
+          ? []
+          : buildAccessoryKitLines(
+              row.defId,
+              row.series,
+              quantity,
+              row.naturalOnly || row.unpaintedOnly ? 'natural' : accessoryColorMode,
+              language,
+              `${row.defId}::${row.series}`,
+              membershipLevel,
+              {
+                colorId: accessoryColorMode === 'colored' ? accessoryColorId : 'natural',
+                ...accessoryKitCustom[row.key],
+              },
+            ),
+      ),
+    [accessoryColorId, accessoryColorMode, accessoryKitCustom, accessoryKitEnabled, language, membershipLevel, rawAccessorySummary.lines],
+  );
 
-  const accessoryKind = canAnodizeAccessorySelection(rawAccessorySummary.lines.map(({row,quantity}) => ({...row,quantity}))) ? 'anodizable_accessory' : 'accessory';
-  const accessorySurfaceError = accessoryColorMode === 'colored' && rawAccessorySummary.lines.some(({row}) => !row.naturalOnly)
+  const coloredRawAccessoryLines = rawAccessorySummary.lines.filter(({ row }) => !row.naturalOnly && !row.unpaintedOnly);
+  const accessoryKind = canAnodizeAccessorySelection(coloredRawAccessoryLines.map(({row,quantity}) => ({code: row.defId, series: row.series, naturalOnly: row.naturalOnly, quantity}))) ? 'anodizable_accessory' : 'accessory';
+  const accessorySurfaceError = accessoryColorMode === 'colored' && coloredRawAccessoryLines.length > 0
     ? getProductSurfaceError(accessoryKind, accessorySurface, {}, processCatalog) : null;
-  const accessorySummary = accessorySurfaceError ? {...rawAccessorySummary, total: 0, totalQuantity: 0, lines: []} : rawAccessorySummary;
+  const accessorySummary = accessorySurfaceError
+    ? { ...rawAccessorySummary, total: 0, totalQuantity: 0, lines: [] }
+    : {
+        ...rawAccessorySummary,
+        total: roundKitMoney(rawAccessorySummary.total + kitLinesTotal(accessoryKitLines)),
+        totalQuantity: rawAccessorySummary.totalQuantity + accessoryKitLines.reduce((n, l) => n + l.quantity, 0),
+      };
 
   // Blank/default rows are not goods; check every non-accessory category,
   // including categories whose shipping weight is not calculated here.
@@ -510,16 +552,25 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
 
   const accessoryRowsFiltered = useMemo(() => {
     const needle = accessorySearch.trim().toLowerCase();
-    if (!needle) return CUSTOMER_ACCESSORY_ROWS;
-    return CUSTOMER_ACCESSORY_ROWS.filter((row) => [
-      String(row.code),
-      row.codeLabel?.[language] || '',
-      row.name[language],
-      row.series,
-      getAccessoryRowSeriesLabel(row, language),
-      row.note || '',
-    ].join(' ').toLowerCase().includes(needle));
-  }, [accessorySearch, language]);
+    return CUSTOMER_ACCESSORY_ROWS.filter((row) => {
+      if (!needle) {
+        if (accessoryTab === 'accessories' && !isPrimaryAccessoryRow(row)) return false;
+        if (accessoryTab === 'fasteners' && isPrimaryAccessoryRow(row)) return false;
+      }
+      if (!needle) return true;
+      const pairing = getFastenerPairingMeta(row.defId, language);
+      return [
+        String(row.code),
+        row.codeLabel?.[language] || '',
+        row.name[language],
+        row.series,
+        getAccessoryRowSeriesLabel(row, language),
+        row.note || '',
+        pairing?.pairedLabel || '',
+        pairing?.mountingNote || '',
+      ].join(' ').toLowerCase().includes(needle);
+    });
+  }, [accessorySearch, accessoryTab, language]);
 
   const compactSummary = useMemo(() => {
     const profileMetersMap = new Map<string, number>();
@@ -658,10 +709,16 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
         })
         .filter((x): x is { id: string; text: string } => Boolean(x)),
       frameDetails,
-      accessoryDetails: accessorySummary.lines.map((line) => ({
-        id: line.key,
-        text: `${line.row.name[language]}${!line.row.naturalOnly && accessoryColorMode === 'colored' ? ` · ${accessorySurface.colorNames?.[language] || accessoryColorId}` : ''} · ${getAccessoryRowSeriesLabel(line.row, language)}${line.row.lengthPriced ? ' · 1000mm' : ''} · ×${line.quantity}`,
-      })),
+      accessoryDetails: [
+        ...accessorySummary.lines.map((line) => ({
+          id: line.key,
+          text: `${line.row.name[language]}${!line.row.naturalOnly && !line.row.unpaintedOnly && accessoryColorMode === 'colored' ? ` · ${accessorySurface.colorNames?.[language] || accessoryColorId}` : (line.row.unpaintedOnly ? (language === 'cn' ? ' · 304本色' : ' · 304 Natural') : '')} · ${getAccessoryRowSeriesLabel(line.row, language)}${line.row.lengthPriced ? ' · 1000mm' : ''} · ×${line.quantity}`,
+        })),
+        ...(accessorySurfaceError ? [] : accessoryKitLines.map((kit, idx) => ({
+          id: `${kit.kitParentKey}::kit-${idx}`,
+          text: `└ ${kit.name}${kit.colorNames?.[language] ? ` · ${kit.colorNames[language]}` : ''} · ×${kit.quantity}`,
+        }))),
+      ],
       accessoryColorMode,
       profileProcessTotals,
     };
@@ -687,6 +744,8 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
     marineBoardRows,
     marineBoardColorOptions,
     accessorySummary,
+    accessoryKitLines,
+    accessorySurfaceError,
     accessoryColorMode,
     accessorySurface,
     frameCalculated,
@@ -1604,6 +1663,26 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
             </div>
 
             {accessorySurfaceError && <p role="alert" className="text-sm text-red-700">{accessorySurfaceError}</p>}
+            <div className="flex flex-wrap gap-2">
+              {([
+                { id: 'accessories', label: language === 'cn' ? '🧩 选配件（自动配齐螺丝螺母）' : language === 'jp' ? '🧩 部品（ねじ自動セット）' : '🧩 Brackets & Hardware (Auto-Kit)' },
+                { id: 'fasteners', label: language === 'cn' ? '🔩 单独选螺丝 / 螺母' : language === 'jp' ? '🔩 ねじ・ナット単品' : '🔩 Loose Screws & T-Nuts' },
+                { id: 'all', label: language === 'cn' ? '📋 全部清单' : language === 'jp' ? '📋 すべて' : '📋 All Items' },
+              ] as const).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => { setAccessoryTab(tab.id); if (accessorySearch) setAccessorySearch(''); }}
+                  className={`rounded-xl border px-3 py-2 text-xs font-black transition ${
+                    !accessorySearch.trim() && accessoryTab === tab.id
+                      ? 'border-brand-600 bg-brand-600 text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
             <p className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">{t.qq_accessoryNote}</p>
 
             <div className="max-h-[560px] overflow-auto border border-slate-200 rounded-2xl">
@@ -1627,16 +1706,33 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                   )}
                   {accessoryRowsFiltered.map((row, index) => {
                     const qty = Math.max(0, Number(accessoryQtyMap[row.key] ?? 0));
+                    const lockedNatural = Boolean(row.naturalOnly || row.unpaintedOnly);
                     // Quick quote has no shaft length input, so length-priced
                     // parts are quoted per metre.
                     const unitPrice = resolveAccessoryUnitPrice(row, accessoryColorMode, qty, 1000, membershipLevel);
                     const isBulk = !row.naturalOnly && qty > 0 && isAccessoryBulkEligible(qty, membershipLevel);
-                    const subtotal = round1(unitPrice * qty);
+                    const rowKits = accessoryKitEnabled[row.key] === false
+                      ? []
+                      : buildAccessoryKitLines(
+                          row.defId,
+                          row.series,
+                          qty,
+                          lockedNatural ? 'natural' : accessoryColorMode,
+                          language,
+                          `${row.defId}::${row.series}`,
+                          membershipLevel,
+                          {
+                            colorId: accessoryColorMode === 'colored' ? accessoryColorId : 'natural',
+                            ...accessoryKitCustom[row.key],
+                          },
+                        );
+                    const subtotal = roundKitMoney(round1(unitPrice * qty) + kitLinesTotal(rowKits));
                     const previous = accessoryRowsFiltered[index - 1];
                     const startsGroup = !previous || previous.defId !== row.defId;
-                    const catalogUnit = row.naturalOnly || accessoryColorMode === 'natural' ? row.price.natural : row.price.colored;
-                    const catalogBulk = row.naturalOnly || accessoryColorMode === 'natural' ? row.price.naturalBulk : row.price.coloredBulk;
+                    const catalogUnit = lockedNatural || accessoryColorMode === 'natural' ? row.price.natural : row.price.colored;
+                    const catalogBulk = lockedNatural || accessoryColorMode === 'natural' ? row.price.naturalBulk : row.price.coloredBulk;
                     const imageSrc = ACCESSORY_CODE_IMAGE_MAP[row.imageKey || row.defId] || ACCESSORY_CODE_IMAGE_MAP[String(row.code)] || '';
+                    const pairing = !isPrimaryAccessoryRow(row) ? getFastenerPairingMeta(row.defId, language) : null;
                     return (
                       <tr
                         key={row.key}
@@ -1653,12 +1749,38 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                           </div>
                         </td>
                         <td className="p-2 border border-slate-100">
-                          <div className={`font-semibold ${startsGroup ? 'text-slate-900' : 'text-slate-600'}`}>{row.name[language]}</div>
+                          <div className={`font-semibold ${startsGroup ? 'text-slate-900' : 'text-slate-600'}`}>
+                            {row.name[language]}
+                            {row.unpaintedOnly && (
+                              <span className="ml-2 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-black text-slate-700">
+                                {language === 'cn' ? '锁定304本色' : '304 Natural'}
+                              </span>
+                            )}
+                          </div>
                           {row.lengthPriced && (
                             <div className="text-[11px] text-slate-500">
                               {language === 'cn' ? '按米计价' : language === 'jp' ? 'メートル単価' : 'priced per metre'}
                             </div>
                           )}
+                          {pairing && (
+                            <div className="mt-1 text-[11px] font-bold text-blue-700">
+                              🔗 {pairing.pairedLabel} · <span className="font-normal text-slate-500">{pairing.mountingNote}</span>
+                            </div>
+                          )}
+                          <AccessoryKitOption
+                            defId={row.defId}
+                            series={row.series}
+                            language={language}
+                            quantity={qty}
+                            parentColorMode={lockedNatural ? 'natural' : accessoryColorMode}
+                            parentColorId={accessoryColorMode === 'colored' ? accessoryColorId : 'natural'}
+                            parentColorLabel={accessorySurface.colorNames?.[language] || accessoryColorId}
+                            enabled={accessoryKitEnabled[row.key] !== false}
+                            onChange={(enabled) => setAccessoryKitEnabled((prev) => ({ ...prev, [row.key]: enabled }))}
+                            customization={accessoryKitCustom[row.key]}
+                            onChangeCustomization={(next) => setAccessoryKitCustom((prev) => ({ ...prev, [row.key]: next }))}
+                            allowBoardCoverToggle={row.defId === '3'}
+                          />
                         </td>
                         <td className="p-2 border border-slate-100">
                           <span className={`inline-flex rounded-lg px-2 py-1 text-xs font-black ${startsGroup ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}>

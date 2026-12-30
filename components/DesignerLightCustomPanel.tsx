@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import LightColumnEditor, { type ColumnEditorProps } from './LightColumnEditor';
-import { lightColumnDoor, lightHasDoors } from '../utils/lightCustomColumns';
+import { lightColumnDoor, lightColumnLayers, lightHasDoors } from '../utils/lightCustomColumns';
 import {
   ArrowRight,
   ChevronDown,
@@ -41,6 +41,8 @@ import {
   resolveLightCustomBoardColorId,
   resolveLightCustomPanelThickness,
   resolveLightCustomSurface,
+  CABINET_DOOR_SINGLE_MAX_WIDTH_MM,
+  CABINET_DOOR_DOUBLE_MIN_WIDTH_MM,
   type LightCustomConfig,
 } from '../utils/lightCustomPresets';
 import { productPegHoles } from '../utils/pegboardPlan';
@@ -132,6 +134,9 @@ function CountControl({ label, value, min, max, onChange }: {
 
 const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   columnPicker,
+  columnPickSignal = 0,
+  openDoorColumns,
+  onToggleColumnDoor,
   doorsHidden,
   onToggleDoorsHidden,
   language,
@@ -157,7 +162,23 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   const normalized: LightCustomConfig = useMemo(() => normalizeLightCustomConfig(config), [config]);
   const frame = useMemo(() => lightCustomFrameDimensions(normalized), [normalized]);
   const preset = getLightCustomPreset(normalized.presetId);
-  const [mobileSection, setMobileSection] = useState<'size' | 'color' | 'structure'>('size');
+  const [mobileSection, setMobileSection] = useState<'size' | 'color' | 'columns' | 'structure'>('size');
+  const columnEditorWrapRef = useRef<HTMLDivElement | null>(null);
+  const lastPickSignalRef = useRef(columnPickSignal);
+  useEffect(() => {
+    if (!columnPicker && mobileSection === 'columns') {
+      setMobileSection('size');
+    }
+  }, [columnPicker, mobileSection]);
+  useEffect(() => {
+    if (columnPickSignal === lastPickSignalRef.current) return;
+    lastPickSignalRef.current = columnPickSignal;
+    if (!columnPicker?.selected) return;
+    setMobileSection('columns');
+    window.requestAnimationFrame(() => {
+      columnEditorWrapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }, [columnPickSignal, columnPicker?.selected]);
   const [showAllColors, setShowAllColors] = useState(false);
   const [showCustomAccessorySwatches, setShowCustomAccessorySwatches] = useState(false);
   const [showAllBoardColors, setShowAllBoardColors] = useState(false);
@@ -262,9 +283,12 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     (normalized.kind === 'printer_rack' && (normalized.frameOption || '3030') === '3030')
     || ((normalized.kind === 'wardrobe' || normalized.kind === 'tv_stand') && (normalized.frameOption || '3030') === '3030');
   const fullDoorDisabled = has3030Frame && (normalized.doorMaterial || 'aluminum') !== 'marine';
+  // 3030 corner brackets occupy the inset recess, so 内嵌 is unavailable there; TV stands
+  // reject inset on every frame today; a wardrobe with full-overlay shelves has no rebate.
   const insetDoorDisabled =
-    (normalized.kind === 'wardrobe' && normalized.shelfOverlayMode === 'full')
-    || (normalized.kind === 'tv_stand' && (normalized.frameOption || '3030') !== '3030');
+    has3030Frame
+    || normalized.kind === 'tv_stand'
+    || (normalized.kind === 'wardrobe' && normalized.shelfOverlayMode === 'full');
   const postWidth = normalized.kind === 'calligraphy_cabinet'
     ? CALLIGRAPHY_PROFILE_MM
     : (normalized.frameOption || '3030') === '3030' ? 30 : 20;
@@ -641,8 +665,8 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
       </div>
     );
     return (
-      <div className="flex h-full flex-col justify-between gap-4 text-[#14211D]" data-testid="diy-light-custom-panel">
-        <div className="space-y-4">
+      <div className="flex h-full min-h-0 flex-col text-[#14211D]" data-testid="diy-light-custom-panel">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-3">
           <div className="flex flex-wrap items-center gap-1.5 pb-1">
             {LIGHT_CUSTOM_PRESETS.map((p) => {
               const active = p.id === normalized.presetId;
@@ -688,7 +712,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
           />
         </div>
 
-        <div className="space-y-3 border-t border-[#E6E9E3] pt-4">
+        <div className="shrink-0 space-y-2.5 border-t border-[#E6E9E3] bg-white/95 px-4 py-3.5 shadow-[0_-6px_18px_rgba(20,33,29,0.04)] backdrop-blur">
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-sm font-black text-[#14211D]">
               {shippingEstimate ? L('预计到手价', 'Estimated Landed Total', '送料込み概算合計') : L('预计商品价', 'Product Total', '商品合計')}
@@ -751,9 +775,19 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     );
   }
 
+  const columnLayerCounts = useMemo(() => lightColumnLayers(normalized), [normalized]);
+  const customizedColumnCount = useMemo(
+    () => (normalized.columnOptions ? Object.keys(normalized.columnOptions).filter((k) => Number(k) < normalized.columns).length : 0),
+    [normalized.columnOptions, normalized.columns],
+  );
+  const installedDoorColumnsCount = useMemo(
+    () => (normalized.kind === 'wardrobe' ? Array.from({ length: normalized.columns }, (_, i) => lightColumnDoor(normalized, i)).filter(Boolean).length : 0),
+    [normalized],
+  );
+
   return (
-    <div className="flex h-full flex-col justify-between gap-4 text-[#14211D]" data-testid="diy-light-custom-panel">
-      <div className="flex flex-col gap-4">
+    <div className="flex h-full min-h-0 flex-col text-[#14211D]" data-testid="diy-light-custom-panel">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 pb-3">
         {/* Preset Quick Switcher */}
         <div className="flex flex-wrap items-center gap-1.5 pb-1">
           {LIGHT_CUSTOM_PRESETS.map((p) => {
@@ -792,23 +826,30 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
           </button>
         </div>
 
-        <LightColumnEditor config={normalized} language={language} columnPicker={columnPicker}
-          doorsHidden={doorsHidden} onToggleDoorsHidden={onToggleDoorsHidden} onChange={onChangeConfig} />
-
-        {/* Mobile Sub-Tabs (`尺寸 | 配色 | 结构与门板`) */}
-        <div className="flex gap-6 border-b border-[#ECEFEA] xl:hidden">
+        {/* Mobile Sub-Tabs (`尺寸 | 配色 | 按列 | 结构与门板`) */}
+        <div className="flex gap-5 overflow-x-auto border-b border-[#ECEFEA] xl:hidden">
           {(
             [
-              { id: 'size', label: L('尺寸', 'Size', '寸法') },
-              { id: 'color', label: L('配色', 'Colors', 'カラー') },
-              { id: 'structure', label: L('结构与门板', 'Layout & Panels', '段数・扉・板') },
-            ] as const
+              { id: 'size' as const, label: L('尺寸', 'Size', '寸法') },
+              { id: 'color' as const, label: L('配色', 'Colors', 'カラー') },
+              ...(columnPicker
+                ? [
+                    {
+                      id: 'columns' as const,
+                      label: customizedColumnCount > 0
+                        ? `${L('按列定制', 'Columns', '列別')} (${customizedColumnCount})`
+                        : L('按列定制', 'Columns', '列別'),
+                    },
+                  ]
+                : []),
+              { id: 'structure' as const, label: L('结构与门板', 'Layout & Panels', '段数・扉・板') },
+            ]
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setMobileSection(tab.id)}
-              className={`pb-2.5 text-xs font-black transition border-b-2 ${
+              className={`shrink-0 whitespace-nowrap pb-2.5 text-xs font-black transition border-b-2 ${
                 mobileSection === tab.id
                   ? 'border-brand-600 text-brand-600'
                   : 'border-transparent text-[#6A7771]'
@@ -818,6 +859,24 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             </button>
           ))}
         </div>
+
+        {columnPicker && (
+          <div
+            ref={columnEditorWrapRef}
+            className={mobileSection === 'columns' ? 'block' : 'hidden xl:block'}
+          >
+            <LightColumnEditor
+              config={normalized}
+              language={language}
+              columnPicker={columnPicker}
+              openDoorColumns={openDoorColumns}
+              onToggleColumnDoor={onToggleColumnDoor}
+              doorsHidden={doorsHidden}
+              onToggleDoorsHidden={onToggleDoorsHidden}
+              onChange={onChangeConfig}
+            />
+          </div>
+        )}
 
         {/* 1. External Dimensions */}
         <section className={`${mobileSection === 'size' ? 'block' : 'hidden xl:block'} space-y-2.5`}>
@@ -1644,8 +1703,13 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                 </div>
 
                 <div className="rounded-xl border border-[#E4E7E0] bg-[#FAFBF9] p-2.5">
-                  <div className="text-[11px] font-bold text-[#62706A]">
-                    {L('统一中间层板数', 'Shelves · all columns', '全列の棚数')}
+                  <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-[#62706A]">
+                    <span>{L('统一中间层板数', 'Shelves · all columns', '全列の棚数')}</span>
+                    {columnLayerCounts && (
+                      <span className="rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-black text-brand-700">
+                        {L('各列不同', 'Custom', '列別')}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-1.5 flex items-center justify-between">
                     <button
@@ -1655,7 +1719,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                     >
                       −
                     </button>
-                    <span className="text-sm font-black">{normalized.layers} {L('层', 'lvls', '段')}</span>
+                    <span className="text-sm font-black" title={columnLayerCounts ? columnLayerCounts.join(' / ') : undefined}>
+                      {columnLayerCounts ? columnLayerCounts.join('/') : normalized.layers} {L('层', 'lvls', '段')}
+                    </span>
                     <button
                       type="button"
                       onClick={() => setAllLayers(normalized.layers + 1)}
@@ -1664,6 +1730,11 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       +
                     </button>
                   </div>
+                  {columnLayerCounts && (
+                    <div className="mt-1 text-[10px] font-semibold text-[#7A8882]">
+                      {L('点 − / + 将统一覆盖所有列', 'Click − / + to unify all columns', '− / + で全列を統一')}
+                    </div>
+                  )}
                 </div>
               </div>
               )}
@@ -1881,6 +1952,11 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       {normalized.kind === 'printer_rack'
                         ? L('上部打印仓柜门', 'Upper Chamber Door', '上部チャンバー扉')
                         : L('正面柜门', 'Cabinet Doors', '前面扉')}
+                      {normalized.kind === 'wardrobe' && installedDoorColumnsCount > 0 && installedDoorColumnsCount < normalized.columns && (
+                        <span className="ml-1 rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-black text-brand-700">
+                          {L(`已装 ${installedDoorColumnsCount}/${normalized.columns} 列`, `${installedDoorColumnsCount}/${normalized.columns} cols`, `${installedDoorColumnsCount}/${normalized.columns} 列`)}
+                        </span>
+                      )}
                     </span>
                     <button
                       type="button"
@@ -1893,8 +1969,11 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       }`}
                     >
                       {hasDoors
-                        ? normalized.columnOptions ? L('移除全部柜门', 'Remove all doors', '全扉を外す')
-                          : L('✓ 已加装柜门（点击移除）', '✓ Doors Installed', '✓ 扉あり')
+                        ? normalized.kind === 'wardrobe' && installedDoorColumnsCount > 0 && installedDoorColumnsCount < normalized.columns
+                          ? L('移除已装柜门', 'Remove installed doors', '設置扉を外す')
+                          : normalized.columnOptions
+                            ? L('移除全部柜门', 'Remove all doors', '全扉を外す')
+                            : L('✓ 已加装柜门（点击移除）', '✓ Doors Installed', '✓ 扉あり')
                         : L('+ 增加柜门', '+ Add Doors', '+ 扉を追加')}
                     </button>
                   </div>
@@ -1933,13 +2012,18 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                     <div className="grid grid-cols-2 gap-1.5 border-t border-[#F0F2EE] pt-2 text-[11px]">
                       <select
                         aria-label="Door overlay mode"
-                        value={fullDoorDisabled && normalized.doorOverlay === 'full' ? 'half' : normalized.doorOverlay || 'full'}
+                        value={
+                          (normalized.doorOverlay === 'inset' && insetDoorDisabled)
+                          || (normalized.doorOverlay === 'full' && fullDoorDisabled)
+                            ? 'half'
+                            : normalized.doorOverlay || 'full'
+                        }
                         onChange={(e) => updatePatch({ doorOverlay: e.target.value as 'full' | 'half' | 'inset' })}
                         className="rounded-lg border border-[#D8DDD5] bg-[#FAFBF9] px-1.5 py-1 text-[11px] font-black text-[#14211D] outline-none"
                       >
-                        <option value="full" disabled={fullDoorDisabled}>{L('全盖', 'Full', '全かぶせ')}</option>
+                        <option value="full" disabled={fullDoorDisabled} title={fullDoorDisabled ? L('3030 铝框门全盖会与型材干涉，请用半盖', 'Full overlay clashes on 3030 aluminum doors', '3030アルミ扉の全かぶせは干渉します') : undefined}>{L('全盖', 'Full', '全かぶせ')}</option>
                         <option value="half">{L('半盖', 'Half', '半かぶせ')}</option>
-                        <option value="inset" disabled={insetDoorDisabled}>{L('内嵌', 'Inset', 'インセット')}</option>
+                        <option value="inset" disabled={insetDoorDisabled} title={insetDoorDisabled ? L('3030 内嵌门会与1号角码打架，暂不支持', 'Inset doors clash with the No.1 corner bracket on 3030', '3030では内嵌扉が1号アングルと干渉するため未対応') : undefined}>{L('内嵌', 'Inset', 'インセット')}</option>
                       </select>
                       <select
                         aria-label="Door material"
@@ -1996,11 +2080,11 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                             const isRightmost = i === doorBayWidths.length - 1;
                             side = normalized.doorOpeningSide || (isRightmost ? 'right' : 'left');
                           }
-                          if (width < 300) leafMode = 'single';
-                          else if (width > 500) leafMode = 'double';
+                          if (width < CABINET_DOOR_DOUBLE_MIN_WIDTH_MM) leafMode = 'single';
+                          else if (width > CABINET_DOOR_SINGLE_MAX_WIDTH_MM) leafMode = 'double';
                           const mode: 'double' | 'left' | 'right' = leafMode === 'double' ? 'double' : side;
-                          const disableDouble = width < 300;
-                          const disableSingle = width > 500;
+                          const disableDouble = width < CABINET_DOOR_DOUBLE_MIN_WIDTH_MM;
+                          const disableSingle = width > CABINET_DOOR_SINGLE_MAX_WIDTH_MM;
                           const optionBtn = (value: 'double' | 'left' | 'right', label: string, disabled: boolean) => (
                             <button
                               key={value}
@@ -2044,7 +2128,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
       </div>
 
       {/* Bottom Sticky Pricing + Actions Footer */}
-      <div className="space-y-3 border-t border-[#E6E9E3] pt-4">
+      <div className="shrink-0 space-y-2.5 border-t border-[#E6E9E3] bg-white/95 px-4 py-3.5 shadow-[0_-6px_18px_rgba(20,33,29,0.04)] backdrop-blur">
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-sm font-black text-[#14211D]">
             {shippingEstimate ? L('预计到手价', 'Estimated Landed Total', '送料込み概算合計') : L('预计商品价', 'Product Total', '商品合計')}

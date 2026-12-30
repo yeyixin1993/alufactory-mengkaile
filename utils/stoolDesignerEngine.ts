@@ -5,7 +5,7 @@ import { getReferenceHardwareBySceneType } from '../data/referenceHardwareCatalo
 import { createReferenceHardwareGeometry } from '../utils/referenceHardwareGeometry';
 import { reviewStoolAssembly } from '../utils/stoolAssemblyReview';
 import { createBoredClampHalf, createSplitCollar, createBoredSleeve, createSk8SupportGeometry } from '../utils/shaftVisualGeometry';
-import { DESIGNER_MM_PER_SCENE_UNIT as SCENE_SCALE } from '../utils/designerSceneUnits';
+import { DESIGNER_MM_PER_SCENE_UNIT as SCENE_SCALE, END_CAP_THICKNESS_MM } from '../utils/designerSceneUnits';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { calculateFittedPanelPlan, createFittedPanelDraftMarker, buildFittedPanelSolidCells, findFittedPanelSolidConflicts, hasFittedPanelDraftMarker, readFittedPanelDraftMarker, FITTED_PANEL_DRAFT_VARIANT_ID, type FittedPanelOpening, type FittedPanelObstacle, type FittedPanelParameters } from '../utils/fittedPanelPlanner';
 import { type BoardCutoutMm } from '../utils/boardCutouts';
@@ -88,6 +88,10 @@ interface DIYSceneItem {
   hasBrake?: boolean;
   attachedEnd?: 'left' | 'right';
   autoAddedTapping?: boolean;
+  autoEndCap?: boolean;
+  endCapMode?: 'inside' | 'outside';
+  /** Ends whose current saw cut already reserves a cap. */
+  autoCapTrim?: ('left' | 'right')[];
   autoTappedEnds?: Array<'left' | 'right' | null>;
   doorMaterial?: DIYDoorMaterial;
   doorOverlay?: DIYDoorOverlay;
@@ -486,7 +490,7 @@ const createItem = (kind: DIYItemKind, index = 0, variantId?: string): DIYSceneI
       colorId: 'natural',
       width: 20,
       height: 20,
-      thickness: 3,
+      thickness: END_CAP_THICKNESS_MM,
     },
   };
   const accessory = accessoryDefaults[kind as keyof typeof accessoryDefaults] || accessoryDefaults.connector;
@@ -1161,10 +1165,10 @@ const fitCabinetDoorToOpening = (item: DIYSceneItem, opening: CabinetDoorOpening
 const endCapPlacementForProfile = (profile: DIYSceneItem, end: 'left' | 'right') => {
   const box = profileBoxFromItem(profile);
   const direction = end === 'left' ? -1 : 1;
-  const capThickness = 3 / SCENE_SCALE;
+  const capThickness = END_CAP_THICKNESS_MM / SCENE_SCALE;
   const position = box.center.clone().addScaledVector(
     box.axes[0],
-    direction * (box.halfSizes[0] + capThickness / 2 + 0.002),
+    direction * (box.halfSizes[0] + capThickness / 2),
   );
   return {
     position: [
@@ -2165,7 +2169,7 @@ const syncAttachedAccessories = (source: DIYSceneItem[], profileIds?: ReadonlySe
       accessoryProfileSize: profileAccessorySeriesFromVariant(profile.variantId),
       width,
       height,
-      thickness: 3,
+      thickness: END_CAP_THICKNESS_MM,
       position: placement.position,
       rotation: placement.rotation,
       attachmentKey: placement.key,
@@ -3599,7 +3603,7 @@ const createAccessoryObject = (
     hitboxSize.set(...referenceHardware.dimensionsMm.map(value => value / SCENE_SCALE) as Vec3);
   } else if (item.kind === 'end_cap') {
     const [profileWidthMm, profileHeightMm] = profileSize(item.variantId || item.accessoryProfileSize || '2020');
-    const capThickness = Math.max(2, item.thickness || 3) / SCENE_SCALE;
+    const capThickness = Math.max(2, item.thickness || END_CAP_THICKNESS_MM) / SCENE_SCALE;
     const profileWidth = profileWidthMm / SCENE_SCALE;
     const profileHeight = profileHeightMm / SCENE_SCALE;
     const cap = new THREE.Mesh(

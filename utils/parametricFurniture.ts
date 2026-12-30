@@ -1,4 +1,5 @@
 import type { WardrobeDoorClearance } from './wardrobeDoorClearance';
+import type { BoardCutoutMm } from './boardCutouts';
 import { build3030CabinetFrame } from './parametricCabinetFrame';
 import type { ImportedSourceMesh } from './importedSourceMesh';
 import type { UnifiedPartReference } from '../data/stoolPartReference';
@@ -67,6 +68,7 @@ export interface ParametricSceneItem {
   width?: number;
   height?: number;
   thickness?: number;
+  boardCutouts?: BoardCutoutMm[];
   holes?: DrillHole[];
   tappingLeft?: boolean;
   tappingRight?: boolean;

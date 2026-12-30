@@ -6,6 +6,7 @@ import {
   LightVector3 as Vector3,
 } from './lightMath3d';
 import type { DIYSceneItem } from './stoolDesignerEngine';
+import { adjustCapCut } from './designerEndCaps';
 import { BOARD_PRODUCT_RULES } from '../data/boardProductRules';
 import { WARDROBE_12MM_BOARD_SUPPORT_PRICE, WARDROBE_18MM_BOARD_SUPPORT_PRICE } from './parametricFurniture';
 import { createNo3ShelfBracket } from './designerShelfBracketModel';
@@ -78,7 +79,9 @@ const boundsFor = (item: ShelfSceneItem, sizes: [number, number, number]): Bound
 const profileBounds = (item: ShelfSceneItem): Bounds | null => {
   const match = item.variantId?.match(/^(\d{2})(\d{2})(?:$|[-R])/);
   if (!match || !item.length || !Number.isFinite(item.length)) return null;
-  return boundsFor(item, [item.length, Number(match[2]), Number(match[1])]);
+  // Shelf and side-panel frames span the complete member, including both caps.
+  const frame = item.autoCapTrim?.length ? adjustCapCut(item, item.autoCapTrim, true) : item;
+  return boundsFor(frame, [frame.length!, Number(match[2]), Number(match[1])]);
 };
 const railFor = (item: ShelfSceneItem, side?: Side): Rail | null => {
   // N1 is checked against the actual bay's inward-facing slot below. The same

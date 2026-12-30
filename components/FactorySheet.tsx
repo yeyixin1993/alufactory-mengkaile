@@ -4,7 +4,7 @@ import { frameTypeName } from '../utils/framePricing';
 import { cartPegboardSpec, ironBoardShippingWeightKg, isIronBoardItem, isMarineBoardItem, isPegboardDoor, isPegboardPart, marineBoardShippingWeightKg, pegboardMaterialLabel, pegMountLabel } from '../utils/cartBoards';
 import CartBoardDiagram, { pegboardHoleLabel } from './CartBoardDiagram';
 import FrameSimulationDetails from './FrameSimulationDetails';
-import { withIncludedAccessoryPacking } from '../utils/accessoryKit';
+import { isEndCapScrewLine, withIncludedAccessoryPacking, type KitLine } from '../utils/accessoryKit';
 import { getAccessoryCartDisplayTitle, getAccessoryMainLines } from '../utils/accessoryCart';
 
 import React from 'react';
@@ -58,16 +58,19 @@ interface FactorySheetProps {
   overlengthFee?: number;
 }
 
-const naturalOnlyAccessories = new Set(ACCESSORY_ROWS.filter(row => row.naturalOnly).map(row => row.key));
+const naturalOnlyAccessories = new Set(ACCESSORY_ROWS.filter(row => row.naturalOnly || row.unpaintedOnly).map(row => row.key));
 
 // Some saved designer labels and remarks include shelf-support rates or kit
 // discounts alongside the actual specification. Keep the dimensions and finish.
 function sheetText(value: string, showPrice: boolean): string {
   if (showPrice) return value;
   return String(value ?? '')
-    .replace(/\s*·\s*(?:已含配发，不另收费|套装五折|Kit 50%|Included)$/i, '')
-    .replace(/(?:\s*·\s*|[，；])?(?:暂定单价|单价)?(?:[¥￥$]|CNY|RMB)\s*\d+(?:,\d{3})*(?:\.\d+)?(?:\/(?:米|套|件|个|支|kit|セット|m))?/gi, '')
-    .replace(/(?:\s*·\s*|[，；])?(?:暂定单价|单价)?\d+(?:\.\d+)?\s*元(?!件)(?:\/(?:米|套|件|个|支|m))?/gi, '')
+    .replace(
+      /\s*·\s*(?:已含同色配发，暂免喷漆费|含螺丝本体，仅收喷漆费|已含配发，不另收费|随端盖配发，不另收费|套装五折|セット50%OFF|同色同梱（塗装費無料）|ねじ本体込み・塗装費のみ|同梱（追加料金なし）|同梱|Kit 50%|Included \(paint fee waived\)|Screw included, paint fee only|Included with end cap|Included)/gi,
+      '',
+    )
+    .replace(/(?:\s*·\s*|[，；])?(?:暂定单价|单价)?(?:[¥￥$]|CNY|RMB)\s*\d+(?:,\d{3})*(?:\.\d+)?(?:\/(?:米|套|件|个|支|颗|kit|セット|m))?/gi, '')
+    .replace(/(?:\s*·\s*|[，；])?(?:暂定单价|单价)?\d+(?:\.\d+)?\s*元(?!件)(?:\/(?:米|套|件|个|支|颗|m))?/gi, '')
     .trim();
 }
 
@@ -344,6 +347,84 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
     () => nonScrewDisplayCart.filter((item) => !isCutOnlyProfileItem(item)),
     [nonScrewDisplayCart],
   );
+
+  // Consolidate all paired kit fasteners (screws, T-nuts, self-tapping/end-cap screws)
+  // across accessory items so both customers and warehouse pickers see one unified total & parent mapping.
+  const kitFastenerSummaryRows = React.useMemo(() => {
+    const grouped = new Map<
+      string,
+      {
+        key: string;
+        specName: string;
+        role: KitLine['kitRole'];
+        series: string;
+        finishLabel: string;
+        quantity: number;
+        sources: Map<string, number>;
+      }
+    >();
+
+    nonScrewDisplayCart.forEach((item) => {
+      if (item.product.type !== ProductType.ACCESSORY) return;
+      const cfg: any = item.config || {};
+      const lines = Array.isArray(cfg.lines) ? cfg.lines : [];
+      const kitLines = lines.filter((l: any) => l?.kitRole && Number(l?.quantity || 0) > 0);
+      if (!kitLines.length) return;
+      const mainLines = getAccessoryMainLines(cfg);
+      const parentQty =
+        mainLines.reduce((s: number, l: any) => s + Number(l?.quantity || 0), 0) || Number(item.quantity || 1);
+      const rawParentTitle = sheetText(getAccessoryCartDisplayTitle(item, language), false).split(' · ')[0];
+      const fitSeries = cfg?.profileSize || cfg?.size || '';
+      const sourceTag = `${rawParentTitle}${fitSeries && fitSeries !== '通用' && !rawParentTitle.includes(fitSeries) ? `(${fitSeries})` : ''}`;
+
+      kitLines.forEach((kit: any) => {
+        const cleanSpec = sheetText(String(kit.name || ''), false)
+          .replace(/\s*·\s*304(?:本色隐藏|素地（隠蔽）|素地|\s*natural(?:\s*hidden)?)/gi, '')
+          .trim();
+        const role: KitLine['kitRole'] = isEndCapScrewLine(kit) ? 'end_cap_screw'
+          : kit.kitRole === 'nut' ? 'nut' : kit.kitRole === 'self_tap' ? 'self_tap' : 'screw';
+        const isPainted =
+          role === 'screw' &&
+          !naturalOnlyAccessories.has(kit.catalogKey || kit.id) &&
+          Boolean(kit.surfaceProcess) &&
+          kit.colorId &&
+          kit.colorId !== 'natural';
+        const finishLabel = isPainted
+          ? `${profileSnapshotColorLabel(kit, language)}（${language === 'cn' ? '水性漆' : language === 'jp' ? '水性塗装' : 'Water-based'}）`
+          : role === 'screw' || role === 'end_cap_screw'
+            ? language === 'cn'
+              ? '304银白本色'
+              : language === 'jp'
+                ? '304素地'
+                : '304 Natural'
+            : language === 'cn'
+              ? '304本色（内部隐藏）'
+              : language === 'jp'
+                ? '304素地（内部隠蔽）'
+                : '304 Natural (Hidden)';
+        const series = String(kit.series || fitSeries || '-');
+        const mapKey = `${kit.id || cleanSpec}::${role}::${isPainted ? kit.colorId : 'natural'}`;
+        const existing = grouped.get(mapKey);
+        const qty = Number(kit.quantity || 0);
+        if (existing) {
+          existing.quantity += qty;
+          existing.sources.set(sourceTag, (existing.sources.get(sourceTag) || 0) + parentQty);
+        } else {
+          grouped.set(mapKey, {
+            key: mapKey,
+            specName: cleanSpec || String(kit.id || '-'),
+            role,
+            series,
+            finishLabel,
+            quantity: qty,
+            sources: new Map([[sourceTag, parentQty]]),
+          });
+        }
+      });
+    });
+
+    return Array.from(grouped.values());
+  }, [language, nonScrewDisplayCart]);
 
   const profileMetersSummary = React.useMemo(() => {
     // Keyed by the raw catalog id so the per-screw lookups below keep working;
@@ -777,6 +858,76 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
         </div>
       )}
 
+      {kitFastenerSummaryRows.length > 0 && (
+        <div
+          data-pdf-block
+          data-testid="factory-kit-fastener-summary"
+          className="break-inside-avoid overflow-hidden rounded-xl border-2 border-emerald-700 bg-white"
+        >
+          <div className="flex items-center justify-between bg-emerald-700 px-5 py-3 text-white">
+            <div className="font-black tracking-wide">
+              {language === 'cn'
+                ? '配件配套螺丝螺母汇总（按配件自动配齐）'
+                : language === 'jp'
+                  ? '部品付属ねじ・ナット集計'
+                  : 'Paired Accessory Fasteners Summary'}
+            </div>
+            <div className="text-xs font-bold">
+              {language === 'cn'
+                ? `共 ${kitFastenerSummaryRows.reduce((s, r) => s + r.quantity, 0)} 颗配套紧固件`
+                : language === 'jp'
+                  ? `計 ${kitFastenerSummaryRows.reduce((s, r) => s + r.quantity, 0)} 個`
+                  : `Total ${kitFastenerSummaryRows.reduce((s, r) => s + r.quantity, 0)} pcs`}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="mb-2.5 text-[10px] font-bold text-emerald-800">
+              {language === 'cn'
+                ? '角码安装螺丝默认跟随角码颜色，也可手动指定。端盖沉头螺丝、槽内 T 型螺母与木板自攻螺丝均配发 304 不锈钢本色。'
+                : language === 'jp'
+                  ? '金具用ねじは金具と同色または指定色です。キャップ用皿ねじ、溝内Tナット、木板用タッピングねじは304素地で同梱します。'
+                  : 'Bracket screws match the bracket unless another color is selected. End cap screws, slot T-nuts and wood screws ship in natural 304 stainless steel.'}
+            </div>
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="bg-emerald-50 text-emerald-950">
+                  <th className="border border-emerald-100 p-2">{language === 'cn' ? '紧固件规格' : language === 'jp' ? '規格' : 'Fastener Spec'}</th>
+                  <th className="border border-emerald-100 p-2">{language === 'cn' ? '安装角色' : language === 'jp' ? '役割' : 'Role'}</th>
+                  <th className="border border-emerald-100 p-2">{language === 'cn' ? '颜色' : language === 'jp' ? '色' : 'Finish'}</th>
+                  <th className="border border-emerald-100 p-2">{language === 'cn' ? '对应主配件（配套关系）' : language === 'jp' ? '対応主部品' : 'Paired With'}</th>
+                  <th className="border border-emerald-100 p-2 text-right">{language === 'cn' ? '配发总数' : language === 'jp' ? '合計数' : 'Total Qty'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {kitFastenerSummaryRows.map((row) => (
+                  <tr key={row.key} className="odd:bg-white even:bg-slate-50/60">
+                    <td className="border border-slate-100 p-2 font-black">{row.specName}</td>
+                    <td className="border border-slate-100 p-2 text-[11px] font-bold text-slate-600">
+                      {row.role === 'end_cap_screw'
+                        ? { cn: '端盖随件沉头螺丝', jp: 'キャップ用皿ねじ', en: 'End cap screw' }[language]
+                        : row.role === 'nut'
+                        ? language === 'cn'
+                          ? '槽内隐藏螺母'
+                          : 'Slot T-Nut'
+                        : row.role === 'self_tap'
+                          ? language === 'cn'
+                            ? '木板自攻螺丝'
+                            : 'Hidden Screw'
+                          : language === 'cn'
+                            ? '外露安装螺丝'
+                            : 'Exterior Screw'}
+                    </td>
+                    <td className="border border-slate-100 p-2 font-bold">{row.finishLabel}</td>
+                    <td className="border border-slate-100 p-2 text-[11px] text-slate-700">{Array.from(row.sources, ([name, qty]) => `${name} ×${qty}`).join('；')}</td>
+                    <td className="border border-slate-100 p-2 text-right font-black">{row.quantity}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Items */}
       <div className="space-y-10">
         {/*
@@ -1036,20 +1187,54 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
                           </div>
                         </div>
 
-                        <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
-                          <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest border-b border-slate-200 pb-2 mb-3">
-                            {language === 'cn' ? '配件明细' : language === 'jp' ? '部品明細' : 'Accessory Details'}
+                        <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-3">
+                          <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest border-b border-slate-200 pb-2">
+                            {language === 'cn' ? '主配件与配套紧固件明细' : language === 'jp' ? '主部品・付属金具明細' : 'Accessory & Paired Hardware Details'}
                           </h4>
                           {selectedLines.length === 0 ? (
                             <div className="text-xs text-slate-500">-</div>
-                          ) : (
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                              {showAccessorySwatch && accessorySwatchSrc && (
-                                <div className="border border-slate-200 rounded-xl bg-white p-3 flex gap-3 items-center">
-                                  <div className="w-20 h-16 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden relative shrink-0">
+                          ) : (() => {
+                            const primaryAccessoryLines = selectedLines.filter((l: any) => !l?.kitRole);
+                            const pairedFastenerLines = selectedLines.filter((l: any) => Boolean(l?.kitRole));
+                            const renderAccessoryDetailCard = (line: any, lineIdx: number, isKitSubline = false) => {
+                              const code = String(line?.code || '');
+                              const imageKey = String(line?.imageKey || line?.id || code || '');
+                              const imgSrc = ACCESSORY_CODE_IMAGE_MAP[imageKey] || ACCESSORY_CODE_IMAGE_MAP[code] || '';
+                              const lineName = sheetText(line?.name, showComponentPrice) || `#${code || lineIdx + 1}`;
+                              // Unmarked kit hardware and natural-only / unpaintedOnly SKUs do not inherit the main part's coating.
+                              const unpainted = naturalOnlyAccessories.has(line.catalogKey || line.id)
+                                || (line.kitRole && !line.surfaceProcess) || line.colorId === 'natural';
+                              const coating = line.kitRole || (line.colorId && line.colorId !== cfg.colorId)
+                                ? line : { ...cfg, ...line };
+                              const lineFinish = unpainted
+                                ? (language === 'cn' ? '原色 · 不上漆' : language === 'jp' ? '原色・無塗装' : 'Natural · unpainted')
+                                : [profileSnapshotColorLabel(coating, language), productSnapshotProcessLabel(coating, language)]
+                                  .filter(label => label && label !== '-').join(' · ');
+                              const qty = Number(line?.quantity || 0);
+                              const subtotal = Number(line?.subtotal || 0);
+                              const roleBadge = isKitSubline
+                                ? isEndCapScrewLine(line)
+                                  ? { cn: '端盖随件', jp: 'キャップ付属', en: 'With end cap' }[language]
+                                  : line.kitRole === 'nut'
+                                  ? (language === 'cn' ? '配套隐藏螺母' : 'Paired T-Nut')
+                                  : line.kitRole === 'self_tap'
+                                    ? (language === 'cn' ? '配套隐藏螺丝' : 'Paired Hidden Screw')
+                                    : (language === 'cn' ? '配套外露螺丝' : 'Paired Screw')
+                                : null;
+
+                              return (
+                                <div
+                                  key={`acc-line-${imageKey || code}-${lineIdx}`}
+                                  className={`border rounded-xl p-3 flex gap-3 items-center ${
+                                    isKitSubline
+                                      ? 'border-emerald-200 bg-emerald-50/30'
+                                      : 'border-slate-200 bg-white'
+                                  }`}
+                                >
+                                  <div className="w-16 h-14 rounded-lg border border-slate-200 bg-white overflow-hidden relative shrink-0">
                                     <img
-                                      src={accessorySwatchSrc || undefined}
-                                      alt={String(selectedAccessoryColorName || cfg?.colorId || 'swatch')}
+                                      src={imgSrc || undefined}
+                                      alt={lineName}
                                       className="w-full h-full object-contain"
                                       onError={(e) => {
                                         e.currentTarget.style.display = 'none';
@@ -1057,61 +1242,74 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
                                         if (placeholder) placeholder.style.display = 'flex';
                                       }}
                                     />
-                                    <div className="absolute inset-0 hidden items-center justify-center text-[10px] font-bold text-slate-400 bg-slate-50">
-                                      {language === 'cn' ? '色板缺失' : language === 'jp' ? '色見本なし' : 'No Swatch'}
-                                    </div>
+                                    <div className="absolute inset-0 hidden items-center justify-center text-[10px] font-bold text-slate-400 bg-slate-50">IMG #{imageKey || code || lineIdx + 1}</div>
                                   </div>
                                   <div className="min-w-0 flex-1 text-xs">
-                                    <div className="font-black text-slate-800 whitespace-normal break-words leading-snug">{selectedAccessoryColorName || String(cfg?.colorId || '-')}</div>
+                                    {roleBadge && (
+                                      <span className="mb-0.5 inline-block rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-800">
+                                        └ {roleBadge}
+                                      </span>
+                                    )}
+                                    <div className="font-black text-slate-800 whitespace-normal break-words leading-snug" title={lineName}>{lineName}</div>
+                                    {lineFinish && <div className="font-bold text-cyan-800">{lineFinish}</div>}
+                                    <div className="text-slate-500">{language === 'cn' ? '数量' : language === 'jp' ? '数量' : 'Qty'}: {qty}{['diy-12mm-board-shelf-support', 'diy-18mm-board-shelf-support'].includes(line.id) && <>
+                                      {language === 'cn' ? ' 套' : language === 'jp' ? ' セット' : ' kits'}
+                                      {showComponentPrice && <> · {currency}{Number(line.unitPrice ?? subtotal / qty).toFixed(2)}{language === 'cn' ? '/套' : language === 'jp' ? '/セット' : '/kit'}</>}
+                                    </>}</div>
+                                    {showComponentPrice && <div className="text-slate-700 font-bold">{language === 'cn' ? '小计' : language === 'jp' ? '小計' : 'Subtotal'}: {currency}{subtotal.toFixed(2)}</div>}
                                   </div>
                                 </div>
-                              )}
-                              {selectedLines.map((line: any, lineIdx: number) => {
-                                const code = String(line?.code || '');
-                                const imageKey = String(line?.imageKey || line?.id || code || '');
-                                const imgSrc = ACCESSORY_CODE_IMAGE_MAP[imageKey] || ACCESSORY_CODE_IMAGE_MAP[code] || '';
-                                const lineName = sheetText(line?.name, showComponentPrice) || `#${code || lineIdx + 1}`;
-                                // Unmarked kit hardware and natural-only SKUs do not inherit the main part's coating.
-                                const unpainted = naturalOnlyAccessories.has(line.catalogKey || line.id)
-                                  || (line.kitRole && !line.surfaceProcess) || line.colorId === 'natural';
-                                const coating = line.kitRole || (line.colorId && line.colorId !== cfg.colorId)
-                                  ? line : { ...cfg, ...line };
-                                const lineFinish = unpainted
-                                  ? (language === 'cn' ? '原色 · 不上漆' : language === 'jp' ? '原色・無塗装' : 'Natural · unpainted')
-                                  : [profileSnapshotColorLabel(coating, language), productSnapshotProcessLabel(coating, language)]
-                                    .filter(label => label && label !== '-').join(' · ');
-                                const qty = Number(line?.quantity || 0);
-                                const subtotal = Number(line?.subtotal || 0);
+                              );
+                            };
 
-                                return (
-                                  <div key={`acc-line-${imageKey || code}-${lineIdx}`} className="border border-slate-200 rounded-xl bg-white p-3 flex gap-3 items-center">
-                                    <div className="w-20 h-16 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden relative shrink-0">
-                                      <img
-                                        src={imgSrc || undefined}
-                                        alt={lineName}
-                                        className="w-full h-full object-contain"
-                                        onError={(e) => {
-                                          e.currentTarget.style.display = 'none';
-                                          const placeholder = e.currentTarget.nextElementSibling as HTMLElement | null;
-                                          if (placeholder) placeholder.style.display = 'flex';
-                                        }}
-                                      />
-                                      <div className="absolute inset-0 hidden items-center justify-center text-[10px] font-bold text-slate-400 bg-slate-50">IMG #{imageKey || code || lineIdx + 1}</div>
+                            return (
+                              <div className="space-y-3">
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                  {primaryAccessoryLines.map((line: any, idx: number) => renderAccessoryDetailCard(line, idx, false))}
+                                  {showAccessorySwatch && accessorySwatchSrc && (
+                                    <div className="border border-slate-200 rounded-xl bg-white p-3 flex gap-3 items-center">
+                                      <div className="w-16 h-14 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden relative shrink-0">
+                                        <img
+                                          src={accessorySwatchSrc || undefined}
+                                          alt={String(selectedAccessoryColorName || cfg?.colorId || 'swatch')}
+                                          className="w-full h-full object-contain"
+                                          onError={(e) => {
+                                            e.currentTarget.style.display = 'none';
+                                            const placeholder = e.currentTarget.nextElementSibling as HTMLElement | null;
+                                            if (placeholder) placeholder.style.display = 'flex';
+                                          }}
+                                        />
+                                        <div className="absolute inset-0 hidden items-center justify-center text-[10px] font-bold text-slate-400 bg-slate-50">
+                                          {language === 'cn' ? '色板缺失' : language === 'jp' ? '色見本なし' : 'No Swatch'}
+                                        </div>
+                                      </div>
+                                      <div className="min-w-0 flex-1 text-xs">
+                                        <div className="text-[10px] font-bold text-slate-400">{language === 'cn' ? '主配件色卡参照' : 'Color Swatch'}</div>
+                                        <div className="font-black text-slate-800 whitespace-normal break-words leading-snug">{selectedAccessoryColorName || String(cfg?.colorId || '-')}</div>
+                                      </div>
                                     </div>
-                                    <div className="min-w-0 flex-1 text-xs">
-                                      <div className="font-black text-slate-800 whitespace-normal break-words leading-snug" title={lineName}>{lineName}</div>
-                                      {lineFinish && <div className="font-bold text-cyan-800">{lineFinish}</div>}
-                                      <div className="text-slate-500">{language === 'cn' ? '数量' : language === 'jp' ? '数量' : 'Qty'}: {qty}{['diy-12mm-board-shelf-support', 'diy-18mm-board-shelf-support'].includes(line.id) && <>
-                                        {language === 'cn' ? ' 套' : language === 'jp' ? ' セット' : ' kits'}
-                                        {showComponentPrice && <> · {currency}{Number(line.unitPrice ?? subtotal / qty).toFixed(2)}{language === 'cn' ? '/套' : language === 'jp' ? '/セット' : '/kit'}</>}
-                                      </>}</div>
-                                      {showComponentPrice && <div className="text-slate-700 font-bold">{language === 'cn' ? '小计' : language === 'jp' ? '小計' : 'Subtotal'}: {currency}{subtotal.toFixed(2)}</div>}
+                                  )}
+                                </div>
+
+                                {pairedFastenerLines.length > 0 && (
+                                  <div className="ml-2 border-l-4 border-emerald-500 pl-3 space-y-2">
+                                    <div className="text-[11px] font-black text-emerald-800">
+                                      {language === 'cn'
+                                        ? '└ 本项自动配套螺丝与螺母（与上方配件配套安装）：'
+                                        : language === 'jp'
+                                          ? '└ 上記部品の対応ねじ・ナット：'
+                                          : '└ Paired installation screws & T-nuts for this accessory:'}
+                                    </div>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                      {pairedFastenerLines.map((line: any, idx: number) =>
+                                        renderAccessoryDetailCard(line, primaryAccessoryLines.length + idx, true),
+                                      )}
                                     </div>
                                   </div>
-                                );
-                              })}
-                            </div>
-                          )}
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       </>
                     );

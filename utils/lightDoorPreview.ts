@@ -106,6 +106,47 @@ export class LightDoorPreview {
     return leaf && leaf.group ? { id, column: leaf.column } : undefined;
   }
 
+  isOpen(id: string) {
+    const leaf = this.leaves.get(id);
+    return Boolean(leaf?.group && leaf.open);
+  }
+
+  isColumnOpen(columnKey: string) {
+    for (const leaf of this.leaves.values()) {
+      if (leaf.group && leaf.column === columnKey && leaf.open) return true;
+    }
+    return false;
+  }
+
+  toggleColumn(now: number, columnKey: string) {
+    const shouldClose = this.isColumnOpen(columnKey);
+    for (const leaf of this.leaves.values()) {
+      if (!leaf.group || leaf.column !== columnKey) continue;
+      const nextOpen = !shouldClose;
+      if (leaf.open === nextOpen) continue;
+      leaf.open = nextOpen;
+      leaf.lastTime = now;
+      this.moving = true;
+    }
+  }
+
+  /** Test whether a ray passes within comfortable click/touch reach of a door's handle. */
+  hitsHandle(id: string, ray: THREE.Ray, scale: number) {
+    const leaf = this.leaves.get(id);
+    if (!leaf?.group) return false;
+    const handle = leaf.group.children.find(child => child.userData.doorHandle);
+    if (!handle) return false;
+    const localRay = ray.clone().applyMatrix4(leaf.group.matrixWorld.clone().invert());
+    const closest = localRay.closestPointToPoint(handle.position, new THREE.Vector3());
+    const dx = Math.abs(closest.x - handle.position.x) * scale;
+    const dz = Math.abs(closest.z - handle.position.z) * scale;
+    const halfHeightMm = (handle instanceof THREE.Mesh && handle.geometry.boundingBox
+      ? (handle.geometry.boundingBox.max.y - handle.geometry.boundingBox.min.y) * 0.5
+      : 0.7) * scale;
+    const dy = Math.max(0, Math.abs(closest.y - handle.position.y) * scale - halfHeightMm);
+    return Math.hypot(dx, dz) <= 24 && dy <= 18;
+  }
+
   // Hover only needs inexpensive boxes, even on doors with thousands of
   // pegboard holes. Pointer-down checks the actual occlusion in the scene.
   hover(raycaster: THREE.Raycaster) {

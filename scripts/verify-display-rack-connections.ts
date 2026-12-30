@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {
   DISPLAY_RACK_3_BASELINE,
   DISPLAY_RACK_3_LIMITS,
@@ -6,10 +7,17 @@ import {
   type DisplayRack3Parameters,
 } from '../utils/parametricDisplayRack';
 import {
+  buildProductionData,
   completeDisplayRackConnectionSystem,
+  completeParametricFurnitureTemplate,
   inspectDisplayRackConnectionCandidates,
+  materializeLightCustomScene,
   normalizeDesignItems,
+  validateDisplayRackConnectionSystem,
 } from '../components/DIYDesigner';
+import { boardCutoutContours, inspectBoardCutoutDependencies } from '../utils/boardCutouts';
+import { inspectInterference } from '../utils/designerInterference';
+import { getLightCustomPreset } from '../utils/lightCustomPresets';
 import { DISPLAY_RACK_COMPONENT_CATALOG } from '../data/displayRackComponentCatalog';
 import { selectProfileSurface } from '../data/profileColorProcesses';
 
@@ -161,7 +169,58 @@ const cases = [
     upperLevels: 3,
     lowerLevels: 5,
   },
+  {
+    ...DISPLAY_RACK_3_BASELINE,
+    widthMm: 801,
+    depthMm: 451,
+    trackLayoutMode: 'custom' as const,
+    trackHeightsMm: [905, 1240, 1645],
+  },
 ];
+
+// The dedicated product route and light customization use different entry
+// points. Inspect the final manufacturing geometry from each, after trimming.
+function checkRackAssembly({ items, check }: ReturnType<typeof completeParametricFurnitureTemplate>) {
+  assert.ok(check.valid, check.issues.join('\n'));
+  assert.deepEqual(validateDisplayRackConnectionSystem(items).issues, []);
+  const { parts, holes } = buildProductionData(items, 'cn');
+  const tabletop = items.find(item => item.name === '上下模块分界台面')!;
+  const shafts = items.filter(item => item.shelfSupportType === 'linear_shaft');
+  const topPart = parts.find(part => part.id === tabletop.id)!;
+  if (shafts.length) {
+    assert.deepEqual(inspectBoardCutoutDependencies(tabletop, items).issues, []);
+    assert.deepEqual(topPart.boardCutouts?.map(c => [c.xMm, c.yMm, c.widthMm, c.heightMm]), [
+      [0, 0, 30, 30], [topPart.widthMm! - 30, 0, 30, 30],
+    ]);
+    const contour = boardCutoutContours(topPart.widthMm!, topPart.heightMm!, topPart.boardCutouts);
+    assert.equal(contour?.outline.length, 8, 'Both rear notches must reach the tabletop edges');
+    for (const cut of topPart.boardCutouts!) {
+      const post = parts.find(part => part.id === cut.sourceId)!;
+      const passages = holes.filter(hole => hole.partId === post.id && hole.suppressAutoFastener);
+      assert.deepEqual(passages.map(h => post.positionMm[1] - post.lengthMm! / 2 + h.leftDistanceMm),
+        shafts.map(shaft => Math.round(shaft.position[1])), 'Cut allowances must preserve shaft bore heights');
+    }
+  } else {
+    assert.equal(topPart.boardCutouts, undefined, 'Short posts stop below the cabinet top');
+  }
+  const caps = parts.filter(part => part.type === 'end_cap');
+  assert.equal(caps.length, 4 + 2 * shafts.length, 'Four post feet and two exposed rail ends per tier');
+  for (const cap of caps) {
+    const member = parts.find(part => part.id === cap.attachedProfileIds?.[0])!;
+    assert.match(member.remark, /立柱|上部第\d+层深向梁/);
+    assert.equal(cap.attachedEnd, 'left');
+    assert.equal(member.leftTappingPorts, 1);
+    assert.deepEqual(cap.installationKitLines.map(line => line.kitRole), ['end_cap_screw']);
+    if (member.remark.includes('深向梁')) {
+      assert.equal(member.lengthMm, 86, 'A capped arm must still fit the original 90 mm span');
+      const drill = holes.find(hole => hole.partId === member.id && hole.jointKey?.endsWith(':DRILL-TAP'))!;
+      assert.equal(drill.leftDistanceMm, 11, 'The 15 mm front rail station includes a 4 mm cap');
+      assert.equal(drill.rightDistanceMm, 75);
+    }
+  }
+  const guarded = new Set([tabletop.id, ...caps.map(cap => cap.id)]);
+  assert.deepEqual(inspectInterference(items).filter(hit => guarded.has(hit.a) || guarded.has(hit.b)), []);
+}
 
 cases.forEach((parameters, index) => {
   const caseName = `case ${index + 1}`;
@@ -216,4 +275,9 @@ cases.forEach((parameters, index) => {
     }))));
   }
   if (!check.valid || pricingIssues.length > 0) process.exitCode = 1;
+  checkRackAssembly(completeParametricFurnitureTemplate(payload));
 });
+
+const lightRack = getLightCustomPreset('display-rack-3').defaults;
+checkRackAssembly(materializeLightCustomScene(lightRack));
+checkRackAssembly(materializeLightCustomScene({ ...lightRack, sidePanels: { left: true, right: true } }));

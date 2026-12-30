@@ -69,7 +69,8 @@ assert.equal(calculatePrice(unpainted), 1);
 assert.equal(designerAccessorySelection([unpainted, screws[1]]).groups.size, 1, 'select same spec across colors');
 const anodized = { ...bracket, ...fitDesignerColor(bracket, { colorId: 'green', surfaceProcess: 'anodized' }) };
 assert.equal(anodized.surfaceProcess, 'anodized');
-assert.equal(calculatePrice(anodized), 3.5);
+// Colored No.3 bracket: ¥3.5 piece + ¥0.5 bundled-screw paint fee (natural = ¥0).
+assert.equal(calculatePrice(anodized), 4);
 console.log('Accessory selection, painted screws, original finish, retained links and anodized No.3 bracket passed.');
 
 assert.deepEqual(reconcileScrewEstimates(confirmed, []).rows, [], 'no holes means no estimated screws or spares');

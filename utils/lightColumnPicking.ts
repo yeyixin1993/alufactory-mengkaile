@@ -6,7 +6,7 @@ export interface LightColumnPicker {
   columns: LightColumn[];
   selected?: LightColumn;
   overlay: boolean;
-  onSelect: (key: string | null) => void;
+  onSelect: (key: string | null, source?: '3d' | 'panel') => void;
 }
 
 const faceZ = (bay: LightColumn, overlay: boolean) =>
@@ -14,14 +14,20 @@ const faceZ = (bay: LightColumn, overlay: boolean) =>
 
 // Intersect the open front even when it has no mesh. Leave frame members, the
 // back view and modified clicks available to the existing part-selection tools.
-export function pickLightColumn(ray: THREE.Ray, picker: LightColumnPicker, scale: number) {
+export function pickLightColumn(
+  ray: THREE.Ray,
+  picker: LightColumnPicker,
+  scale: number,
+  isColumnOpen?: (columnKey: string) => boolean,
+) {
   if (ray.direction.z > -0.05) return;
   return picker.columns.find(bay => {
-    const t = (faceZ(bay, picker.overlay) / scale - ray.origin.z) / ray.direction.z;
+    const useOverlay = picker.overlay && !isColumnOpen?.(bay.key);
+    const t = (faceZ(bay, useOverlay) / scale - ray.origin.z) / ray.direction.z;
     if (t < 0) return false;
     const x = (ray.origin.x + t * ray.direction.x) * scale;
     const y = (ray.origin.y + t * ray.direction.y) * scale;
-    const margin = bay.door && picker.overlay ? 1.5 : bay.postWidth / 2;
+    const margin = bay.door && useOverlay ? 1.5 : bay.postWidth / 2;
     return bay.left + margin < x && x < bay.right - margin && bay.bottom + margin < y && y < bay.top - margin;
   });
 }

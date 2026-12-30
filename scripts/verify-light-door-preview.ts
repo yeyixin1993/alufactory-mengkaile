@@ -43,7 +43,20 @@ for (const item of doors) {
   const column = item.position[0] < 0 ? '0' : '1';
   const fromFront = new THREE.Raycaster(group.position.clone().add(new THREE.Vector3(0, 0, 15)), new THREE.Vector3(0, 0, -1));
   assert.deepEqual(preview.hover(fromFront), { id: item.id, column });
+  const handleMesh = group.children.find(o => o.userData.doorHandle) as THREE.Mesh;
+  assert.ok(handleMesh, 'door must tag handle mesh');
+  const handleWorld = group.localToWorld(handleMesh.position.clone());
+  const onHandleRay = new THREE.Ray(handleWorld.clone().add(new THREE.Vector3(0, 0, 10)), new THREE.Vector3(0, 0, -1));
+  const farPanelRay = new THREE.Ray(
+    group.localToWorld(new THREE.Vector3(-handleMesh.position.x, 0, 10)),
+    new THREE.Vector3(0, 0, -1),
+  );
+  assert.equal(preview.hitsHandle(item.id, onHandleRay, scale), true, 'ray aimed at handle hits handle');
+  assert.equal(preview.hitsHandle(item.id, farPanelRay, scale), false, 'ray aimed at hinge side misses handle');
+  assert.equal(preview.isOpen(item.id), false);
   preview.toggle(0, item.id);
+  assert.equal(preview.isOpen(item.id), true);
+  assert.equal(preview.isColumnOpen(column), true);
   preview.step(210, false);
   assert.ok(group.rotation.y * sign > 0 && group.rotation.y * sign < Math.PI / 2);
   assert.ok(group.localToWorld(pivot.clone()).distanceTo(hinge) < 1e-8, 'fixed hinge at mid-swing');
@@ -97,6 +110,14 @@ assert.ok([...rebuilt.values()].every(g => Math.abs(g.rotation.y) > THREE.MathUt
 preview.toggle(2200);
 preview.step(2900, false);
 assert.ok([...rebuilt.values()].every(g => !g.rotation.y));
+
+preview.toggleColumn(2950, '0');
+assert.equal(preview.isColumnOpen('0'), true);
+assert.equal(preview.isColumnOpen('1'), false);
+preview.step(3600, false);
+preview.toggleColumn(3650, '0');
+assert.equal(preview.isColumnOpen('0'), false);
+preview.step(4300, false);
 
 // Single-door handedness, including a tall sheet split into two rows.
 for (const doorOpeningSide of ['left', 'right'] as const) {

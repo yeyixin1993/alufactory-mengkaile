@@ -676,8 +676,10 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
     const plateScrews = scene.items.filter((i) => i.id.startsWith('mirror-plate-screw-'));
     const nuts = scene.items.filter((i) => i.id.startsWith('mirror-nut-'));
     const expectedBracketFastenerColor = combo.accessoryColorId === 'orange' ? 'natural' : expectedAccColor;
+    assert.equal(plateScrews.length, 16);
+    assert.equal(nuts.length, 16);
     assert.ok(plateScrews.every((s) => s.colorId === expectedBracketFastenerColor));
-    assert.ok(nuts.every((n) => n.colorId === expectedBracketFastenerColor));
+    assert.ok(nuts.every((n) => n.colorId === 'natural' && !n.surfaceProcess), 'hidden T-nuts always ship unpainted');
   }
 }
 

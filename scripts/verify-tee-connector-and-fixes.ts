@@ -324,7 +324,7 @@ import { MANUAL_SCREWS, findManualScrew, manualScrewFields } from '../utils/desi
 
 // 5. Display Rack 3.0 (¥4500 fixed quote) + manual screws keeps fixed ¥4500 total
 {
-  assert.equal(MANUAL_SCREWS.length, 14);
+  assert.equal(MANUAL_SCREWS.length, 17);
   const payload = buildDisplayRack3Template({
     ...DISPLAY_RACK_3_BASELINE,
     ...selectProfileSurface('natural', 'anodized'),

@@ -1,6 +1,7 @@
 import { getProductSurfaceError, type ProductSurfaceSelection } from '../data/productSurfaceProcesses';
 import { surfaceSnapshotFields } from './profileSurfaceSnapshot';
 import { build3030CabinetFrame } from './parametricCabinetFrame';
+import { boardCutoutBoardGeometryKey, boardCutoutSourceGeometryKey } from './boardCutouts';
 import type { DrillHole, ProfileSide } from '../types';
 import type { ParametricSceneItem, ParametricTemplatePayload } from './parametricFurniture';
 import { DISPLAY_RACK_COMPONENT_CATALOG } from '../data/displayRackComponentCatalog';
@@ -528,7 +529,7 @@ export const buildDisplayRack3Template = (
       ));
     });
   });
-  items.push(createRackPanel(
+  const tabletop = createRackPanel(
     id,
     '上下模块分界台面',
     [0, divider - 9, 0],
@@ -536,7 +537,21 @@ export const buildDisplayRack3Template = (
     depth,
     [90, 0, 0],
     '3.0展架上下模块分界18mm海洋板台面',
-  ));
+  );
+  // Only the two rear posts continue above this board. The cabinet-only
+  // version has four short posts and uses a solid rectangular top.
+  if (upperLevels > 0) {
+    const posts = items.filter(item => item.kind === 'profile' && item.rotation[2] === 90 && item.position[2] < 0);
+    const boardGeometryKey = boardCutoutBoardGeometryKey(tabletop);
+    tabletop.attachedProfileIds = posts.map(post => post.id);
+    tabletop.attachmentKey = `${tabletop.id}:TABLETOP`;
+    tabletop.boardCutouts = posts.map(post => ({
+      xMm: post.position[0] + width / 2 - 15, yMm: 0, widthMm: 30, heightMm: 30,
+      sourceId: post.id, reason: '展示架台面避让后立柱',
+      sourceGeometryKey: boardCutoutSourceGeometryKey(post), boardGeometryKey,
+    }));
+  }
+  items.push(tabletop);
 
   layout.upperTierHeightsMm.forEach((heightStation, index) => {
     const level = index + 1;

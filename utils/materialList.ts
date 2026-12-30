@@ -1,4 +1,5 @@
 import type { buildProductionData } from '../components/DIYDesigner';
+import { isEndCapScrewLine } from './accessoryKit';
 import { boardCutoutSignature, boardCutoutNotes } from './boardCutouts';
 import { describeCustomHole } from './customHole';
 import { getReferenceHardwareBySceneType } from '../data/referenceHardwareCatalog';
@@ -198,6 +199,7 @@ const groupingKey = (part: ProductionPart, holes: ProductionHole[]): string => J
   fixedReferenceId: part.fixedReferenceId,
   shaftDiameterMm: part.shaftDiameterMm,
   accessoryProfileSize: part.accessoryProfileSize,
+  endCapScrew: part.type === 'end_cap' ? part.installationKitLines?.find(isEndCapScrewLine)?.id : undefined,
   accessoryThreadSize: part.accessoryThreadSize,
   hasBrake: part.hasBrake,
   doorMaterial: part.doorMaterial,
@@ -307,6 +309,11 @@ const specificationOf = (part: ProductionPart, language: keyof typeof COPY): str
     if (part.screwHead) pieces.push(String(part.screwHead));
   } else {
     if (part.accessoryProfileSize) pieces.push(`${t.section} ${part.accessoryProfileSize}`);
+    if (part.type === 'end_cap') {
+      // Keep the screw with the cap. Grouped cap quantities already count the sets.
+      const screw = part.installationKitLines?.find(isEndCapScrewLine);
+      if (screw) pieces.push(`${screw.name.split(' · ')[0]} ×1/${t.names.end_cap}`);
+    }
     if (validNumber(part.shaftDiameterMm)) pieces.push(`Ø${part.shaftDiameterMm} mm`);
     if (part.accessoryThreadSize) pieces.push(part.accessoryThreadSize);
     const dims = [part.lengthMm, part.widthMm, part.heightMm, part.thicknessMm].filter(validNumber);

@@ -1,3 +1,5 @@
+import { END_CAP_THICKNESS_MM, endCapSeries, planEndCaps, rackEndCapMode } from './designerEndCaps';
+import { getConfirmedEndCapUnitPrice } from './accessoryPricing';
 import {
   ALUMINUM_PLATE_PRICE_PER_SQM,
   DOOR_HINGE_UNIT_PRICE,
@@ -632,6 +634,37 @@ export const getLightCustomPreset = (id?: string | null): LightCustomPresetMeta 
 export const LIGHT_CUSTOM_COLUMN_TARGET_PITCH_MM = 600;
 /** Target shelf spacing used to re-derive intermediate shelf tiers while dragging the height slider. */
 export const LIGHT_CUSTOM_LAYER_TARGET_PITCH_MM = 500;
+/**
+ * Cabinet-leaf width limits. A single leaf may span any opening up to (and
+ * including) `SINGLE_MAX`; wider openings force 对开. Conversely, openings under
+ * `DOUBLE_MIN` are too narrow for 对开 and stay 单开.
+ */
+export const CABINET_DOOR_SINGLE_MAX_WIDTH_MM = 610;
+export const CABINET_DOOR_DOUBLE_MIN_WIDTH_MM = 300;
+/**
+ * A 3030 corner joint seats its No.1 angle bracket inside the profile groove, and on a
+ * 3030 section the bracket body fills exactly the recess an inset (大弯) leaf would sit
+ * in — the door clashes with the bracket instead of closing flush. Inset doors are
+ * therefore unsupported on 3030 (only 全盖 / 半盖) until that bracket geometry changes.
+ * Pass the ALREADY-RESOLVED frame option: an unset frame (e.g. the 2020-only TROFAST
+ * cabinet) must not be guessed as 3030.
+ */
+export const insetDoorClashesWithNo1Bracket = (frameOption: WardrobeFrameOption | string | undefined) =>
+  frameOption === '3030';
+/**
+ * Clamp a requested hinge overlay for a 3030 opening (shared by the configurator and the
+ * professional designer). On 3030 an inset leaf has no room beside the No.1 corner bracket,
+ * and a non-marine leaf also cannot full-cover the profile, so inset falls back to 半盖 for
+ * aluminum doors and 全盖 for marine-board doors. Non-3030 frames keep the request.
+ */
+export const clampDoorOverlayForFrame = (
+  requested: 'full' | 'half' | 'inset',
+  has3030Frame: boolean,
+  doorMaterial?: string,
+): 'full' | 'half' | 'inset' => {
+  if (!has3030Frame || requested !== 'inset') return requested;
+  return (doorMaterial || 'aluminum') !== 'marine' ? 'half' : 'full';
+};
 
 export function naturalWardrobeColumns(widthMm: number, frame: WardrobeFrameOption = '3030'): number {
   const max = getWardrobeColumnLimit(widthMm, frame);
@@ -852,10 +885,14 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(rawInput.widthMm || fit.widthMm)));
     const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(rawInput.heightMm || fit.heightMm)));
     const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(rawInput.depthMm || fit.depthMm)));
-    const doorOverlay =
+    let doorOverlay =
       frameOption === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' && config.doorOverlay === 'full'
         ? 'half'
         : config.doorOverlay || (frameOption === '3030' ? 'half' : 'full');
+    // 3030 + No.1 bracket leaves no recess for an inset leaf → fall back to the frame default.
+    if (insetDoorClashesWithNo1Bracket(frameOption) && doorOverlay === 'inset') {
+      doorOverlay = frameOption === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' ? 'half' : 'full';
+    }
     const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm, frameOption, doorOverlay });
     const baseOption: WardrobeBaseOption =
       config.baseOption === 'caster' || config.baseOption === 'none' ? config.baseOption : 'foot';
@@ -935,7 +972,9 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
       frame === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' && config.doorOverlay === 'full'
         ? 'half'
         : config.doorOverlay || 'full';
-    if (frame !== '3030' && doorOverlay === 'inset') doorOverlay = 'full';
+    // A TV stand never takes an inset leaf today: non-3030 frames already rejected it for
+    // depth, and 3030 frames clash with the No.1 corner bracket (insetDoorClashesWithNo1Bracket).
+    if (doorOverlay === 'inset') doorOverlay = 'full';
     const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm, frameOption: frame, doorOverlay });
     const fittingSizes = (['75', '65', '55'] as const).filter(
       (candidate) => getTvStandMinWidth(candidate, frame) <= frameSize.widthMm,
@@ -979,6 +1018,10 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
       ? 'half'
       : config.doorOverlay || defaultDoorOverlay;
   if (config.shelfOverlayMode === 'full' && doorOverlay === 'inset') {
+    doorOverlay = defaultDoorOverlay;
+  }
+  // 3030 + No.1 bracket leaves no recess for an inset leaf → fall back to the frame default.
+  if (insetDoorClashesWithNo1Bracket(frame) && doorOverlay === 'inset') {
     doorOverlay = defaultDoorOverlay;
   }
   const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm, frameOption: frame, doorOverlay });
@@ -2091,6 +2134,27 @@ const estimateSidePanelCostCny = (
   return total;
 };
 
+// The homepage estimates from the unassembled frame. Represent the selected
+// exterior covers here so the same end planner can price the exposed ends.
+function estimateRackCaps(config: LightCustomConfig, payload: ParametricTemplatePayload) {
+  const frame = lightCustomFrameDimensions(config);
+  const { left, right, back, top } = lightCustomPanelAllowances(config);
+  const width = frame.widthMm;
+  const depth = config.kind === 'l_corner_rack' ? frame.returnSpanMm : frame.depthMm;
+  const height = frame.heightMm;
+  const covers: ParametricSceneItem[] = [];
+  const cover = (position: ParametricSceneItem['position'], w: number, h: number, t: number) => {
+    covers.push({ kind: 'marine_board', id: 'quote-cover-' + covers.length, name: '', colorId: 'natural', quantity: 1,
+      position, rotation: [0, 0, 0], width: w, height: h, thickness: t });
+  };
+  if (left) cover([-(width + left) / 2, height / 2, 0], left, height, depth);
+  if (right) cover([(width + right) / 2, height / 2, 0], right, height, depth);
+  if (back) cover([0, height / 2, -(depth + back) / 2], width, height, back);
+  if (top) cover([0, height + top / 2, 0], width, top, depth);
+  const mode = rackEndCapMode(payload.source, payload.summary);
+  return { mode, plan: planEndCaps([...payload.items, ...covers], mode) };
+}
+
 /**
  * Fast, Three.js-free live price estimator for Homepage preset cards & sliders.
  * Uses the exact real profile tariffs, machining rates, marine-board rates, accessory colors,
@@ -2138,6 +2202,7 @@ export function estimateLightCustomPriceCny(
   }
 
   const payload = buildLightCustomTemplatePayload(config, catalog);
+  const caps = estimateRackCaps(config, payload);
   const accessoryColorId = resolveLightCustomAccessoryColorId(config, catalog, 'accessory');
   const coloredAccessory = accessoryColorId !== 'natural';
   const boardColorId = resolveLightCustomBoardColorId(config.marineBoardColorId, catalog);
@@ -2181,7 +2246,10 @@ export function estimateLightCustomPriceCny(
       const variantId = item.variantId || '2020';
       const finish: ProfileFinish = item.finish || (item.colorId === 'natural' ? 'oxidized' : 'powder');
       const rate = getProfilePricePerMeter(variantId, finish, membership);
-      const lenM = Math.max(0, Number(item.length) || 0) / 1000;
+      const ends = caps.plan.get(item.id) ?? [];
+      const allowance = caps.mode === 'inside' ? ends.length * END_CAP_THICKNESS_MM : 0;
+      const lenM = Math.max(0, (Number(item.length) || 0) - allowance) / 1000;
+      if (ends.length) total += (getConfirmedEndCapUnitPrice(endCapSeries(variantId) ?? undefined, qty, membership) || 0) * ends.length * qty;
       const holes = item.holes || [];
       const holeFee = holes.reduce(
         (acc, h) =>
@@ -2194,7 +2262,8 @@ export function estimateLightCustomPriceCny(
         0,
       );
       const tapPorts = variantId === '2047' ? 3 : variantId.startsWith('2040') ? 2 : 1;
-      const tapEnds = (item.tappingLeft ? tapPorts : 0) + (item.tappingRight ? tapPorts : 0);
+      const tapEnds = (item.tappingLeft || ends.includes('left') ? tapPorts : 0)
+        + (item.tappingRight || ends.includes('right') ? tapPorts : 0);
       const tapFee = tapEnds * PROFILE_MACHINING_RATES.end_tapping;
       const piecePrice = Number((lenM * rate + holeFee + tapFee).toFixed(1));
       total += piecePrice * qty;

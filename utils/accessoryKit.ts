@@ -1,7 +1,7 @@
 import { ACCESSORY_ROWS, type AccessoryRow, type AccessoryColorMode } from '../data/accessoryCatalog';
 import { selectProductSurface, type ProductSurfaceSelection } from '../data/productSurfaceProcesses';
 import type { Language } from '../types';
-import { isAccessoryBulkEligible } from './accessoryPricing';
+import { hasConfirmedEndCapPrice, isAccessoryBulkEligible } from './accessoryPricing';
 
 export const KIT_SCREW_DISCOUNT = 0.5;
 /**
@@ -55,7 +55,7 @@ export interface KitLine extends Partial<KitPaint> {
   subtotal: number;
   isBulk: boolean;
   kitParentKey: string;
-  kitRole: 'screw' | 'nut' | 'self_tap';
+  kitRole: 'screw' | 'nut' | 'self_tap' | 'end_cap_screw';
   originalUnitPrice: number;
 }
 
@@ -137,6 +137,9 @@ export function buildAccessoryKitLines(
   membershipLevel?: unknown,
   options: KitBuildOptions = {},
 ): KitLine[] {
+  if (isEndCapAccessory(defId, series)) {
+    return buildEndCapKitLines(series, quantity, language, parentKey, membershipLevel);
+  }
   const { boardCover = false, colorId, screwColorId, screwQty, nutQty, selfTapQty } = options;
   const kit = getAccessoryKit(defId, series, boardCover);
   if (!kit || quantity <= 0) return [];
@@ -236,8 +239,58 @@ export function buildAccessoryKitLines(
 
 export const kitLinesTotal = (lines: KitLine[]) => roundKitMoney(lines.reduce((sum, line) => sum + line.subtotal, 0));
 
+/** The countersunk screw bundled with each default end cap (¥0 随件，仅进 BOM). */
+export const END_CAP_SCREW_DEF: Record<'2020' | '3030', string> = {
+  '2020': 'endcap_2020_m6x8_cs',
+  '3030': 'endcap_3030_m8x10_cs',
+};
+
+// The bundled screw is always supplied and has no optional kit controls.
+export const isEndCapAccessory = (defId: string, series: string) =>
+  hasConfirmedEndCapPrice(series) && defId === `end_cap_${series}`;
+
+const endCapScrewRow = (series: string) => hasConfirmedEndCapPrice(series)
+  ? ACCESSORY_ROWS.find(row => row.defId === END_CAP_SCREW_DEF[series] && row.series === series)
+  : undefined;
+
+// Previously saved lines used the wood screw role, despite fastening into a tapped end.
+export const isEndCapScrewLine = (line: { id?: string; kitRole?: string }) =>
+  line.kitRole === 'end_cap_screw'
+  || (line.kitRole === 'self_tap' && Object.values(END_CAP_SCREW_DEF).includes(String(line.id).split('::')[0]));
+
+/**
+ * One end cap ships with exactly one countersunk screw that fastens it into the
+ * tapped profile end. It is a hidden, bundled fastener (随件配发，不另收费) and is
+ * deliberately NOT a scene item — it flows only into the packing / BOM lines, the
+ * same way the No.3 self-tapping screw does, so it never touches the hole-fastener
+ * estimate or the interference engine.
+ */
+export function buildEndCapKitLines(series: string, quantity: number, language: Language, parentKey: string, membershipLevel?: unknown): KitLine[] {
+  const row = endCapScrewRow(series);
+  const qty = Math.round(quantity);
+  if (!row || !Number.isFinite(qty) || qty <= 0) return [];
+  const included = { cn: '随端盖配发，不另收费', en: 'Included with end cap', jp: '同梱（追加料金なし）' }[language];
+  return [{
+    id: row.key, code: row.code,
+    name: `${row.name[language]} · ${included}`,
+    series: row.series, imageKey: row.imageKey || row.defId,
+    quantity: qty, unitPrice: 0, subtotal: 0,
+    isBulk: isAccessoryBulkEligible(qty, membershipLevel),
+    kitParentKey: parentKey, kitRole: 'end_cap_screw', originalUnitPrice: row.price.natural,
+  }];
+}
+
 /** Built-in hidden fastener note for accessories whose hardware is pre-assembled (e.g. No.5 set screws). */
 export function getAccessoryBuiltInFastenerNote(defId: string, series: string, language: Language): string | null {
+  if (isEndCapAccessory(defId, series)) {
+    const screw = endCapScrewRow(series);
+    if (!screw) return null;
+    return {
+      cn: `每个端盖含 1 颗 ${screw.name.cn}，不另收费`,
+      en: `Each end cap includes one ${screw.name.en} screw`,
+      jp: `キャップ1個につき${screw.name.jp}を1本同梱`,
+    }[language];
+  }
   if (defId === '5') {
     const spec = series === '3030' ? 'M6×8' : 'M5×6';
     return {

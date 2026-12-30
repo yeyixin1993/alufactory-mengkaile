@@ -102,8 +102,14 @@ for (const definition of DESIGNER_SCREW_FAMILY_DEFINITIONS) {
   assert.ok(!customerIds.has(definition.id), `${definition.id} 不得出现在客户端配件目录`);
   assert.ok(!customerRowIds.has(definition.id), `${definition.id} 不得出现在客户端配件列表`);
 }
-assert.equal(CUSTOMER_ACCESSORY_ROWS.length, ACCESSORY_ROWS.length - DESIGNER_SCREW_FAMILY_DEFINITIONS.length,
-  '客户端配件列表应恰好过滤掉兜底螺丝行');
+// The customer list must equal every row that is NOT designer-internal (the
+// auto-fill screw family + bundled end-cap fasteners). Derive from the actual
+// filter flag instead of a single family constant so new internal categories
+// can't silently break the invariant.
+const internalRowDefs = new Set(ACCESSORY_ROWS.filter((row) => row.designerInternalOnly).map((row) => row.defId));
+assert.ok([...DESIGNER_SCREW_FAMILY_DEFINITIONS].every((d) => internalRowDefs.has(d.id)), '兜底螺丝行必须全部标记 designerInternalOnly');
+assert.equal(CUSTOMER_ACCESSORY_ROWS.length, ACCESSORY_ROWS.length - ACCESSORY_ROWS.filter((row) => row.designerInternalOnly).length,
+  '客户端配件列表应恰好过滤掉所有 designerInternalOnly 行');
 
 // 3. The confirmed order SKUs exist under their readable ids, at their
 //    series-ladder price (3030 keeps its ¥0.75 tier).
@@ -202,7 +208,10 @@ for (const series of DESIGNER_SCREW_SERIES) {
 }
 // A manual M5×8 must never expand into the 2020 automatic M6×30, even when
 // the user re-opens a design, changes color or runs automatic hole filling.
-assert.equal(MANUAL_SCREWS.length, 14);
+// Count reflects the merged fastener catalogue (1515 m4×8, 2020 m6×30/m6×20-btn/m6×8,
+// 3030 m8×45/m8×20-btn); the M5×12 self-tapping screw is a bundled No.3 fastener and
+// is intentionally NOT a hand-pickable manual screw.
+assert.equal(MANUAL_SCREWS.length, 17);
 assert.equal(findManualScrew('10_2020_m5_tnut'), undefined);
 assert.equal(findManualScrew('10_4040_m8_cap'), undefined);
 assert.ok(findManualScrew('10_3030_m8x20_btn')?.includesElasticFastener);

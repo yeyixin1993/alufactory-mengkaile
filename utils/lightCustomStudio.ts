@@ -205,6 +205,7 @@ export function createLightCustomStudio(scene: THREE.Scene, mobile: boolean, ref
   const stage = new THREE.Group();
   const sky = new THREE.HemisphereLight('#fffdfa', '#ced4df', reflections ? 0.78 : 2.25);
   const key = new THREE.DirectionalLight('#fff8ef', 1.95);
+  key.position.set(-4, 14, 8);
   key.castShadow = true;
   const resolution = mobile ? 1024 : 2048;
   key.shadow.mapSize.set(resolution, resolution);
@@ -245,7 +246,11 @@ export function createLightCustomStudio(scene: THREE.Scene, mobile: boolean, ref
         for (const edge of child.children) {
           if (edge instanceof THREE.LineSegments && edge.material instanceof THREE.LineBasicMaterial
             && !edge.userData.selectionDecoration && edge.material.depthTest) {
-            edge.material.opacity *= item.kind === 'cabinet_door' ? 0.48 : 0.16;
+            const baseOpacity = typeof edge.userData.studioBaseOpacity === 'number'
+              ? edge.userData.studioBaseOpacity
+              : edge.material.opacity;
+            edge.userData.studioBaseOpacity = baseOpacity;
+            edge.material.opacity = baseOpacity * (item.kind === 'cabinet_door' ? 0.48 : 0.16);
           }
         }
         const isPanel = item.kind === 'marine_board' || item.kind === 'plate' || item.kind === 'pegboard'
@@ -271,7 +276,11 @@ export function createLightCustomStudio(scene: THREE.Scene, mobile: boolean, ref
       });
     });
     shadow.visible = contact.visible = !bounds.isEmpty();
-    if (bounds.isEmpty()) return;
+    if (bounds.isEmpty()) {
+      key.target.position.set(0, 0, 0);
+      key.position.set(-4, 14, 8);
+      return;
+    }
     for (const panel of panels) shadePanel(panel, solids, wood);
     // Reserve the sweep once, without changing the cabinet bounds used by
     // the floor texture, scale figure or view fitting.

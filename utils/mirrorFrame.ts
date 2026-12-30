@@ -9,6 +9,7 @@ import {
   type ColorProcessCatalog,
 } from '../data/profileColorProcesses';
 import { isAccessoryBulkEligible } from './accessoryPricing';
+import { getAccessoryBuiltInFastenerNote } from './accessoryKit';
 import { normalizeMembershipLevel } from './membership';
 
 /**
@@ -275,6 +276,9 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
   // 端盖：每个短边 2 个，共 4 个。1515 端盖暂无确认价。
   const endCapDefId = input.profileId === '3030' ? 'end_cap_3030' : 'end_cap_2020';
   const endCapPrice = input.profileId === '1515' ? null : findAccessoryPrice(endCapDefId, input.profileId, accessoryColored, bulk);
+  const capSpec = (language: Language, text: string) => [
+    text, getAccessoryBuiltInFastenerNote(endCapDefId, input.profileId, language),
+  ].filter(Boolean).join(' · ');
   if (input.profileId === '1515') {
     unpricedNotes.push({
       cn: '细边框（1515）端盖暂无确认价，按实报价。',
@@ -290,9 +294,9 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
       jp: 'エンドキャップ（短辺両端各1）',
     },
     spec: {
-      cn: `共 4 个，厚 ${cap}mm，遮住露外的端面`,
-      en: `4 pcs, ${cap} mm thick, cover the exposed cut faces`,
-      jp: `計4個、厚さ${cap}mm`,
+      cn: capSpec('cn', `共 4 个，厚 ${cap}mm，遮住露外的端面`),
+      en: capSpec('en', `4 pcs, ${cap} mm thick, cover the exposed cut faces`),
+      jp: capSpec('jp', `計4個、厚さ${cap}mm`),
     },
     qty: 4,
     unitPrice: endCapPrice,
@@ -320,16 +324,16 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
   });
 
   const rule = MIRROR_FASTENER_RULES[input.profileId];
-  // 沉头孔螺丝跟随边框色，L 型角码螺丝与螺母跟随角码配件色；仅阳极氧化色不喷螺丝，自动保持银白。
+  // 沉头孔螺丝跟随边框色，L 型角码螺丝跟随角码配件色。槽内螺母和仅阳极氧化色对应的螺丝保持本色。
   const holeScrewsMatchable = !profileColored || mirrorColorSupportsPaintedScrews(profileColorId, catalog);
   const plateScrewsMatchable = !accessoryColored || mirrorColorSupportsPaintedScrews(resolvedAccessoryColorId, catalog);
   const holeScrewColorMode = profileColored && holeScrewsMatchable;
   const plateScrewColorMode = accessoryColored && plateScrewsMatchable;
   if ((profileColored && !holeScrewsMatchable) || (accessoryColored && !plateScrewsMatchable)) {
     unpricedNotes.push({
-      cn: '所选仅阳极氧化颜色不支持螺丝喷漆，对应螺丝与螺母保持银白本色。',
-      en: 'Anodized-only colors do not paint steel fasteners, so the corresponding screws/nuts stay silver.',
-      jp: 'アルマイト専用色はねじ塗装不可のため、該当ねじ・ナットはシルバーのままになります。',
+      cn: '所选仅阳极氧化颜色不支持螺丝喷漆，对应螺丝保持银白本色。',
+      en: 'Screws stay natural silver when the selected color is available only in anodizing.',
+      jp: 'アルマイト専用色はねじ塗装不可のため、該当ねじはシルバーのままになります。',
     });
   }
 

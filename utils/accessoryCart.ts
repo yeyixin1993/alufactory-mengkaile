@@ -14,7 +14,7 @@ import {
 } from '../data/productSurfaceProcesses';
 import { PROFILE_COLORS } from '../constants';
 import { ProductType, type CartItem, type Language, type Product } from '../types';
-import { buildAccessoryKitLines, getAccessoryKit, kitLinesTotal, roundKitMoney, type KitCustomization } from './accessoryKit';
+import { buildAccessoryKitLines, getAccessoryKit, isEndCapAccessory, kitLinesTotal, roundKitMoney, type KitCustomization } from './accessoryKit';
 import { isAccessoryBulkEligible } from './accessoryPricing';
 import { normalizeAccessoryColorMode, resolveAccessoryUnitPrice } from './accessoryQuote';
 import { findManualScrew, manualScrewLabel } from './designerManualScrews';
@@ -137,7 +137,7 @@ export function buildSingleAccessoryCartItem({
   const mainSubtotal = round1(unitPrice * qty);
 
   const hasKitOption = Boolean(getAccessoryKit(row.defId, row.series, kitCustomization?.boardCover));
-  const includeKit = hasKitOption ? kitEnabled !== false : false;
+  const includeKit = isEndCapAccessory(row.defId, row.series) || (hasKitOption && kitEnabled !== false);
   const kitLines = includeKit
     ? buildAccessoryKitLines(
         row.defId,

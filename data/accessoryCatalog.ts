@@ -348,6 +348,30 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     },
   },
   {
+    // 端盖随件沉头螺丝：只进 BOM / 工厂单，不单独上架，也绝不进 MANUAL_SCREWS 手选清单。
+    // 2020 端盖配 1×M6×8 沉头，3030 端盖配 1×M8×10 沉头，均随件不另收费。
+    id: 'endcap_2020_m6x8_cs',
+    code: 10,
+    name: { en: 'M6×8 Countersunk (End Cap)', cn: 'M6×8 沉头内六角螺丝（端盖随件）', jp: 'M6×8 皿ネジ（エンドキャップ）' },
+    note: '端盖随件沉头螺丝 · 2020 · 仅计入物料清单',
+    designerInternalOnly: true,
+    unpaintedOnly: true,
+    prices: {
+      '2020': { natural: 0.5, colored: 1, naturalBulk: 0.33, coloredBulk: 0.8 },
+    },
+  },
+  {
+    id: 'endcap_3030_m8x10_cs',
+    code: 10,
+    name: { en: 'M8×10 Countersunk (End Cap)', cn: 'M8×10 沉头内六角螺丝（端盖随件）', jp: 'M8×10 皿ネジ（エンドキャップ）' },
+    note: '端盖随件沉头螺丝 · 3030 · 仅计入物料清单',
+    designerInternalOnly: true,
+    unpaintedOnly: true,
+    prices: {
+      '3030': { natural: 0.75, colored: 1.25, naturalBulk: 0.5, coloredBulk: 1 },
+    },
+  },
+  {
     id: '10_3030_m6x18_cap',
     code: 10,
     name: { en: 'M6×18 Socket Cap', cn: 'M6×18 圆柱头内六角螺丝', jp: 'M6×18 六角穴付きボルト' },
