@@ -1,5 +1,6 @@
 // Real API Service connecting to Flask backend
-import { Order, User, Address, CartItem, ProductType, InvoiceInfo } from '../types';
+export type { OrderPdfStatus } from '../types';
+import { Order, type OrderPdfStatus, type Language, User, Address, CartItem, ProductType, InvoiceInfo } from '../types';
 import { normalizeMembershipLevel } from '../utils/membership';
 import { PayloadSecurity } from './payloadSecurity';
 import { INITIAL_PRODUCTS, PROFILE_VARIANTS } from '../constants';
@@ -561,18 +562,19 @@ class ApiServiceClass {
   }
 
   // ===== ORDERS =====
-  async createOrder(order: Order, drawings?: PegboardUpload[], remainingCartItems?: CartItem[]) {
-    return this.saveOrder(order, drawings, undefined, remainingCartItems);
+  async createOrder(order: Order, drawings?: PegboardUpload[], remainingCartItems?: CartItem[], language: Language = 'cn') {
+    return this.saveOrder(order, language, drawings, undefined, remainingCartItems);
   }
 
-  async updatePendingOrder(orderId: string, order: Order, drawings?: PegboardUpload[]) {
+  async updatePendingOrder(orderId: string, order: Order, drawings?: PegboardUpload[], remainingCartItems?: CartItem[], language: Language = 'cn') {
     if (!orderId) throw new Error('Order ID is required');
-    return this.saveOrder(order, drawings, orderId);
+    return this.saveOrder(order, language, drawings, orderId, remainingCartItems);
   }
 
   // Both operations must serialize the same item order as the confirmed drawing manifest.
   private async saveOrder(
     order: Order,
+    language: Language,
     drawings?: PegboardUpload[],
     orderId?: string,
     remainingCartItems?: CartItem[],
@@ -624,11 +626,19 @@ class ApiServiceClass {
       label_fee: order.labelFee || 0,
       include_label_service: !!order.includeLabelService,
       overlength_fee: order.overlengthFee || 0,
-      ...(!orderId && remainingCartItems !== undefined
+      pdf_options: { language, include_304_screws: !!order.include304Screws },
+      ...(remainingCartItems !== undefined
         ? { remaining_cart_items: this.serializeCartItemsForServer(remainingCartItems) }
         : {}),
     };
 
+    // The server commits the cart remainder with the order. A previous cart PUT
+    // must never finish afterwards and restore the already purchased rows.
+    if (remainingCartItems !== undefined) {
+      const token = this.authToken;
+      await this.cartSyncQueue;
+      this.assertCartSession(token);
+    }
     const data = orderId
       ? await this.request('PUT', `/orders/${orderId}`, payload)
       : await this.request('POST', '/orders', payload);
@@ -662,6 +672,7 @@ class ApiServiceClass {
     return Array.isArray(orders) ? orders.map((order: any) => ({
       id: order.id,
       orderNumber: order.order_number,
+      pdfStatus: order.pdf_status,
       date: order.created_at,
       items: (order.items || []).map((item: any) => ({
         id: item.id,
@@ -713,8 +724,8 @@ class ApiServiceClass {
     })) : [];
   }
 
-  async getOrderById(orderId: string) {
-    const order = await this.request('GET', `/orders/${orderId}`);
+  async getOrderById(orderId: string, summary = false) {
+    const order = await this.request('GET', `/orders/${encodeURIComponent(orderId)}${summary ? '?summary=1' : ''}`);
     return this.mapOrder(order);
   }
 
@@ -743,6 +754,7 @@ class ApiServiceClass {
     return {
       id: order.id,
       orderNumber: order.order_number,
+      pdfStatus: order.pdf_status,
       date: order.created_at,
       items: (order.items || []).map((item: any) => ({
         id: item.id,
@@ -837,12 +849,31 @@ class ApiServiceClass {
     await this.request('DELETE', `/orders/${id}`);
   }
 
-  async uploadOrderPdf(orderId: string, pdfBase64: string, pdfFilename: string, pdfType: 'with_price' | 'without_price' = 'with_price') {
-    await this.request('POST', `/orders/${orderId}/pdf`, {
-      pdf_base64: pdfBase64,
-      pdf_filename: pdfFilename,
-      pdf_type: pdfType,
-    });
+  async getOrderPdfStatus(orderId: string): Promise<OrderPdfStatus> {
+    return this.request('GET', `/orders/${encodeURIComponent(orderId)}/pdf/status`);
+  }
+
+  async retryOrderPdf(orderId: string): Promise<OrderPdfStatus> {
+    return this.request('POST', `/orders/${encodeURIComponent(orderId)}/pdf/retry`, {});
+  }
+
+  async downloadOrderPdf(orderId: string, withoutPrice: boolean, filename: string): Promise<void> {
+    const token = this.authToken;
+    this.assertCartSession(token);
+    const url = `${this.getApiBaseUrl()}/orders/${encodeURIComponent(orderId)}/pdf?without_price=${withoutPrice ? 1 : 0}`;
+    const response = await fetch(url, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
+    if (!response.ok || !response.headers.get('content-type')?.includes('application/pdf')) {
+      throw new Error('Order PDF unavailable');
+    }
+    const blob = await response.blob();
+    this.assertCartSession(token);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
   }
 
   isAuthenticated(): boolean {

@@ -1,4 +1,5 @@
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy.dialects.mysql import LONGTEXT
 from datetime import datetime
 from werkzeug.security import generate_password_hash, check_password_hash
 import uuid
@@ -369,10 +370,10 @@ class Profile(db.Model):
     # PDF file path
     pdf_path = db.Column(db.String(500), nullable=True)
     pdf_filename = db.Column(db.String(255), nullable=True)
-    pdf_base64 = db.Column(db.Text, nullable=True)  # Store base64 encoded PDF
+    pdf_base64 = db.Column(db.Text().with_variant(LONGTEXT(), 'mysql'), nullable=True)
     pdf_no_price_path = db.Column(db.String(500), nullable=True)
     pdf_no_price_filename = db.Column(db.String(255), nullable=True)
-    pdf_no_price_base64 = db.Column(db.Text, nullable=True)  # Store base64 encoded no-price PDF
+    pdf_no_price_base64 = db.Column(db.Text().with_variant(LONGTEXT(), 'mysql'), nullable=True)
     
     # Timestamps
     created_at = db.Column(db.DateTime, default=datetime.utcnow)

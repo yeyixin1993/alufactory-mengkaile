@@ -666,6 +666,23 @@ def update_product_order_task_progress(instance_path: str, entry_id: int, task_p
         conn.close()
 
 
+def update_snapshot_pdf_available(instance_path, order_id, available):
+    """Update the priced PDF flag without replacing rows a worker may be editing."""
+    db_path = _get_db_path(instance_path)
+    if not os.path.isfile(db_path):
+        return False
+    conn = sqlite3.connect(db_path)
+    try:
+        with conn:
+            result = conn.execute(
+                'UPDATE product_order_entries SET pdf_available = ? WHERE source_order_id = ?',
+                (int(available), str(order_id)),
+            )
+            return result.rowcount > 0
+    finally:
+        conn.close()
+
+
 def update_snapshot_dispatch(instance_path, order_id, status, number, updated_at):
     """Mirror both dispatch fields together so concurrent updates cannot mask one another."""
     conn = sqlite3.connect(_get_db_path(instance_path))

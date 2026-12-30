@@ -122,7 +122,7 @@ def accessory_processes(row):
     return ('anodized', 'water_based') if code in (2, 3, 7) or (code == 9 and series == '1515') else ('water_based',)
 
 
-def _validate_accessory_lines(config, color_limit):
+def _validate_accessory_lines(config, color_limit, colors_registry=None):
     lines = config.get('lines')
     if not isinstance(lines, list) or not lines:
         raise ValueError('彩色配件须包含可核对的配件明细。')
@@ -131,15 +131,28 @@ def _validate_accessory_lines(config, color_limit):
         if not isinstance(line, dict):
             raise ValueError('配件明细格式错误。')
         row = _accessory_row(line, config)
-        if row and row.get('naturalOnly') and (line.get('colorId') not in (None, 'natural', 'wood_natural') or line.get('colorMode') == 'colored'):
-            raise ValueError('仅供应原色的配件不能标记彩色。')
+        kit_role = line.get('kitRole')
+        locked_unpainted = bool((row and (row.get('naturalOnly') or row.get('unpaintedOnly'))) or kit_role in ('nut', 'self_tap'))
+        if locked_unpainted and (line.get('colorId') not in (None, 'natural', 'wood_natural') or line.get('colorMode') == 'colored' or has_surface_selection(line)):
+            raise ValueError('仅供应原色或隐藏304本色的配件（如T型螺母、自攻螺丝）不能标记彩色。')
         if not has_surface_selection(line):
-            if row and not row.get('naturalOnly') and not line.get('kitRole'):
+            if row and not locked_unpainted and not kit_role and config.get('colorMode') == 'colored':
                 raise ValueError('彩色配件明细须逐项记录工艺，不能仅记录整组工艺。')
             continue  # Unmarked installation hardware remains unpainted.
-        if row is None or row.get('naturalOnly'):
+        if row is None or locked_unpainted:
             raise ValueError('该配件未确认可上色或仅供应原色，不能标记涂装工艺。')
-        if line.get('surfaceProcess') != config.get('surfaceProcess') or line.get('surfaceProcess') not in accessory_processes(row) or 'surfaceCutEnd' in line:
+        if 'surfaceCutEnd' in line:
+            raise ValueError('该组配件不全部支持所选工艺，请改用水性漆或拆分选择；配件不使用型材截面选项。')
+        if kit_role == 'screw':
+            # Exterior kit screws are steel and always use water_based paint; they may match an anodized parent or use a manual color override.
+            line_process = line.get('surfaceProcess')
+            line_color = line.get('colorId', config.get('colorId'))
+            line_rules = next((c for c in (colors_registry or ()) if c['id'] == line_color), None)
+            if line_process != 'water_based' or not line_rules or 'water_based' not in line_rules.get('allowedProcesses', ()):
+                raise ValueError('配套螺丝涂装仅支持目录开放的水性漆颜色。')
+            painted += 1
+            continue
+        if line.get('surfaceProcess') != config.get('surfaceProcess') or line.get('surfaceProcess') not in accessory_processes(row):
             raise ValueError('该组配件不全部支持所选工艺，请改用水性漆或拆分选择；配件不使用型材截面选项。')
         if line['surfaceProcess'] == 'anodized':
             for key in ('length', 'width', 'height', 'accessoryLengthMm', 'accessoryWidthMm', 'accessoryHeightMm'):
@@ -181,55 +194,60 @@ def validate_surface_config(config, depth=0, *, product_id='p2', product_type=No
             raise ValueError('颜色工艺实验尚未启用，暂不能提交带新工艺的制造配置。')
         kind = product_surface_kind(product_id, config, product_type)
         from app.profile_colors import registry_payload, PROCESSES
-        process_id = config.get('surfaceProcess')
-        process = next((p for p in PROCESSES if p['id'] == process_id), None)
-        if not process or process_id not in PROCESS_KINDS.get(kind, ()):
-            raise ValueError('该商品不支持所选表面工艺。')
-        color_id = config.get('colorId')
-        if kind in ('marine_board', 'wood_frame') and color_id in ('natural', 'wood_natural'):
-            raise ValueError('原木本色不增加涂装工艺，请清除表面工艺选择。')
-        if kind == 'accessory' and config.get('colorMode') != 'colored':
-            raise ValueError('原色配件不增加涂装工艺。')
-        rules = next((c for c in registry_payload()['colors'] if c['id'] == color_id), None)
-        if not rules or process_id not in rules['allowedProcesses']:
-            raise ValueError('该颜色不支持所选工艺，请重新选择。')
-        if config.get('boardMaterial') == 'iron' and process_id != 'water_based':
-            raise ValueError('铁板仅支持水性漆。')
-        limit = rules['maxLengthMmByProcess'].get(process_id)
-        anodized_finish = config.get('anodizedFinish')
-        if anodized_finish is not None:
-            if process_id != 'anodized':
-                raise ValueError('仅喷砂阳极氧化工艺支持哑光／亮光表面效果。')
-            allowed_finishes = rules.get('anodizedFinishes') or ['matte']
-            if anodized_finish not in allowed_finishes:
-                raise ValueError('该颜色不支持所选的哑光／亮光表面效果。')
-        if kind in ('profile', 'aluminum_frame'):
-            finish = config.get('finish')
-            cut_end = config.get('surfaceCutEnd', 'colored' if finish == 'powder' else 'natural')
-            if cut_end not in ('natural', 'colored'):
-                raise ValueError('截面处理须为本色或彩色。')
-            if kind == 'profile':
-                expected_finish = 'oxidized' if color_id == 'natural' else 'powder' if cut_end == 'colored' else 'electrophoretic'
-                if finish != expected_finish:
-                    raise ValueError('型材颜色、截面选项与计价档不一致。')
-                if color_id != 'natural' and config.get('aPillarMilling') and cut_end != 'colored':
-                    raise ValueError('彩色 A 柱铣槽型材必须使用截面彩色。')
-            if cut_end not in process['allowedCutEnds'] or cut_end not in rules['allowedCutEndsByProcess'].get(process_id, []):
-                raise ValueError('所选颜色与工艺不支持该截面处理，请重新选择。')
-        elif 'surfaceCutEnd' in config:
-            raise ValueError('该商品不使用型材截面选项。')
-        if kind == 'profile':
-            length = config.get('length')
-            if not _number(length) or length <= 20:
-                raise ValueError('型材长度须大于 20 毫米。')
-            if not limit or length > limit:
-                raise ValueError(f"{rules['name']['cn']} · {process['name']['cn']}最长为 {limit or process['maxLengthMm']} 毫米。")
-        elif kind == 'accessory':
-            _validate_accessory_lines(config, limit)
+        all_colors = registry_payload()['colors']
+        if kind == 'accessory' and not direct and line_selection and config.get('colorMode') != 'colored':
+            # Natural accessory parent with manually painted contrast kit screws.
+            _validate_accessory_lines(config, None, all_colors)
         else:
-            width, height = _validated_dimensions(config, kind)
-            if (kind == 'aluminum_frame' or (kind in ('aluminum_plate', 'pegboard') and process_id == 'anodized')) and (not limit or width > limit or height > limit):
-                raise ValueError(f"{rules['name']['cn']} · {process['name']['cn']}宽度和高度均不能超过{limit or 0}mm。")
+            process_id = config.get('surfaceProcess')
+            process = next((p for p in PROCESSES if p['id'] == process_id), None)
+            if not process or process_id not in PROCESS_KINDS.get(kind, ()):
+                raise ValueError('该商品不支持所选表面工艺。')
+            color_id = config.get('colorId')
+            if kind in ('marine_board', 'wood_frame') and color_id in ('natural', 'wood_natural'):
+                raise ValueError('原木本色不增加涂装工艺，请清除表面工艺选择。')
+            if kind == 'accessory' and config.get('colorMode') != 'colored':
+                raise ValueError('原色配件不增加涂装工艺。')
+            rules = next((c for c in all_colors if c['id'] == color_id), None)
+            if not rules or process_id not in rules['allowedProcesses']:
+                raise ValueError('该颜色不支持所选工艺，请重新选择。')
+            if config.get('boardMaterial') == 'iron' and process_id != 'water_based':
+                raise ValueError('铁板仅支持水性漆。')
+            limit = rules['maxLengthMmByProcess'].get(process_id)
+            anodized_finish = config.get('anodizedFinish')
+            if anodized_finish is not None:
+                if process_id != 'anodized':
+                    raise ValueError('仅喷砂阳极氧化工艺支持哑光／亮光表面效果。')
+                allowed_finishes = rules.get('anodizedFinishes') or ['matte']
+                if anodized_finish not in allowed_finishes:
+                    raise ValueError('该颜色不支持所选的哑光／亮光表面效果。')
+            if kind in ('profile', 'aluminum_frame'):
+                finish = config.get('finish')
+                cut_end = config.get('surfaceCutEnd', 'colored' if finish == 'powder' else 'natural')
+                if cut_end not in ('natural', 'colored'):
+                    raise ValueError('截面处理须为本色或彩色。')
+                if kind == 'profile':
+                    expected_finish = 'oxidized' if color_id == 'natural' else 'powder' if cut_end == 'colored' else 'electrophoretic'
+                    if finish != expected_finish:
+                        raise ValueError('型材颜色、截面选项与计价档不一致。')
+                    if color_id != 'natural' and config.get('aPillarMilling') and cut_end != 'colored':
+                        raise ValueError('彩色 A 柱铣槽型材必须使用截面彩色。')
+                if cut_end not in process['allowedCutEnds'] or cut_end not in rules['allowedCutEndsByProcess'].get(process_id, []):
+                    raise ValueError('所选颜色与工艺不支持该截面处理，请重新选择。')
+            elif 'surfaceCutEnd' in config:
+                raise ValueError('该商品不使用型材截面选项。')
+            if kind == 'profile':
+                length = config.get('length')
+                if not _number(length) or length <= 20:
+                    raise ValueError('型材长度须大于 20 毫米。')
+                if not limit or length > limit:
+                    raise ValueError(f"{rules['name']['cn']} · {process['name']['cn']}最长为 {limit or process['maxLengthMm']} 毫米。")
+            elif kind == 'accessory':
+                _validate_accessory_lines(config, limit, all_colors)
+            else:
+                width, height = _validated_dimensions(config, kind)
+                if (kind == 'aluminum_frame' or (kind in ('aluminum_plate', 'pegboard') and process_id == 'anodized')) and (not limit or width > limit or height > limit):
+                    raise ValueError(f"{rules['name']['cn']} · {process['name']['cn']}宽度和高度均不能超过{limit or 0}mm。")
     for item in config.get('productionItems', []) if isinstance(config.get('productionItems'), list) else []:
         if isinstance(item, dict):
             validate_surface_item(item, depth + 1)

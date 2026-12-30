@@ -10,6 +10,8 @@ export const PRINTER_TOP_AMS_HEIGHT_MM = 225;
 export const PRINTER_MIN_SIDE_SPAN_MM = 240;
 /** Minimum center-to-center vertical rail pitch (mm) between upper filament shelves above the printer chamber. */
 export const PRINTER_MIN_UPPER_SHELF_PITCH_MM = 120;
+/** Natural vertical height pitch (mm) added per upper filament shelf tier (290mm clear + 30mm rail = 320mm). */
+export const PRINTER_UPPER_SHELF_PITCH_MM = 320;
 
 export type PrinterBrandId = 'bambu' | 'creality' | 'anycubic' | 'flashforge' | 'elegoo' | 'qidi';
 
@@ -129,6 +131,47 @@ export function getPrinterChamberOpeningMm(modelId?: string | null, topAms = fal
     openDepthMm: spec.depthMm + PRINTER_SIDE_MARGIN_MM * 2,
     openHeightMm: effectiveBodyHeightMm + PRINTER_TOP_MARGIN_MM,
   };
+}
+
+/**
+ * Natural outer frame height (excluding optional full-overlay top panel) so that:
+ * - At `upperLevels = 0`, the top cap sits directly at `openHeightMm` above the printer deck
+ *   (`最上面是嵌入型打印仓，正好把所选打印机卡进去`, e.g. 883 mm for Bambu P1S with 1 drawer & leveling feet).
+ * - Each added upper filament shelf (`1..4`) stacks `PRINTER_UPPER_SHELF_PITCH_MM` (320 mm) above the printer chamber.
+ */
+export function getPrinterRackNaturalHeightMm(
+  modelId?: string | null,
+  topAms = false,
+  frameOption?: string | null,
+  baseOption?: string | null,
+  drawerLevels = 1,
+  upperLevels = 0,
+): number {
+  const is2047 = frameOption === '2047_2020';
+  const railHalf = is2047 ? 10 : 15;
+  const lift = baseOption === 'caster' ? 80 : baseOption === 'none' ? 0 : 50;
+  const opening = getPrinterChamberOpeningMm(modelId, topAms);
+  const drawers = Math.max(1, Math.min(4, Math.round(drawerLevels || 1)));
+  const uppers = Math.max(0, Math.min(4, Math.round(upperLevels || 0)));
+  const idealDeckY = Math.round(115 + drawers * 195);
+  const cabinetHeightMm = idealDeckY + 3 * railHalf + opening.openHeightMm + uppers * PRINTER_UPPER_SHELF_PITCH_MM;
+  return cabinetHeightMm + lift;
+}
+
+/**
+ * Maximum selectable upper filament shelf count (`0..4`) when `heightMm` is allowed to auto-expand up to `maxFrameHeightMm`.
+ */
+export function getPrinterRackAdjustableMaxUpperLevels(
+  maxFrameHeightMm: number,
+  modelId?: string | null,
+  topAms = false,
+  frameOption?: string | null,
+  baseOption?: string | null,
+  drawerLevels = 1,
+): number {
+  const baseZeroHeight = getPrinterRackNaturalHeightMm(modelId, topAms, frameOption, baseOption, drawerLevels, 0);
+  const availableAbove = Math.max(0, maxFrameHeightMm - baseZeroHeight);
+  return Math.max(0, Math.min(4, Math.floor(availableAbove / PRINTER_MIN_UPPER_SHELF_PITCH_MM)));
 }
 
 /**

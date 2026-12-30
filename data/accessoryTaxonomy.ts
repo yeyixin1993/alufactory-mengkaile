@@ -16,7 +16,7 @@ import type { Language } from '../types';
 export type AccessoryDomainId = 'fastener' | 'bracket' | 'cap' | 'motion' | 'panel';
 
 export type AccessoryFamilyId =
-  | 'screw-socket' | 'screw-countersunk' | 'screw-button' | 'screw-custom' | 't-nut'
+  | 'screw-socket' | 'screw-countersunk' | 'screw-button' | 'screw-self-tap' | 'screw-custom' | 't-nut'
   | 'bracket-inner' | 'bracket-std' | 'bracket-heavy' | 'tee-connector'
   | 'end-cap' | 'linear-shaft' | 'shaft-support'
   | 'pegboard-hook' | 'pegboard-rod' | 'pegboard-tray';
@@ -60,6 +60,8 @@ export const ACCESSORY_FAMILIES: AccessoryFamilyMeta[] = [
     buyerSearchTerm: '铝型材 沉头螺丝' },
   { id: 'screw-button', domain: 'fastener', cn: '半圆头内六角螺丝', en: 'Button Head Screw',
     buyerSearchTerm: '铝型材 圆头螺丝' },
+  { id: 'screw-self-tap', domain: 'fastener', cn: '自攻螺丝（锁木板）', en: 'Self-tapping Wood Screw',
+    buyerSearchTerm: '铝型材 木板 自攻螺丝' },
   { id: 'screw-custom', domain: 'fastener', cn: '定制长度螺丝', en: 'Custom Length Screw',
     buyerSearchTerm: '铝型材 定制长度螺丝' },
   { id: 't-nut', domain: 'fastener', cn: 'T 型螺母', en: 'T-Nut',
@@ -123,12 +125,16 @@ export const ACCESSORY_TAXONOMY: Record<string, AccessoryTaxonomyEntry> = {
   '10_4040_m8_cs': { domain: 'fastener', family: 'screw-countersunk', labelCn: '沉头内六角螺丝' },
   '10_1515_m4_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_1515_m4x12_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
+  '10_1515_m4x8_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_1515_m4x6_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_2020_m5x14_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
+  '10_2020_m5x10_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_2020_m5x8_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
+  '10_2020_m5x12_st': { domain: 'fastener', family: 'screw-self-tap', labelCn: '自攻螺丝（锁木板）' },
   '10_2020_m6_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_2020_m6x30_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_3030_m6x12_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
+  '10_3030_m6x14_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_3030_m6x18_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_3030_m8_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_3030_m8x45_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },

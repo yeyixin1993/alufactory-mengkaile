@@ -75,6 +75,7 @@ import {
   getPrinterBrandMeta,
   getPrinterChamberOpeningMm,
   getPrinterModelSpec,
+  getPrinterRackNaturalHeightMm,
   planPrinterRackColumns,
   planPrinterRackVertical,
 } from '../data/printerModels';
@@ -423,7 +424,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       presetId: 'printer-rack',
       kind: 'printer_rack',
       widthMm: 680,
-      heightMm: 1650,
+      heightMm: getPrinterRackNaturalHeightMm(DEFAULT_PRINTER_MODEL_ID, false, '3030', 'foot', 1, 0),
       depthMm: 600,
       columns: 1,
       layers: 1,
@@ -805,7 +806,15 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     const printerModelId = printerSpec.id;
     const printerTopAms = Boolean(config.printerTopAms);
     const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(config.widthMm || 680)));
-    const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(config.heightMm || 1650)));
+    const defaultHeightMm = getPrinterRackNaturalHeightMm(
+      printerModelId,
+      printerTopAms,
+      frameOption,
+      config.baseOption || 'foot',
+      config.layers || 1,
+      config.upperLevels ?? 0,
+    );
+    const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(config.heightMm || defaultHeightMm)));
     const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(config.depthMm || 600)));
     const doorOverlay =
       frameOption === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' && config.doorOverlay === 'full'
@@ -2000,7 +2009,8 @@ const estimateSidePanelCostCny = (
     : MARINE_BOARD_SPEC_PRICE_PER_SQM.marine_bbb_uv_film[thickness]
       + (coloredBoard ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0)
       + (config.sidePanelPegboard ? MARINE_PEGBOARD_SURCHARGE_PER_SQM : 0);
-  const no3Unit = coloredAccessory ? 3.5 : 2.5;
+  const no3PaintSurcharge = coloredAccessory ? 0.5 : 0;
+  const no3Unit = (coloredAccessory ? 3.5 : 2.5) + no3PaintSurcharge;
   // Metal panels mount with four corner screws (M6 on 2020 series, M8 on 3030).
   const screwSeries = config.kind === 'display_rack_3_0' || config.frameOption === '3030' ? '3030' : '2020';
   const screwUnit = screwSeries === '3030' ? 0.75 : 0.5;
@@ -2146,7 +2156,8 @@ export function estimateLightCustomPriceCny(
         (coloredBoard ? MARINE_BOARD_COLORED_SURCHARGE_PER_SQM : 0);
       total += roundMarineUnitPrice(areaSqm * sqmRate) * qty;
     } else if (item.kind === 'imported_component' && item.variantId === 'catalog-no3') {
-      total += no3ShelfBracketPrice(item, membership).unitPrice * qty;
+      const no3ScrewPainted = Boolean(item.colorId && item.colorId !== 'natural' && mirrorColorSupportsPaintedScrews(item.colorId, catalog));
+      total += (no3ShelfBracketPrice(item, membership).unitPrice + (no3ScrewPainted ? 0.5 : 0)) * qty;
     } else if (item.kind === 'connector') {
       total += connectorUnit * qty;
     } else if (item.kind === 'shelf_support') {

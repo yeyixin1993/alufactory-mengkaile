@@ -43,6 +43,13 @@ export interface AccessoryDefinition {
   lengthPriced?: boolean;
   naturalOnly?: boolean;
   /**
+   * Hidden 304 stainless fasteners (T-nuts, self-tapping wood screws) keep
+   * their per-series SKU key (unlike `naturalOnly` universal shafts), but sit
+   * inside profile grooves or under boards where they are unseen — so they are
+   * locked to unpainted 304 natural finish and never charged paint fees.
+   */
+  unpaintedOnly?: boolean;
+  /**
    * Identity the designer needs so a generated part still resolves to a
    * catalog line, but which is not a customer-selectable purchase: the length
    * comes from the modelled geometry ("长度按设计取值"), so there is nothing
@@ -89,14 +96,18 @@ export const ACCESSORY_CODE_IMAGE_MAP: Record<string, string> = {
   'screw_flat_socket': '/images/accessory/10_2020_m6x20_cs.jpg',
   'screw_button_socket': '/images/accessory/screw_button_socket.svg',
   '10_1515_m4x6_cap': '/images/accessory/10_1515_m4x6_cap.jpg',
+  '10_1515_m4x8_cap': '/images/accessory/10_1515_m4x6_cap.jpg',
   '10_1515_m4x10_cs': '/images/accessory/10_1515_m4x10_cs.jpg',
   '10_1515_m4x12_cap': '/images/accessory/10_1515_m4x12_cap.jpg',
   '10_1515_m4_tnut': '/images/accessory/10_1515_m4_tnut.jpg',
   '10_2020_m5x14_cap': '/images/accessory/10_2020_m5x14_cap.jpg',
+  '10_2020_m5x10_cap': '/images/accessory/10_2020_m5x8_cap.jpg',
   '10_2020_m5x8_cap': '/images/accessory/10_2020_m5x8_cap.jpg',
+  '10_2020_m5x12_st': '/images/accessory/10_2020_m5x14_cap.jpg',
   '10_2020_m6x20_cs': '/images/accessory/10_2020_m6x20_cs.jpg',
   '10_2020_m5_tnut': '/images/accessory/10_2020_m5_tnut.jpg',
   '10_3030_m6x18_cap': '/images/accessory/10_3030_m6x18_cap.jpg',
+  '10_3030_m6x14_cap': '/images/accessory/10_3030_m6x12_cap.jpg',
   '10_3030_m6x12_cap': '/images/accessory/10_3030_m6x12_cap.jpg',
   '10_3030_m8x20_cs': '/images/accessory/10_3030_m8x20_cs.jpg',
   '10_3030_m6_tnut': '/images/accessory/10_3030_m6_tnut.jpg',
@@ -242,6 +253,15 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     },
   },
   {
+    id: '10_1515_m4x8_cap',
+    code: 10,
+    name: { en: 'M4×8 Socket Cap', cn: 'M4×8 圆柱头内六角螺丝', jp: 'M4×8 六角穴付きボルト' },
+    note: '1515：搭配3号配件',
+    prices: {
+      '1515': { natural: 0.5, colored: 1, naturalBulk: 0.33, coloredBulk: 0.8 },
+    },
+  },
+  {
     id: '10_1515_m4x12_cap',
     code: 10,
     name: { en: 'M4×12 Socket Cap', cn: 'M4×12 圆柱头内六角螺丝', jp: 'M4×12 六角穴付きボルト' },
@@ -263,7 +283,8 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     id: '10_1515_m4_tnut',
     code: 10,
     name: { en: 'M4 T-Nut (1515 series)', cn: 'M4 T型螺母', jp: 'M4 Tナット' },
-    note: '1515 系列 · 304 不锈钢 · No.10 配件',
+    note: '1515 系列 · 304 不锈钢本色 · 槽内隐藏无需上色',
+    unpaintedOnly: true,
     prices: {
       '1515': { natural: 0.5, colored: 1, naturalBulk: 0.33, coloredBulk: 0.8 },
     },
@@ -273,6 +294,15 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     code: 10,
     name: { en: 'M5×14 Socket Cap', cn: 'M5×14 圆柱头内六角螺丝', jp: 'M5×14 六角穴付きボルト' },
     note: '2020：搭配2号配件',
+    prices: {
+      '2020': { natural: 0.5, colored: 1, naturalBulk: 0.33, coloredBulk: 0.8 },
+    },
+  },
+  {
+    id: '10_2020_m5x10_cap',
+    code: 10,
+    name: { en: 'M5×10 Socket Cap', cn: 'M5×10 圆柱头内六角螺丝', jp: 'M5×10 六角穴付きボルト' },
+    note: '2020：搭配1号、3号配件',
     prices: {
       '2020': { natural: 0.5, colored: 1, naturalBulk: 0.33, coloredBulk: 0.8 },
     },
@@ -299,7 +329,8 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     id: '10_2020_m5_tnut',
     code: 10,
     name: { en: 'M5 T-Nut (2020 series)', cn: 'M5 T型螺母', jp: 'M5 Tナット' },
-    note: '2020 系列 · 304 不锈钢 · No.10 配件',
+    note: '2020 系列 · 304 不锈钢本色 · 槽内隐藏无需上色',
+    unpaintedOnly: true,
     prices: {
       '2020': { natural: 0.5, colored: 1, naturalBulk: 0.33, coloredBulk: 0.8 },
     },
@@ -310,7 +341,8 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     id: '10_2020_m5x12_st',
     code: 10,
     name: { en: 'M5×12 Self-tapping Screw', cn: 'M5×12 自攻螺丝', jp: 'M5×12 タップりネジ' },
-    note: '海洋板全盖板安装 · 20/30 系列统一按 2020 档计价',
+    note: '海洋板全盖板安装（3号角铝锁木板侧） · 304本色隐藏无需上色',
+    unpaintedOnly: true,
     prices: {
       '2020': { natural: 0.5, colored: 1, naturalBulk: 0.33, coloredBulk: 0.8 },
     },
@@ -320,6 +352,15 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     code: 10,
     name: { en: 'M6×18 Socket Cap', cn: 'M6×18 圆柱头内六角螺丝', jp: 'M6×18 六角穴付きボルト' },
     note: '3030：搭配2号配件',
+    prices: {
+      '3030': { natural: 0.75, colored: 1.25, naturalBulk: 0.5, coloredBulk: 1 },
+    },
+  },
+  {
+    id: '10_3030_m6x14_cap',
+    code: 10,
+    name: { en: 'M6×14 Socket Cap', cn: 'M6×14 圆柱头内六角螺丝', jp: 'M6×14 六角穴付きボルト' },
+    note: '3030：搭配1号、3号配件',
     prices: {
       '3030': { natural: 0.75, colored: 1.25, naturalBulk: 0.5, coloredBulk: 1 },
     },
@@ -346,7 +387,8 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     id: '10_3030_m6_tnut',
     code: 10,
     name: { en: 'M6 T-Nut (3030 series)', cn: 'M6 T型螺母', jp: 'M6 Tナット' },
-    note: '3030 系列 · 304 不锈钢 · No.10 配件',
+    note: '3030 系列 · 304 不锈钢本色 · 槽内隐藏无需上色',
+    unpaintedOnly: true,
     prices: {
       '3030': { natural: 0.75, colored: 1.25, naturalBulk: 0.5, coloredBulk: 1 },
     },
@@ -390,6 +432,7 @@ export interface AccessoryRow {
   note?: string;
   lengthPriced?: boolean;
   naturalOnly?: boolean;
+  unpaintedOnly?: boolean;
   /** Identity the designer resolves against, but not a customer-facing line. */
   designerInternalOnly?: boolean;
   imageKey?: string;
@@ -435,6 +478,7 @@ export const ACCESSORY_ROWS: AccessoryRow[] = ACCESSORY_DEFINITIONS.flatMap((def
     series,
     note: def.note,
     lengthPriced: def.lengthPriced,
+    unpaintedOnly: def.unpaintedOnly,
     designerInternalOnly: def.designerInternalOnly,
     imageKey: def.imageKey,
     installVideoUrl: getAccessoryInstallVideo(def.id),

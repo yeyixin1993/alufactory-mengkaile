@@ -62,10 +62,13 @@ import {
   getPrinterChamberOpeningMm,
   getPrinterMinFrameDimensionsMm,
   getPrinterModelSpec,
+  getPrinterRackAdjustableMaxUpperLevels,
+  getPrinterRackNaturalHeightMm,
   PRINTER_BRANDS,
   PRINTER_MODELS,
   PRINTER_SIDE_MARGIN_MM,
   PRINTER_TOP_AMS_HEIGHT_MM,
+  PRINTER_UPPER_SHELF_PITCH_MM,
   type PrinterBrandId,
 } from '../data/printerModels';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
@@ -295,6 +298,34 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
       printerClearDepthMm < printerOpening.openDepthMm ||
       printerLayout.printerChamberClearHeightMm < printerOpening.openHeightMm);
 
+  const computePrinterNaturalOuterHeight = (overrides?: Partial<LightCustomConfig>) => {
+    const next = { ...normalized, ...overrides };
+    const nextFrame = lightCustomFrameDimensions(next);
+    const hOffset = next.heightMm - nextFrame.heightMm;
+    const naturalFrameH = getPrinterRackNaturalHeightMm(
+      next.printerModelId,
+      Boolean(next.printerTopAms),
+      next.frameOption,
+      next.baseOption,
+      next.layers || 1,
+      next.upperLevels ?? 0,
+    );
+    return Math.min(preset.limits.heightMax, Math.max(preset.limits.heightMin, naturalFrameH + hOffset));
+  };
+
+  const printerUiMaxUpperLevels = useMemo(() => {
+    if (!printerLayout || normalized.printerDrawerOnly) return 0;
+    const hOffset = normalized.heightMm - frame.heightMm;
+    return getPrinterRackAdjustableMaxUpperLevels(
+      preset.limits.heightMax - hOffset,
+      activePrinter.id,
+      Boolean(normalized.printerTopAms),
+      normalized.frameOption,
+      normalized.baseOption,
+      normalized.layers || 1,
+    );
+  }, [printerLayout, normalized, frame.heightMm, preset.limits.heightMax, activePrinter.id]);
+
   // Approximate full-overlay door width per front bay, left-to-right, used to
   // gate the per-door double / single choices (no double below 300mm, no single
   // above 500mm).
@@ -379,16 +410,18 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     );
     const wOffset = normalized.widthMm - frame.widthMm;
     const dOffset = normalized.depthMm - frame.depthMm;
-    const hOffset = normalized.heightMm - frame.heightMm;
     const reqW = Math.min(preset.limits.widthMax, Math.max(preset.limits.widthMin, minFrame.minFrameWidthMm + wOffset));
     const reqD = Math.min(preset.limits.depthMax, Math.max(preset.limits.depthMin, minFrame.minFrameDepthMm + dOffset));
-    const reqH = Math.min(preset.limits.heightMax, Math.max(preset.limits.heightMin, minFrame.minFrameHeightMm + hOffset));
+    const naturalH = computePrinterNaturalOuterHeight({
+      printerModelId: nextModelId,
+      printerTopAms: nextTopAms,
+    });
     updatePatch({
       printerModelId: nextModelId,
       printerTopAms: nextTopAms,
       widthMm: Math.max(normalized.widthMm, reqW),
       depthMm: Math.max(normalized.depthMm, reqD),
-      heightMm: Math.max(normalized.heightMm, reqH),
+      heightMm: naturalH,
     });
   };
 
@@ -971,7 +1004,19 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                 ].map(({ drawerOnly, label }) => (
                   <button type="button" key={label} aria-pressed={normalized.printerDrawerOnly === drawerOnly}
                     disabled={!drawerOnly && printerLayout.drawerOnlyRequired}
-                    onClick={() => updatePatch({ printerDrawerOnly: drawerOnly })}
+                    onClick={() =>
+                      updatePatch(
+                        drawerOnly
+                          ? { printerDrawerOnly: true }
+                          : {
+                              printerDrawerOnly: false,
+                              heightMm: Math.max(
+                                normalized.heightMm,
+                                computePrinterNaturalOuterHeight({ printerDrawerOnly: false }),
+                              ),
+                            },
+                      )
+                    }
                     className="rounded-xl border border-[#DCE1D9] bg-white px-2 py-2 text-xs font-black text-[#52605A] aria-pressed:border-brand-600 aria-pressed:bg-brand-50 aria-pressed:text-brand-600 disabled:opacity-40">
                     {label}
                   </button>
@@ -1541,27 +1586,46 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
           ) : normalized.kind === 'printer_rack' && printerLayout ? (
             <div className="space-y-2.5">
               <div className="grid grid-cols-2 gap-2.5">
-                <CountControl label={L('底部滑轨抽屉', 'Bottom Drawers', '下部引出し')}
-                  min={printerLayout.minLayers} max={printerLayout.maxLayers} value={normalized.layers}
-                  onChange={layers => updatePatch({ layers })} />
+                <CountControl
+                  label={L('底部滑轨抽屉', 'Bottom Drawers', '下部引出し')}
+                  min={printerLayout.minLayers}
+                  max={normalized.printerDrawerOnly ? printerLayout.maxLayers : 4}
+                  value={normalized.layers}
+                  onChange={(layers) =>
+                    updatePatch(
+                      normalized.printerDrawerOnly
+                        ? { layers }
+                        : { layers, heightMm: computePrinterNaturalOuterHeight({ layers }) },
+                    )
+                  }
+                />
                 {!normalized.printerDrawerOnly && (
-                  <CountControl label={L('上部耗材层板', 'Upper Shelves', '上部耗材棚')}
-                    min={0} max={printerLayout.maxUpperLevels} value={normalized.upperLevels ?? 0}
-                    onChange={upperLevels => updatePatch({ upperLevels })} />
+                  <CountControl
+                    label={L('上部耗材层板', 'Upper Shelves', '上部耗材棚')}
+                    min={0}
+                    max={printerUiMaxUpperLevels}
+                    value={normalized.upperLevels ?? 0}
+                    onChange={(upperLevels) =>
+                      updatePatch({
+                        upperLevels,
+                        heightMm: computePrinterNaturalOuterHeight({ upperLevels }),
+                      })
+                    }
+                  />
                 )}
               </div>
               {!printerLayout.printerDrawerOnly && (
                 <p className="text-[11px] font-bold text-[#62706A]">
                   {(normalized.upperLevels ?? 0) === 0
                     ? L(
-                        `默认 0 层上部耗材板（打印主台面直通顶盖，仓内净高 ${printerLayout.printerChamberClearHeightMm} mm），可按需增加层板。`,
-                        `Default 0 upper shelves (open chamber to top cap, ${printerLayout.printerChamberClearHeightMm} mm clear height); add shelves as needed.`,
-                        `初期値0段（天板まで吹抜け・内高 ${printerLayout.printerChamberClearHeightMm} mm）、必要に応じて追加可能。`,
+                        `0 层耗材板：顶部打印仓正好贴合卡入 ${activePrinter.name}${normalized.printerTopAms ? '+多色盒' : ''}（仓净高 ${printerLayout.printerChamberClearHeightMm} mm，总高 ${normalized.heightMm} mm）；每 +1 层耗材板总高自动 +${PRINTER_UPPER_SHELF_PITCH_MM} mm。`,
+                        `0 upper shelves: top chamber snugly fits ${activePrinter.name} (${printerLayout.printerChamberClearHeightMm} mm clear, ${normalized.heightMm} mm total H); each +1 shelf adds +${PRINTER_UPPER_SHELF_PITCH_MM} mm.`,
+                        `0段：最上部のプリント倉に ${activePrinter.name} がぴったり収まります（内高 ${printerLayout.printerChamberClearHeightMm} mm・全高 ${normalized.heightMm} mm）。+1段ごとに全高 +${PRINTER_UPPER_SHELF_PITCH_MM} mm。`,
                       )
                     : L(
-                        `已设 ${normalized.upperLevels} 层上部耗材板（打印仓净高 ${printerLayout.printerChamberClearHeightMm} mm），可随时减回 0 层。`,
-                        `${normalized.upperLevels} upper shelf tier(s) (${printerLayout.printerChamberClearHeightMm} mm printer chamber clear height); can be set back to 0.`,
-                        `上部耗材棚 ${normalized.upperLevels}段（プリント倉内高 ${printerLayout.printerChamberClearHeightMm} mm）、0段に戻せます。`,
+                        `已在打印仓上方叠高 ${normalized.upperLevels} 层耗材格（总高 ${normalized.heightMm} mm，打印仓净高 ${printerLayout.printerChamberClearHeightMm} mm），减回 0 层即恢复顶部紧凑嵌入仓。`,
+                        `${normalized.upperLevels} upper filament tier(s) stacked above printer chamber (total H ${normalized.heightMm} mm, chamber ${printerLayout.printerChamberClearHeightMm} mm); set to 0 for snug top chamber.`,
+                        `プリント倉の上に耗材棚 ${normalized.upperLevels}段を追加（全高 ${normalized.heightMm} mm・倉内高 ${printerLayout.printerChamberClearHeightMm} mm）。0段で最上部ぴったり仕様に戻ります。`,
                       )}
                 </p>
               )}
@@ -1571,7 +1635,14 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                 <select
                   aria-label="Printer rack frame option"
                   value={normalized.frameOption || '3030'}
-                  onChange={(e) => updatePatch({ frameOption: e.target.value as WardrobeFrameOption })}
+                  onChange={(e) => {
+                    const nextFrame = e.target.value as WardrobeFrameOption;
+                    updatePatch(
+                      normalized.printerDrawerOnly
+                        ? { frameOption: nextFrame }
+                        : { frameOption: nextFrame, heightMm: computePrinterNaturalOuterHeight({ frameOption: nextFrame }) },
+                    );
+                  }}
                   className="rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                 >
                   <option value="3030">{L('承重加强 · 30×30·18mm板', 'Heavy-duty · 30×30 · 18mm', '高耐荷 · 30×30·18mm')}</option>
@@ -1584,7 +1655,14 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                 <select
                   aria-label="Printer rack base option"
                   value={normalized.baseOption || 'foot'}
-                  onChange={(e) => updatePatch({ baseOption: e.target.value as WardrobeBaseOption })}
+                  onChange={(e) => {
+                    const nextBase = e.target.value as WardrobeBaseOption;
+                    updatePatch(
+                      normalized.printerDrawerOnly
+                        ? { baseOption: nextBase }
+                        : { baseOption: nextBase, heightMm: computePrinterNaturalOuterHeight({ baseOption: nextBase }) },
+                    );
+                  }}
                   className="rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                 >
                   <option value="foot">{L('稳一点（可调平）', 'Stable (leveling)', '安定（レベル調整）')}</option>

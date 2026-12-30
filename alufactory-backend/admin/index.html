@@ -1620,11 +1620,17 @@
                         const profileDate = order.created_at ? new Date(order.created_at).toLocaleDateString('zh-CN') : '-';
                         const profileOrderId = order.id || sourceOrderId;
                         const pdfUrlProfile = profileOrderId ? `${API_BASE}/admin/orders/${profileOrderId}/pdf` : '';
-                        const pdfLinkProfile = (order.pdf?.available
+                        const progress = order.pdf_status;
+                        const pdfHint = progress?.status === 'failed'
+                            ? '<small style="color:#b45309">PDF 生成失败，可在订单记录重试</small>'
+                            : ['queued', 'rendering'].includes(progress?.status)
+                                ? `<small>PDF ${progress.status === 'queued' ? '排队中' : '生成中'} ${Number(progress.progress)}%</small>`
+                                : '';
+                        const pdfLinkProfile = pdfHint + (order.pdf?.available
                             ? `<button class="btn btn-success" onclick="openOrderPdf('${pdfUrlProfile}')">打开含价</button>` : '')
                             + (order.pdf?.no_price_available
                                 ? `<button class="btn btn-primary" onclick="openOrderPdf('${pdfUrlProfile}?without_price=1')">打开不含价</button>`
-                                : '<small>无价工单未生成</small>');
+                                : pdfHint ? '' : '<small>无价工单未生成</small>');
 
                         const duplicateBadge = order.is_duplicate
                             ? `<div class="duplicate-badge">⚠ 相同JSON × ${Number(order.duplicate_count || 0)}</div>`

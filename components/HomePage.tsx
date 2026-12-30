@@ -51,6 +51,7 @@ import {
   getPrinterChamberOpeningMm,
   getPrinterMinFrameDimensionsMm,
   getPrinterModelSpec,
+  getPrinterRackNaturalHeightMm,
   PRINTER_BRANDS,
   PRINTER_MODELS,
   PRINTER_TOP_AMS_HEIGHT_MM,
@@ -1111,13 +1112,21 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                               normalizedRack.baseOption,
                               normalizedRack.layers,
                             );
+                            const naturalH = getPrinterRackNaturalHeightMm(
+                              nextId,
+                              nextAms,
+                              normalizedRack.frameOption,
+                              normalizedRack.baseOption,
+                              normalizedRack.layers,
+                              normalizedRack.upperLevels ?? 0,
+                            );
                             setTrialRackConfig((prev) => ({
                               ...prev,
                               printerModelId: nextId,
                               printerTopAms: nextAms,
                               widthMm: Math.min(activeRackPreset.limits.widthMax, Math.max(prev.widthMm, minF.minFrameWidthMm)),
                               depthMm: Math.min(activeRackPreset.limits.depthMax, Math.max(prev.depthMm, minF.minFrameDepthMm)),
-                              heightMm: Math.min(activeRackPreset.limits.heightMax, Math.max(prev.heightMm, minF.minFrameHeightMm)),
+                              heightMm: Math.min(activeRackPreset.limits.heightMax, Math.max(activeRackPreset.limits.heightMin, naturalH)),
                             }));
                           };
                           return (

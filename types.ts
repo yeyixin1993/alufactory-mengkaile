@@ -227,7 +227,15 @@ export interface CartItem {
   totalPrice: number;
 }
 
+export interface OrderPdfStatus {
+  status: 'legacy' | 'queued' | 'rendering' | 'ready' | 'failed';
+  progress: number;
+  with_price: boolean;
+  without_price: boolean;
+}
+
 export interface Order {
+  pdfStatus?: OrderPdfStatus;
   id: string;
   orderNumber?: string;
   date: string;

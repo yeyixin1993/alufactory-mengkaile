@@ -372,9 +372,9 @@ export function calculateMirrorFrame(input: MirrorFrameInput): MirrorFrameResult
     subtotal: Number((plateScrewPrice * plateScrewCount).toFixed(1)),
   });
 
-  // 梯形螺母：每片 L 型配件 4 个。
+  // 梯形螺母：每片 L 型配件 4 个（槽内隐藏紧固件，固定 304 本色不上色）。
   const nutCount = 4 * rule.nutsPerBracket;
-  const nutPrice = findAccessoryPrice(rule.nutId, input.profileId, plateScrewColorMode, bulk) ?? 0.5;
+  const nutPrice = findAccessoryPrice(rule.nutId, input.profileId, false, bulk) ?? 0.5;
   bom.push({
     id: 'nut',
     name: {

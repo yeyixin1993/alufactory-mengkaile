@@ -82,13 +82,21 @@ def _mesh(geometry):
     }
 
 
-def _design(snapshot):
+def decode_designer_snapshot(snapshot):
+    """Read a bounded designer document. Never return its raw contents to staff."""
     inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
     raw = inflater.decompress(base64.b64decode(snapshot, validate=True), _MAX_BYTES + 1)
     if not inflater.eof or len(raw) > _MAX_BYTES:
         return None
     doc = json.loads(raw)
     if not isinstance(doc, dict) or doc.get('format') != 'mengkaile-diy' or not isinstance(doc.get('items'), list):
+        return None
+    return doc
+
+
+def _design(snapshot):
+    doc = decode_designer_snapshot(snapshot)
+    if not doc:
         return None
     items, meshes, shared = [], [], {}
     for i, part in enumerate(doc['items']):

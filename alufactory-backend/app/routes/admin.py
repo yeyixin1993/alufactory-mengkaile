@@ -1,4 +1,4 @@
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import defer, selectinload
 from flask import Blueprint, request, jsonify, Response, current_app, send_file
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
@@ -7,6 +7,8 @@ from app.models.user import Cart
 from app.models.user import normalize_membership_level
 from app.order_utils import build_order_pdf_filename, to_east8_datetime
 from app.order_snapshot import refresh_order_json
+from app.order_pdf_jobs import pdf_status, queue_order_pdf
+from app.routes.orders import sync_order_pdf_snapshot
 from app.models.fulfillment import is_super_admin
 from app.work_orders import (
     is_current_template, publish_owner_copy, read_work_order, released_ids,
@@ -373,7 +375,7 @@ def get_all_orders():
         per_page = min(100, max(1, request.args.get('per_page', 20, type=int)))
         status = request.args.get('status')
         
-        query = Order.query.options(defer(Order.order_json))
+        query = Order.query.options(defer(Order.order_json), selectinload(Order.pdf_job))
         if status:
             query = query.filter_by(status=status)
         
@@ -399,8 +401,12 @@ def get_all_orders():
 
             pdf_dir = os.path.join(current_app.instance_path, 'order_pdfs')
             pdf_path = os.path.join(pdf_dir, f"{order.id}.pdf")
-            pdf_available = os.path.exists(pdf_path)
-            pdf_no_price_available = work_order_path(order).is_file()
+            state = pdf_status(order, order.pdf_job)
+            order_dict['pdf_status'] = state
+            pdf_available = state['with_price'] if order.pdf_job else os.path.exists(pdf_path)
+            work_path = work_order_path(order)
+            pdf_no_price_available = (work_path.is_file() if not order.pdf_job or work_path.name.endswith('_work_order.pdf')
+                                      else state['without_price'])
 
             order_dict['user'] = {
                 'id': user.id if user else None,
@@ -488,6 +494,10 @@ def get_order_pdf(order_id):
 
     pdf_dir = os.path.join(current_app.instance_path, 'order_pdfs')
     pdf_path = work_order_path(order) if no_price_requested else os.path.join(pdf_dir, f"{order.id}.pdf")
+    if order.pdf_job and not str(pdf_path).endswith('_work_order.pdf'):
+        state = pdf_status(order, order.pdf_job)
+        if not state['without_price' if no_price_requested else 'with_price']:
+            return jsonify(error='PDF not ready for the current order'), 404
     if os.path.exists(pdf_path):
         base_filename = build_order_pdf_filename(order)
         filename = base_filename[:-4] + '_no_price.pdf' if no_price_requested and base_filename.lower().endswith('.pdf') else (f"{base_filename}_no_price.pdf" if no_price_requested else base_filename)
@@ -664,13 +674,14 @@ def update_order_status(order_id):
         if 'memo' in data and order.memo != data['memo']:
             order.memo = data['memo']
             refresh_order_json(order)
+            queue_order_pdf(order, {})
         
         if 'admin_memo' in data:
             order.admin_memo = data['admin_memo']
         
         order.updated_at = datetime.utcnow()
         db.session.commit()
-        sync_order_snapshot(current_app.instance_path, order, user=order.user, pdf_available=bool(order and order.id))
+        sync_order_pdf_snapshot(order_id, refresh_items=True)
         
         return jsonify({
             'message': 'Order status updated',

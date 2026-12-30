@@ -51,7 +51,7 @@ export const resolveAccessoryUnitPrice = (
   membershipLevel?: unknown,
 ): number => {
   const isBulk = !row.naturalOnly && isAccessoryBulkEligible(quantity, membershipLevel);
-  const catalogPrice = row.naturalOnly || colorMode === 'natural'
+  const catalogPrice = row.naturalOnly || row.unpaintedOnly || colorMode === 'natural'
     ? (isBulk ? row.price.naturalBulk : row.price.natural)
     : (isBulk ? row.price.coloredBulk : row.price.colored);
   return row.lengthPriced

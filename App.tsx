@@ -42,6 +42,7 @@ const FurnitureConfigurator = React.lazy(() => import('./components/FurnitureCon
 import ProfileVisualizer from './components/ProfileVisualizer';
 import { openFactorySheetPreview } from './components/FactorySheetPreview';
 const FactorySheet = React.lazy(() => import('./components/FactorySheet'));
+import OrderPdfProgress from './components/OrderPdfProgress';
 import ExportOverlay from './components/ExportOverlay';
 import { buildOrderPdfFilename, formatEast8Date, formatEast8DateTime } from './utils/orderFormatting';
 import { getAccessoryShippingWeightKg, normalizeMembershipLevel } from './utils/membership';
@@ -539,12 +540,6 @@ const UserProfile: React.FC<{
                      cancelled: { label: t.statusCancelled, color: 'text-red-700', bg: 'bg-red-50', border: 'border-red-200' },
                    };
                    const statusStyle = statusMap[o.status] || statusMap.pending;
-                   const rawApiUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
-                   const isLocalApi = rawApiUrl && /^https?:\/\/(localhost|127\.0\.0\.1)/.test(rawApiUrl);
-                   const isRemoteHost = window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1';
-                   const apiBaseUrl = (isLocalApi && isRemoteHost) ? `${window.location.origin}/api` : (rawApiUrl || `${window.location.origin}/api`);
-                   const pdfUrl = `${apiBaseUrl}/orders/${o.id}/pdf`;
-                   
                    return (
                    <div key={o.id} className="p-6 border rounded-3xl hover:border-blue-200 transition-colors border-slate-100 bg-white">
                       <div className="flex flex-col justify-between gap-4">
@@ -567,9 +562,6 @@ const UserProfile: React.FC<{
                                  </button>
                                </>
                              )}
-                             {/*<a href={pdfUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 bg-green-50 text-green-600 px-3 py-2 rounded-xl text-xs font-black hover:bg-green-100 transition-all border border-green-100">
-                               <Eye className="w-3 h-3"/> {t.viewPdf}
-                             </a>*/}
                              {o.status === 'pending' && (
                                <button
                                  onClick={() => onGoToPayment(o)}
@@ -593,6 +585,8 @@ const UserProfile: React.FC<{
                           </div>
                         </div>
                         
+                        {o.pdfStatus && <OrderPdfProgress orderId={o.id} orderNumber={o.orderNumber || o.id}
+                          language={language} initialStatus={o.pdfStatus} />}
                         {/* Order Update Info - read-only status section */}
                         <div className="p-4 bg-gradient-to-r from-indigo-50 to-blue-50 rounded-2xl border border-indigo-100">
                            <h4 className="text-[10px] font-black text-indigo-400 uppercase tracking-widest mb-3 flex items-center gap-1.5"><Info className="w-3 h-3"/> {t.orderUpdateInfo}</h4>
@@ -1088,19 +1082,17 @@ const Cart: React.FC<{
   cartReady: boolean,
   user: User | null,
   updateUser: (u: User) => void,
+  cancelScheduledSync: () => void,
   onSaveCartSuccess: (remainingItems?: CartItem[]) => void
-}> = ({ cart, language, setCart, cartReady, user, updateUser, onSaveCartSuccess }) => {
+}> = ({ cart, language, setCart, cartReady, user, updateUser, cancelScheduledSync, onSaveCartSuccess }) => {
   const t = TRANSLATIONS[language];
   const currency = getCurrency(language);
   const navigate = useNavigate();
   const location = useLocation();
   // showPreview state no longer needed — preview opens in new window
   const [isExporting, setIsExporting] = useState(false);
-  const [pdfIncludePrice, setPdfIncludePrice] = useState(true);
-  // The archived order PDF must carry the real order number, not a placeholder:
-  // this ref is rendered into the offscreen sheet right before capture.
+  const [submittingOrder, setSubmittingOrder] = useState(false);
   const [pdfOrderRef, setPdfOrderRef] = useState('PREVIEW');
-  const [pdfOrderItems, setPdfOrderItems] = useState<CartItem[]>();
   const [drawingReview, setDrawingReview] = useState<{ action: 'checkout' | 'save'; cart: CartItem[] }>();
   const [isSavingCart, setIsSavingCart] = useState(false);
   const [saveCartStatus, setSaveCartStatus] = useState<'idle' | 'saved' | 'error'>('idle');
@@ -1417,9 +1409,10 @@ const Cart: React.FC<{
       address: selectedAddress,
     };
 
+    cancelScheduledSync();
     return editingOrderId
-      ? ApiService.updatePendingOrder(editingOrderId, pendingOrder, reviewed?.drawings)
-      : ApiService.createOrder(pendingOrder, reviewed?.drawings, remainingCartItems);
+      ? ApiService.updatePendingOrder(editingOrderId, pendingOrder, reviewed?.drawings, remainingCartItems, language)
+      : ApiService.createOrder(pendingOrder, reviewed?.drawings, remainingCartItems, language);
   };
 
   const handleSaveCart = async (reviewed?: ReviewedOrder) => {
@@ -1441,21 +1434,12 @@ const Cart: React.FC<{
       return;
     }
     const checkedOutIds = new Set((reviewed?.items ?? selectedCart).map((item) => item.id));
-    const nextRemainingCart = editingOrderId
-      ? []
-      : repriceMetalBoards(cart.filter((item) => !checkedOutIds.has(item.id)));
+    const nextRemainingCart = repriceMetalBoards(cart.filter((item) => !checkedOutIds.has(item.id)));
     setIsSavingCart(true);
     setSaveCartStatus('idle');
     try {
-      await submitOrder(reviewed, editingOrderId ? undefined : nextRemainingCart);
-      // Once saved, a failed cart cleanup must not prompt a duplicate order.
-      try {
-        await ApiService.syncCart(nextRemainingCart);
-        onSaveCartSuccess(nextRemainingCart);
-      } catch (syncError) {
-        console.warn('Retrying cart update after saving order:', syncError);
-        setCart(nextRemainingCart);
-      }
+      await submitOrder(reviewed, nextRemainingCart);
+      onSaveCartSuccess(nextRemainingCart);
       clearInvoiceDraft();
       setSaveCartStatus('saved');
     } catch (error) {
@@ -1470,29 +1454,19 @@ const Cart: React.FC<{
     }
   };
 
-  const handleGeneratePDF = async (includePrice: boolean = true, returnBase64: boolean = false, orderRefOverride?: string) => {
-    if (!returnBase64) setIsExporting(true);
+  // A standalone, unsubmitted admin preview is the only local cart export.
+  const downloadPreview = async () => {
+    setIsExporting(true);
     try {
-      const resolvedOrderRef = orderRefOverride
-        || Math.random().toString(36).substr(2, 6).toUpperCase();
-      setPdfIncludePrice(includePrice);
-      setPdfOrderRef(resolvedOrderRef);
-      await new Promise(r => setTimeout(r, 600));
-      const filename = buildOrderPdfFilename({
-        createdAt: new Date(),
-        userName: selectedAddress?.recipient_name || user?.name || user?.id,
-        amount: finalTotal,
-        orderRef: resolvedOrderRef,
-        withPrice: includePrice,
-      });
-      const pdfBase64 = await exportToPDF(printRef.current, filename, { returnBase64 });
-      return { pdfBase64, filename };
+      const ref = Math.random().toString(36).slice(2, 8).toUpperCase();
+      setPdfOrderRef(ref);
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      await exportToPDF(printRef.current, buildOrderPdfFilename({ orderRef: ref, withPrice: false }));
     } catch (error) {
-      if (returnBase64) throw error;
       console.error('PDF export failed', error);
       alert(notice(language, 'pdfFailed'));
     } finally {
-      if (!returnBase64) setIsExporting(false);
+      setIsExporting(false);
     }
   };
 
@@ -1511,74 +1485,26 @@ const Cart: React.FC<{
       return;
     }
     const checkedOutIds = new Set((reviewed?.items ?? selectedCart).map((item) => item.id));
-    const nextRemainingCart = editingOrderId
-      ? []
-      : repriceMetalBoards(cart.filter((item) => !checkedOutIds.has(item.id)));
+    const nextRemainingCart = repriceMetalBoards(cart.filter((item) => !checkedOutIds.has(item.id)));
     
-    setIsExporting(true);
+    setSubmittingOrder(true);
     try {
-      const createdOrder = await submitOrder(reviewed, editingOrderId ? undefined : nextRemainingCart);
-      // Immediately persist the remaining unchecked items locally before slow PDF rendering
-      // so closing/refreshing the tab during PDF export never loses remaining cart items.
-      if (nextRemainingCart.length > 0) {
-        writeCachedArray(getCacheKey(CART_CACHE_PREFIX, user.id), nextRemainingCart);
-      }
-      setPdfOrderItems(createdOrder.items);
+      const createdOrder = await submitOrder(reviewed, nextRemainingCart);
+      // The order, PDF job and cart remainder are committed. Do not wait for
+      // rendering, additional cart writes, or copy the full design into history.
+      onSaveCartSuccess(nextRemainingCart);
       clearInvoiceDraft();
-      const orderRefForPdf = createdOrder?.orderNumber || createdOrder?.id;
-      try {
-        const withPricePdf = await handleGeneratePDF(true, true, orderRefForPdf);
-        const noPricePdf = await handleGeneratePDF(false, true, orderRefForPdf);
-        if (createdOrder?.id) {
-          if (withPricePdf?.pdfBase64) {
-            await ApiService.uploadOrderPdf(createdOrder.id, withPricePdf.pdfBase64, withPricePdf.filename, 'with_price');
-          }
-          if (noPricePdf?.pdfBase64) {
-            await ApiService.uploadOrderPdf(createdOrder.id, noPricePdf.pdfBase64, noPricePdf.filename, 'without_price');
-          }
-        }
-      } catch (pdfError) {
-        // The order (including its DWG/PDF pairs) was already committed.
-        console.error('Order sheet upload failed after checkout:', pdfError);
-        alert({
-          cn: '订单已保存，但订单汇总 PDF 上传失败。请勿重复下单，可在订单历史中重新下载。',
-          en: 'Order saved. The summary PDF upload failed. Download it from order history instead of placing a duplicate order.',
-          jp: '注文は保存されました。注文明細 PDF の送信に失敗しました。再注文せず、注文履歴からダウンロードしてください。',
-        }[language]);
-      }
-
-      if (nextRemainingCart.length === 0) {
-        try {
-          await ApiService.clearCart();
-          await ApiService.syncCart([]);
-          onSaveCartSuccess([]);
-          removeCachedArray(getCacheKey(CART_CACHE_PREFIX, user.id));
-          removeCachedArray(getCacheKey(DRAFT_CACHE_PREFIX, user.id));
-        } catch (syncErr) {
-          console.warn('Cart clear sync failed after checkout:', syncErr);
-          onSaveCartSuccess([]);
-          removeCachedArray(getCacheKey(CART_CACHE_PREFIX, user.id));
-          removeCachedArray(getCacheKey(DRAFT_CACHE_PREFIX, user.id));
-        }
-      } else {
-        try {
-          await ApiService.syncCart(nextRemainingCart);
-          onSaveCartSuccess(nextRemainingCart);
-        } catch (syncErr) {
-          console.warn('Partial cart sync failed after checkout:', syncErr);
-          // Server already received remaining_cart_items atomically in createOrder,
-          // but mark local cart pending so any transient failure retries cleanly.
-          setCart(nextRemainingCart);
-        }
-      }
-      navigate(`/payment/${createdOrder.id}`, { state: { order: createdOrder } });
-    } catch (e) {
-      console.error(e);
-      alert(shippingRequestError(e, language) ||
-        (reviewed && (e as any)?.status === 400 && e instanceof Error ? e.message : notice(language, 'checkoutFailed')));
+      if (!nextRemainingCart.length) removeCachedArray(getCacheKey(DRAFT_CACHE_PREFIX, user.id));
+      navigate(`/payment/${createdOrder.id}`, { state: { order: { ...createdOrder, items: [] } } });
+    } catch (error) {
+      const status = (error as { status?: number })?.status;
+      const message = shippingRequestError(error, language) || (status === 413
+        ? { cn: '订单数据过大，请保留购物车并联系客户服务。', en: 'Order data is too large. Please contact support.', jp: '注文データが大きすぎます。サポートにご連絡ください。' }[language]
+        : status === 400 && error instanceof Error ? error.message
+        : { cn: '未能确认订单是否保存。请先查看「我的订单」，避免重复下单。', en: 'Save not confirmed. Check My Orders before trying again.', jp: '注文を確認できません。再送信の前に注文履歴をご確認ください。' }[language]);
+      alert(message);
     } finally {
-      setPdfOrderItems(undefined);
-      setIsExporting(false);
+      setSubmittingOrder(false);
     }
   };
 
@@ -1591,7 +1517,7 @@ const Cart: React.FC<{
   };
 
   const clearCartLabel = { cn: '清空购物车', en: 'Clear cart', jp: 'カートを空にする' }[language];
-  const clearDisabled = !cartReady || isSavingCart || isExporting || Boolean(drawingReview);
+  const clearDisabled = !cartReady || submittingOrder || isSavingCart || isExporting || Boolean(drawingReview);
   const handleClearCart = async () => {
     if (clearDisabled || !cart.length) return;
     const quantity = cart.reduce((sum, item) => sum + Number(item.quantity), 0);
@@ -1680,7 +1606,8 @@ const Cart: React.FC<{
 
   return (
     <div data-numeric-scope className="max-w-6xl mx-auto p-6 relative">
-      <ExportOverlay visible={isExporting} message={t.exportOverlayMessage} warning={t.exportOverlayWarning} />
+      <ExportOverlay visible={isExporting || submittingOrder}
+        message={submittingOrder ? { cn: '正在保存订单…', en: 'Saving order…', jp: '注文を保存中…' }[language] : t.exportOverlayMessage} warning={t.exportOverlayWarning} />
       {drawingReview && <PegboardOrderReview cart={drawingReview.cart} boards={boards} language={language}
         action={drawingReview.action} onCancel={() => setDrawingReview(undefined)}
         onConfirm={reviewed => {
@@ -1697,15 +1624,15 @@ const Cart: React.FC<{
         </button>
       </div>
       
-      <div style={{ position: 'absolute', top: -9999, left: -9999, pointerEvents: 'none' }}>
+      {user?.role === 'admin' && <div style={{ position: 'absolute', top: -9999, left: -9999, pointerEvents: 'none' }}>
         <div ref={printRef} className="w-[210mm] bg-white">
           <FactorySheet 
-            cart={pdfOrderItems ?? selectedCart}
+            cart={selectedCart}
             user={user} 
             language={language} 
             orderRef={pdfOrderRef} 
             dateStr={formatEast8Date(new Date())} 
-            showPrice={pdfIncludePrice}
+            showPrice={false}
             address={selectedAddress || undefined}
             shippingMethod={SHIPPING_METHOD_NAMES[activeCourier][language]}
             shippingFee={shippingFee}
@@ -1718,7 +1645,7 @@ const Cart: React.FC<{
             overlengthFee={overlengthFee}
           />
         </div>
-      </div>
+      </div>}
 
       {deletionDialog}
       {/* Preview now opens in a new window via openFactorySheetPreview */}
@@ -1751,7 +1678,7 @@ const Cart: React.FC<{
             <div className="flex gap-2">
               <NumericActionButton disabled={selectedCart.length === 0} onClick={() => openFactorySheetPreview({ cart: selectedCart, user, language, showPrice: true, address: selectedAddress || undefined, shippingMethod: SHIPPING_METHOD_NAMES[activeCourier][language], shippingFee, invoiceType, invoiceFee, invoiceInfo, include304Screws, includeLabelService, labelFee, overlengthFee })} className="flex items-center gap-2 text-slate-700 font-bold px-5 py-3 rounded-2xl border border-slate-200 hover:bg-slate-50 transition-all text-sm disabled:cursor-not-allowed disabled:opacity-50"><Eye className="w-4 h-4"/> {t.preview}</NumericActionButton>
               {user?.role === 'admin' && (
-                <NumericActionButton disabled={isExporting || selectedCart.length === 0} onClick={() => handleGeneratePDF(false)} className="flex items-center gap-2 text-orange-600 font-bold px-5 py-3 rounded-2xl border border-orange-100 bg-orange-50 hover:bg-orange-100 transition-all text-sm disabled:cursor-not-allowed disabled:opacity-50"><FileDown className="w-4 h-4"/> {t.downloadNoPrice}</NumericActionButton>
+                <NumericActionButton disabled={isExporting || selectedCart.length === 0} onClick={downloadPreview} className="flex items-center gap-2 text-orange-600 font-bold px-5 py-3 rounded-2xl border border-orange-100 bg-orange-50 hover:bg-orange-100 transition-all text-sm disabled:cursor-not-allowed disabled:opacity-50"><FileDown className="w-4 h-4"/> {t.downloadNoPrice}</NumericActionButton>
               )}
             </div>
           </div>
@@ -2477,10 +2404,10 @@ const Cart: React.FC<{
               )}
               <NumericActionButton
                 onClick={() => handleCheckout()}
-                disabled={selectedCart.length === 0 || !!selectedAddressError || isExporting || isSavingCart || invoiceLoading || !!invoiceLoadError}
+                disabled={!!user && !cartReady || submittingOrder || selectedCart.length === 0 || !!selectedAddressError || isExporting || isSavingCart || invoiceLoading || !!invoiceLoadError}
                 className="w-full bg-blue-600 py-6 rounded-3xl font-black hover:bg-blue-500 transition-all shadow-2xl shadow-blue-600/30 disabled:bg-slate-800 disabled:text-slate-500 uppercase tracking-widest text-lg flex items-center justify-center gap-3"
               >
-                {isExporting ? (
+                {isExporting || submittingOrder ? (
                   <div className="w-6 h-6 border-4 border-white/30 border-t-white rounded-full animate-spin" />
                 ) : selectedCart.length === 0 ? (
                   <span>
@@ -2488,7 +2415,7 @@ const Cart: React.FC<{
                   </span>
                 ) : (
                   <>
-                    <Download className="w-6 h-6" />
+                    <ShoppingCart className="w-6 h-6" />
                     <span>
                       {remainingCart.length > 0
                         ? (language === 'cn'
@@ -2559,18 +2486,12 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
       setError('');
       setShippingFailure(null);
       try {
-        const loadedOrder = await ApiService.getOrderById(orderId);
+        const [loadedOrder, cfg] = await Promise.all([
+          ApiService.getOrderById(orderId, true), ApiService.getPaymentConfig(),
+        ]);
         if (cancelled) return;
         setOrder(loadedOrder);
-
-        try {
-          const cfg = await ApiService.getPaymentConfig();
-          if (cancelled) return;
-          setPaymentConfig(cfg);
-        } catch (cfgErr) {
-          console.warn('Payment config endpoint unavailable, using default payment config.', cfgErr);
-          if (!cancelled) setPaymentConfig(defaultPaymentConfig);
-        }
+        setPaymentConfig(cfg || defaultPaymentConfig);
       } catch (e: any) {
         if (!cancelled) {
           if (shippingRequestError(e, language)) setShippingFailure(e);
@@ -2651,7 +2572,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
       alipayPollRef.current = window.setInterval(async () => {
         pollCount += 1;
         try {
-          const latest = await ApiService.getOrderById(orderId);
+          const latest = await ApiService.getOrderById(orderId, true);
           setOrder(latest);
 
           const paid = latest.status === 'confirmed' || latest.status === 'shipped' || latest.status === 'delivered';
@@ -2763,6 +2684,7 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
         </div>
       </div>
 
+      <OrderPdfProgress orderId={order.id} orderNumber={order.orderNumber || order.id} language={language} />
       {error && <div className="mb-4 p-3 rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm font-bold">{error}</div>}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -3273,6 +3195,7 @@ const App: React.FC = () => {
   const skipNextCartPersistRef = useRef(false);
   const cartDirtyRef = useRef(false);
   const cartRevisionRef = useRef(0);
+  const scheduledCartSync = useRef<number>();
   const [cartSyncError, setCartSyncError] = useState<'read' | 'write' | null>(null);
   const [cartRetry, setCartRetry] = useState(0);
   const [loadedCartScope, setLoadedCartScope] = useState<string | null>(null);
@@ -3400,7 +3323,7 @@ const App: React.FC = () => {
 
     const syncingScope = user.id;
     const syncingRevision = cartRevisionRef.current;
-    const syncTimer = window.setTimeout(() => {
+    const syncTimer = scheduledCartSync.current = window.setTimeout(() => {
       ApiService.syncCart(cart).then(() => {
         if (activeCartScopeRef.current === syncingScope && cartRevisionRef.current === syncingRevision) {
           cartDirtyRef.current = false;
@@ -3552,19 +3475,19 @@ const App: React.FC = () => {
   const weChatNotice = {
     cn: {
       title: '请使用手机浏览器打开',
-      body: '微信内置浏览器可能无法下载客户 PDF，也可能导致订单 PDF 未上传到后台。',
+      body: '微信内置浏览器可能无法下载 PDF。已提交订单的 PDF 会在后台生成。',
       action: '请点击右上角「···」，选择「在浏览器打开」。',
       continue: '仍在微信中继续浏览',
     },
     en: {
       title: 'Please open in your browser',
-      body: 'WeChat\'s built-in browser may block customer PDF downloads and order PDF uploads.',
+      body: 'WeChat\'s built-in browser may block PDF downloads. Order PDFs are generated on the server.',
       action: 'Tap “···” in the top-right corner, then choose “Open in Browser”.',
       continue: 'Continue in WeChat',
     },
     jp: {
       title: 'ブラウザで開いてください',
-      body: 'WeChat内ブラウザでは、PDFのダウンロードや注文PDFのアップロードに失敗する場合があります。',
+      body: 'WeChat内ブラウザでは、PDFをダウンロードできない場合があります。注文PDFはサーバーで作成されます。',
       action: '右上の「···」をタップし、「ブラウザで開く」を選択してください。',
       continue: 'WeChat内で続ける',
     },
@@ -3663,7 +3586,7 @@ const App: React.FC = () => {
           <Route path="/product/:id" element={<ProductDetail language={language} user={user} onAddToCart={(item) => addCartItems([item])} onAddBatchToCart={addCartItems} onReplaceCartItemWithBatch={replaceCartItemWithBatch} onUpdateCartItem={updateCartItem} draftProfiles={draftProfiles} setDraftProfiles={setDraftProfiles} />} />
           <Route path="/cart" element={<Cart cart={cart} language={language} setCart={updateCart} user={user} updateUser={setUser}
             cartReady={loadedCartScope === (user?.id || null) && (user?.id ? readyCartScope === user.id : !ApiService.isAuthenticated())}
-            onSaveCartSuccess={onSaveCartSuccess} />} />
+            cancelScheduledSync={() => window.clearTimeout(scheduledCartSync.current)} onSaveCartSuccess={onSaveCartSuccess} />} />
           <Route path="/payment/:orderId" element={<PaymentPage language={language} user={user} />} />
           <Route path="/preview" element={(
             <React.Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-400 font-black">Loading…</div>}>

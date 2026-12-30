@@ -1,10 +1,14 @@
 from flask import Blueprint, request, jsonify, current_app
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from sqlalchemy.orm import defer, load_only
 from app.models.user import db, User, Cart, CartItem, Order, OrderItem, Profile
 from app.order_utils import build_order_pdf_filename, to_east8_datetime
-from app.product_order_db import sync_order_snapshot, remove_order_snapshot
+from app.product_order_db import sync_order_snapshot, remove_order_snapshot, update_snapshot_pdf_available
 from app.order_snapshot import refresh_order_json
+from app.order_pdf_jobs import OrderPdfJob, pdf_status, queue_order_pdf, retry_job
 from app.work_orders import record_work_order_upload
 from app.pegboard_drawings import replace_drawings
 from app.security import get_request_json_secure
@@ -19,6 +23,25 @@ import os
 import base64
 
 order_bp = Blueprint('orders', __name__, url_prefix='/api/orders')
+
+
+def sync_order_pdf_snapshot(order_id, *, refresh_items=False):
+    """The category index is secondary. Never report a committed write as failed."""
+    try:
+        instance = current_app.instance_path
+        available = (Path(instance) / 'order_pdfs' / f'{order_id}.pdf').is_file()
+        if available:
+            job = db.session.get(OrderPdfJob, order_id)
+            available = not job or job.with_price
+        if not refresh_items and update_snapshot_pdf_available(instance, order_id, available):
+            return
+        # Also repairs a missing index entry if the initial snapshot failed.
+        order = Order.query.options(defer(Order.order_json)).filter_by(id=order_id).first()
+        if order:
+            sync_order_snapshot(instance, order, user=order.user, pdf_available=available)
+    except Exception as exc:
+        current_app.logger.error('Category snapshot failed for committed order %s (%s)',
+                                 order_id, type(exc).__name__)
 
 
 def _shipping_error(data, items, user, existing=None):
@@ -60,12 +83,15 @@ def _parse_decimal_money(value, field_name: str, *, allow_zero: bool = True) -> 
 
 
 def _validate_and_normalize_order_items(raw_items) -> tuple[list[dict], Decimal]:
-    """Validate order line items: quantity >= 1, unit_price > 0, and unit_price * quantity ~= total_price."""
+    """Only acknowledged, unpriced source parts may have a zero line price."""
+    from app.pending_source_parts import is_acknowledged_source_part
+
     if not isinstance(raw_items, list) or len(raw_items) == 0:
         raise ValueError('Order must contain at least one item')
 
     normalized: list[dict] = []
     items_sum = Decimal('0')
+    pending_parts = {}
     for item_data in raw_items:
         if not isinstance(item_data, dict):
             raise ValueError('Invalid order item')
@@ -81,12 +107,16 @@ def _validate_and_normalize_order_items(raw_items) -> tuple[list[dict], Decimal]
             raise ValueError('Item quantity must be an integer >= 1')
         quantity = int(qty_dec)
 
-        unit_dec = _parse_decimal_money(item_data.get('unit_price'), 'unit_price', allow_zero=False)
+        unit_dec = _parse_decimal_money(item_data.get('unit_price'), 'unit_price')
+        if unit_dec == 0 and not is_acknowledged_source_part(item_data, quantity, pending_parts):
+            raise ValueError('unit_price must be greater than 0')
         raw_total = item_data.get('total_price')
         if raw_total is None:
             total_dec = (unit_dec * Decimal(quantity)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
         else:
-            total_dec = _parse_decimal_money(raw_total, 'total_price', allow_zero=False)
+            total_dec = _parse_decimal_money(raw_total, 'total_price', allow_zero=unit_dec == 0)
+            if unit_dec == 0 and total_dec != 0:
+                raise ValueError('Unpriced source parts must have a zero total_price')
 
         expected_total = unit_dec * Decimal(quantity)
         tolerance = max(Decimal('0.20'), Decimal('0.01') * Decimal(quantity))
@@ -212,8 +242,10 @@ def get_orders():
     else:
         orders = Order.query.filter_by(user_id=current_user_id).all()
     
+    jobs = {job.order_id: job for job in OrderPdfJob.query.filter(
+        OrderPdfJob.order_id.in_([order.id for order in orders])).all()}
     return jsonify({
-        'orders': [order.to_dict() for order in orders]
+        'orders': [{**order.to_dict(), 'pdf_status': pdf_status(order, jobs.get(order.id))} for order in orders]
     }), 200
 
 
@@ -226,14 +258,33 @@ def get_order(order_id):
     if not current_user or not current_user.is_active:
         return jsonify({'error': 'Account is inactive or not found'}), 403
     
-    order = db.session.get(Order, order_id)
+    summary = request.args.get('summary') == '1'
+    order = db.session.get(Order, order_id, options=[defer(Order.order_json)] if summary else [])
     if not order:
         return jsonify({'error': 'Order not found'}), 404
     
     if order.user_id != current_user_id and not current_user.is_admin:
         return jsonify({'error': 'Unauthorized'}), 403
     
-    return jsonify(order.to_dict()), 200
+    return jsonify(order.to_dict(summary_only=summary)), 200
+
+
+def _save_remaining_cart(current_user_id, normalized_remaining_cart):
+    # The selected items and their unchecked remainder must commit together.
+    cart = Cart.query.filter_by(user_id=current_user_id).first()
+    if normalized_remaining_cart is not None:
+        if not cart and len(normalized_remaining_cart) > 0:
+            cart = Cart(user_id=current_user_id)
+            db.session.add(cart)
+            db.session.flush()
+        if cart:
+            CartItem.query.filter_by(cart_id=cart.id).delete(synchronize_session=False)
+            for rem_item in normalized_remaining_cart:
+                db.session.add(CartItem(cart_id=cart.id, **rem_item))
+            cart.updated_at = datetime.utcnow()
+    elif cart:
+        CartItem.query.filter_by(cart_id=cart.id).delete()
+        cart.updated_at = datetime.utcnow()
 
 
 @order_bp.route('', methods=['POST'])
@@ -317,33 +368,22 @@ def create_order():
             )
             order.items.append(order_item)
 
-        # Update user's cloud cart atomically in the same transaction:
-        # partial checkout preserves unchecked items; full checkout clears the cart.
-        cart = Cart.query.filter_by(user_id=current_user_id).first()
-        if normalized_remaining_cart is not None:
-            if not cart and len(normalized_remaining_cart) > 0:
-                cart = Cart(user_id=current_user_id)
-                db.session.add(cart)
-                db.session.flush()
-            if cart:
-                CartItem.query.filter_by(cart_id=cart.id).delete(synchronize_session=False)
-                for rem_item in normalized_remaining_cart:
-                    db.session.add(CartItem(cart_id=cart.id, **rem_item))
-                cart.updated_at = datetime.utcnow()
-        elif cart:
-            CartItem.query.filter_by(cart_id=cart.id).delete()
-            cart.updated_at = datetime.utcnow()
-        
+        _save_remaining_cart(current_user_id, normalized_remaining_cart)
+
         db.session.add(order)
         db.session.flush()
         replace_drawings(order, order.items, data)
         refresh_order_json(order)
+        queue_order_pdf(order, data)
+        saved = order.to_dict(summary_only='pdf_options' in data)
+        queued = order.pdf_job and order.pdf_job.status == 'queued'
         db.session.commit()
-        sync_order_snapshot(current_app.instance_path, order, user=user, pdf_available=False)
+        if not queued:
+            sync_order_pdf_snapshot(saved['id'], refresh_items=True)
         
         return jsonify({
             'message': 'Order created successfully',
-            'order': order.to_dict()
+            'order': saved
         }), 201
     except ValueError as e:
         db.session.rollback()
@@ -492,12 +532,19 @@ def update_order(order_id):
         order.updated_at = datetime.utcnow()
         db.session.flush()
         refresh_order_json(order)
+        if not admin_update:
+            if 'items' in data and 'remaining_cart_items' in data:
+                _save_remaining_cart(current_user_id, _normalize_remaining_cart_items(data['remaining_cart_items']))
+        queue_order_pdf(order, {} if admin_update else data)
+        saved = order.to_dict(summary_only='pdf_options' in data)
+        queued = order.pdf_job and order.pdf_job.status == 'queued'
         db.session.commit()
-        sync_order_snapshot(current_app.instance_path, order, user=order.user, pdf_available=False)
+        if not queued:
+            sync_order_pdf_snapshot(saved['id'], refresh_items=True)
         
         return jsonify({
             'message': 'Order updated successfully',
-            'order': order.to_dict()
+            'order': saved
         }), 200
     except ValueError as e:
         db.session.rollback()
@@ -544,6 +591,51 @@ def delete_order(order_id):
         return jsonify({'error': str(e)}), 500
 
 
+def save_order_pdf(order, pdf_bytes, *, without_price, trusted_template=False):
+    """Stage the profile/release and publish the order file. Caller commits."""
+    if not pdf_bytes.startswith(b'%PDF-'):
+        raise ValueError('Invalid PDF data')
+    suffix = '_no_price.pdf' if without_price else '.pdf'
+    filename = build_order_pdf_filename(order)[:-4] + suffix
+    target = Path(current_app.instance_path) / 'order_pdfs' / (order.id + suffix)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    # Serialize first-profile creation and first-upload checks for this customer.
+    db.session.query(User.id).filter_by(id=order.user_id).with_for_update().one()
+    profile = (Profile.query.options(load_only(Profile.id))
+               .filter_by(user_id=order.user_id).with_for_update().first())
+    if not profile:
+        profile = Profile(user_id=order.user_id)
+        db.session.add(profile)
+
+    encoded = base64.b64encode(pdf_bytes).decode('ascii')
+    if without_price:
+        profile.pdf_no_price_filename = filename
+        profile.pdf_no_price_base64 = encoded
+        profile.pdf_no_price_path = str(target)
+        record_work_order_upload(order, pdf_bytes, first_upload=not target.exists(),
+                                 trusted_template=trusted_template)
+    else:
+        profile.pdf_filename = filename
+        profile.pdf_base64 = encoded
+        profile.pdf_path = str(target)
+    profile.updated_at = datetime.utcnow()
+    # Reject database write errors before replacing an existing order file.
+    db.session.flush()
+
+    # Downloads consult this exact file, never the account's latest PDF. A
+    # failed write must not truncate an old file or be reported as success.
+    temporary = NamedTemporaryFile(dir=target.parent, delete=False)
+    source = Path(temporary.name)
+    try:
+        with temporary as out:
+            out.write(pdf_bytes)
+        source.replace(target)
+    finally:
+        source.unlink(missing_ok=True)
+    return filename
+
+
 @order_bp.route('/<order_id>/pdf', methods=['POST'])
 @jwt_required()
 def upload_order_pdf(order_id):
@@ -553,7 +645,7 @@ def upload_order_pdf(order_id):
     if not current_user or not current_user.is_active:
         return jsonify({'error': 'Unauthorized'}), 403
 
-    order = Order.query.get(order_id)
+    order = Order.query.options(defer(Order.order_json)).filter_by(id=order_id).first()
     if not order:
         return jsonify({'error': 'Order not found'}), 404
 
@@ -565,72 +657,50 @@ def upload_order_pdf(order_id):
     pdf_type_raw = str(data.get('pdf_type', 'with_price')).strip().lower()
     no_price_requested = pdf_type_raw in ('without_price', 'no_price', 'without-price', 'no-price')
 
-    base_filename = build_order_pdf_filename(order)
-    if no_price_requested:
-        pdf_filename = base_filename[:-4] + '_no_price.pdf' if base_filename.lower().endswith('.pdf') else f"{base_filename}_no_price.pdf"
-    else:
-        pdf_filename = base_filename
-
-    if not pdf_base64:
+    if order.pdf_job:
+        return jsonify(error='This order uses server-generated PDFs'), 409
+    if not isinstance(pdf_base64, str) or not pdf_base64:
         return jsonify({'error': 'Missing pdf_base64'}), 400
-
-    # Strip data URI prefix if present
-    if isinstance(pdf_base64, str) and ',' in pdf_base64:
-        pdf_base64 = pdf_base64.split(',', 1)[1]
-
     try:
-        pdf_bytes = base64.b64decode(pdf_base64)
-    except Exception:
+        pdf_bytes = base64.b64decode(pdf_base64.split(',', 1)[-1], validate=True)
+    except ValueError:
+        return jsonify({'error': 'Invalid PDF data'}), 400
+    if not pdf_bytes.startswith(b'%PDF-'):
         return jsonify({'error': 'Invalid PDF data'}), 400
 
     try:
-        # Save to database first (critical for cloud environments)
-        profile = Profile.query.filter_by(user_id=order.user_id).first()
-        if not profile:
-            profile = Profile(user_id=order.user_id)
-            db.session.add(profile)
-
-        if no_price_requested:
-            profile.pdf_no_price_filename = pdf_filename
-            profile.pdf_no_price_base64 = pdf_base64
-        else:
-            profile.pdf_filename = pdf_filename
-            profile.pdf_base64 = pdf_base64
-        profile.updated_at = datetime.utcnow()
-
-        # Try to save to file system (optional, may fail in cloud)
-        pdf_path = None
-        first_upload = False
-        try:
-            pdf_dir = os.path.join(current_app.instance_path, 'order_pdfs')
-            os.makedirs(pdf_dir, exist_ok=True)
-            file_suffix = '_no_price.pdf' if no_price_requested else '.pdf'
-            pdf_path = os.path.join(pdf_dir, f"{order.id}{file_suffix}")
-            first_upload = not os.path.exists(pdf_path)
-            with open(pdf_path, 'wb') as f:
-                f.write(pdf_bytes)
-            if no_price_requested:
-                profile.pdf_no_price_path = pdf_path
-            else:
-                profile.pdf_path = pdf_path
-        except Exception as file_error:
-            # File write failed (common in cloud), but continue with DB save
-            current_app.logger.warning(f"Failed to save PDF to file system: {file_error}")
-            if no_price_requested:
-                profile.pdf_no_price_path = None
-            else:
-                profile.pdf_path = None
-
-        if no_price_requested:
-            record_work_order_upload(order, pdf_bytes if profile.pdf_no_price_path else None,
-                                     first_upload=first_upload)
+        # Never accept a trusted-template flag from an upload request.
+        pdf_filename = save_order_pdf(order, pdf_bytes, without_price=no_price_requested)
         db.session.commit()
-        sync_order_snapshot(current_app.instance_path, order, user=order.user, pdf_available=True)
-
-        return jsonify({'message': 'PDF uploaded', 'pdf_filename': pdf_filename, 'pdf_type': 'without_price' if no_price_requested else 'with_price'}), 200
-    except Exception as e:
+    except Exception as exc:
         db.session.rollback()
-        return jsonify({'error': str(e)}), 500
+        current_app.logger.error('PDF save failed for order %s (without_price=%s, %s)',
+                                 order_id, no_price_requested, type(exc).__name__)
+        return jsonify({'error': 'Could not save order PDF'}), 500
+
+    sync_order_pdf_snapshot(order_id)
+    return jsonify({'message': 'PDF uploaded', 'pdf_filename': pdf_filename,
+                    'pdf_type': 'without_price' if no_price_requested else 'with_price'}), 200
+
+
+@order_bp.route('/<order_id>/pdf/status', methods=['GET'])
+@order_bp.route('/<order_id>/pdf/retry', methods=['POST'])
+@jwt_required()
+def order_pdf_status(order_id):
+    user = db.session.get(User, get_jwt_identity())
+    if not user or not user.is_active:
+        return jsonify(error='Unauthorized'), 403
+    order = Order.query.options(load_only(Order.id, Order.user_id, Order.duplicate_fingerprint)).filter_by(id=order_id).first()
+    if not order:
+        return jsonify(error='Order not found'), 404
+    if order.user_id != user.id and not user.is_admin:
+        return jsonify(error='Unauthorized'), 403
+    if request.method == 'POST':
+        job = OrderPdfJob.query.filter_by(order_id=order_id).with_for_update().first()
+        state = retry_job(order, job)
+    else:
+        state = pdf_status(order, order.pdf_job)
+    return jsonify(state), 200, {'Cache-Control': 'private, no-store'}
 
 
 @order_bp.route('/<order_id>/pdf', methods=['GET'])
@@ -640,11 +710,11 @@ def get_order_pdf(order_id):
     current_user_id = get_jwt_identity()
     current_user = User.query.get(current_user_id)
 
-    order = Order.query.get(order_id)
+    order = Order.query.options(defer(Order.order_json)).filter_by(id=order_id).first()
     if not order:
         return jsonify({'error': 'Order not found'}), 404
 
-    if order.user_id != current_user_id and not current_user.is_admin:
+    if not current_user or not current_user.is_active or (order.user_id != current_user_id and not current_user.is_admin):
         return jsonify({'error': 'Unauthorized'}), 403
 
     no_price_requested = request.args.get('without_price', '0').strip().lower() in ('1', 'true', 'yes')
@@ -652,7 +722,11 @@ def get_order_pdf(order_id):
     if include_price_flag is not None:
         no_price_requested = str(include_price_flag).strip().lower() in ('0', 'false', 'no')
 
-    from flask import send_file, Response
+    state = pdf_status(order, order.pdf_job)
+    if state['status'] != 'legacy' and not state['without_price' if no_price_requested else 'with_price']:
+        return jsonify(error='PDF not ready for the current order'), 404
+
+    from flask import send_file
     # Try file system first
     pdf_dir = os.path.join(current_app.instance_path, 'order_pdfs')
     file_suffix = '_no_price.pdf' if no_price_requested else '.pdf'

@@ -27,8 +27,8 @@ export default defineConfig(({ mode, isSsrBuild }) => {
       plugins: [react(), {
         name: 'preload-direct-route',
         apply: 'build',
-        transformIndexHtml(_html, { bundle }) {
-          if (!bundle) return [];
+        transformIndexHtml(_html, { bundle, path: htmlPath }) {
+          if (!bundle || htmlPath.endsWith('order-pdf.html')) return [];
           // Start the requested route in parallel with the app, without executing it early.
           const routes: Record<string, string[]> = {};
           for (const chunk of Object.values(bundle)) {
@@ -62,6 +62,10 @@ export default defineConfig(({ mode, isSsrBuild }) => {
         // hundreds of "new" images to upload. The shipped app build is a normal
         // (non-SSR) build, so it keeps copying `public/` exactly as before.
         copyPublicDir: !isSsrBuild,
+        // The background PDF worker renders this local, API-free page from dist.
+        rollupOptions: isSsrBuild ? undefined : {
+          input: { index: path.resolve(__dirname, 'index.html'), orderPdf: path.resolve(__dirname, 'order-pdf.html') },
+        },
       },
       resolve: {
         alias: {

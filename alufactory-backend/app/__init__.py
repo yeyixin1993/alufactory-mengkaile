@@ -68,6 +68,22 @@ def _load_or_create_instance_secrets(instance_path: str) -> dict:
         return json.load(fh)
 
 
+def _upgrade_mysql_pdf_columns(conn, columns, logger):
+    """Even a 48 KiB PDF exceeds MySQL TEXT after base64 encoding."""
+    from sqlalchemy import text
+
+    types = {col['name']: str(col['type']).upper() for col in columns}
+    for name in ('pdf_base64', 'pdf_no_price_base64'):
+        if types.get(name) not in ('TINYTEXT', 'TEXT', 'MEDIUMTEXT'):
+            continue
+        try:
+            conn.execute(text(f'ALTER TABLE profiles MODIFY COLUMN {name} LONGTEXT'))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            logger.exception('Failed to upgrade profiles.%s to LONGTEXT', name)
+
+
 def create_app(config_name='development', instance_path=None):
     """Application factory"""
     # Get the base directory of the app
@@ -239,6 +255,7 @@ def create_app(config_name='development', instance_path=None):
                 profile_cols = inspector.get_columns('profiles')
                 existing_profile_cols = [col['name'] for col in profile_cols]
                 profile_migrations = [
+                    ('pdf_base64', long_text_sql),
                     ('pdf_no_price_path', 'VARCHAR(500)'),
                     ('pdf_no_price_filename', 'VARCHAR(255)'),
                     ('pdf_no_price_base64', long_text_sql),
@@ -251,16 +268,10 @@ def create_app(config_name='development', instance_path=None):
                                 conn.commit()
                                 print(f'  ✅ Auto-migrated: added {col_name} to profiles')
                             except Exception:
-                                pass
+                                conn.rollback()
+                                app.logger.exception('Failed to add profiles.%s', col_name)
                     if is_mysql:
-                        pdf_col = next((c for c in profile_cols if c['name'] == 'pdf_no_price_base64'), None)
-                        if pdf_col is not None and str(pdf_col.get('type', '')).upper() == 'TEXT':
-                            try:
-                                conn.execute(text('ALTER TABLE profiles MODIFY COLUMN pdf_no_price_base64 LONGTEXT'))
-                                conn.commit()
-                                print('  ✅ Auto-migrated: upgraded profiles.pdf_no_price_base64 from TEXT to LONGTEXT')
-                            except Exception:
-                                pass
+                        _upgrade_mysql_pdf_columns(conn, profile_cols, app.logger)
 
             if 'ai_accounts' in inspector.get_table_names():
                 # Chat-log origin: recorded once per account so the admin chat log can tell two

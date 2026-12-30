@@ -11,9 +11,12 @@ import { calculateMirrorFrame } from '../utils/mirrorFrame';
 import {
   getPrinterChamberOpeningMm,
   getPrinterModelSpec,
+  getPrinterRackAdjustableMaxUpperLevels,
+  getPrinterRackNaturalHeightMm,
   PRINTER_BRANDS,
   PRINTER_MODELS,
   PRINTER_TOP_AMS_HEIGHT_MM,
+  PRINTER_UPPER_SHELF_PITCH_MM,
 } from '../data/printerModels';
 import { ProductType } from '../types';
 import { syncAutoShelves } from '../utils/designerShelves';
@@ -777,14 +780,31 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
   const h2dOpen = getPrinterChamberOpeningMm('bambu_h2d', false);
   assert.deepEqual([h2dOpen.openWidthMm, h2dOpen.openDepthMm, h2dOpen.openHeightMm], [532, 554, 646]);
 
-  // Default upperLevels MUST be 0, and 0 MUST always remain selectable and preserved across normalize & summary round-trip!
+  // Default upperLevels MUST be 0, and at upperLevels = 0 the default rack height snugly embeds the printer right under the top cap!
   const printerDefaults = getLightCustomPreset('printer-rack').defaults;
   assert.equal(printerDefaults.upperLevels, 0, 'printer-rack upperLevels must default to 0');
+  assert.equal(
+    printerDefaults.heightMm,
+    getPrinterRackNaturalHeightMm('bambu_p1s', false, '3030', 'foot', 1, 0),
+    'default 0-shelf printer rack height must snugly wrap bottom drawer + P1S chamber (883mm)',
+  );
+  assert.equal(printerDefaults.heightMm, 883);
+  assert.equal(
+    getPrinterRackNaturalHeightMm('bambu_p1s', false, '3030', 'foot', 1, 1),
+    883 + PRINTER_UPPER_SHELF_PITCH_MM,
+    'adding 1 upper filament shelf must raise natural height by 320mm (883 -> 1203mm)',
+  );
+  assert.equal(getPrinterRackAdjustableMaxUpperLevels(3000, 'bambu_p1s', false, '3030', 'foot', 1), 4);
   const normDefaultPrinter = normalizeLightCustomConfig(printerDefaults);
   assert.equal(normDefaultPrinter.upperLevels, 0, 'normalized printer-rack upperLevels must stay 0');
   const zeroUpperScene = materializeLightCustomScene({ ...printerDefaults, upperLevels: 0 });
   assert.equal(zeroUpperScene.check.valid, true);
   assert.equal(zeroUpperScene.payload.summary.upperLevels, 0);
+  assert.equal(
+    zeroUpperScene.payload.summary.printerChamberClearHeightMm,
+    p1sOpen.openHeightMm,
+    '0-shelf printer rack top chamber must snugly match P1S openHeightMm (478mm) with no wasted empty shaft',
+  );
   assert.ok(
     !zeroUpperScene.items.some((i) => i.kind === 'marine_board' && String(i.name).includes('耗材层板')),
     '0 upperLevels must not generate any intermediate upper filament shelf',
@@ -795,6 +815,7 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
     'printer-rack',
   );
   assert.equal(restoredZeroUpper.upperLevels, 0, 'summary round-trip must preserve upperLevels = 0');
+  assert.equal(restoredZeroUpper.heightMm, 883);
 
   // The widest/deepest frames may split the side bays, but the printer opening stays fixed.
   const deepScene = materializeLightCustomScene({ ...printerDefaults, widthMm: 3000, depthMm: 3000 });
@@ -802,7 +823,8 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
   assert.ok(Math.abs(Number(deepScene.payload.summary.printerBayCenterXMm)) <= 0.5);
   assert.equal(deepScene.items.find(i => i.catalogPreviewOnly && i.name.includes('3D printer'))?.position[2], 0);
 
-  // Verify upperLevels = 0, 1, 2, 3, 4 all build cleanly and preserve exact W×D×H + centered printer bay
+  // Verify natural-height progression across 0, 1, 2, 3, 4 upper shelves: every tier grows outer height by +320mm
+  // while keeping the printer chamber clear height strictly equal to openHeightMm!
   for (const [modelId, topAms, expectedH] of [
     ['bambu_a1_mini', false, 385],
     ['bambu_p1s', false, 478],
@@ -810,12 +832,15 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
     ['bambu_h2d', false, 646],
     ['creality_k2_plus', false, 660],
   ] as const) {
+    const h0 = getPrinterRackNaturalHeightMm(modelId, topAms, '3030', 'foot', 1, 0);
     for (const upperLevels of [0, 1, 2, 3, 4]) {
+      const naturalHeight = getPrinterRackNaturalHeightMm(modelId, topAms, '3030', 'foot', 1, upperLevels);
+      assert.equal(naturalHeight, h0 + upperLevels * PRINTER_UPPER_SHELF_PITCH_MM);
       const cfg = normalizeLightCustomConfig({
         ...printerDefaults,
         widthMm: 1180,
         depthMm: 660,
-        heightMm: 1850,
+        heightMm: naturalHeight,
         printerModelId: modelId,
         printerTopAms: topAms,
         upperLevels,
@@ -824,7 +849,12 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
       const scene = materializeLightCustomScene(cfg);
       assert.equal(scene.check.valid, true, `${modelId}/${upperLevels}: ${scene.check.issues.join(',')}`);
       assert.deepEqual(scene.warnings, []);
-      assert.deepEqual(envelope(scene.items), [1180, 1850, 660]);
+      assert.deepEqual(envelope(scene.items), [1180, naturalHeight, 660]);
+      assert.equal(
+        scene.payload.summary.printerChamberClearHeightMm,
+        expectedH,
+        `${modelId}/${upperLevels} chamber height must snugly equal ${expectedH}mm (even at upperLevels=0!)`,
+      );
       // Wide 1180mm rack centers the printer bay in column 1 with exact openWidthMm clear width!
       const expectedOpenW = getPrinterModelSpec(modelId).widthMm + 40;
       assert.equal(cfg.columns, 3);
@@ -838,12 +868,19 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
       const ceilingBoard = scene.items.find(
         (i) => i.kind === 'marine_board' && String(i.name).includes('打印仓封顶') && Math.abs(i.position[0] - bayCenterX) < 5,
       );
-      assert.ok(deckBoard, `${modelId} missing deck board`);
+      const topCapBoard = scene.items.find(
+        (i) => i.kind === 'marine_board' && String(i.name).includes('顶层封顶台面') && Math.abs(i.position[0] - bayCenterX) < 5,
+      )!;
+      assert.ok(deckBoard && topCapBoard, `${modelId} missing deck or top cap board`);
+      const deckTopY = deckBoard.position[1] + (deckBoard.thickness || 18) / 2;
       if (upperLevels === 0) {
         assert.equal(ceilingBoard, undefined, 'upperLevels=0 must have no intermediate upper shelf');
+        const topRailBottomY = topCapBoard.position[1] + (topCapBoard.thickness || 18) / 2 - 30;
+        assert.equal(Math.round(topRailBottomY - deckTopY), expectedH, 'at 0 shelves, top cap rail sits right at printer+20mm!');
       } else {
         assert.ok(ceilingBoard, `${modelId} missing ceiling board when upperLevels=${upperLevels}`);
-        assert.equal(scene.payload.summary.printerChamberClearHeightMm, expectedH);
+        const ceilingRailBottomY = ceilingBoard.position[1] + (ceilingBoard.thickness || 18) / 2 - 30;
+        assert.equal(Math.round(ceilingRailBottomY - deckTopY), expectedH);
       }
 
       // Visual-only 3D printer preview exists, costs ¥0, and is excluded from production BOM
@@ -853,11 +890,12 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
       const prod = buildProductionData(scene.items, 'cn');
       assert.ok(previews.every((p) => !prod.parts.some((part) => part.id === p.id)));
 
-      // Summary round-trip preserves printerModelId, printerTopAms, and exact upperLevels (including 0!)
+      // Summary round-trip preserves printerModelId, printerTopAms, exact heightMm, and exact upperLevels (including 0!)
       const restored = lightCustomConfigFromSummary(scene.payload.summary, scene.payload.source, 'printer-rack');
       assert.equal(restored.printerModelId, modelId);
       assert.equal(restored.printerTopAms, topAms);
       assert.equal(restored.upperLevels, upperLevels);
+      assert.equal(restored.heightMm, naturalHeight);
     }
   }
 }

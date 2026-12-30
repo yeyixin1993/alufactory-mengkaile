@@ -14,7 +14,7 @@ import {
 } from '../data/productSurfaceProcesses';
 import { PROFILE_COLORS } from '../constants';
 import { ProductType, type CartItem, type Language, type Product } from '../types';
-import { buildAccessoryKitLines, getAccessoryKit, kitLinesTotal, roundKitMoney } from './accessoryKit';
+import { buildAccessoryKitLines, getAccessoryKit, kitLinesTotal, roundKitMoney, type KitCustomization } from './accessoryKit';
 import { isAccessoryBulkEligible } from './accessoryPricing';
 import { normalizeAccessoryColorMode, resolveAccessoryUnitPrice } from './accessoryQuote';
 import { findManualScrew, manualScrewLabel } from './designerManualScrews';
@@ -49,7 +49,7 @@ export function resolveAccessoryCatalogRow(config: any, mainLine?: any): Accesso
 }
 
 export function getAccessorySurfaceKindForRow(row?: AccessoryRow): ProductSurfaceKind {
-  if (!row || row.naturalOnly) return 'accessory';
+  if (!row || row.naturalOnly || row.unpaintedOnly) return 'accessory';
   return canAnodizeAccessorySelection([{
     code: row.defId,
     series: row.series,
@@ -106,6 +106,7 @@ export interface BuildSingleAccessoryCartItemParams {
   colorMode: AccessoryColorMode;
   surface: ProductSurfaceSelection;
   kitEnabled?: boolean;
+  kitCustomization?: KitCustomization;
   shaftLengthMm?: number;
   language: Language;
   membershipLevel?: unknown;
@@ -120,20 +121,22 @@ export function buildSingleAccessoryCartItem({
   colorMode,
   surface,
   kitEnabled = true,
+  kitCustomization,
   shaftLengthMm = 500,
   language,
   membershipLevel,
   extraConfig = {},
 }: BuildSingleAccessoryCartItemParams): CartItem {
   const qty = Math.max(1, Math.round(Number(quantity) || 1));
-  const effectiveColorMode: AccessoryColorMode = row.naturalOnly ? 'natural' : normalizeAccessoryColorMode(colorMode);
+  const lockedNatural = Boolean(row.naturalOnly || row.unpaintedOnly);
+  const effectiveColorMode: AccessoryColorMode = lockedNatural ? 'natural' : normalizeAccessoryColorMode(colorMode);
   const isColored = effectiveColorMode === 'colored' && surface.colorId && surface.colorId !== 'natural';
   const effectiveMode: AccessoryColorMode = isColored ? 'colored' : 'natural';
   const unitPrice = resolveAccessoryUnitPrice(row, effectiveMode, qty, shaftLengthMm, membershipLevel);
   const isBulk = !row.naturalOnly && isAccessoryBulkEligible(qty, membershipLevel);
   const mainSubtotal = round1(unitPrice * qty);
 
-  const hasKitOption = Boolean(getAccessoryKit(row.defId, row.series));
+  const hasKitOption = Boolean(getAccessoryKit(row.defId, row.series, kitCustomization?.boardCover));
   const includeKit = hasKitOption ? kitEnabled !== false : false;
   const kitLines = includeKit
     ? buildAccessoryKitLines(
@@ -144,7 +147,7 @@ export function buildSingleAccessoryCartItem({
         language,
         `${row.defId}::${row.series}`,
         membershipLevel,
-        { colorId: surface.colorId },
+        { colorId: isColored ? surface.colorId : 'natural', ...kitCustomization },
       )
     : [];
 
@@ -174,7 +177,14 @@ export function buildSingleAccessoryCartItem({
     hasKitOption && !includeKit ? (language === 'cn' ? '仅配件，不配安装件' : language === 'jp' ? '部品のみ（取付金具なし）' : 'Accessory only') : '',
     `${fitLabel} ${seriesText}`,
     row.lengthPriced ? `${shaftLengthMm}mm` : '',
-    row.naturalOnly ? (language === 'cn' ? '原色' : language === 'jp' ? '原色' : 'Natural') : '',
+    row.naturalOnly
+      ? (language === 'cn' ? '原色' : language === 'jp' ? '原色' : 'Natural')
+      : row.unpaintedOnly
+        ? (language === 'cn' ? '304本色（隐藏无需上色）' : language === 'jp' ? '304素地（隠蔽）' : '304 Natural')
+        : '',
+    kitCustomization?.boardCover && row.defId === '3'
+      ? (language === 'cn' ? '全盖木板固定配法' : language === 'jp' ? '木板固定セット' : 'Wood-panel mount')
+      : '',
   ].filter(Boolean).join(' · ');
 
   const imageKey = row.imageKey || row.defId;
@@ -206,6 +216,9 @@ export function buildSingleAccessoryCartItem({
     colorName: isColored ? selectedColorName : undefined,
     quantities: { [row.key]: qty },
     kitEnabled: { [row.key]: includeKit },
+    ...(kitCustomization && Object.keys(kitCustomization).length > 0
+      ? { kitCustomization: { [row.key]: kitCustomization } }
+      : {}),
     installationKit: includeKit,
     totalQuantity: qty + kitLines.reduce((sum, line) => sum + line.quantity, 0),
     lines: [mainLine, ...kitLines],
@@ -328,7 +341,7 @@ export function normalizeAccessoryCartItems(items: CartItem[]): CartItem[] {
       const mainSubtotal = roundKitMoney(Number(mainLine.subtotal || 0) * outerMult);
       const kitSubtotal = roundKitMoney(attachedKits.reduce((sum: number, k: any) => sum + Number(k.subtotal || 0), 0));
       const rowTotalPrice = roundKitMoney(mainSubtotal + kitSubtotal);
-      const isNaturalOnly = Boolean(catalogRow?.naturalOnly || mainLine.colorId === 'natural');
+      const isNaturalOnly = Boolean(catalogRow?.naturalOnly || catalogRow?.unpaintedOnly || mainLine.colorId === 'natural');
       const rowColorMode: AccessoryColorMode = isNaturalOnly
         ? 'natural'
         : normalizeAccessoryColorMode(mainLine.colorId ? 'colored' : cfg.colorMode);
@@ -435,6 +448,7 @@ export function repriceAccessoryCartItem(
     colorMode?: AccessoryColorMode;
     surface?: ProductSurfaceSelection;
     kitEnabled?: boolean;
+    kitCustomization?: KitCustomization;
     shaftLengthMm?: number;
   },
 ): CartItem {
@@ -446,6 +460,7 @@ export function repriceAccessoryCartItem(
   const catalogRow = mainLines.length <= 1 ? resolveAccessoryCatalogRow(cfg, mainLine) : undefined;
 
   if (catalogRow && !catalogRow.designerInternalOnly && !cfg.importedSourcePart && !cfg.hideComponentPrice) {
+    const prevQty = Math.max(1, Math.round(Number(mainLine?.quantity || item.quantity || 1)));
     const currentIsColored = String(cfg.colorMode || '').toLowerCase() === 'colored' && cfg.colorId && cfg.colorId !== 'natural';
     const nextSurface: ProductSurfaceSelection = options?.surface ?? {
       colorId: currentIsColored ? String(cfg.colorId) : 'natural',
@@ -461,6 +476,19 @@ export function repriceAccessoryCartItem(
     const nextKitEnabled = options?.kitEnabled !== undefined
       ? options.kitEnabled
       : (cfg.kitEnabled?.[catalogRow.key] !== false && cfg.installationKit !== false);
+    const savedCustom = cfg.kitCustomization?.[catalogRow.key] as KitCustomization | undefined;
+    const scaleQty = (val: number | undefined) =>
+      val === undefined ? undefined : (qty === prevQty ? val : Math.max(0, Math.round((val * qty) / prevQty)));
+    const nextKitCustomization: KitCustomization | undefined = options?.kitCustomization !== undefined
+      ? options.kitCustomization
+      : savedCustom
+        ? {
+            ...savedCustom,
+            ...(savedCustom.screwQty !== undefined ? { screwQty: scaleQty(savedCustom.screwQty) } : {}),
+            ...(savedCustom.nutQty !== undefined ? { nutQty: scaleQty(savedCustom.nutQty) } : {}),
+            ...(savedCustom.selfTapQty !== undefined ? { selfTapQty: scaleQty(savedCustom.selfTapQty) } : {}),
+          }
+        : undefined;
     const nextShaftLength = options?.shaftLengthMm ?? (Number(cfg.shaftLengthMm) || 500);
 
     const preservedMeta: Record<string, any> = {};
@@ -476,6 +504,7 @@ export function repriceAccessoryCartItem(
       colorMode: nextColorMode,
       surface: nextSurface,
       kitEnabled: nextKitEnabled,
+      kitCustomization: nextKitCustomization,
       shaftLengthMm: nextShaftLength,
       language,
       membershipLevel,

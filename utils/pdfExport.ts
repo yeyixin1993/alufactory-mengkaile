@@ -89,7 +89,10 @@ const captureBlock = async (element: HTMLElement, html2canvas: Html2Canvas) => {
   if (rect.width * rect.height * 4 > 16_000_000 || rect.height * 2 > 32767) {
     throw new Error('单个生产单区块过大，请分批导出 PDF。购物车数据仍保留。');
   }
+  // Cloning the entire cart and every other SVG for each block is quadratic.
+  // Keep styles, the ancestor chain and this block's complete subtree.
   return html2canvas(element, {
+  ignoreElements: node => !document.head.contains(node) && !node.contains(element) && !element.contains(node),
   // Use an integer raster scale. Fractional scaling can place CJK fallback
   // glyph baselines on half pixels in html2canvas, which makes text inside
   // flex/overflow containers look lowered or clips part of a glyph in the
@@ -174,6 +177,8 @@ const canvasHasVisibleContent = (canvas: HTMLCanvasElement) => {
   return false;
 };
 
+export const mentionsMoney = /[¥￥$]|\b(?:RMB|CNY)\b|\d\s*(?:元(?!件)|円)|单价|总价|小计金额|unit price|subtotal/i;
+
 export const exportElementToPdf = async (
   element: HTMLElement | null,
   filename: string,
@@ -197,7 +202,6 @@ export const exportElementToPdf = async (
     // filename. Legacy sheets and notes containing amounts require review.
     const sheet = element.querySelector<HTMLElement>('.factory-sheet[data-work-order]');
     const workOrder = sheet?.dataset.workOrder;
-    const mentionsMoney = /[¥￥$]|\b(?:RMB|CNY)\b|\d\s*(?:元(?!件)|円)|单价|总价|小计金额|unit price|subtotal/i;
     if (workOrder && /^ORD[A-Z0-9]+$/.test(workOrder) && !mentionsMoney.test(sheet.textContent || '')) {
       pdf.setProperties({ subject: 'Mengkaile/no-price-v2/' + workOrder });
     }
