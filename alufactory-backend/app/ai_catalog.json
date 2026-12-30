@@ -921,6 +921,24 @@
       }
     },
     {
+      "key": "10_1515_m4x8_cap::1515",
+      "defId": "10_1515_m4x8_cap",
+      "code": 10,
+      "name": {
+        "en": "M4×8 Socket Cap",
+        "cn": "M4×8 圆柱头内六角螺丝",
+        "jp": "M4×8 六角穴付きボルト"
+      },
+      "series": "1515",
+      "note": "1515：搭配3号配件",
+      "price": {
+        "natural": 0.5,
+        "colored": 1,
+        "naturalBulk": 0.33,
+        "coloredBulk": 0.8
+      }
+    },
+    {
       "key": "10_1515_m4x12_cap::1515",
       "defId": "10_1515_m4x12_cap",
       "code": 10,
@@ -966,7 +984,8 @@
         "jp": "M4 Tナット"
       },
       "series": "1515",
-      "note": "1515 系列 · 304 不锈钢 · No.10 配件",
+      "note": "1515 系列 · 304 不锈钢本色 · 槽内隐藏无需上色",
+      "unpaintedOnly": true,
       "price": {
         "natural": 0.5,
         "colored": 1,
@@ -985,6 +1004,24 @@
       },
       "series": "2020",
       "note": "2020：搭配2号配件",
+      "price": {
+        "natural": 0.5,
+        "colored": 1,
+        "naturalBulk": 0.33,
+        "coloredBulk": 0.8
+      }
+    },
+    {
+      "key": "10_2020_m5x10_cap::2020",
+      "defId": "10_2020_m5x10_cap",
+      "code": 10,
+      "name": {
+        "en": "M5×10 Socket Cap",
+        "cn": "M5×10 圆柱头内六角螺丝",
+        "jp": "M5×10 六角穴付きボルト"
+      },
+      "series": "2020",
+      "note": "2020：搭配1号、3号配件",
       "price": {
         "natural": 0.5,
         "colored": 1,
@@ -1038,7 +1075,8 @@
         "jp": "M5 Tナット"
       },
       "series": "2020",
-      "note": "2020 系列 · 304 不锈钢 · No.10 配件",
+      "note": "2020 系列 · 304 不锈钢本色 · 槽内隐藏无需上色",
+      "unpaintedOnly": true,
       "price": {
         "natural": 0.5,
         "colored": 1,
@@ -1056,7 +1094,8 @@
         "jp": "M5×12 タップりネジ"
       },
       "series": "2020",
-      "note": "海洋板全盖板安装 · 20/30 系列统一按 2020 档计价",
+      "note": "海洋板全盖板安装（3号角铝锁木板侧） · 304本色隐藏无需上色",
+      "unpaintedOnly": true,
       "price": {
         "natural": 0.5,
         "colored": 1,
@@ -1075,6 +1114,24 @@
       },
       "series": "3030",
       "note": "3030：搭配2号配件",
+      "price": {
+        "natural": 0.75,
+        "colored": 1.25,
+        "naturalBulk": 0.5,
+        "coloredBulk": 1
+      }
+    },
+    {
+      "key": "10_3030_m6x14_cap::3030",
+      "defId": "10_3030_m6x14_cap",
+      "code": 10,
+      "name": {
+        "en": "M6×14 Socket Cap",
+        "cn": "M6×14 圆柱头内六角螺丝",
+        "jp": "M6×14 六角穴付きボルト"
+      },
+      "series": "3030",
+      "note": "3030：搭配1号、3号配件",
       "price": {
         "natural": 0.75,
         "colored": 1.25,
@@ -1128,7 +1185,8 @@
         "jp": "M6 Tナット"
       },
       "series": "3030",
-      "note": "3030 系列 · 304 不锈钢 · No.10 配件",
+      "note": "3030 系列 · 304 不锈钢本色 · 槽内隐藏无需上色",
+      "unpaintedOnly": true,
       "price": {
         "natural": 0.75,
         "colored": 1.25,

@@ -26,8 +26,13 @@ assert.equal(kitLinesTotal(buildAccessoryKitLines('2', '2020', 1, 'natural', 'cn
 assert.equal(kitLinesTotal(buildAccessoryKitLines('2', '2020', 10, 'natural', 'cn')), 6.6);
 assert.equal(buildAccessoryKitLines('2', '2020', 10, 'natural', 'cn')[0].unitPrice, .165);
 for (const def of ['1', '2', '3', '7L', '7T', '9']) assert.equal(getAccessoryKit(def, '4040'), null);
-assert.equal(getAccessoryKit('3', '3030')?.screw.key, getAccessoryKit('7L', '3030')?.screw.key);
-assert.match(getAccessoryKit('1', '2020')!.screw.name.cn, /规格待补/);
+// Keep packing lists aligned with the current No.1/3 catalog definitions.
+for (const def of ['1', '3']) {
+  assert.equal(getAccessoryKit(def, '2020')?.screw.key, '10_2020_m5x10_cap::2020');
+  assert.equal(getAccessoryKit(def, '3030')?.screw.key, '10_3030_m6x14_cap::3030');
+}
+assert.equal(getAccessoryKit('3', '1515')?.screw.key, '10_1515_m4x8_cap::1515');
+assert.equal(getAccessoryKit('7L', '3030')?.screw.key, '10_3030_m6x12_cap::3030');
 const item: any = { id: 'kit-test', kind: 'extruded_connector', quantity: 2, colorId: 'natural', accessoryProfileSize: '2020', position: [0,0,0], rotation: [0,0,0] };
 assert.deepEqual(getDesignerKitLines(item), buildAccessoryKitLines('2', '2020', 2, 'natural', 'cn'));
 assert.deepEqual(getDesignerKitLines({ ...item, installationKit: false }), []);
@@ -79,8 +84,8 @@ assert.equal(historical.config.lines.length, 1);
 assert.equal((withIncludedAccessoryPacking(repaired, 'cn').config as any).lines.length, 3);
 assert.equal((withIncludedAccessoryPacking({ ...historical, config: { ...historical.config, installationKit: false } }, 'cn').config as any).lines.length, 1);
 const html = renderToStaticMarkup(React.createElement(FactorySheet, { cart: [historical], user: null, language: 'cn', orderRef: 'KIT-TEST', dateStr: '2026-10-20', shippingFee: 0 }));
-assert.match(html, /1号配套螺丝（规格待补）/);
-assert.match(html, /1号配套螺母（规格待补）/);
+assert.match(html, /M5×10 圆柱头内六角螺丝/);
+assert.match(html, /M5 T型螺母/);
 assert.match(html, /已含配发，不另收费/);
 console.log('Included No.1/3, historical packing repair idempotence and actual factory-sheet render passed.');
 
@@ -104,16 +109,18 @@ for (const series of ['1515', '2020', '3030']) {
     if (!getAccessoryKit(def, series)) continue;
     const lines = buildAccessoryKitLines(def, series, 4, 'colored', 'cn', undefined, undefined, { colorId: 'apple_gold' });
     for (const line of lines) {
-      assert.equal(line.colorId, 'apple_gold', line.id);
-      assert.equal(line.surfaceProcess, 'water_based');
+      const painted = line.kitRole === 'screw';
+      assert.equal(line.colorId, painted ? 'apple_gold' : undefined, line.id);
+      assert.equal(line.surfaceProcess, painted ? 'water_based' : undefined, line.id);
+      const price = def === '1' ? 0 : def === '3' ? (painted ? .5 : 0) : line.originalUnitPrice / 2;
+      assert.equal(line.unitPrice, price, line.id);
     }
-    assert.equal(kitLinesTotal(lines), kitLinesTotal(buildAccessoryKitLines(def, series, 4, 'colored', 'cn')));
   }
 }
 const gold = getDesignerKitLines({ ...item, kind: 'connector', accessoryProfileSize: '3030', quantity: 4, colorId: 'apple_gold' });
-assert.deepEqual(gold.map(line => [line.quantity, line.colorId, line.subtotal]), [[8,'apple_gold',0],[8,'apple_gold',0]]);
+assert.deepEqual(gold.map(line => [line.quantity, line.colorId, line.subtotal]), [[8,'apple_gold',0],[8,undefined,0]]);
 const goldOrder = { ...historical, config: { ...historical.config, profileSize: '3030', colorMode: 'colored', colorId: 'apple_gold',
   lines: [{ ...historical.config.lines[0], series: '3030' }, ...gold] } };
 const goldHtml = renderToStaticMarkup(React.createElement(FactorySheet, { cart: [goldOrder], user: null, language: 'cn', orderRef: 'KIT-GOLD', dateStr: '2026-12-29', shippingFee: 0 }));
-assert.equal(goldHtml.match(/金色\(苹果金\) · 水性漆/g)?.length, 2);
-assert.doesNotMatch(goldHtml, /原色 · 不上漆/);
+assert.equal(goldHtml.match(/金色\(苹果金\) · 水性漆/g)?.length, 1);
+assert.equal(goldHtml.match(/原色 · 不上漆/g)?.length, 1);
