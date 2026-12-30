@@ -974,7 +974,11 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
         : config.doorOverlay || 'full';
     // A TV stand never takes an inset leaf today: non-3030 frames already rejected it for
     // depth, and 3030 frames clash with the No.1 corner bracket (insetDoorClashesWithNo1Bracket).
-    if (doorOverlay === 'inset') doorOverlay = 'full';
+    // On 3030 an aluminum leaf must not fall through to 全盖 either — line 972 above is exactly
+    // why 全盖 is unavailable there — so 半盖 is the only legal fallback for an aluminum leaf.
+    if (doorOverlay === 'inset') {
+      doorOverlay = frame === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' ? 'half' : 'full';
+    }
     const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm, frameOption: frame, doorOverlay });
     const fittingSizes = (['75', '65', '55'] as const).filter(
       (candidate) => getTvStandMinWidth(candidate, frame) <= frameSize.widthMm,

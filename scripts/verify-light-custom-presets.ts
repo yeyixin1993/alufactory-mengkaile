@@ -37,6 +37,10 @@ import {
   normalizeLightCustomPresetId,
   PROFILE_COLOR_HEX,
   resolveLightCustomSurface,
+  insetDoorClashesWithNo1Bracket,
+  clampDoorOverlayForFrame,
+  CABINET_DOOR_SINGLE_MAX_WIDTH_MM,
+  CABINET_DOOR_DOUBLE_MIN_WIDTH_MM,
   type LightCustomConfig,
 } from '../utils/lightCustomPresets';
 import {
@@ -961,6 +965,72 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
       assert.equal(restored.heightMm, naturalHeight);
     }
   }
+}
+
+// 3030 hinge-overlay invariant: a 3030 bay must never resolve to an inset door, because the
+// No.1 corner bracket fills the inset recess. The clamp lives in normalizeLightCustomConfig, so
+// sweep the real normalizer over every preset × frame × requested overlay × leaf material —
+// a future preset or UI path cannot silently reintroduce it.
+{
+  // Only these kinds can carry a leaf — see supportsDoors in DesignerLightCustomPanel /
+  // DIYDesigner. On the others doorOverlay is an inert field, so sweeping it would only
+  // produce false alarms.
+  const DOOR_KINDS = new Set(['wardrobe', 'calligraphy_cabinet', 'tv_stand', 'printer_rack']);
+  const leaks: string[] = [];
+  let checked = 0;
+  let insetAllowedOff3030 = 0;
+  for (const preset of LIGHT_CUSTOM_PRESETS) {
+    if (!DOOR_KINDS.has(String(preset.defaults.kind))) continue;
+    for (const frameOption of ['3030', '2047_2020'] as const) {
+      for (const requested of ['full', 'half', 'inset'] as const) {
+        for (const doorMaterial of ['aluminum', 'marine_board'] as const) {
+          let config: LightCustomConfig | undefined;
+          try {
+            config = normalizeLightCustomConfig({
+              ...preset.defaults,
+              presetId: preset.id,
+              frameOption,
+              // Force a leaf so the overlay value is actually consumed.
+              withDoors: true,
+              doorOverlay: requested,
+              doorMaterial,
+            } as LightCustomConfig);
+          } catch { continue; }
+          // Judge the clash on the frame the normalizer actually settled on, not the one asked
+          // for: calligraphy_cabinet's profile is fixed at 2020 (CALLIGRAPHY_PROFILE_MM) and
+          // ignores frameOption entirely.
+          const effectiveFrame = config.kind === 'calligraphy_cabinet' ? '2047_2020' : (config.frameOption ?? frameOption);
+          const clashes = insetDoorClashesWithNo1Bracket(effectiveFrame);
+          checked += 1;
+          if (!clashes) {
+            if (requested === 'inset' && config.doorOverlay === 'inset') insetAllowedOff3030 += 1;
+            continue;
+          }
+          if (config.doorOverlay === 'inset') {
+            leaks.push(`${preset.id}/${effectiveFrame}/req=${requested}/mat=${doorMaterial}`);
+          }
+          // Aluminum leaves also cannot full-cover a 3030 profile.
+          if (requested === 'inset') {
+            assert.equal(
+              config.doorOverlay,
+              clampDoorOverlayForFrame(requested, true, config.doorMaterial || doorMaterial),
+              `${preset.id}/${effectiveFrame}/${doorMaterial}: normalizer disagrees with clampDoorOverlayForFrame`,
+            );
+          }
+        }
+      }
+    }
+  }
+  assert.ok(checked > 0, 'inset sweep executed no combos — the loop is vacuous and proves nothing');
+  // Positive control: the ban is 3030-specific, not a blanket inset block.
+  assert.ok(insetAllowedOff3030 > 0, 'a non-3030 frame must still be able to resolve to an inset door');
+  assert.equal(leaks.length, 0, `3030 must never resolve to an inset door; found: ${leaks.join(', ')}`);
+  // Sanity: the clamp is inert off-3030, so 2020 racks keep the requested inset.
+  assert.equal(clampDoorOverlayForFrame('inset', false, 'aluminum'), 'inset');
+  // The width gate the door UI relies on.
+  assert.equal(CABINET_DOOR_SINGLE_MAX_WIDTH_MM, 610, 'single-leaf cap is 610 mm');
+  assert.ok(CABINET_DOOR_DOUBLE_MIN_WIDTH_MM < CABINET_DOOR_SINGLE_MAX_WIDTH_MM);
+  console.log(`PASS: door-capable presets × frame × overlay × material (${checked} combos, ${insetAllowedOff3030} off-3030 insets allowed) — 3030 never resolves to an inset door; 610 mm single-leaf cap.`);
 }
 
 console.log('PASS: 9 light presets, 300–3000 mm envelopes, zero shelves, drawer-only racks, fixed TROFAST openings, inset backs, independent columns and BOM, 3D printer rack 38-model clearance & locked chamber, mirror BOM parity + independent colors, 5mm pegboard 4mm blank inset, province shipping, PDF remark consolidation, cart partial selection.');
