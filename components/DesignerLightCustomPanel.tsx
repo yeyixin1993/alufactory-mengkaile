@@ -453,7 +453,17 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
           },
         ];
 
-  // 镜框预设：没有 3D 场景，直接渲染镜子计算器，估价走 calculateMirrorFrame。
+  // Switching presets keeps this panel mounted. Run all hooks before the mirror return.
+  const columnLayerCounts = useMemo(() => lightColumnLayers(normalized), [normalized]);
+  const customizedColumnCount = useMemo(
+    () => (normalized.columnOptions ? Object.keys(normalized.columnOptions).filter((k) => Number(k) < normalized.columns).length : 0),
+    [normalized.columnOptions, normalized.columns],
+  );
+  const installedDoorColumnsCount = useMemo(
+    () => (normalized.kind === 'wardrobe' ? Array.from({ length: normalized.columns }, (_, i) => lightColumnDoor(normalized, i)).filter(Boolean).length : 0),
+    [normalized],
+  );
+
   if (normalized.kind === 'mirror') {
     const mirrorAccessoryChoices = availableProductSurfaceColors('anodizable_accessory', processCatalog);
     const resolvedMirrorAccessoryColorId = resolveLightCustomAccessoryColorId(
@@ -774,16 +784,6 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
       </div>
     );
   }
-
-  const columnLayerCounts = useMemo(() => lightColumnLayers(normalized), [normalized]);
-  const customizedColumnCount = useMemo(
-    () => (normalized.columnOptions ? Object.keys(normalized.columnOptions).filter((k) => Number(k) < normalized.columns).length : 0),
-    [normalized.columnOptions, normalized.columns],
-  );
-  const installedDoorColumnsCount = useMemo(
-    () => (normalized.kind === 'wardrobe' ? Array.from({ length: normalized.columns }, (_, i) => lightColumnDoor(normalized, i)).filter(Boolean).length : 0),
-    [normalized],
-  );
 
   return (
     <div className="flex h-full min-h-0 flex-col text-[#14211D]" data-testid="diy-light-custom-panel">
