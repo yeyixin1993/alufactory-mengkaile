@@ -47,6 +47,14 @@ import {
   PROFILE_MACHINING_RATES,
 } from '../data/profilePricing';
 import { TAOBAO_STORE_URL } from '../data/storefrontSections';
+import {
+  getPrinterChamberOpeningMm,
+  getPrinterMinFrameDimensionsMm,
+  getPrinterModelSpec,
+  PRINTER_BRANDS,
+  PRINTER_MODELS,
+  PRINTER_TOP_AMS_HEIGHT_MM,
+} from '../data/printerModels';
 import type { Language, ProfileFinish, User } from '../types';
 import { saveChatDraft } from '../utils/aiChatHandoff';
 import { getCurrency } from '../utils/currency';
@@ -1090,6 +1098,79 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                             <span className="ml-1 text-xs font-bold text-[#7D8A84]">mm</span>
                           </div>
                         </div>
+
+                        {/* Quick Printer Model Picker when 3D Printer Rack is active */}
+                        {normalizedRack.kind === 'printer_rack' && (() => {
+                          const curPrinter = getPrinterModelSpec(normalizedRack.printerModelId);
+                          const curOpening = getPrinterChamberOpeningMm(curPrinter.id, Boolean(normalizedRack.printerTopAms));
+                          const applyHomePrinter = (nextId: string, nextAms = Boolean(normalizedRack.printerTopAms)) => {
+                            const minF = getPrinterMinFrameDimensionsMm(
+                              nextId,
+                              nextAms,
+                              normalizedRack.frameOption,
+                              normalizedRack.baseOption,
+                              normalizedRack.layers,
+                            );
+                            setTrialRackConfig((prev) => ({
+                              ...prev,
+                              printerModelId: nextId,
+                              printerTopAms: nextAms,
+                              widthMm: Math.min(activeRackPreset.limits.widthMax, Math.max(prev.widthMm, minF.minFrameWidthMm)),
+                              depthMm: Math.min(activeRackPreset.limits.depthMax, Math.max(prev.depthMm, minF.minFrameDepthMm)),
+                              heightMm: Math.min(activeRackPreset.limits.heightMax, Math.max(prev.heightMm, minF.minFrameHeightMm)),
+                            }));
+                          };
+                          return (
+                            <div className="space-y-2 rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] p-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <span className="font-black text-[#14211D]">
+                                  {L('适配 3D 打印机型号（四周留 20mm）', '3D Printer Model (20mm clearance)', '3Dプリンター機種（周囲20mm余裕）')}
+                                </span>
+                                <span className="font-bold text-brand-700">
+                                  {L('打印仓净空', 'Chamber', '倉内寸')} {curOpening.openWidthMm}×{curOpening.openDepthMm}×{curOpening.openHeightMm} mm
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <select
+                                  aria-label="Homepage printer brand"
+                                  value={curPrinter.brandId}
+                                  onChange={(e) => {
+                                    const firstModel = PRINTER_MODELS.find((m) => m.brandId === e.target.value);
+                                    if (firstModel) applyHomePrinter(firstModel.id);
+                                  }}
+                                  className="rounded-xl border border-[#D8DDD5] bg-white px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
+                                >
+                                  {PRINTER_BRANDS.map((b) => (
+                                    <option key={b.id} value={b.id}>
+                                      {b.name[language]}
+                                    </option>
+                                  ))}
+                                </select>
+                                <select
+                                  aria-label="Homepage printer model"
+                                  value={curPrinter.id}
+                                  onChange={(e) => applyHomePrinter(e.target.value)}
+                                  className="min-w-[160px] flex-1 rounded-xl border border-[#D8DDD5] bg-white px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
+                                >
+                                  {PRINTER_MODELS.filter((m) => m.brandId === curPrinter.brandId).map((m) => (
+                                    <option key={m.id} value={m.id}>
+                                      {m.name} ({m.widthMm}×{m.depthMm}×{m.heightMm} mm)
+                                    </option>
+                                  ))}
+                                </select>
+                                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#DCE1D9] bg-white px-2.5 py-1.5 text-xs font-black text-[#37453F]">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(normalizedRack.printerTopAms)}
+                                    onChange={(e) => applyHomePrinter(curPrinter.id, e.target.checked)}
+                                    className="h-3.5 w-3.5 accent-brand-600"
+                                  />
+                                  <span>{L(`+顶置多色盒 (+${PRINTER_TOP_AMS_HEIGHT_MM}mm)`, `+Top AMS (+${PRINTER_TOP_AMS_HEIGHT_MM}mm)`, `+上部AMS (+${PRINTER_TOP_AMS_HEIGHT_MM}mm)`)}</span>
+                                </label>
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {/* Quick Frame Color Dots */}
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

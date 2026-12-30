@@ -1,4 +1,5 @@
 import { ACCESSORY_ROWS, type AccessoryRow, type AccessoryColorMode } from '../data/accessoryCatalog';
+import { selectProductSurface, type ProductSurfaceSelection } from '../data/productSurfaceProcesses';
 import type { Language } from '../types';
 import { isAccessoryBulkEligible } from './accessoryPricing';
 
@@ -19,7 +20,8 @@ const SPECS: Record<string, Record<string, string>> = {
 };
 const NUTS: Record<string, string> = { '1515': 'm4_tnut', '2020': 'm5_tnut', '3030': 'm6_tnut' };
 export const roundKitMoney = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-export interface KitLine {
+type KitPaint = Pick<ProductSurfaceSelection, 'colorId' | 'colorNames' | 'colorHex' | 'colorImageUrl' | 'surfaceProcess' | 'surfaceProcessName'>;
+export interface KitLine extends Partial<KitPaint> {
   id: string; code: number; name: string; series: string; imageKey?: string;
   quantity: number; unitPrice: number; subtotal: number; isBulk: boolean;
   kitParentKey: string; kitRole: 'screw' | 'nut' | 'self_tap'; originalUnitPrice: number;
@@ -41,18 +43,26 @@ export function getAccessoryKit(defId: string, series: string) {
   const nut = ratio[1] ? ACCESSORY_ROWS.find(r => r.defId === `10_${series}_${NUTS[series]}` && r.series === series) : undefined;
   return screw && (!ratio[1] || nut) ? { screw, nut, screws: ratio[0], nuts: ratio[1] } : null;
 }
-export function buildAccessoryKitLines(defId: string, series: string, quantity: number, color: AccessoryColorMode, language: Language, parentKey = `${defId}::${series}`, membershipLevel?: unknown, boardCover = false): KitLine[] {
+export function buildAccessoryKitLines(defId: string, series: string, quantity: number, color: AccessoryColorMode, language: Language, parentKey = `${defId}::${series}`, membershipLevel?: unknown, { boardCover = false, colorId }: { boardCover?: boolean; colorId?: string } = {}): KitLine[] {
   const kit = getAccessoryKit(defId, series);
   if (!kit || quantity <= 0) return [];
   const no3Cover = boardCover && defId === '3';
+  // Steel fasteners can match the parent color, never its anodizing process.
+  const paint = color === 'colored' && colorId && colorId !== 'natural'
+    ? selectProductSurface('accessory', colorId, 'water_based') : null;
   const line = (row: AccessoryRow, count: number, role: KitLine['kitRole'], rowSeries = series): KitLine => {
     const qty = count * quantity;
     const isBulk = isAccessoryBulkEligible(qty, membershipLevel);
-    const originalUnitPrice = color === 'natural' ? (isBulk ? row.price.naturalBulk : row.price.natural) : (isBulk ? row.price.coloredBulk : row.price.colored);
+    const painted = !row.naturalOnly && paint?.surfaceProcess === 'water_based';
+    const coating: Partial<KitPaint> = painted ? {
+      colorId: paint.colorId, colorNames: paint.colorNames, colorHex: paint.colorHex,
+      colorImageUrl: paint.colorImageUrl, surfaceProcess: 'water_based', surfaceProcessName: '水性漆',
+    } : {};
+    const originalUnitPrice = color === 'natural' || row.naturalOnly || (colorId && !painted) ? (isBulk ? row.price.naturalBulk : row.price.natural) : (isBulk ? row.price.coloredBulk : row.price.colored);
     // Keep sub-fen unit precision (e.g. 0.33 / 2); round only the line payable.
     const included = defId === '1' || defId === '3';
     const unitPrice = included ? 0 : originalUnitPrice * KIT_SCREW_DISCOUNT;
-    return { id: row.key, code: row.code, name: `${row.name[language]} · ${included ? (language === 'cn' ? '已含配发，不另收费' : 'Included') : (language === 'cn' ? '套装五折' : 'Kit 50%')}`, series: rowSeries, imageKey: row.imageKey || row.defId, quantity: qty, unitPrice, subtotal: roundKitMoney(unitPrice * qty), isBulk, kitParentKey: parentKey, kitRole: role, originalUnitPrice };
+    return { ...coating, id: row.key, code: row.code, name: `${row.name[language]} · ${included ? (language === 'cn' ? '已含配发，不另收费' : 'Included') : (language === 'cn' ? '套装五折' : 'Kit 50%')}`, series: rowSeries, imageKey: row.imageKey || row.defId, quantity: qty, unitPrice, subtotal: roundKitMoney(unitPrice * qty), isBulk, kitParentKey: parentKey, kitRole: role, originalUnitPrice };
   };
   const screwCount = no3Cover ? 1 : kit.screws;
   const nutCount = no3Cover ? 1 : kit.nuts;
@@ -87,7 +97,7 @@ export function withIncludedAccessoryPacking(item: import('../types').CartItem, 
     const series = String(line.series || String(line.id).split('::')[1] || config.profileSize || '');
     const parentKey = `${defId}::${series}`;
     if (config.kitEnabled?.[parentKey] === false || config.lines.some((candidate: any) => candidate.kitParentKey === parentKey)) continue;
-    additions.push(...buildAccessoryKitLines(defId, series, Number(line.quantity || 0), config.colorMode === 'colored' ? 'colored' : 'natural', language, parentKey));
+    additions.push(...buildAccessoryKitLines(defId, series, Number(line.quantity || 0), config.colorMode === 'colored' ? 'colored' : 'natural', language, parentKey, undefined, { colorId: line.colorId || config.colorId }));
   }
   return additions.length ? { ...item, config: { ...config, lines: [...config.lines, ...additions], totalQuantity: Number(config.totalQuantity || 0) + additions.reduce((n, line) => n + line.quantity, 0) } } : item;
 }

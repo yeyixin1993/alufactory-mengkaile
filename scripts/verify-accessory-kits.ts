@@ -55,7 +55,7 @@ for (const def of ['1', '3']) {
 
 // 海洋板全盖板场景：每个 3号角码改配 1 螺丝 + 1 螺母 + 1 颗 M5×12 自攻螺丝，全部随件配发不另收费。
 for (const series of ['2020', '3030']) {
-  const cover = buildAccessoryKitLines('3', series, 4, 'natural', 'cn', `3::${series}`, undefined, true);
+  const cover = buildAccessoryKitLines('3', series, 4, 'natural', 'cn', `3::${series}`, undefined, { boardCover: true });
   assert.deepEqual(cover.map(line => line.kitRole), ['screw', 'nut', 'self_tap'], `全盖板 3号(${series}) 应为螺丝+螺母+自攻三行`);
   assert.deepEqual(cover.map(line => line.quantity), [4, 4, 4], `全盖板 3号(${series}) 每样 1 颗 × 4 件`);
   assert.equal(cover[2].id, '10_2020_m5x12_st::2020', '自攻螺丝必须是 M5×12 自攻行');
@@ -96,5 +96,24 @@ for (const series of ['2020', '3030'] as const) {
 // 非盖板式 3号（带源网格的导入件，如凳子固定支座）不判成全盖板，套件按默认 2+2 计算。
 const stoolBracket: any = { id: 'stool-no3', kind: 'imported_component', variantId: 'catalog-no3', name: '3号角码', accessoryProfileSize: '3030', colorId: 'natural', quantity: 1, sourceMesh: { source: { vertices: [] } }, position: [0, 0, 0], rotation: [0, 0, 0] };
 assert.equal(isNo3ShelfBracket(stoolBracket), false, '带源网格的导入件不得被判成全盖板 3号');
-assert.deepEqual(buildAccessoryKitLines('3', '3030', 1, 'natural', 'cn', '3::3030', undefined, isNo3ShelfBracket(stoolBracket)).map(l => l.kitRole), ['screw', 'nut'], '凳子固定支座维持常规 2 螺丝 + 2 螺母');
+assert.deepEqual(buildAccessoryKitLines('3', '3030', 1, 'natural', 'cn', '3::3030', undefined, { boardCover: isNo3ShelfBracket(stoolBracket) }).map(l => l.kitRole), ['screw', 'nut'], '凳子固定支座维持常规 2 螺丝 + 2 螺母');
 console.log('Board-cover No.3 scene item carries the self-tap into production; source-mesh No.3 stays 2+2.');
+
+for (const series of ['1515', '2020', '3030']) {
+  for (const def of ['1', '2', '3', '7L', '7T', '9']) {
+    if (!getAccessoryKit(def, series)) continue;
+    const lines = buildAccessoryKitLines(def, series, 4, 'colored', 'cn', undefined, undefined, { colorId: 'apple_gold' });
+    for (const line of lines) {
+      assert.equal(line.colorId, 'apple_gold', line.id);
+      assert.equal(line.surfaceProcess, 'water_based');
+    }
+    assert.equal(kitLinesTotal(lines), kitLinesTotal(buildAccessoryKitLines(def, series, 4, 'colored', 'cn')));
+  }
+}
+const gold = getDesignerKitLines({ ...item, kind: 'connector', accessoryProfileSize: '3030', quantity: 4, colorId: 'apple_gold' });
+assert.deepEqual(gold.map(line => [line.quantity, line.colorId, line.subtotal]), [[8,'apple_gold',0],[8,'apple_gold',0]]);
+const goldOrder = { ...historical, config: { ...historical.config, profileSize: '3030', colorMode: 'colored', colorId: 'apple_gold',
+  lines: [{ ...historical.config.lines[0], series: '3030' }, ...gold] } };
+const goldHtml = renderToStaticMarkup(React.createElement(FactorySheet, { cart: [goldOrder], user: null, language: 'cn', orderRef: 'KIT-GOLD', dateStr: '2026-12-29', shippingFee: 0 }));
+assert.equal(goldHtml.match(/金色\(苹果金\) · 水性漆/g)?.length, 2);
+assert.doesNotMatch(goldHtml, /原色 · 不上漆/);

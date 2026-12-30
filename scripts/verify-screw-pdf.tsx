@@ -79,6 +79,22 @@ function loose(id: string, manualScrewId: string, quantity: number, unitPrice: n
 const short = loose('short', '10_2020_m5x8_cap', 4, 1);
 const countersunk = loose('cs', '10_2020_m6x20_cs', 2, 1);
 const spring = loose('spring', '10_3030_m8x20_btn', 3, 1.25);
+const goldScrews = ['10_3030_m8x20_btn', '10_3030_m8x45_cap'].map(id => {
+  const item = loose(id, id, 4, 1.25);
+  Object.assign(item.config, {
+    colorId: 'apple_gold', colorNames: { cn: '金色(苹果金)', en: 'Apple Gold', jp: 'アップルゴールド' },
+    surfaceProcess: 'anodized', surfaceProcessName: '喷砂阳极氧化',
+  });
+  return item;
+});
+for (const lang of ['cn', 'en', 'jp'] as const) {
+  const block = summary(render(goldScrews, true, lang));
+  assert.match(block, /M8×20/);
+  assert.match(block, /M8×45/);
+  assert.equal(block.match(/苹果金|Apple Gold|アップルゴールド/g)?.length, 2);
+  assert.doesNotMatch(block, /氧化|anodiz|アルマイト|陽極|水性|water-based/i);
+  if (lang === 'cn') assert.match(block, /购买数量 8.*配发数量 8.*￥10\.00/);
+}
 const edited = repriceAccessoryCartItem(short, 5, 'cn');
 assert.equal(edited.config.manualScrewId, '10_2020_m5x8_cap');
 assert.match(summary(render([edited])), /配发数量 5.*M5×8/);

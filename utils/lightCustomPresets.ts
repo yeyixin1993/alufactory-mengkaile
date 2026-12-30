@@ -70,7 +70,17 @@ import {
   type WardrobeFrameOption,
 } from './parametricFurniture';
 import { getProfilePricePerMeter } from './profileMaterialPricing';
+import {
+  DEFAULT_PRINTER_MODEL_ID,
+  getPrinterBrandMeta,
+  getPrinterChamberOpeningMm,
+  getPrinterModelSpec,
+  planPrinterRackColumns,
+  planPrinterRackVertical,
+} from '../data/printerModels';
 import { surfaceSnapshotFields } from './profileSurfaceSnapshot';
+import { lightColumnsFromFrame, lightColumnDoor, lightColumnLayers, lightHasDoors, readLightColumns, type LightColumnMap } from './lightCustomColumns';
+import { applyLightCustomFittings } from './lightCustomFittings';
 
 export const PROFILE_COLOR_HEX: Record<string, string> = {
   natural: '#edf2f5',
@@ -189,10 +199,16 @@ export interface LightCustomConfig {
   tvDoorMode?: 'all' | 'expose_tv';
   /** Number of pull-out drawer tiers in the bottom row (open rack; 0 = no drawers). */
   bottomDrawerLevels?: number;
+  /** Straight cabinets keep per-column overrides separate from whole-frame defaults. */
+  columnOptions?: LightColumnMap;
   /** TV stand: selected screen size (`'55'` / `'65'` / `'75'`). */
   tvSize?: TvStandSize;
   /** TV stand: `'wrapped'` puts the TV inside the frame, `'on_top'` on the top shelf. */
   tvPlacement?: TvStandPlacement;
+  /** 3D printer rack: selected 3D printer model ID (e.g. `'bambu_p1s'`, `'bambu_h2d'`). */
+  printerModelId?: string;
+  /** 3D printer rack: whether a top-mounted multicolor box (AMS / CFS, +225mm) is stacked on the printer. */
+  printerTopAms?: boolean;
   /** Mirror preset: frame profile (`'2020'` default; `'3030'` selectable, `'1515'` hidden). */
   mirrorProfileId?: '1515' | '2020' | '3030';
   /** Mirror preset: mirror thickness mm (defaults to the frame's max = groove depth). */
@@ -223,6 +239,8 @@ export interface LightCustomPresetMeta {
 const STANDARD_RACK_LIMITS = {
   widthMin: 300, widthMax: 3000, heightMin: 300, heightMax: 3000, depthMin: 300, depthMax: 3000,
 };
+// Only an explicit selection in the current design adds an enclosure panel.
+const NO_SIDE_PANELS = Object.freeze({ left: false, right: false, back: false });
 
 export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
   {
@@ -255,7 +273,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
-      sidePanels: { left: false, right: false, back: false },
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       withDoors: false,
       doorLeafMode: 'double',
@@ -298,7 +316,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
-      sidePanels: { left: false, right: false, back: false },
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       withDoors: false,
       doorLeafMode: 'double',
@@ -337,7 +355,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
-      sidePanels: { left: false, right: false, back: false },
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       withDoors: false,
       doorLeafMode: 'double',
@@ -376,7 +394,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
-      sidePanels: { left: false, right: false, back: false },
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       withDoors: true,
       doorLeafMode: 'double',
@@ -410,12 +428,14 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       columns: 1,
       layers: 1,
       upperLevels: 0,
+      printerModelId: DEFAULT_PRINTER_MODEL_ID,
+      printerTopAms: false,
       frameOption: '3030',
       baseOption: 'foot',
       profileColorId: 'black',
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
-      sidePanels: { left: false, right: false, back: false },
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       withDoors: false,
       doorLeafMode: 'single',
@@ -443,6 +463,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
     defaults: {
       presetId: 'display-rack-3',
       kind: 'display_rack_3_0',
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       widthMm: DISPLAY_RACK_3_BASELINE.widthMm,
       heightMm: DISPLAY_RACK_3_BASELINE.heightMm,
@@ -482,6 +503,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
     defaults: {
       presetId: 'trofast-cabinet',
       kind: 'calligraphy_cabinet',
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       widthMm: 980,
       heightMm: 767,
@@ -533,7 +555,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
-      sidePanels: { left: false, right: false, back: false },
+      sidePanels: NO_SIDE_PANELS,
       sidePanelType: 'marine',
       withDoors: false,
       doorLeafMode: 'double',
@@ -561,6 +583,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
     defaults: {
       presetId: 'mirror',
       kind: 'mirror',
+      sidePanels: NO_SIDE_PANELS,
       widthMm: 600,
       heightMm: 1650,
       depthMm: 0,
@@ -662,7 +685,7 @@ function lightCustomPanelAllowances(config: LightCustomConfig) {
   const right = config.sidePanels?.right ? thickness : 0;
   const back = config.sidePanels?.back && config.backPanelOverlay !== 'inset' && config.kind !== 'display_rack_3_0'
     ? thickness : 0;
-  const front = config.withDoors && config.doorOverlay !== 'inset' && config.kind !== 'l_corner_rack' && config.kind !== 'display_rack_3_0'
+  const front = lightHasDoors(config) && config.doorOverlay !== 'inset' && config.kind !== 'l_corner_rack' && config.kind !== 'display_rack_3_0'
     ? CABINET_DOOR_DEPTH_MM + CABINET_DOOR_FACE_GAP_MM : 0;
   const top = config.kind === 'calligraphy_cabinet' ? CALLIGRAPHY_TOP_BOARD_THICKNESS_MM
     : config.kind === 'wardrobe' && config.shelfOverlayMode === 'full' ? lightCustomMarineThickness(config) : 0;
@@ -690,6 +713,8 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     ...rawInput,
     presetId,
     kind: preset.defaults.kind,
+    sidePanels: { ...NO_SIDE_PANELS, ...rawInput.sidePanels },
+    columnOptions: preset.defaults.kind === 'wardrobe' ? readLightColumns(rawInput.columnOptions, rawInput.columns) : undefined,
     sidePanelType: rawInput.sidePanelType === 'aluminum' || rawInput.sidePanelType === 'pegboard' ? 'aluminum' : 'marine',
     sidePanelPegboard: rawInput.sidePanelType === 'pegboard' || !!rawInput.sidePanelPegboard,
   };
@@ -776,6 +801,9 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
 
   if (config.kind === 'printer_rack') {
     const frameOption: WardrobeFrameOption = config.frameOption === '2047_2020' ? '2047_2020' : '3030';
+    const printerSpec = getPrinterModelSpec(config.printerModelId);
+    const printerModelId = printerSpec.id;
+    const printerTopAms = Boolean(config.printerTopAms);
     const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(config.widthMm || 680)));
     const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(config.heightMm || 1650)));
     const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(config.depthMm || 600)));
@@ -796,6 +824,8 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
       ...config,
       frameOption,
       baseOption,
+      printerModelId,
+      printerTopAms,
       widthMm,
       heightMm,
       depthMm,
@@ -946,6 +976,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     columns,
     layers,
     bottomDrawerLevels,
+    columnOptions: readLightColumns(config.columnOptions, columns, getWardrobeStorageLayerLimit(frameSize.heightMm - lift, frame)),
     doorOverlay,
   };
 }
@@ -957,28 +988,55 @@ export function getPrinterRackLayout(config: LightCustomConfig) {
   const lift = config.baseOption === 'none' ? 0 : config.baseOption === 'caster' ? 80 : 50;
   const cabinetHeight = config.heightMm - lift;
   const yTop = cabinetHeight - railHalf;
-  const minColumns = getWardrobeMinimumColumns(config.widthMm, config.depthMm, frame);
-  const maxColumns = Math.max(1, Math.min(3, Math.floor(config.widthMm / 500)));
-  const columns = Math.max(minColumns, Math.min(maxColumns, Math.round(config.columns || 1)));
-
-  // The first slide carrier and both end brackets must fit below the deck.
+  const postWidth = railHalf * 2;
   const drawerClearBottom = 64;
   const deckClearance = 49;
   const chamberPitch = 300;
-  const shelfPitch = 120;
-  const available = yTop - drawerClearBottom - deckClearance;
   const drawerOnlyRequired = yTop < getDrawerTopRailMin(frame, 1) + chamberPitch;
   const printerDrawerOnly = !!config.printerDrawerOnly || drawerOnlyRequired;
+
+  // Keep the selected printer opening intact. On very deep frames the outer storage
+  // bays may each need another post to keep every shelf within a single sheet width.
+  const plan = planPrinterRackColumns(config.widthMm, frame, config.printerModelId);
+  const boundaryXs: number[] = [];
+  let printerBayIndex = -1;
+  if (printerDrawerOnly) {
+    const minColumns = getWardrobeMinimumColumns(config.widthMm, config.depthMm, frame);
+    const maxColumns = Math.max(1, Math.min(3, Math.floor(config.widthMm / 500)));
+    const columns = Math.max(minColumns, Math.min(maxColumns, Math.round(config.columns || 1)));
+    for (let i = 0; i <= columns; i++) {
+      boundaryXs.push(-config.widthMm / 2 + railHalf + Math.round(i * (config.widthMm - postWidth) / columns));
+    }
+  } else {
+    plan.boundaryXs.forEach((x, index) => {
+      if (index === plan.printerBayIndex) printerBayIndex = boundaryXs.length;
+      boundaryXs.push(x);
+      if (index === plan.columns || index === plan.printerBayIndex) return;
+      const span = plan.boundaryXs[index + 1] - x;
+      const parts = getWardrobeMinimumColumns(span + postWidth, config.depthMm, frame);
+      for (let i = 1; i < parts; i++) boundaryXs.push(x + Math.round(i * span / parts));
+    });
+  }
+  const columns = boundaryXs.length - 1;
+  const bayOuterWidths = boundaryXs.slice(0, -1).map((x, i) => boundaryXs[i + 1] - x + postWidth);
+
+  const vertical = planPrinterRackVertical(cabinetHeight, config.layers, config.upperLevels,
+    frame, config.printerModelId, config.printerTopAms);
+  const available = yTop - drawerClearBottom - deckClearance;
   const minLayers = printerDrawerOnly ? Math.ceil(available / BOARD_PRODUCT_RULES.marineBoard.maxHeightMm) : 1;
-  const maxLayers = Math.min(4, getWardrobeDrawerLimit(cabinetHeight - (printerDrawerOnly ? 0 : chamberPitch), frame));
+  const maxLayers = printerDrawerOnly ? Math.min(4, getWardrobeDrawerLimit(cabinetHeight, frame)) : vertical.maxDrawerLevels;
   const layers = Math.max(minLayers, Math.min(maxLayers, Math.round(config.layers || 1)));
-  const maxUpperLevels = printerDrawerOnly ? 0 : Math.min(3, Math.floor((yTop - getDrawerTopRailMin(frame, layers) - chamberPitch) / shelfPitch));
-  const upperLevels = Math.max(0, Math.min(maxUpperLevels, Math.round(config.upperLevels ?? 0)));
-  const yDeck = printerDrawerOnly ? yTop : Math.min(115 + layers * 195, yTop - chamberPitch - upperLevels * shelfPitch);
+  const maxUpperLevels = printerDrawerOnly ? 0 : vertical.maxUpperLevels;
+  const upperShelfYs = printerDrawerOnly ? [] : vertical.upperShelfYs;
+  const yDeck = printerDrawerOnly ? yTop : Math.min(vertical.yDeck, yTop - chamberPitch);
+  const printerChamberClearHeightMm = printerDrawerOnly ? 0 : (upperShelfYs[0] ?? yTop) - yDeck - postWidth;
   return {
-    minColumns, maxColumns, columns, minLayers, maxLayers, layers, maxUpperLevels, upperLevels,
-    drawerOnlyRequired, printerDrawerOnly, lift, cabinetHeight, railHalf, yTop, yDeck,
-    drawerClearBottom, drawerClearTop: yDeck - deckClearance, chamberPitch, shelfPitch,
+    columns, boundaryXs, bayOuterWidths, printerBayIndex,
+    printerBayCenterX: printerDrawerOnly ? 0 : plan.printerBayCenterX,
+    printerBayClearWidthMm: printerDrawerOnly ? 0 : plan.printerBayClearWidthMm,
+    minLayers, maxLayers, layers, maxUpperLevels, upperLevels: upperShelfYs.length, upperShelfYs,
+    drawerOnlyRequired, printerDrawerOnly, lift, cabinetHeight, railHalf, yTop, yDeck, printerChamberClearHeightMm,
+    drawerClearBottom, drawerClearTop: yDeck - deckClearance,
   };
 }
 
@@ -988,9 +1046,15 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
   const depthMm = config.depthMm;
   const heightMm = config.heightMm;
   const {
-    columns, layers: drawerLevels, upperLevels, printerDrawerOnly, lift, cabinetHeight, railHalf,
-    yTop, yDeck, drawerClearBottom, drawerClearTop, chamberPitch, shelfPitch,
+    boundaryXs, columns, printerBayIndex, printerBayCenterX, printerBayClearWidthMm,
+    layers: drawerLevels, upperLevels, printerDrawerOnly, lift, cabinetHeight, railHalf,
+    yTop, yDeck, upperShelfYs, printerChamberClearHeightMm, drawerClearBottom, drawerClearTop,
   } = getPrinterRackLayout(config);
+  const yBottom = railHalf;
+  const printerSpec = getPrinterModelSpec(config.printerModelId);
+  const printerBrand = getPrinterBrandMeta(printerSpec.brandId);
+  const printerTopAms = Boolean(config.printerTopAms);
+  const printerOpening = getPrinterChamberOpeningMm(printerSpec.id, printerTopAms);
   const baseOption: WardrobeBaseOption = config.baseOption || 'foot';
   const is2047 = config.frameOption === '2047_2020';
   const postHalf = is2047 ? 23.5 : 15;
@@ -999,20 +1063,11 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
 
   let serial = 0;
   const id = (part: string) => `wardrobe-3030-printer-${part}-${++serial}`;
-  const boundaryXs = Array.from({ length: columns + 1 }, (_, index) =>
-    -widthMm / 2 + railHalf + Math.round(index * (widthMm - railHalf * 2) / columns),
-  );
   const frontPostZ = depthMm / 2 - postHalf;
   const backPostZ = -frontPostZ;
   const frontZ = depthMm / 2 - railHalf;
   const backZ = -frontZ;
 
-  const yBottom = railHalf;
-  const preferredChamber = upperLevels === 1 ? Math.round((yTop - yDeck) * 0.66) : Math.min(Math.round((yTop - yDeck) / 2), 520);
-  const firstUpper = Math.min(yTop - upperLevels * shelfPitch, yDeck + Math.max(chamberPitch, preferredChamber));
-  const upperShelfYs = Array.from({ length: upperLevels }, (_, index) =>
-    firstUpper + Math.round((yTop - firstUpper) * index / upperLevels),
-  );
   const { drawerCenterYs, drawerRailYs, drawerFaceHeight } = planDrawerCompartment(
     drawerClearBottom,
     drawerClearTop,
@@ -1157,8 +1212,17 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
   const supportRemark = is2047 ? '12mm板专用层板托套装；每板8套；2元/套' : '18mm层板托套装；每板8套；2.5元/套';
   fullFrameLevels.forEach((y, levelIdx) => {
     const isIntermediateUpperShelf = y > yDeck && y < yTop;
+    const isPrinterCeilingShelf = upperShelfYs.length > 0 && y === upperShelfYs[0];
     const levelLabel =
-      y === yBottom ? '底部防尘底板' : y === yDeck ? `打印机${boardThickness}mm主承载台面` : y === yTop ? '顶层封顶台面' : `上部第${levelIdx - 1}层耗材层板`;
+      y === yBottom
+        ? '底部防尘底板'
+        : y === yDeck
+          ? `打印机${boardThickness}mm主承载台面`
+          : y === yTop
+            ? '顶层封顶台面'
+            : isPrinterCeilingShelf
+              ? `打印仓封顶耗材层板（适配${printerBrand.name.cn} ${printerSpec.name}${printerTopAms ? '+顶置多色盒' : ''}，仓净高${printerChamberClearHeightMm}mm）`
+              : `上部第${levelIdx - 1}层耗材层板`;
     boundaryXs.slice(0, -1).forEach((startX, colIdx) => {
       const endX = boundaryXs[colIdx + 1];
       const boardWidth = Math.round(endX - startX - boardInset);
@@ -1341,6 +1405,17 @@ function buildPrinterRackTemplate(config: LightCustomConfig): ParametricTemplate
     storageLayers: drawerLevels,
     upperLevels,
     printerDeckHeightMm: yDeck + lift + railHalf,
+    printerModelId: printerSpec.id,
+    printerModelName: `${printerBrand.name.cn} ${printerSpec.name}`,
+    printerTopAms: printerTopAms ? 1 : 0,
+    printerBayIndex,
+    printerBayCenterXMm: printerBayCenterX,
+    printerBayClearWidthMm,
+    printerBayClearDepthMm: Math.max(0, depthMm - (is2047 ? 40 : 60)),
+    printerChamberClearHeightMm,
+    printerTargetOpenWidthMm: printerOpening.openWidthMm,
+    printerTargetOpenDepthMm: printerOpening.openDepthMm,
+    printerTargetOpenHeightMm: printerOpening.openHeightMm,
   };
 
   return {
@@ -1764,6 +1839,7 @@ export function buildLightCustomTemplatePayload(
     return payload;
   }
 
+  const columnLayers = lightColumnLayers(config);
   const payload =
     config.kind === 'calligraphy_cabinet'
       ? buildCalligraphyCabinetTemplate(config.columns, config.layers, config.openingSide || 'short')
@@ -1795,8 +1871,18 @@ export function buildLightCustomTemplatePayload(
                 config.frameOption || '3030',
                 config.baseOption || (config.frameOption === '3030' ? 'foot' : config.frameOption === '2047_2020' ? 'caster' : 'none'),
                 config.frameOption === '2047_2020' ? 'sealed' : 'open',
-                config.presetId === 'open-rack' ? (config.bottomDrawerLevels ?? 0) : 0,
+                !columnLayers && config.presetId === 'open-rack' ? (config.bottomDrawerLevels ?? 0) : 0,
+                columnLayers,
               );
+
+  if (config.kind === 'wardrobe' && config.columnOptions) {
+    const bays = lightColumnsFromFrame(config, payload.items);
+    if (!bays.length) throw new Error('无法匹配立柱与层板，请检查层板和列数。');
+    applyLightCustomFittings(payload, config, bays);
+    // Keep the uniform defaults for reset/reopen, independently of each actual column.
+    payload.summary.bottomDrawerLevels = config.bottomDrawerLevels ?? 0;
+    payload.summary.storageLayers = config.layers;
+  }
 
   if (config.kind === 'wardrobe' || config.kind === 'printer_rack') splitDeepShelfBoards(payload);
   payload.items = payload.items.map((item) => {
@@ -1862,10 +1948,12 @@ export function buildLightCustomTemplatePayload(
       ? { widthMm: config.returnSpanMm!, mainDepthMm: config.depthMm, returnDepthMm: config.depthMm }
       : { depthMm: config.depthMm, ...(payload.source === 'wardrobe' && { widthMm: config.depthMm }) }),
     withDoors: config.withDoors ? 1 : 0,
+    ...(config.columnOptions ? { lightColumns: JSON.stringify(config.columnOptions) } : {}),
     doorLeafMode: config.doorLeafMode || 'double',
     doorOverlay: config.doorOverlay || 'full',
     doorMaterial: config.doorMaterial || 'aluminum',
-    doorOpeningSide: config.doorOpeningSide || 'left',
+    // Keep automatic outer hinges through a column edit or draft reload.
+    doorOpeningSide: config.doorOpeningSide || (config.kind === 'wardrobe' ? '' : 'left'),
     doorOpeningSides: (config.doorOpeningSides || []).join(','),
     doorColorId: config.doorColorId || '',
     tvDoorMode: config.tvDoorMode || 'all',
@@ -2084,18 +2172,21 @@ export function estimateLightCustomPriceCny(
   total += estimateSidePanelCostCny(config, coloredBoard, coloredAccessory, true, isVipPlus);
 
   // Cabinet door pricing when enabled (e.g. default on `wardrobe-closet`)
-  if (config.withDoors) {
-    const doorHeightMm =
-      config.kind === 'printer_rack' ? Math.max(400, Math.round(frameHeightMm * 0.62)) : frameHeightMm;
+  if (lightHasDoors(config)) {
+    const printerLayout = config.kind === 'printer_rack' ? getPrinterRackLayout({ ...config, ...frame }) : null;
+    const doorHeightMm = printerLayout
+      ? Math.max(300, Math.round(frameHeightMm - printerLayout.yDeck + printerLayout.railHalf))
+      : frameHeightMm;
     const leafCountPerBay = (bayIndex: number) => {
       const explicit = config.doorOpeningSides?.[bayIndex];
       if (explicit === 'double') return 2;
       if (explicit === 'left' || explicit === 'right') return 1;
       return config.doorLeafMode === 'single' ? 1 : 2;
     };
-    const totalLeaves = Array.from({ length: Math.max(1, config.columns) }, (_, bayIndex) => leafCountPerBay(bayIndex))
-      .reduce((sum, count) => sum + count, 0);
-    const leafWidthMm = Math.max(120, Math.floor(frame.widthMm / totalLeaves) - 4);
+    const bayCount = Math.max(1, config.columns);
+    const activeBays = Array.from({ length: bayCount }, (_, index) => index).filter(i => lightColumnDoor(config, i));
+    const totalLeaves = activeBays.reduce((sum, i) => sum + leafCountPerBay(i), 0);
+    const leafWidthMm = Math.max(120, Math.floor(frame.widthMm / bayCount * activeBays.length / totalLeaves) - 4);
     const doorMat = config.doorMaterial || 'aluminum';
     const doorRate =
       doorMat === 'aluminum'
@@ -2140,4 +2231,118 @@ export function openLightCustomInDesigner(
   if (!opened) {
     window.location.hash = `/diy-designer?${query}`;
   }
+}
+
+
+/** One reconstruction path for product handoffs, restored designs and history. */
+export function lightCustomConfigFromSummary(
+  summaryAny: Record<string, any>,
+  source: ParametricTemplatePayload['source'],
+  rawUrlPreset?: LegacyLightCustomPresetId | null,
+): LightCustomConfig {
+  const resolvedPresetId = normalizeLightCustomPresetId(
+    rawUrlPreset ||
+      summaryAny.lightPresetId ||
+      (source === 'display_rack_3_0'
+        ? 'display-rack-3'
+        : source === 'calligraphy_cabinet'
+          ? 'trofast-cabinet'
+          : summaryAny.layout === 'corner'
+            ? 'l-display-rack'
+            : 'open-rack'),
+  );
+  const baseDefaults = getLightCustomPreset(resolvedPresetId).defaults;
+  return normalizeLightCustomConfig({
+    ...baseDefaults,
+    presetId: resolvedPresetId,
+    kind:
+      summaryAny.lightKind ||
+      (source === 'display_rack_3_0'
+        ? 'display_rack_3_0'
+        : source === 'calligraphy_cabinet'
+          ? 'calligraphy_cabinet'
+          : summaryAny.layout === 'corner'
+            ? 'l_corner_rack'
+            : baseDefaults.kind),
+    widthMm: Number(summaryAny.lengthMm ?? summaryAny.widthMm ?? baseDefaults.widthMm),
+    returnSpanMm:
+      Number(summaryAny.returnSpanMm || 0) > 0
+        ? Number(summaryAny.returnSpanMm)
+        : Number(summaryAny.depthMm ?? baseDefaults.returnSpanMm ?? 1400),
+    heightMm: Number(summaryAny.heightMm ?? baseDefaults.heightMm),
+    depthMm:
+      summaryAny.layout === 'corner'
+        ? Number(summaryAny.mainDepthMm ?? baseDefaults.depthMm)
+        : Number(summaryAny.depthMm ?? summaryAny.widthMm ?? baseDefaults.depthMm),
+    columns: Number(summaryAny.mainColumns ?? summaryAny.columns ?? baseDefaults.columns),
+    returnColumns: Number(summaryAny.returnColumns ?? baseDefaults.returnColumns ?? 1),
+    cornerSide: summaryAny.side === 'left' || summaryAny.cornerSide === 'left' ? 'left' : 'right',
+    layers: Number(summaryAny.storageLayers ?? summaryAny.lowerLevels ?? summaryAny.layers ?? baseDefaults.layers),
+    printerDrawerOnly: Boolean(Number(summaryAny.printerDrawerOnly)),
+    upperLevels: summaryAny.upperLevels !== undefined ? Number(summaryAny.upperLevels) : baseDefaults.upperLevels,
+    baseCabinetHeightMm:
+      summaryAny.baseCabinetHeightMm !== undefined
+        ? Number(summaryAny.baseCabinetHeightMm)
+        : baseDefaults.baseCabinetHeightMm,
+    frameOption: summaryAny.frameOption || baseDefaults.frameOption,
+    baseOption: summaryAny.baseOption || baseDefaults.baseOption,
+    openingSide: summaryAny.openingSide || baseDefaults.openingSide,
+    profileColorId: String(summaryAny.profileColorId || baseDefaults.profileColorId),
+    accessoryColorId: String(summaryAny.accessoryColorId || baseDefaults.accessoryColorId || 'natural'),
+    marineBoardColorId: String(summaryAny.marineBoardColorId || baseDefaults.marineBoardColorId || 'wood_natural'),
+    shelfOverlayMode: summaryAny.shelfOverlayMode === 'full' ? 'full' : (baseDefaults.shelfOverlayMode || 'inset'),
+    sidePanels: {
+      left: summaryAny.sidePanelLeft !== undefined ? Boolean(Number(summaryAny.sidePanelLeft)) : Boolean(baseDefaults.sidePanels?.left),
+      right: summaryAny.sidePanelRight !== undefined ? Boolean(Number(summaryAny.sidePanelRight)) : Boolean(baseDefaults.sidePanels?.right),
+      back: summaryAny.sidePanelBack !== undefined ? Boolean(Number(summaryAny.sidePanelBack)) : Boolean(baseDefaults.sidePanels?.back),
+    },
+    sidePanelType:
+      summaryAny.sidePanelType === 'marine' || summaryAny.sidePanelType === 'aluminum' || summaryAny.sidePanelType === 'pegboard'
+        ? summaryAny.sidePanelType
+        : 'marine',
+    sidePanelPegboard: Boolean(Number(summaryAny.sidePanelPegboard)),
+    backPanelOverlay:
+      summaryAny.backPanelOverlay === 'inset' || summaryAny.backPanelOverlay === 'full'
+        ? summaryAny.backPanelOverlay
+        : (baseDefaults.backPanelOverlay || 'full'),
+    columnOptions: readLightColumns(summaryAny.lightColumns, Number(summaryAny.columns ?? baseDefaults.columns)),
+    withDoors: summaryAny.withDoors !== undefined ? Boolean(Number(summaryAny.withDoors)) : Boolean(baseDefaults.withDoors),
+    doorLeafMode: summaryAny.doorLeafMode === 'single' || summaryAny.doorLeafMode === 'double'
+      ? summaryAny.doorLeafMode : baseDefaults.doorLeafMode,
+    doorOverlay:
+      summaryAny.doorOverlay === 'full' || summaryAny.doorOverlay === 'half' || summaryAny.doorOverlay === 'inset'
+        ? summaryAny.doorOverlay
+        : (baseDefaults.doorOverlay || 'full'),
+    doorMaterial:
+      summaryAny.doorMaterial === 'marine' || summaryAny.doorMaterial === 'pegboard' || summaryAny.doorMaterial === 'aluminum'
+        ? summaryAny.doorMaterial
+        : (baseDefaults.doorMaterial || 'aluminum'),
+    doorOpeningSide: summaryAny.doorOpeningSide === 'right' || summaryAny.doorOpeningSide === 'left'
+      ? summaryAny.doorOpeningSide : baseDefaults.doorOpeningSide,
+    doorOpeningSides:
+      typeof summaryAny.doorOpeningSides === 'string' && summaryAny.doorOpeningSides
+        ? summaryAny.doorOpeningSides.split(',').map((side: string) => (side === 'double' || side === 'right' || side === 'left' ? side : undefined) as 'left' | 'right' | 'double')
+        : baseDefaults.doorOpeningSides,
+    doorColorId: summaryAny.doorColorId ? String(summaryAny.doorColorId) : baseDefaults.doorColorId,
+    tvDoorMode: summaryAny.tvDoorMode === 'expose_tv' ? 'expose_tv' : (baseDefaults.tvDoorMode || 'all'),
+    bottomDrawerLevels:
+      summaryAny.bottomDrawerLevels !== undefined
+        ? Number(summaryAny.bottomDrawerLevels)
+        : baseDefaults.bottomDrawerLevels,
+    tvSize:
+      summaryAny.tvSize === '65' || summaryAny.tvSize === '75'
+        ? summaryAny.tvSize
+        : (baseDefaults.tvSize || '55'),
+    tvPlacement:
+      summaryAny.tvPlacement === 'wrapped' || summaryAny.tvPlacement === 'on_top'
+        ? summaryAny.tvPlacement : baseDefaults.tvPlacement,
+    printerModelId:
+      typeof summaryAny.printerModelId === 'string' && summaryAny.printerModelId
+        ? getPrinterModelSpec(summaryAny.printerModelId).id
+        : baseDefaults.printerModelId,
+    printerTopAms:
+      summaryAny.printerTopAms !== undefined
+        ? Boolean(Number(summaryAny.printerTopAms))
+        : Boolean(baseDefaults.printerTopAms),
+  });
 }

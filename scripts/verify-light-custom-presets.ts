@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { Box3, Euler, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import { Box3, Euler, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Ray, Vector3 } from 'three';
+import { pickLightColumn } from '../utils/lightColumnPicking';
 import { profileSize } from '../utils/stepGeometry';
 import { buildPegboardPlan, defaultPegSpec, defaultThroughOffset, frameDimensions } from '../utils/pegboardPlan';
 import { cartPegboardSpec, pegMountLabel } from '../utils/cartBoards';
@@ -7,10 +8,21 @@ import { consolidateFactoryPanelRemarks } from '../utils/cartAccessories';
 import { partitionCartBySelection, reconcileCartSelection, toggleCartIdsSelection } from '../utils/cartSelection';
 import { DESIGNER_SHIPPING_PROVINCES, estimateDesignerShipping } from '../utils/designerLandedEstimate';
 import { calculateMirrorFrame } from '../utils/mirrorFrame';
+import {
+  getPrinterChamberOpeningMm,
+  getPrinterModelSpec,
+  PRINTER_BRANDS,
+  PRINTER_MODELS,
+  PRINTER_TOP_AMS_HEIGHT_MM,
+} from '../data/printerModels';
 import { ProductType } from '../types';
 import { syncAutoShelves } from '../utils/designerShelves';
+import './verify-light-custom-studio';
+import './verify-light-door-preview';
+import { lightColumnsFromFrame, readLightColumns } from '../utils/lightCustomColumns';
 import {
   buildLightCustomTemplatePayload,
+  lightCustomConfigFromSummary,
   estimateLightCustomPriceCny,
   getLightCustomPreset,
   LIGHT_CUSTOM_PRESETS,
@@ -23,7 +35,7 @@ import {
 } from '../utils/lightCustomPresets';
 import {
   buildProductionData, calculatePrice, completeParametricFurnitureTemplate, createAccessoryObject, designerProductSurfaceKind,
-  inspectDesignerSurfaceSelections, materializeLightCustomScene, normalizeDesignItems, validateDisplayRackConnectionSystem,
+  inspectDesignerSurfaceSelections, materializeLightCustomScene, normalizeDesignItems, synchronizeDesignerSceneItems, validateDisplayRackConnectionSystem,
   type DIYSceneItem,
 } from '../components/DIYDesigner';
 
@@ -101,20 +113,30 @@ for (const legacy of ['rack-3col', 'rack-2col-low', 'rack-3col-open'] as const) 
   assert.equal(normalizeLightCustomPresetId(legacy), 'open-rack');
 }
 
+const noPanels = { left: false, right: false, back: false };
 for (const preset of LIGHT_CUSTOM_PRESETS) {
+  const result = materializeLightCustomScene(preset.defaults);
+  assert.deepEqual(preset.defaults.sidePanels, noPanels, preset.id + ' starts without enclosure panels');
+  assert.deepEqual(result.normalized.sidePanels, noPanels);
+  assert.equal(sideBoardsOf(result.items).length, 0, preset.id + ' has no optional side or back boards');
   if (preset.id === 'mirror') {
     const mirrorPrice = estimateLightCustomPriceCny(preset.defaults, 'standard');
     assert.ok(Number.isFinite(mirrorPrice) && mirrorPrice > 0, `mirror invalid price: ${mirrorPrice}`);
     assert.ok(estimateLightCustomPriceCny(preset.defaults, 'vip_plus') <= mirrorPrice);
-    const mirrorScene = materializeLightCustomScene(preset.defaults);
-    const sceneTotal = Number(mirrorScene.items.reduce((sum, item) => sum + calculatePrice(item), 0).toFixed(1));
+    const sceneTotal = Number(result.items.reduce((sum, item) => sum + calculatePrice(item), 0).toFixed(1));
     assert.equal(sceneTotal, mirrorPrice, `mirror scene total ${sceneTotal} must equal BOM estimate ${mirrorPrice}`);
     continue;
   }
-  const result = materializeLightCustomScene(preset.defaults);
+  const { summary, source } = result.payload;
+  assert.deepEqual([summary.sidePanelLeft, summary.sidePanelRight, summary.sidePanelBack], [0, 0, 0]);
+  assert.deepEqual(lightCustomConfigFromSummary(summary, source).sidePanels, noPanels);
   const sidePanels = { left: true, right: true, back: preset.id !== 'display-rack-3' };
   const thickness = preset.id === 'display-rack-3' || preset.defaults.frameOption === '3030' ? 18 : 12;
   checkPanels({ ...preset.defaults, sidePanels }, thickness);
+  const saved = buildLightCustomTemplatePayload({ ...preset.defaults, sidePanels });
+  assert.deepEqual(lightCustomConfigFromSummary(saved.summary, saved.source).sidePanels, sidePanels,
+    preset.id + ' keeps manually selected panels when reopened');
+  assert.deepEqual(normalizeLightCustomConfig(preset.defaults).sidePanels, noPanels, preset.id + ' resets all panels');
   assert.equal(result.check.valid, true, `${preset.id}: ${result.check.issues.join('; ')}`);
   assert.ok(result.items.length > 0, `${preset.id} produced no items`);
   const price = estimateLightCustomPriceCny(result.normalized, 'standard');
@@ -135,6 +157,115 @@ assert.equal(completeParametricFurnitureTemplate(buildLightCustomTemplatePayload
 // Wardrobe closet ships with doors.
 const closet = materializeLightCustomScene(getLightCustomPreset('wardrobe-closet').defaults);
 assert.ok(closet.items.some(item => item.kind === 'cabinet_door'), 'wardrobe-closet must include doors');
+
+// Column edits track the physical opening across all shelf heights. Compare
+// manufactured cuts and hardware as well as the values shown in the editor.
+{
+  const size = { widthMm: 1260, heightMm: 2100, depthMm: 560, columns: 2, layers: 1 };
+  const rack: LightCustomConfig = { ...open, ...size, bottomDrawerLevels: 0, baseOption: 'none' };
+  assert.equal(readLightColumns('{broken', 2), undefined);
+  assert.deepEqual(readLightColumns({ 0: { door: false }, 2: { drawers: 3 } }, 2),
+    { 0: { door: false } }, 'resizing discards out-of-bounds columns');
+  const checked = (cfg: LightCustomConfig) => {
+    const result = materializeLightCustomScene(cfg);
+    assert.ok(result.check.valid, result.check.issues.join(', '));
+    assert.deepEqual(result.warnings, [], cfg.frameOption);
+    assert.deepEqual(envelope(result.items), [cfg.widthMm, cfg.heightMm, cfg.depthMm]);
+    assert.equal(new Set(result.items.map(i => i.id)).size, result.items.length, 'duplicate scene part');
+    return result;
+  };
+  const doorsOf = (items: DIYSceneItem[]) => items.filter(i => i.kind === 'cabinet_door');
+  const slidesOf = (items: DIYSceneItem[]) => items.filter(i => i.shelfSupportType === 'drawer_slide_pair');
+  const price = (items: DIYSceneItem[]) => Number(items.reduce((sum, i) => sum + calculatePrice(i), 0).toFixed(2));
+  const removed = checked({ ...getLightCustomPreset('wardrobe-closet').defaults, ...size, columnOptions: { 0: { door: false } } });
+  assert.equal(doorsOf(removed.items).length, 2, 'only the right pair remains');
+  assert.ok(doorsOf(removed.items).every(i => i.position[0] > 0 && i.height! > 2000));
+  const noDoors = checked({ ...rack, columns: 1, layers: 0, withDoors: true, columnOptions: { 0: { door: false } } });
+  assert.equal(doorsOf(noDoors.items).length, 0, 'removing the last door restores the full frame depth');
+  const rightOnly = checked({ ...rack, widthMm: 820, doorLeafMode: 'single', columnOptions: { 1: { door: true } } });
+  const reloaded = checked(lightCustomConfigFromSummary(rightOnly.payload.summary, rightOnly.payload.source));
+  assert.deepEqual(doorsOf(reloaded.items).map(i => i.openingSide), ['right'], 'keep automatic outer hinge on reload');
+
+  const bare = checked(rack);
+  const drawers = checked({ ...rack, columnOptions: { 0: { drawers: 2 } } });
+  assert.equal(slidesOf(drawers.items).length, 2);
+  assert.ok(slidesOf(drawers.items).every(i => i.position[0] < 0 && i.position[1] < 1050 && calculatePrice(i) > 0));
+  const boardCount = (items: DIYSceneItem[]) => items.filter(i => i.kind === 'marine_board').length;
+  assert.equal(boardCount(drawers.items) - boardCount(bare.items), 10, 'two complete five-panel drawer boxes');
+  assert.ok(price(drawers.items) > price(bare.items));
+  const bottom = checked({ ...rack, bottomDrawerLevels: 1, columnOptions: { 0: { drawers: 0 } } });
+  assert.equal(slidesOf(bottom.items).length, 1, 'other column retains the default drawer');
+  assert.ok(slidesOf(bottom.items)[0].position[0] > 0);
+  const noShelves = checked({ ...rack, columnOptions: { 0: { layers: 0 } } });
+  assert.equal(boardCount(noShelves.items), 5, 'top and bottom in both columns plus one shelf on the right');
+
+  for (const frameOption of ['3030', '2047_2020', '2040_2020', '2020'] as const) {
+    const factory = { ...open, frameOption, heightMm: 2003 };
+    const unchanged = (items: DIYSceneItem[]) => items.filter(i => i.position[0] < -300 &&
+      (i.shelfSupportType === 'drawer_slide_pair' || (i.kind === 'marine_board' && i.name.includes('抽屉'))))
+      .map(i => [i.kind, i.width, i.height, i.length, ...i.position]).sort();
+    const originalDrawers = unchanged(checked(factory).items);
+    assert.equal(originalDrawers.length, 6);
+    assert.deepEqual(unchanged(checked({ ...factory, columnOptions: { 2: { layers: 2 } } }).items), originalDrawers,
+      'changing shelves on the right must preserve factory drawers on the left');
+    for (const backPanelOverlay of ['inset', 'full'] as const) {
+      const mixed = checkPanels({ ...open, frameOption, backPanelOverlay, shelfOverlayMode: 'full',
+        sidePanels: { left: true, back: true, right: true },
+        columnOptions: { 0: { layers: 2, rod: true }, 1: { door: true, drawers: 2 }, 2: { layers: 4 } },
+      }, frameOption === '3030' ? 18 : 12);
+      assert.equal(slidesOf(mixed.items).length, 4);
+      assert.equal(doorsOf(mixed.items).length, 2);
+      if (backPanelOverlay === 'inset') {
+        assert.equal(mixed.panels.filter(p => p.attachmentKey.includes(':side-back:')).length, 3 + 4 + 5);
+      }
+    }
+    const columnOptions = { 0: { door: true, drawers: 2 }, 1: { layers: 3, rod: true } };
+    const { items, normalized, payload } = checked({ ...rack, frameOption, columnOptions, sidePanels: { left: true, right: true } });
+    const columns = lightColumnsFromFrame(normalized, items);
+    assert.deepEqual(columns.map(c => [c.key, c.layers, c.door, c.drawers, c.rod]),
+      [['0', 1, true, 2, false], ['1', 3, false, 0, true]], frameOption);
+    const pick = (x: number, y: number) => pickLightColumn(new Ray(new Vector3(x, y, 20), new Vector3(0, 0, -1)),
+      { columns, overlay: true, onSelect() {} }, 100)?.key;
+    assert.deepEqual([pick(-3, 1), pick(-3, 19), pick(3, 1), pick(3, 19), pick(0, 9)],
+      ['0', '0', '1', '1', undefined], 'all openings select the column, while the post remains selectable');
+    const leaves = doorsOf(items), slides = slidesOf(items);
+    assert.equal(leaves.length, 2, 'one pair on the left, without extra doors at intermediate shelves');
+    assert.equal(slides.length, 2);
+    assert.ok(slides.every(i => i.position[0] < 0 && i.position[1] < 1050));
+    const slideTop = Math.max(...slides.map(i => i.position[1] + i.height! / 2));
+    assert.ok(leaves.every(i => i.position[0] < 0 && i.lockedPosition && i.position[1] - i.height! / 2 > slideTop));
+    assert.equal(sideBoardsOf(items).filter(i => i.attachmentKey?.includes(':side-back:')).length, 0, 'doors do not add a back');
+    const rods = items.filter(i => i.kind === 'profile' && i.rotation[2] === 0 && i.rotation[1] === 0
+      && Math.abs(i.position[2]) < 100);
+    assert.equal(rods.length, 1);
+    assert.ok(rods[0].position[0] > 0 && rods[0].position[1] > 1575, 'hanging rail belongs above the highest right shelf');
+    const supports = items.filter(i => i.shelfSupportType?.startsWith('board_'));
+    const shelves = items.filter(i => i.kind === 'marine_board' && !i.attachmentKey?.includes(':side-') &&
+      supports.some(s => s.attachedProfileIds?.includes(i.id)));
+    assert.deepEqual([-1, 1].map(sign => shelves.filter(i => Math.sign(i.position[0]) === sign).length), [3, 5]);
+    assert.ok(shelves.every(board => supports.filter(s => s.attachedProfileIds?.includes(board.id)).length === 8));
+    const shared = items.filter(i => i.kind === 'profile' && i.rotation[1] === 90 && !i.rotation[2] &&
+      Math.abs(i.position[0]) < 0.1 && Math.abs(i.position[1] - 1050) < 0.1);
+    assert.equal(shared.length, 1, 'adjacent shelves at the same height share one carrier');
+    const parts = buildProductionData(items, 'cn').parts;
+    for (const item of [...leaves, ...shelves, ...rods, ...slides, ...shared]) {
+      assert.ok(!item.catalogPreviewOnly && calculatePrice(item) > 0, item.id);
+      assert.ok(parts.some(p => p.id === item.id && p.type === item.kind && p.quantity === 1), item.id);
+    }
+    assert.deepEqual(JSON.parse(String(payload.finishedFurniture?.parameters?.lightColumns)), normalized.columnOptions);
+    const saved = lightCustomConfigFromSummary(payload.summary, payload.source);
+    assert.deepEqual(saved.columnOptions, normalized.columnOptions);
+    const reopened = checked(saved);
+    const restored = synchronizeDesignerSceneItems(normalizeDesignItems(JSON.parse(JSON.stringify(items))));
+    const cuts = (rows: DIYSceneItem[]) => rows.filter(i => ['profile', 'cabinet_door', 'marine_board'].includes(i.kind))
+      .map(i => [i.kind, i.width, i.height, i.length, ...i.position]).sort();
+    for (const copy of [reopened.items, restored]) {
+      assert.deepEqual(cuts(copy), cuts(items), frameOption + ' cuts changed on reload');
+      assert.deepEqual(envelope(copy), envelope(items));
+      assert.equal(price(copy), price(items));
+    }
+  }
+}
 
 // Rolling cart: only 3030 / 2047+2020, always M8 casters.
 for (const frameOption of ['3030', '2047_2020', '2040_2020'] as const) {
@@ -264,6 +395,8 @@ for (const widthMm of [1200, 1400, 1733]) {
         assert.equal(tvScene.check.valid, true);
         assert.deepEqual(tvScene.warnings, []);
         assert.deepEqual(envelope(tvScene.items), [1550, heightMm, 360]);
+        const { summary, source } = tvScene.payload;
+        assert.equal(lightCustomConfigFromSummary(summary, source).tvPlacement, summary.tvPlacement);
       }
     }
   }
@@ -370,6 +503,9 @@ for (const frameOption of ['3030', '2047_2020'] as const) {
   assert.equal(scene.normalized.upperLevels, 0);
   assert.equal(scene.normalized.withDoors, false);
   assert.equal(scene.payload.summary.printerDeckHeightMm, 800);
+  assert.equal(scene.payload.summary.printerChamberClearHeightMm, 0);
+  assert.equal(scene.items.some(i => i.catalogPreviewOnly), false);
+  assert.equal(lightCustomConfigFromSummary(scene.payload.summary, scene.payload.source).printerDrawerOnly, true);
   assert.equal(scene.items.filter(i => i.shelfSupportType === 'drawer_slide_pair').length, 2);
   assert.equal(scene.items.some(i => i.kind === 'cabinet_door'), false);
 }
@@ -383,6 +519,7 @@ for (const frameOption of ['3030', '2040_2020', '2047_2020'] as const) {
     assert.deepEqual(scene.warnings, []);
     assert.equal(scene.payload.summary.layout, 'corner');
     assert.equal(scene.payload.summary.storageLayers, 0);
+    assert.equal(lightCustomConfigFromSummary(scene.payload.summary, scene.payload.source).layers, 0);
     assert.deepEqual(envelope(scene.items), [1600, 300, 1400]);
     const shelfYs = new Set(scene.items.filter(i => i.kind === 'marine_board').map(i => i.position[1]));
     assert.equal(shelfYs.size, 2, 'L frame needs only its top and bottom boards');
@@ -484,10 +621,10 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
 {
   const mirrorCombos: Array<{ profileId: '2020' | '3030'; profileColorId: string; accessoryColorId: string }> = [
     { profileId: '2020', profileColorId: 'natural', accessoryColorId: 'follow_profile' },
-    { profileId: '2020', profileColorId: 'natural', accessoryColorId: 'red' },
-    { profileId: '2020', profileColorId: 'green', accessoryColorId: 'natural' },
-    { profileId: '2020', profileColorId: 'natural', accessoryColorId: 'orange' },
-    { profileId: '3030', profileColorId: 'apple_gold', accessoryColorId: 'pink' },
+    { profileId: '2020', profileColorId: 'natural', accessoryColorId: 'red' },      // silver frame + red L-brackets
+    { profileId: '2020', profileColorId: 'green', accessoryColorId: 'natural' },    // green frame + silver L-brackets
+    { profileId: '2020', profileColorId: 'natural', accessoryColorId: 'orange' },   // anodized-only orange L-brackets -> screws stay silver
+    { profileId: '3030', profileColorId: 'apple_gold', accessoryColorId: 'pink' },  // gold 3030 frame + pink L-brackets
   ];
   for (const combo of mirrorCombos) {
     const cfg = normalizeLightCustomConfig({
@@ -604,9 +741,11 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
   const initial = reconcileCartSelection(['a', 'b', 'c'], new Set(), new Set());
   assert.deepEqual([...initial.selectedIds], ['a', 'b', 'c'], 'all items default to selected');
 
+  // Uncheck 'b'
   const afterUncheckB = toggleCartIdsSelection(initial.selectedIds, ['b']);
   assert.deepEqual([...afterUncheckB], ['a', 'c']);
 
+  // Edit quantity on 'b' and add new item 'd': 'b' stays unchecked, 'd' auto-selects!
   const afterAddD = reconcileCartSelection(['a', 'b', 'c', 'd'], afterUncheckB, initial.seenIds);
   assert.deepEqual([...afterAddD.selectedIds], ['a', 'c', 'd']);
 
@@ -623,4 +762,104 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
   assert.equal(selectedCart.reduce((s, i) => s + i.totalPrice, 0), 10 + 30 + 40);
 }
 
-console.log('PASS: 9 light presets, 300–3000 mm envelopes, zero shelves, drawer-only racks, fixed TROFAST openings, inset backs, mirror BOM parity + independent colors, 5mm pegboard 4mm blank inset, province shipping, PDF remark consolidation, cart partial selection.');
+// 3D Printer Rack: multi-brand printer catalog, +20mm per-side chamber clearance, locked first upper shelf height,
+// centered hollowed printer bay on wide racks, visual-only 3D printer preview, and summary round-trip
+{
+  assert.equal(PRINTER_BRANDS.length, 6);
+  assert.equal(PRINTER_BRANDS[0].id, 'bambu');
+  assert.ok(PRINTER_MODELS.length >= 38);
+
+  // Verify Bambu Lab P1S (+20mm per side => 429 × 429 × 478 mm; +AMS => 429 × 429 × 703 mm) & H2D (532 × 554 × 646 mm)
+  const p1sOpen = getPrinterChamberOpeningMm('bambu_p1s', false);
+  assert.deepEqual([p1sOpen.openWidthMm, p1sOpen.openDepthMm, p1sOpen.openHeightMm], [429, 429, 478]);
+  const p1sAmsOpen = getPrinterChamberOpeningMm('bambu_p1s', true);
+  assert.deepEqual([p1sAmsOpen.openWidthMm, p1sAmsOpen.openDepthMm, p1sAmsOpen.openHeightMm], [429, 429, 478 + PRINTER_TOP_AMS_HEIGHT_MM]);
+  const h2dOpen = getPrinterChamberOpeningMm('bambu_h2d', false);
+  assert.deepEqual([h2dOpen.openWidthMm, h2dOpen.openDepthMm, h2dOpen.openHeightMm], [532, 554, 646]);
+
+  // Default upperLevels MUST be 0, and 0 MUST always remain selectable and preserved across normalize & summary round-trip!
+  const printerDefaults = getLightCustomPreset('printer-rack').defaults;
+  assert.equal(printerDefaults.upperLevels, 0, 'printer-rack upperLevels must default to 0');
+  const normDefaultPrinter = normalizeLightCustomConfig(printerDefaults);
+  assert.equal(normDefaultPrinter.upperLevels, 0, 'normalized printer-rack upperLevels must stay 0');
+  const zeroUpperScene = materializeLightCustomScene({ ...printerDefaults, upperLevels: 0 });
+  assert.equal(zeroUpperScene.check.valid, true);
+  assert.equal(zeroUpperScene.payload.summary.upperLevels, 0);
+  assert.ok(
+    !zeroUpperScene.items.some((i) => i.kind === 'marine_board' && String(i.name).includes('耗材层板')),
+    '0 upperLevels must not generate any intermediate upper filament shelf',
+  );
+  const restoredZeroUpper = lightCustomConfigFromSummary(
+    zeroUpperScene.payload.summary,
+    zeroUpperScene.payload.source,
+    'printer-rack',
+  );
+  assert.equal(restoredZeroUpper.upperLevels, 0, 'summary round-trip must preserve upperLevels = 0');
+
+  // The widest/deepest frames may split the side bays, but the printer opening stays fixed.
+  const deepScene = materializeLightCustomScene({ ...printerDefaults, widthMm: 3000, depthMm: 3000 });
+  assert.equal(deepScene.payload.summary.printerBayClearWidthMm, p1sOpen.openWidthMm);
+  assert.ok(Math.abs(Number(deepScene.payload.summary.printerBayCenterXMm)) <= 0.5);
+  assert.equal(deepScene.items.find(i => i.catalogPreviewOnly && i.name.includes('3D printer'))?.position[2], 0);
+
+  // Verify upperLevels = 0, 1, 2, 3, 4 all build cleanly and preserve exact W×D×H + centered printer bay
+  for (const [modelId, topAms, expectedH] of [
+    ['bambu_a1_mini', false, 385],
+    ['bambu_p1s', false, 478],
+    ['bambu_p1s', true, 703],
+    ['bambu_h2d', false, 646],
+    ['creality_k2_plus', false, 660],
+  ] as const) {
+    for (const upperLevels of [0, 1, 2, 3, 4]) {
+      const cfg = normalizeLightCustomConfig({
+        ...printerDefaults,
+        widthMm: 1180,
+        depthMm: 660,
+        heightMm: 1850,
+        printerModelId: modelId,
+        printerTopAms: topAms,
+        upperLevels,
+      });
+      assert.equal(cfg.upperLevels, upperLevels);
+      const scene = materializeLightCustomScene(cfg);
+      assert.equal(scene.check.valid, true, `${modelId}/${upperLevels}: ${scene.check.issues.join(',')}`);
+      assert.deepEqual(scene.warnings, []);
+      assert.deepEqual(envelope(scene.items), [1180, 1850, 660]);
+      // Wide 1180mm rack centers the printer bay in column 1 with exact openWidthMm clear width!
+      const expectedOpenW = getPrinterModelSpec(modelId).widthMm + 40;
+      assert.equal(cfg.columns, 3);
+      assert.equal(scene.payload.summary.printerBayIndex, 1);
+      assert.equal(scene.payload.summary.printerBayClearWidthMm, expectedOpenW);
+
+      const bayCenterX = Number(scene.payload.summary.printerBayCenterXMm);
+      const deckBoard = scene.items.find(
+        (i) => i.kind === 'marine_board' && String(i.name).includes('主承载台面') && Math.abs(i.position[0] - bayCenterX) < 5,
+      )!;
+      const ceilingBoard = scene.items.find(
+        (i) => i.kind === 'marine_board' && String(i.name).includes('打印仓封顶') && Math.abs(i.position[0] - bayCenterX) < 5,
+      );
+      assert.ok(deckBoard, `${modelId} missing deck board`);
+      if (upperLevels === 0) {
+        assert.equal(ceilingBoard, undefined, 'upperLevels=0 must have no intermediate upper shelf');
+      } else {
+        assert.ok(ceilingBoard, `${modelId} missing ceiling board when upperLevels=${upperLevels}`);
+        assert.equal(scene.payload.summary.printerChamberClearHeightMm, expectedH);
+      }
+
+      // Visual-only 3D printer preview exists, costs ¥0, and is excluded from production BOM
+      const previews = scene.items.filter((i) => i.catalogPreviewOnly);
+      assert.equal(previews.length, topAms ? 3 : 2);
+      assert.ok(previews.every((p) => calculatePrice(p) === 0));
+      const prod = buildProductionData(scene.items, 'cn');
+      assert.ok(previews.every((p) => !prod.parts.some((part) => part.id === p.id)));
+
+      // Summary round-trip preserves printerModelId, printerTopAms, and exact upperLevels (including 0!)
+      const restored = lightCustomConfigFromSummary(scene.payload.summary, scene.payload.source, 'printer-rack');
+      assert.equal(restored.printerModelId, modelId);
+      assert.equal(restored.printerTopAms, topAms);
+      assert.equal(restored.upperLevels, upperLevels);
+    }
+  }
+}
+
+console.log('PASS: 9 light presets, 300–3000 mm envelopes, zero shelves, drawer-only racks, fixed TROFAST openings, inset backs, independent columns and BOM, 3D printer rack 38-model clearance & locked chamber, mirror BOM parity + independent colors, 5mm pegboard 4mm blank inset, province shipping, PDF remark consolidation, cart partial selection.');
