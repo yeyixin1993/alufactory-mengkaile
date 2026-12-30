@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { CartItem } from '../types';
+import { compactOrderPayload } from '../utils/orderTransport';
 
 // Exercise the actual service with controlled network completion order. No
 // backend, real account, browser storage or external requests are used.
@@ -129,5 +130,19 @@ const retryCall = await waitForCall(12);
 assert.deepEqual(retryCall.body, { items: [] });
 replyToPut(retryCall);
 assert.deepEqual((await retryClear).items, []);
+
+const sample = { items: [row(1)], remaining_cart_items: [row(2)] };
+assert.equal(compactOrderPayload(sample), sample, 'Ordinary carts keep their existing transport');
+const snapshot = 'compressed-design-'.repeat(30_000);
+sample.items[0].config.designerSnapshot = snapshot;
+assert.equal(compactOrderPayload(sample), sample, 'Single snapshots need no references');
+sample.remaining_cart_items[0].config.designerSnapshot = snapshot;
+const compact = JSON.parse(JSON.stringify(compactOrderPayload(sample)));
+assert.equal(compact.items.format, 'shared-snapshots-v1');
+assert.deepEqual(compact.items.snapshots, [snapshot]);
+assert.deepEqual(compact.items.rows[0].config.designerSnapshot, { cacheSnapshotIndex: 0 });
+assert.deepEqual(compact.remaining_cart_items[0].config.designerSnapshot, { cacheSnapshotIndex: 0 });
+assert.equal(sample.items[0].config.designerSnapshot, snapshot, 'Encoding must not change the live cart');
+assert.ok(JSON.stringify(compact).length < JSON.stringify(sample).length * 0.51);
 
 console.log('Cart API passed: stable entry IDs/time, serial immutable PUTs, GET ordering/errors, clear/retry and account-change cancellation.');

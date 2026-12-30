@@ -1,0 +1,19 @@
+[Unit]
+Description=Alufactory order PDF worker
+After=network.target mysql.service alufactory.service
+Wants=alufactory.service
+
+[Service]
+User=alufactory
+Group=alufactory
+WorkingDirectory=/home/alufactory/alufactory-mengkaile/alufactory-backend
+Environment=ORDER_PDF_DIST=/home/alufactory/alufactory-mengkaile/dist
+ExecStartPre=/usr/bin/test -r /home/alufactory/alufactory-mengkaile/dist/order-pdf.html
+ExecStart=/home/alufactory/alufactory-mengkaile/alufactory-backend/venv/bin/python -u pdf_worker.py
+Restart=always
+RestartSec=5
+KillMode=control-group
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

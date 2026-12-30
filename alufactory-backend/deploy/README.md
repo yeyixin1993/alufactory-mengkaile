@@ -1,5 +1,33 @@
 # 后端 systemd 部署（gunicorn + 自动重启）
 
+## 购物车异步 PDF 服务
+
+**先更新 API 和 PDF 服务，再发布新版购物车。** 新版购物车建单后直接跳转付款。仅部署前端会导致新订单缺少生产单。订单与任务同库，客户离开付款页面后无需保持浏览器打开。
+
+1. 在仓库根目录执行 `npm run build`，把同一版本的整个 `dist/` 放到服务端。渲染器需要其中的 `order-pdf.html`、字体、脚本、样式和商品图片。默认路径是 `/home/alufactory/alufactory-mengkaile/dist`。如路径不同，同时调整服务文件的 `ORDER_PDF_DIST` 和 `ExecStartPre`。可以先放到内部目录做测试，再切换对外站点。
+2. 备份数据库，使用与 API 相同的 Python 虚拟环境、配置、数据库和可写的 `instance/`。确认 MySQL 账号能建表和升级字段，首次启动会创建 `order_pdf_jobs`、`work_order_owner_versions` 并检查 `profiles` 两个 PDF 字段的 LONGTEXT 容量。先让一个进程完成初始化再启用服务。检查反向代理请求上限与应用的 50 MiB 上限，以及数据库 `max_allowed_packet` 是否足够容纳实际订单 JSON 与文件。
+3. 以下命令适用于使用仓库默认路径的 Linux 服务器。浏览器由服务账号安装和运行，保留 Chromium 沙箱。若系统已提供兼容的浏览器，可在服务中指定 `ORDER_PDF_CHROME` 的绝对路径。
+
+```bash
+cd /home/alufactory/alufactory-mengkaile/alufactory-backend
+sudo -u alufactory -H ./venv/bin/python -m pip install -r requirements-pdf.txt
+sudo ./venv/bin/python -m playwright install-deps chromium
+sudo -u alufactory -H ./venv/bin/python -m playwright install chromium
+sudo -u alufactory -H ./venv/bin/python -c 'from wsgi import app'
+sudo cp deploy/alufactory-pdf.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart alufactory
+sudo systemctl enable --now alufactory-pdf
+sudo systemctl status alufactory-pdf --no-pager
+sudo journalctl -u alufactory-pdf -n 40 --no-pager
+```
+
+4. 在测试环境提交一笔订单。确认总订单管理立即能查看 JSON，付款页面在排队时可以发起支付。关闭页面，回到「我的订单」核对两份 PDF 的件号、总额和无价版隐私。版本更新后同时重启两个服务。回滚前端时保留新 API 和任务服务，直到积压的任务处理完毕。旧版前端仍可按原接口上传 PDF。
+
+若订单长期停在排队，检查 `systemctl is-active alufactory-pdf`、浏览器依赖、目录权限及日志。任务失败后最多自动尝试三次，之后可在总订单管理或客户订单中点「重试生成」。异常退出后最多约五分钟重新认领任务。总订单是建单依据，分类索引在后台任务开始时同步。排查未建单时按时间对照反向代理访问日志和 API 的 `Order save` 记录，查看状态码、请求字节和耗时。请求在代理处被拒时不会有应用日志。
+
+本地开发使用 `./venv/bin/python pdf_worker.py --local` 对接 `run_local.py` 的 SQLite。加 `--once` 只检查一项到期任务。省略 `--local` 会读取生产配置。完成前端构建后可在装有 pytest 和浏览器的测试环境运行 `ORDER_PDF_RENDER_TEST=1 python -m pytest tests/test_order_pdf_render.py -q -s`，该测试使用隔离的临时数据库与文件目录，不调用真实支付。
+
 ## 为什么做这个
 线上后端目前是手动起的 Flask dev server（`run_prod.py`，`Server: Werkzeug`），没有进程守护。
 一旦进程崩溃 / 被 OOM 杀掉 / 机器重启，`:5000` 就没人监听，nginx 连不上会返回

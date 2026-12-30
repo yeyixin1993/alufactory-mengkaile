@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, Response, current_app, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
+from sqlalchemy.orm import defer
 
 from app.models.user import Order, User, db
 from app.payment_settings import get_payment_settings, is_payment_configured
@@ -148,7 +149,7 @@ def create_alipay_page_payment(order_id):
     if not current_user:
         return jsonify({'error': 'User not found'}), 404
 
-    order = Order.query.get(order_id)
+    order = db.session.get(Order, order_id, options=[defer(Order.order_json)])
     if not order:
         return jsonify({'error': 'Order not found'}), 404
 

@@ -1622,7 +1622,7 @@
                         const pdfUrlProfile = profileOrderId ? `${API_BASE}/admin/orders/${profileOrderId}/pdf` : '';
                         const progress = order.pdf_status;
                         const pdfHint = progress?.status === 'failed'
-                            ? '<small style="color:#b45309">PDF 生成失败，可在订单记录重试</small>'
+                            ? `<small style="color:#b45309">PDF 生成失败</small><button class="btn btn-warning" onclick="retryOrderPdf(this, '${profileOrderId}', ${Number(page)})">重试生成</button>`
                             : ['queued', 'rendering'].includes(progress?.status)
                                 ? `<small>PDF ${progress.status === 'queued' ? '排队中' : '生成中'} ${Number(progress.progress)}%</small>`
                                 : '';
@@ -1801,6 +1801,20 @@
             }
         }
         
+        async function retryOrderPdf(button, orderId, page) {
+            button.disabled = true;
+            try {
+                const response = await fetch(`${API_BASE}/orders/${encodeURIComponent(orderId)}/pdf/retry`, {
+                    method: 'POST', headers: { 'Authorization': `Bearer ${authToken}` },
+                });
+                if (!response.ok) throw new Error();
+                await loadOrders(page, currentOrderStatusFilter, currentOrderCategory);
+            } catch {
+                button.disabled = false;
+                alert('暂时无法确认 PDF 任务状态，请刷新订单列表后重试。');
+            }
+        }
+
         // Load profiles
         async function loadProfiles(page = 1) {
             try {

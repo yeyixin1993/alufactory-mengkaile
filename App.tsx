@@ -28,7 +28,7 @@ import FrameSimulationDetails from './components/FrameSimulationDetails';
 import React, { useState, useEffect, useRef } from 'react';
 import AIChatBar from './components/AIChatBar';
 import { HashRouter, Routes, Route, Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ShoppingCart, User as UserIcon, LogOut, Menu, X, Globe, Home, Package, History, Settings, FileDown, Eye, Truck, MapPin, Plus, Trash2, Edit2, CheckCircle, ArrowLeft, Lock, Save, UserCheck, Key, Info, Pencil, ChevronRight, Download, ExternalLink, BookOpen } from 'lucide-react';
+import { ShoppingCart, User as UserIcon, LogOut, Menu, X, Globe, Home, Package, History, Settings, FileDown, Eye, Truck, MapPin, Plus, Trash2, Edit2, CheckCircle, ArrowLeft, Lock, Save, UserCheck, Key, Info, Pencil, ChevronRight, ExternalLink, BookOpen } from 'lucide-react';
 import { Language, User, CartItem, Product, ProductType, ProfileConfig, Order, ProfileSide, DrillHole, Address, ProfileVariant, ColorDef } from './types';
 import { TRANSLATIONS, INITIAL_PRODUCTS, PROFILE_COLORS, PROFILE_VARIANTS, PROFILE_WEIGHTS, billableShippingKg, SHIPPING_RATES, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, SHIPPING_RATES_AN, SHIPPING_METHOD_NAMES, getMarineBoardOrderColorName, getColorSwatchPhotoSrc } from './constants';
 import type { ShippingMethod } from './constants';
@@ -552,7 +552,7 @@ const UserProfile: React.FC<{
                             <span className={`inline-block mt-2 text-[11px] font-black px-3 py-1 rounded-full border ${statusStyle.bg} ${statusStyle.color} ${statusStyle.border}`}>{statusStyle.label}</span>
                           </div>
                           <div className="flex flex-wrap gap-2 mt-4 sm:mt-0">
-                             {user.role === 'admin' && (
+                             {user.role === 'admin' && (!o.pdfStatus || o.pdfStatus.status === 'legacy') && (
                                <>
                                  <button disabled={!!isGenerating} onClick={() => downloadOrderPDF(o, true)} className="flex items-center gap-2 bg-blue-50 text-blue-600 px-3 py-2 rounded-xl text-xs font-black hover:bg-blue-100 transition-all border border-blue-100">
                                    <FileDown className="w-3 h-3"/> {isGenerating === o.id + '_p' ? '...' : t.downloadPdf}
@@ -586,7 +586,7 @@ const UserProfile: React.FC<{
                         </div>
                         
                         {o.pdfStatus && <OrderPdfProgress orderId={o.id} orderNumber={o.orderNumber || o.id}
-                          language={language} initialStatus={o.pdfStatus} />}
+                          language={language} initialStatus={o.pdfStatus} payable={o.status === 'pending'} />}
                         {/* Order Update Info - read-only status section */}
                         <div className="p-4 bg-gradient-to-r from-indigo-50 to-blue-50 rounded-2xl border border-indigo-100">
                            <h4 className="text-[10px] font-black text-indigo-400 uppercase tracking-widest mb-3 flex items-center gap-1.5"><Info className="w-3 h-3"/> {t.orderUpdateInfo}</h4>
@@ -2684,7 +2684,8 @@ const PaymentPage: React.FC<{ language: Language; user: User | null }> = ({ lang
         </div>
       </div>
 
-      <OrderPdfProgress orderId={order.id} orderNumber={order.orderNumber || order.id} language={language} />
+      <OrderPdfProgress orderId={order.id} orderNumber={order.orderNumber || order.id} language={language}
+        initialStatus={order.pdfStatus} payable={order.status === 'pending'} />
       {error && <div className="mb-4 p-3 rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm font-bold">{error}</div>}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

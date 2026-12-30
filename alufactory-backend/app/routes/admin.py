@@ -1,4 +1,4 @@
-from sqlalchemy.orm import defer, selectinload
+from sqlalchemy.orm import defer, joinedload, selectinload
 from flask import Blueprint, request, jsonify, Response, current_app, send_file
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
@@ -375,7 +375,8 @@ def get_all_orders():
         per_page = min(100, max(1, request.args.get('per_page', 20, type=int)))
         status = request.args.get('status')
         
-        query = Order.query.options(defer(Order.order_json), selectinload(Order.pdf_job))
+        query = Order.query.options(defer(Order.order_json), selectinload(Order.pdf_job),
+                                    selectinload(Order.owner_copy_version))
         if status:
             query = query.filter_by(status=status)
         
@@ -529,7 +530,12 @@ def review_work_order(order_id):
     """Preview exactly the no-price file that would be shared with staff."""
     if not is_super_admin(db.session.get(User, get_jwt_identity())):
         return jsonify(error='仅超级管理员可审核工单。'), 403
-    order = db.get_or_404(Order, order_id)
+    # A concurrent edit must not bind an old preview to a newer job revision.
+    query = Order.query.options(defer(Order.order_json), joinedload(Order.pdf_job),
+                                joinedload(Order.owner_copy_version), joinedload(Order.work_order_release))
+    if request.method != 'GET':
+        query = query.with_for_update()
+    order = query.filter_by(id=order_id).first_or_404()
     if request.method == 'DELETE':
         set_work_order_release(order)
         db.session.commit()

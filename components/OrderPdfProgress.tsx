@@ -9,6 +9,7 @@ type Props = {
   orderNumber: string;
   language: Language;
   initialStatus?: OrderPdfStatus;
+  payable: boolean;
 };
 type Edition = 'with_price' | 'without_price';
 
@@ -17,9 +18,9 @@ export default function OrderPdfProgress(props: Props) {
   return React.createElement(OrderPdfJob, { ...props, key: props.orderId });
 }
 
-function OrderPdfJob({ orderId, orderNumber, language, initialStatus }: Props) {
+function OrderPdfJob({ orderId, orderNumber, language, initialStatus, payable }: Props) {
   const t = (cn: string, en: string, jp: string) => language === 'cn' ? cn : language === 'jp' ? jp : en;
-  const [job, setJob] = useState<OrderPdfStatus>(initialStatus);
+  const [job, setJob] = useState<OrderPdfStatus | undefined>(initialStatus);
   const [disconnected, setDisconnected] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [downloading, setDownloading] = useState<Edition>();
@@ -126,7 +127,11 @@ function OrderPdfJob({ orderId, orderNumber, language, initialStatus }: Props) {
         )}
         {(polling || failed) && (
           <p className="text-xs leading-relaxed text-slate-600">
-            {failed && !disconnected
+            {!payable
+              ? (failed && !disconnected
+                ? t('重试只会重新生成 PDF，不会影响订单。', 'Retrying only regenerates the PDFs.', '再試行では PDF のみを再作成します。')
+                : t('离开此页后，后台会继续生成 PDF。', 'Generation continues after you leave this page.', 'ページを閉じても PDF の作成は続きます。'))
+              : failed && !disconnected
               ? t('订单已保存，可继续付款。重试只会重新生成 PDF。', 'Your order is saved. You can pay now. Retrying only regenerates the PDFs.', '注文は保存済みです。お支払いできます。再試行では PDF のみを再作成します。')
               : t('订单已保存，可直接付款。离开此页后，后台会继续生成 PDF。', 'Your order is saved. You can pay now or leave this page while the PDFs are prepared.', '注文は保存済みです。すぐにお支払いできます。ページを閉じても PDF の作成は続きます。')}
           </p>

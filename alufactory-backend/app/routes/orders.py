@@ -1,13 +1,15 @@
-from flask import Blueprint, request, jsonify, current_app
+from flask import Blueprint, request, jsonify, current_app, g
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from datetime import datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from time import monotonic
 from sqlalchemy.orm import defer, load_only
 from app.models.user import db, User, Cart, CartItem, Order, OrderItem, Profile
 from app.order_utils import build_order_pdf_filename, to_east8_datetime
 from app.product_order_db import sync_order_snapshot, remove_order_snapshot, update_snapshot_pdf_available
 from app.order_snapshot import refresh_order_json
+from app.order_transport import restore_order_payload
 from app.order_pdf_jobs import OrderPdfJob, pdf_status, queue_order_pdf, retry_job
 from app.work_orders import record_work_order_upload
 from app.pegboard_drawings import replace_drawings
@@ -23,6 +25,25 @@ import os
 import base64
 
 order_bp = Blueprint('orders', __name__, url_prefix='/api/orders')
+
+
+@order_bp.before_request
+def start_checkout_timer():
+    if request.endpoint in ('orders.create_order', 'orders.update_order'):
+        g.checkout_started = monotonic()
+
+
+@order_bp.after_request
+def log_checkout_result(response):
+    if 'checkout_started' in g:
+        # A rejected request has no order record. Never log the address, raw
+        # payload, SQL parameters, credentials or an uploaded drawing.
+        elapsed = int((monotonic() - g.checkout_started) * 1000)
+        log = current_app.logger.warning if response.status_code >= 400 else current_app.logger.info
+        log('Order save method=%s status=%s bytes=%s elapsed_ms=%s order=%s',
+            request.method, response.status_code, request.content_length, elapsed,
+            g.get('saved_order_id', '-'))
+    return response
 
 
 def sync_order_pdf_snapshot(order_id, *, refresh_items=False):
@@ -266,7 +287,10 @@ def get_order(order_id):
     if order.user_id != current_user_id and not current_user.is_admin:
         return jsonify({'error': 'Unauthorized'}), 403
     
-    return jsonify(order.to_dict(summary_only=summary)), 200
+    result = order.to_dict(summary_only=summary)
+    if summary:
+        result['pdf_status'] = pdf_status(order, order.pdf_job)
+    return jsonify(result), 200
 
 
 def _save_remaining_cart(current_user_id, normalized_remaining_cart):
@@ -293,7 +317,7 @@ def create_order():
     """Create a new order from cart"""
     current_user_id = get_jwt_identity()
     try:
-        data = get_request_json_secure()
+        data = restore_order_payload(get_request_json_secure())
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
     
@@ -378,6 +402,7 @@ def create_order():
         saved = order.to_dict(summary_only='pdf_options' in data)
         queued = order.pdf_job and order.pdf_job.status == 'queued'
         db.session.commit()
+        g.saved_order_id = saved['id']
         if not queued:
             sync_order_pdf_snapshot(saved['id'], refresh_items=True)
         
@@ -390,7 +415,8 @@ def create_order():
         return jsonify({'error': str(e)}), 400
     except Exception as e:
         db.session.rollback()
-        return jsonify({'error': str(e)}), 500
+        current_app.logger.error('Order creation failed (%s)', type(e).__name__)
+        return jsonify(error='Could not save order'), 500
 
 
 @order_bp.route('/<order_id>', methods=['PUT'])
@@ -413,7 +439,7 @@ def update_order(order_id):
         return jsonify({'error': 'Unauthorized'}), 403
 
     try:
-        data = get_request_json_secure()
+        data = restore_order_payload(get_request_json_secure())
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
 
@@ -539,6 +565,7 @@ def update_order(order_id):
         saved = order.to_dict(summary_only='pdf_options' in data)
         queued = order.pdf_job and order.pdf_job.status == 'queued'
         db.session.commit()
+        g.saved_order_id = saved['id']
         if not queued:
             sync_order_pdf_snapshot(saved['id'], refresh_items=True)
         
@@ -551,7 +578,8 @@ def update_order(order_id):
         return jsonify({'error': str(e)}), 400
     except Exception as e:
         db.session.rollback()
-        return jsonify({'error': str(e)}), 500
+        current_app.logger.error('Order update failed (%s)', type(e).__name__)
+        return jsonify(error='Could not save order'), 500
 
 
 @order_bp.route('/<order_id>', methods=['DELETE'])

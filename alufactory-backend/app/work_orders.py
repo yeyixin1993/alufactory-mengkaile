@@ -16,6 +16,20 @@ class WorkOrderRelease(db.Model):
     pdf_digest = db.Column(db.String(64), nullable=False)
 
 
+class OwnerCopyVersion(db.Model):
+    """Keep the file's origin even when the owner withdraws employee access."""
+    __tablename__ = 'work_order_owner_versions'
+
+    order_id = db.Column(db.String(36), db.ForeignKey('orders.id', ondelete='CASCADE'), primary_key=True)
+    order = db.relationship(Order, backref=db.backref('owner_copy_version', uselist=False, cascade='all, delete-orphan'))
+    revision = db.Column(db.String(97), nullable=False)
+
+
+def _sheet_revision(order):
+    job = order.pdf_job
+    return (f'{order.duplicate_fingerprint}.{job.sheet_revision}' if job else order.duplicate_fingerprint)
+
+
 def _owner_copy(order):
     return Path(current_app.instance_path) / 'order_pdfs' / f'{order.id}_work_order.pdf'
 
@@ -23,7 +37,15 @@ def _owner_copy(order):
 def work_order_path(order):
     owner_copy = _owner_copy(order)
     if owner_copy.is_file():
-        return owner_copy
+        version = order.owner_copy_version
+        if version:
+            if version.revision == _sheet_revision(order):
+                return owner_copy
+        elif not order.pdf_job:
+            # Legacy copies predate both the version table and server PDF jobs.
+            release = order.work_order_release
+            if not release or release.fingerprint == order.duplicate_fingerprint:
+                return owner_copy
     return owner_copy.with_name(f'{order.id}_no_price.pdf')
 
 
@@ -39,6 +61,11 @@ def publish_owner_copy(order, content):
         path.replace(target)
     finally:
         path.unlink(missing_ok=True)
+    revision = _sheet_revision(order)
+    if not order.owner_copy_version:
+        order.owner_copy_version = OwnerCopyVersion(revision=revision)
+    else:
+        order.owner_copy_version.revision = revision
     set_work_order_release(order, content)
 
 
@@ -64,17 +91,17 @@ def is_current_template(order, content):
 
 
 def review_revision(order, content):
-    return f'{order.duplicate_fingerprint}.{pdf_digest(content)}'
+    return f'{_sheet_revision(order)}.{pdf_digest(content)}'
 
 
 def record_work_order_upload(order, content, *, first_upload, trusted_template=False):
     # A subsequent upload cannot undo an owner's withdrawal or silently swap
     # the document they reviewed. An exact retry keeps the existing decision.
-    if _owner_copy(order).is_file():
+    if work_order_path(order) == _owner_copy(order):
         return
     if content is None:
         set_work_order_release(order)
-    elif first_upload and (trusted_template or is_current_template(order, content)):
+    elif first_upload and not _owner_copy(order).exists() and (trusted_template or is_current_template(order, content)):
         set_work_order_release(order, content)
     elif order.work_order_release and order.work_order_release.pdf_digest != pdf_digest(content):
         set_work_order_release(order)
@@ -95,7 +122,8 @@ def set_work_order_release(order, content=None):
 
 def read_work_order(order, *, preview=False):
     """Check the same bytes we send, even if a file is replaced concurrently."""
-    if not _owner_copy(order).is_file() and order.pdf_job and (
+    path = work_order_path(order)
+    if path != _owner_copy(order) and order.pdf_job and (
             not order.pdf_job.without_price or order.pdf_job.fingerprint != order.duplicate_fingerprint):
         return None
     if not preview:
@@ -103,7 +131,7 @@ def read_work_order(order, *, preview=False):
         if not release or release.fingerprint != order.duplicate_fingerprint:
             return None
     try:
-        data = work_order_path(order).read_bytes()
+        data = path.read_bytes()
     except OSError:
         return None
     if not data.startswith(b'%PDF-') or (not preview and release.pdf_digest != pdf_digest(data)):

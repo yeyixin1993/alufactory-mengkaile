@@ -2,10 +2,9 @@
 import argparse
 import os
 from pathlib import Path
+import signal
 import time
 from urllib.parse import urlsplit, unquote
-
-from app.order_pdf_jobs import process_one
 
 
 def render_pdf(payload, without_price, progress):
@@ -49,13 +48,24 @@ def render_pdf(payload, without_price, progress):
 
 
 if __name__ == '__main__':
-    from wsgi import app
     parser = argparse.ArgumentParser()
     parser.add_argument('--once', action='store_true', help='Process at most one due order, then exit')
+    parser.add_argument('--local', action='store_true', help='Use run_local.py and its isolated SQLite database')
     args = parser.parse_args()
+    if args.local:
+        from run_local import app
+    else:
+        from wsgi import app
+    from app.order_pdf_jobs import process_one
     while True:
+        # page.evaluate can hang indefinitely on a failed renderer. Under
+        # systemd terminate the whole worker before its 5-minute lease expires.
+        if hasattr(signal, 'alarm'):
+            signal.alarm(240)
         with app.app_context():
             worked = process_one(render_pdf)
+        if hasattr(signal, 'alarm'):
+            signal.alarm(0)
         if args.once:
             break
         if not worked:

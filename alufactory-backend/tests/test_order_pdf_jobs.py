@@ -4,13 +4,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from sqlalchemy import event
 
 from app import create_app
 from app.models.user import db, Order, OrderItem
-from app.order_pdf_jobs import OrderPdfJob, process_one
+from app.order_pdf_jobs import OrderPdfJob, claim_job, process_one
 from app.order_snapshot import fingerprint_order_json
 from app.work_orders import read_work_order
 
@@ -143,6 +143,74 @@ class OrderPdfJobTest(unittest.TestCase):
         self.assertIn('FROM order_pdf_jobs', queries)
         for value in ('orders.order_json', 'FROM order_items', 'profiles.pdf_base64', 'profiles.pdf_no_price_base64'):
             self.assertNotIn(value, queries)
+
+    def test_payment_can_start_before_worker_claims_order(self):
+        order = self.create()
+        client = Mock()
+        client.api_alipay_trade_page_pay.return_value = 'test-order'
+        with patch('app.routes.payments._build_alipay_client', return_value=(client, None)):
+            response = self.client.post('/api/payments/orders/' + self.order_id + '/alipay/create',
+                                        headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json['out_trade_no'], order['order_number'])
+        self.assertEqual(self.status()['status'], 'queued')
+        self.assertTrue(self.process())
+        self.assertEqual(self.status()['status'], 'ready')
+
+    def test_crashed_worker_exhausts_lease_retries(self):
+        self.create()
+        for _ in range(3):
+            with self.app.app_context():
+                self.assertIsNotNone(claim_job())
+            self.make_due()
+        with self.assertLogs(self.app.logger, level='ERROR'):
+            self.assertFalse(self.process())
+        self.assertEqual(self.status()['status'], 'failed')
+        self.assertEqual(self.status(retry=True)['status'], 'queued')
+        self.assertTrue(self.process())
+
+    def test_file_repair_does_not_undo_staff_download_withdrawal(self):
+        from app.work_orders import set_work_order_release
+        self.create()
+        self.process()
+        with self.app.app_context():
+            set_work_order_release(Order.query.one())
+            db.session.commit()
+        (self.folder / (self.order_id + '_no_price.pdf')).unlink()
+        self.assertEqual(self.status(retry=True)['status'], 'queued')
+        self.assertTrue(self.process())
+        self.download(UNPRICED, no_price=True)
+        self.assertIsNone(self.work_order())
+
+    def test_shared_snapshots_restore_order_edits_and_partial_cart(self):
+        ref = dict(ITEM, config={'designerSnapshot': {'cacheSnapshotIndex': 0}})
+        packed = dict(format='shared-snapshots-v1', snapshots=['first-project'], rows=[ref])
+        other = dict(ref, product_id='other')
+        self.create(items=packed, remaining_cart_items=[other])
+        for expected in ('first-project', 'edited-project'):
+            if expected == 'edited-project':
+                packed['snapshots'] = [expected]
+                result = self.client.put(self.url, headers=self.headers, json={
+                    **self.payload, 'items': packed, 'remaining_cart_items': [other],
+                })
+                self.assertEqual(result.status_code, 200, result.json)
+            cart = self.client.get('/api/cart', headers=self.headers).json['items']
+            self.assertEqual(cart[0]['config']['designerSnapshot'], expected)
+            with self.app.app_context():
+                self.assertEqual(Order.query.one().order_json['items'][0]['config']['designerSnapshot'], expected)
+            mock = Mock(side_effect=render)
+            self.process(mock)
+            self.assertEqual(mock.call_args.args[0]['snapshot']['items'][0]['config']['designerSnapshot'], expected)
+
+    def test_reject_bad_or_oversized_references_before_writing(self):
+        for index in (-1, True, '0', 1, 0):
+            ref = dict(ITEM, config={'designerSnapshot': {'cacheSnapshotIndex': index}})
+            packed = dict(format='shared-snapshots-v1', snapshots=['s' * 2048], rows=[ref] * 4)
+            self.app.config['MAX_CONTENT_LENGTH'] = 7000
+            response = self.client.post('/api/orders', headers=self.headers, json={**self.payload, 'items': packed})
+            self.assertEqual(response.status_code, 413 if index == 0 else 400)
+        with self.app.app_context():
+            self.assertEqual(Order.query.count(), 0)
 
     def test_edit_rolls_back_invalid_options_and_only_regenerates_when_needed(self):
         self.create()
@@ -328,3 +396,89 @@ class OrderPdfJobTest(unittest.TestCase):
         self.download(None)
         self.assertTrue(self.process())
         self.assertEqual(self.status()['status'], 'ready')
+
+    def test_owner_copy_revision_follows_sheet_edits_but_not_worker_claims(self):
+        from app.models.user import User
+
+        order = self.create()
+        owner = self.register('13900000233')
+        admin = self.register('13900000234')
+        with self.app.app_context():
+            superuser = User.query.filter_by(phone='13900000233').one()
+            superuser.is_admin = True
+            User.query.filter_by(phone='13900000234').one().is_admin = True
+            db.session.commit()
+            env = patch.dict('os.environ', {'SUPER_ADMIN_USER_ID': superuser.id})
+            env.start()
+            self.addCleanup(env.stop)
+        credentials = dict(username='worker', password='worker-password')
+        self.client.post('/api/admin/staff', headers=owner, json=credentials)
+        login = self.client.post('/api/auth/admin/login', json=credentials)
+        worker = {'Authorization': 'Bearer ' + login.json['access_token']}
+        staff_pdf = '/api/fulfillment/orders/' + self.order_id + '/pdf'
+        review = '/api/admin/orders/' + self.order_id + '/work-order'
+        admin_pdf = '/api/admin/orders/' + self.order_id + '/pdf?without_price=1'
+        owner_file = self.folder / (self.order_id + '_work_order.pdf')
+        pdf = f"%PDF-1.4\n/Subject (Mengkaile/no-price-v2/{order['order_number']})\n%%EOF".encode()
+
+        def publish(revision):
+            return self.client.post(review, headers=owner, json={
+                'revision': revision, 'pdf_base64': b64encode(pdf).decode(),
+            })
+
+        def source():
+            return self.client.get(review + '/source', headers=owner).json['revision']
+
+        # No existing file in either revision. The order fingerprint is unchanged.
+        stale = source()
+        self.assertEqual(self.client.put(self.url, headers=self.headers, json={
+            'pdf_options': {**OPTIONS, 'language': 'en'},
+        }).status_code, 200)
+        self.assertEqual(publish(stale).status_code, 409)
+        self.assertEqual(publish(source()).status_code, 200)
+        self.process()
+        self.assertEqual(self.client.get(staff_pdf, headers=worker).data, pdf)
+        with self.client.get(admin_pdf, headers=admin) as result:
+            self.assertEqual(result.data, pdf)
+        self.assertEqual(self.client.get(review, headers=admin).status_code, 403)
+        old = source()
+        self.assertEqual(self.client.delete(review, headers=owner).status_code, 200)
+        self.assertEqual(self.client.get(staff_pdf, headers=worker).status_code, 404)
+        self.assertEqual(self.client.get(review, headers=owner).data, pdf)
+
+        self.assertEqual(self.client.put(self.url, headers=self.headers, json={
+            'address_detail': '新地址1号',
+        }).status_code, 200)
+        self.assertEqual(owner_file.read_bytes(), pdf)
+        self.assertEqual(self.client.get(admin_pdf, headers=admin).status_code, 404)
+        self.assertEqual(self.client.get(review, headers=owner).status_code, 404)
+        row, = self.client.get('/api/admin/orders', headers=admin).json['orders']
+        self.assertFalse(row['pdf']['no_price_available'])
+        self.process()
+        self.assertEqual(owner_file.read_bytes(), pdf)
+        self.assertEqual(self.client.get(staff_pdf, headers=worker).status_code, 404)
+        with self.client.get(admin_pdf, headers=admin) as result:
+            self.assertEqual(result.data, UNPRICED)
+        self.assertEqual(self.client.put(review, headers=owner, json={'revision': old}).status_code, 409)
+        current = self.client.get(review, headers=owner)
+        self.assertEqual(current.data, UNPRICED)
+        self.assertEqual(self.client.put(review, headers=owner, json={
+            'revision': current.get_etag()[0],
+        }).status_code, 200)
+        self.assertEqual(self.client.get(staff_pdf, headers=worker).data, UNPRICED)
+
+    def test_unversioned_owner_file_is_legacy_only(self):
+        del self.payload['pdf_options']
+        self.create()
+        self.folder.mkdir(exist_ok=True)
+        old = self.folder / (self.order_id + '_work_order.pdf')
+        old.write_bytes(b'%PDF-1.4\nlegacy copy')
+        with self.app.app_context():
+            self.assertEqual(read_work_order(db.session.get(Order, self.order_id), preview=True), old.read_bytes())
+        self.assertEqual(self.client.put(self.url, headers=self.headers, json={'pdf_options': OPTIONS}).status_code, 200)
+        self.process()
+        with self.app.app_context():
+            order = db.session.get(Order, self.order_id)
+            self.assertEqual(read_work_order(order, preview=True), UNPRICED)
+            self.assertIsNone(read_work_order(order))
+            self.assertEqual(old.read_bytes(), b'%PDF-1.4\nlegacy copy')

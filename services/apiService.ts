@@ -3,6 +3,7 @@ export type { OrderPdfStatus } from '../types';
 import { Order, type OrderPdfStatus, type Language, User, Address, CartItem, ProductType, InvoiceInfo } from '../types';
 import { normalizeMembershipLevel } from '../utils/membership';
 import { PayloadSecurity } from './payloadSecurity';
+import { compactOrderPayload } from '../utils/orderTransport';
 import { INITIAL_PRODUCTS, PROFILE_VARIANTS } from '../constants';
 import { isValidShippingPhone, normalizeShippingPhone } from '../utils/shippingPhone';
 import type { ProfileMaterialPricing } from '../data/profileMaterialPricing';
@@ -165,7 +166,7 @@ class ApiServiceClass {
     return this.apiBaseUrl;
   }
 
-  private async request(method: string, endpoint: string, data?: any) {
+  private async request(method: string, endpoint: string, data?: any, signal?: AbortSignal) {
     const API_BASE_URL = this.getApiBaseUrl();
     const requestToken = this.authToken;
     const checkProjectSession = () => {
@@ -196,6 +197,7 @@ class ApiServiceClass {
 
     const options: RequestInit = {
       method,
+      signal,
       headers: {
         'Content-Type': 'application/json',
       },
@@ -609,7 +611,7 @@ class ApiServiceClass {
       config: item.config
     }));
 
-    const payload = {
+    const payload = compactOrderPayload({
       items: formattedItems,
       pegboard_drawings: drawings,
       recipient_name: order.address.recipient_name,
@@ -630,7 +632,7 @@ class ApiServiceClass {
       ...(remainingCartItems !== undefined
         ? { remaining_cart_items: this.serializeCartItemsForServer(remainingCartItems) }
         : {}),
-    };
+    });
 
     // The server commits the cart remainder with the order. A previous cart PUT
     // must never finish afterwards and restore the already purchased rows.
@@ -850,7 +852,13 @@ class ApiServiceClass {
   }
 
   async getOrderPdfStatus(orderId: string): Promise<OrderPdfStatus> {
-    return this.request('GET', `/orders/${encodeURIComponent(orderId)}/pdf/status`);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+    try {
+      return await this.request('GET', `/orders/${encodeURIComponent(orderId)}/pdf/status`, undefined, controller.signal);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async retryOrderPdf(orderId: string): Promise<OrderPdfStatus> {

@@ -16,12 +16,16 @@ class OrderPdfJob(db.Model):
     order_id = db.Column(db.String(36), db.ForeignKey('orders.id', ondelete='CASCADE'), primary_key=True)
     order = db.relationship(Order, backref=db.backref('pdf_job', uselist=False, cascade='all, delete-orphan'))
     fingerprint = db.Column(db.String(64), nullable=False)
+    # Bound to the sheet contents, unlike the worker lease token which rotates on retry.
+    sheet_revision = db.Column(db.String(32), nullable=False, default=lambda: uuid4().hex)
     options = db.Column(db.JSON, nullable=False)
     token = db.Column(db.String(32), nullable=False)
     status = db.Column(db.String(16), nullable=False, index=True)
     progress = db.Column(db.Integer, nullable=False)
     with_price = db.Column(db.Boolean, nullable=False)
     without_price = db.Column(db.Boolean, nullable=False)
+    # A missing file after a withdrawal is a replacement, never a first upload.
+    has_rendered_unpriced = db.Column(db.Boolean, nullable=False, default=False)
     attempts = db.Column(db.Integer, nullable=False)
     # Next attempt when queued, lease expiration while rendering.
     due = db.Column(db.DateTime, nullable=False, index=True)
@@ -61,6 +65,7 @@ def queue_order_pdf(order, data):
         job = OrderPdfJob(order=order)
         db.session.add(job)
     job.fingerprint = order.duplicate_fingerprint
+    job.sheet_revision = uuid4().hex
     job.options = settings
     job.with_price = job.without_price = False
     job.enqueue()
@@ -106,9 +111,17 @@ def claim_job():
         return None
     order_id, token = job.order_id, uuid4().hex
     # Compare-and-swap instead of relying on SQLite to implement SKIP LOCKED.
-    won = OrderPdfJob.query.filter_by(order_id=order_id, token=job.token).filter(
+    eligible = OrderPdfJob.query.filter_by(order_id=order_id, token=job.token).filter(
         OrderPdfJob.due <= now, OrderPdfJob.status.in_(['queued', 'rendering']),
-    ).update(dict(token=token, status='rendering', due=now + timedelta(minutes=5),
+    )
+    if job.attempts >= 3:
+        # Even repeated hard crashes must eventually allow manual recovery.
+        expired = eligible.update(dict(token=token, status='failed'), synchronize_session=False)
+        db.session.commit()
+        if expired:
+            current_app.logger.error('Order PDF lease expired three times order=%s', order_id)
+        return None
+    won = eligible.update(dict(token=token, status='rendering', due=now + timedelta(minutes=5),
                   attempts=job.attempts + 1, progress=55 if job.without_price else 10),
              synchronize_session=False)
     db.session.commit()
@@ -155,9 +168,11 @@ def process_one(render):
             job = current()
             if not order or order.duplicate_fingerprint != job.fingerprint:
                 raise Superseded()
-            save_order_pdf(order, content, without_price=no_price, trusted_template=no_price and safe)
+            save_order_pdf(order, content, without_price=no_price,
+                           trusted_template=no_price and safe and not job.has_rendered_unpriced)
             if no_price:
                 job.without_price = True
+                job.has_rendered_unpriced = True
             else:
                 job.with_price = True
             if job.with_price and job.without_price:
