@@ -100,6 +100,33 @@ export const PRINTER_MODELS: PrinterModelSpec[] = [
 
 export const DEFAULT_PRINTER_MODEL_ID = 'bambu_p1s';
 
+export interface PrinterModelGroup extends PrinterModelSpec {
+  modelIds: string[];
+}
+
+// Only the picker merges models. Saved designs keep their original catalog ID.
+function groupPrinterModels(models: PrinterModelSpec[]): PrinterModelGroup[] {
+  const groups = new Map<string, PrinterModelSpec[]>();
+  for (const model of models) {
+    const key = [model.brandId, model.widthMm, model.depthMm, model.heightMm].join('/');
+    const members = groups.get(key);
+    if (members) members.push(model);
+    else groups.set(key, [model]);
+  }
+  return Array.from(groups.values(), members => ({
+    ...(members.find(m => m.id === DEFAULT_PRINTER_MODEL_ID) ?? members[0]),
+    modelIds: members.map(m => m.id),
+    name: members.map(m => m.name).join(' / '),
+  }));
+}
+
+export const PRINTER_MODEL_GROUPS = groupPrinterModels(PRINTER_MODELS);
+
+export function getPrinterModelGroup(modelId?: string | null): PrinterModelGroup {
+  const { id } = getPrinterModelSpec(modelId);
+  return PRINTER_MODEL_GROUPS.find(group => group.modelIds.includes(id))!;
+}
+
 export function getPrinterModelSpec(modelId?: string | null): PrinterModelSpec {
   if (modelId) {
     const found = PRINTER_MODELS.find((m) => m.id === modelId);
@@ -133,11 +160,14 @@ export function getPrinterChamberOpeningMm(modelId?: string | null, topAms = fal
   };
 }
 
+export const printerDrawerDeckY = (drawerLevels: number) =>
+  115 + Math.max(1, Math.min(4, Math.round(drawerLevels || 1))) * 195;
+
 /**
  * Natural outer frame height (excluding optional full-overlay top panel) so that:
  * - At `upperLevels = 0`, the top cap sits directly at `openHeightMm` above the printer deck
  *   (`最上面是嵌入型打印仓，正好把所选打印机卡进去`, e.g. 883 mm for Bambu P1S with 1 drawer & leveling feet).
- * - Each added upper filament shelf (`1..4`) stacks `PRINTER_UPPER_SHELF_PITCH_MM` (320 mm) above the printer chamber.
+ * - Storage bays add 320 mm each, above an enclosed printer or below one on the top deck.
  */
 export function getPrinterRackNaturalHeightMm(
   modelId?: string | null,
@@ -146,15 +176,15 @@ export function getPrinterRackNaturalHeightMm(
   baseOption?: string | null,
   drawerLevels = 1,
   upperLevels = 0,
+  placement: 'wrapped' | 'on_top' = 'wrapped',
 ): number {
   const is2047 = frameOption === '2047_2020';
   const railHalf = is2047 ? 10 : 15;
   const lift = baseOption === 'caster' ? 80 : baseOption === 'none' ? 0 : 50;
   const opening = getPrinterChamberOpeningMm(modelId, topAms);
-  const drawers = Math.max(1, Math.min(4, Math.round(drawerLevels || 1)));
   const uppers = Math.max(0, Math.min(4, Math.round(upperLevels || 0)));
-  const idealDeckY = Math.round(115 + drawers * 195);
-  const cabinetHeightMm = idealDeckY + 3 * railHalf + opening.openHeightMm + uppers * PRINTER_UPPER_SHELF_PITCH_MM;
+  const chamber = placement === 'wrapped' ? 2 * railHalf + opening.openHeightMm : 0;
+  const cabinetHeightMm = printerDrawerDeckY(drawerLevels) + railHalf + chamber + uppers * PRINTER_UPPER_SHELF_PITCH_MM;
   return cabinetHeightMm + lift;
 }
 
@@ -309,7 +339,7 @@ export function planPrinterRackVertical(
   const drawerLevels = Math.max(1, Math.min(maxDrawerLevels, Math.round(requestedDrawerLevels || 1)));
 
   const minSafeDeckY = Math.max(255, 110 + drawerLevels * 145);
-  const idealDeckY = Math.round(115 + drawerLevels * 195);
+  const idealDeckY = printerDrawerDeckY(drawerLevels);
   const maxDeckY = Math.max(255, cabinetHeightMm - 380);
   const ceilingFitDeckY = yTop - 2 * railHalf - opening.openHeightMm;
   const yDeck = Math.round(

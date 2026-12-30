@@ -49,11 +49,9 @@ import {
 import { TAOBAO_STORE_URL } from '../data/storefrontSections';
 import {
   getPrinterChamberOpeningMm,
-  getPrinterMinFrameDimensionsMm,
-  getPrinterModelSpec,
-  getPrinterRackNaturalHeightMm,
+  getPrinterModelGroup,
   PRINTER_BRANDS,
-  PRINTER_MODELS,
+  PRINTER_MODEL_GROUPS,
   PRINTER_TOP_AMS_HEIGHT_MM,
 } from '../data/printerModels';
 import type { Language, ProfileFinish, User } from '../types';
@@ -62,6 +60,7 @@ import { getCurrency } from '../utils/currency';
 import {
   buildLightCustomTemplatePayload,
   estimateLightCustomPriceCny,
+  fitPrinterRackToModel,
   getLightCustomPreset,
   LIGHT_CUSTOM_PRESETS,
   lightCustomMarineThickness,
@@ -228,6 +227,8 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
   );
   const activeRackPreset = getLightCustomPreset(trialRackConfig.presetId);
   const normalizedRack = useMemo(() => normalizeLightCustomConfig(trialRackConfig), [trialRackConfig]);
+  const startRackTrial = (defaults: LightCustomConfig) =>
+    setTrialRackConfig(defaults.kind === 'printer_rack' ? fitPrinterRackToModel(defaults) : defaults);
   const rackPriceCny = useMemo(
     () => estimateLightCustomPriceCny(normalizedRack, membership, processCatalog),
     [normalizedRack, membership, processCatalog],
@@ -757,7 +758,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                             <button
                               type="button"
                               onClick={() => {
-                                setTrialRackConfig(preset.defaults);
+                                startRackTrial(preset.defaults);
                                 setTrialTab('rack');
                                 setMobileTrialExpanded(true);
                                 jumpTo('home-trial');
@@ -980,7 +981,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                                   <button
                                     key={pid}
                                     type="button"
-                                    onClick={() => setTrialRackConfig(p.defaults)}
+                                    onClick={() => startRackTrial(p.defaults)}
                                     className={`rounded-full px-3 py-1 text-[11px] font-black transition ${
                                       active
                                         ? 'bg-brand-600 text-white'
@@ -1014,7 +1015,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                         </div>
                       </div>
 
-                      {/* Width & Height Sliders + Exact Inputs */}
+                      {/* External dimensions */}
                       <div className="space-y-3.5">
                         <div className="flex items-center gap-4">
                           <span className="w-12 shrink-0 text-xs font-black text-[#37453F]">
@@ -1025,7 +1026,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                             aria-label="Rack width slider"
                             min={activeRackPreset.limits.widthMin}
                             max={activeRackPreset.limits.widthMax}
-                            step={10}
+                            step={normalizedRack.kind === 'printer_rack' ? 1 : 10}
                             value={normalizedRack.widthMm}
                             onChange={(e) => {
                               const nextW = Number(e.target.value);
@@ -1046,6 +1047,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                           <div className="flex w-28 shrink-0 items-center rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-3 py-1.5">
                             <DraftNumberInput
                               type="number"
+                              aria-label="Rack width"
                               min={activeRackPreset.limits.widthMin}
                               max={activeRackPreset.limits.widthMax}
                               value={normalizedRack.widthMm}
@@ -1061,6 +1063,36 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                           </div>
                         </div>
 
+                        {normalizedRack.kind === 'printer_rack' && (
+                          <div className="flex items-center gap-4">
+                            <span className="w-12 shrink-0 text-xs font-black text-[#37453F]">
+                              {L('进深', 'Depth', '奥行')}
+                            </span>
+                            <input
+                              type="range"
+                              aria-label="Rack depth slider"
+                              min={activeRackPreset.limits.depthMin}
+                              max={activeRackPreset.limits.depthMax}
+                              step={1}
+                              value={normalizedRack.depthMm}
+                              onChange={(e) => setTrialRackConfig({ ...trialRackConfig, depthMm: Number(e.target.value) })}
+                              className="h-1.5 min-w-0 flex-1 cursor-pointer accent-brand-600"
+                            />
+                            <div className="flex w-28 shrink-0 items-center rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-3 py-1.5">
+                              <DraftNumberInput
+                                type="number"
+                                aria-label="Rack depth"
+                                min={activeRackPreset.limits.depthMin}
+                                max={activeRackPreset.limits.depthMax}
+                                value={normalizedRack.depthMm}
+                                onChange={(e) => setTrialRackConfig({ ...trialRackConfig, depthMm: Number(e.target.value) })}
+                                className="w-full bg-transparent text-right text-sm font-black text-[#14211D] outline-none"
+                              />
+                              <span className="ml-1 text-xs font-bold text-[#7D8A84]">mm</span>
+                            </div>
+                          </div>
+                        )}
+
                         <div className="flex items-center gap-4">
                           <span className="w-12 shrink-0 text-xs font-black text-[#37453F]">
                             {L('高度', 'Height', '高さ')}
@@ -1070,7 +1102,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                             aria-label="Rack height slider"
                             min={activeRackPreset.limits.heightMin}
                             max={activeRackPreset.limits.heightMax}
-                            step={10}
+                            step={normalizedRack.kind === 'printer_rack' ? 1 : 10}
                             value={normalizedRack.heightMm}
                             onChange={(e) => {
                               const nextH = Number(e.target.value);
@@ -1085,6 +1117,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                           <div className="flex w-28 shrink-0 items-center rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-3 py-1.5">
                             <DraftNumberInput
                               type="number"
+                              aria-label="Rack height"
                               min={activeRackPreset.limits.heightMin}
                               max={activeRackPreset.limits.heightMax}
                               value={normalizedRack.heightMm}
@@ -1102,50 +1135,42 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
 
                         {/* Quick Printer Model Picker when 3D Printer Rack is active */}
                         {normalizedRack.kind === 'printer_rack' && (() => {
-                          const curPrinter = getPrinterModelSpec(normalizedRack.printerModelId);
+                          const curPrinter = getPrinterModelGroup(normalizedRack.printerModelId);
                           const curOpening = getPrinterChamberOpeningMm(curPrinter.id, Boolean(normalizedRack.printerTopAms));
-                          const applyHomePrinter = (nextId: string, nextAms = Boolean(normalizedRack.printerTopAms)) => {
-                            const minF = getPrinterMinFrameDimensionsMm(
-                              nextId,
-                              nextAms,
-                              normalizedRack.frameOption,
-                              normalizedRack.baseOption,
-                              normalizedRack.layers,
-                            );
-                            const naturalH = getPrinterRackNaturalHeightMm(
-                              nextId,
-                              nextAms,
-                              normalizedRack.frameOption,
-                              normalizedRack.baseOption,
-                              normalizedRack.layers,
-                              normalizedRack.upperLevels ?? 0,
-                            );
-                            setTrialRackConfig((prev) => ({
-                              ...prev,
-                              printerModelId: nextId,
-                              printerTopAms: nextAms,
-                              widthMm: Math.min(activeRackPreset.limits.widthMax, Math.max(prev.widthMm, minF.minFrameWidthMm)),
-                              depthMm: Math.min(activeRackPreset.limits.depthMax, Math.max(prev.depthMm, minF.minFrameDepthMm)),
-                              heightMm: Math.min(activeRackPreset.limits.heightMax, Math.max(activeRackPreset.limits.heightMin, naturalH)),
-                            }));
-                          };
+                          const placement = normalizedRack.printerPlacement ?? 'wrapped';
+                          const applyHomePrinter = (changes: Partial<LightCustomConfig>) =>
+                            setTrialRackConfig(fitPrinterRackToModel(normalizedRack, changes));
                           return (
                             <div className="space-y-2 rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] p-3">
                               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                                 <span className="font-black text-[#14211D]">
-                                  {L('适配 3D 打印机型号（四周留 20mm）', '3D Printer Model (20mm clearance)', '3Dプリンター機種（周囲20mm余裕）')}
+                                  {L('3D 打印机摆放方式', '3D printer placement', '3Dプリンターの設置位置')}
                                 </span>
-                                <span className="font-bold text-brand-700">
-                                  {L('打印仓净空', 'Chamber', '倉内寸')} {curOpening.openWidthMm}×{curOpening.openDepthMm}×{curOpening.openHeightMm} mm
-                                </span>
+                                <button type="button" className="font-bold text-brand-700 hover:underline"
+                                  onClick={() => applyHomePrinter({ printerModelId: curPrinter.id })}>
+                                  {L('恢复贴合尺寸', 'Fit to printer', '機種に合わせる')}
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                {([
+                                  ['wrapped', L('内嵌', 'Inside the rack', 'ラック内')],
+                                  ['on_top', L('放在架顶', 'On top', '天板の上')],
+                                ] as const).map(([value, label]) => (
+                                  <button key={value} type="button" aria-pressed={placement === value}
+                                    data-testid={`home-printer-placement-${value}`}
+                                    onClick={() => applyHomePrinter({ printerPlacement: value })}
+                                    className="rounded-xl border border-[#DCE1D9] bg-white px-2 py-2 text-xs font-black text-[#52605A] aria-pressed:border-brand-600 aria-pressed:bg-brand-50 aria-pressed:text-brand-700">
+                                    {label}
+                                  </button>
+                                ))}
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
                                 <select
                                   aria-label="Homepage printer brand"
                                   value={curPrinter.brandId}
                                   onChange={(e) => {
-                                    const firstModel = PRINTER_MODELS.find((m) => m.brandId === e.target.value);
-                                    if (firstModel) applyHomePrinter(firstModel.id);
+                                    const firstModel = PRINTER_MODEL_GROUPS.find((m) => m.brandId === e.target.value);
+                                    if (firstModel) applyHomePrinter({ printerModelId: firstModel.id });
                                   }}
                                   className="rounded-xl border border-[#D8DDD5] bg-white px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                                 >
@@ -1158,10 +1183,10 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                                 <select
                                   aria-label="Homepage printer model"
                                   value={curPrinter.id}
-                                  onChange={(e) => applyHomePrinter(e.target.value)}
-                                  className="min-w-[160px] flex-1 rounded-xl border border-[#D8DDD5] bg-white px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
+                                  onChange={(e) => applyHomePrinter({ printerModelId: e.target.value })}
+                                  className="min-w-[180px] max-w-full flex-1 rounded-xl border border-[#D8DDD5] bg-white px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                                 >
-                                  {PRINTER_MODELS.filter((m) => m.brandId === curPrinter.brandId).map((m) => (
+                                  {PRINTER_MODEL_GROUPS.filter((m) => m.brandId === curPrinter.brandId).map((m) => (
                                     <option key={m.id} value={m.id}>
                                       {m.name} ({m.widthMm}×{m.depthMm}×{m.heightMm} mm)
                                     </option>
@@ -1171,12 +1196,26 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                                   <input
                                     type="checkbox"
                                     checked={Boolean(normalizedRack.printerTopAms)}
-                                    onChange={(e) => applyHomePrinter(curPrinter.id, e.target.checked)}
+                                    onChange={(e) => applyHomePrinter({ printerTopAms: e.target.checked })}
                                     className="h-3.5 w-3.5 accent-brand-600"
                                   />
                                   <span>{L(`+顶置多色盒 (+${PRINTER_TOP_AMS_HEIGHT_MM}mm)`, `+Top AMS (+${PRINTER_TOP_AMS_HEIGHT_MM}mm)`, `+上部AMS (+${PRINTER_TOP_AMS_HEIGHT_MM}mm)`)}</span>
                                 </label>
                               </div>
+                              {normalizedRack.printerDrawerOnly && placement === 'wrapped' && (
+                                <p role="status" className="text-xs font-bold text-amber-800">
+                                  {L('当前架高不足，打印机暂放架顶。增加高度可恢复内嵌。',
+                                    'The rack is too low. Increase its height to move the printer from the top back inside.',
+                                    'ラックが低いため天板の上に置いています。高さを増やすと内側に戻ります。')}
+                                </p>
+                              )}
+                              <p className="text-xs font-bold text-brand-700">
+                                {normalizedRack.printerDrawerOnly
+                                  ? L(`架高不含打印机及多色盒。含设备总高 ${normalizedRack.heightMm + curOpening.effectiveBodyHeightMm} mm`,
+                                    `Overall height including the printer and any top unit is ${normalizedRack.heightMm + curOpening.effectiveBodyHeightMm} mm.`,
+                                    `プリンターと上部ユニットを含めた全高は ${normalizedRack.heightMm + curOpening.effectiveBodyHeightMm} mm です。`)
+                                  : <>{L('所需打印仓净空', 'Required clearance', '必要な内寸')} {curOpening.openWidthMm}×{curOpening.openDepthMm}×{curOpening.openHeightMm} mm</>}
+                              </p>
                             </div>
                           );
                         })()}
