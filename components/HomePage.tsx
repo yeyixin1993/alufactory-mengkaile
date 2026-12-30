@@ -1042,7 +1042,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                                         : 1;
                               setTrialRackConfig((prev) => ({ ...prev, widthMm: nextW, columns: autoCols }));
                             }}
-                            className="h-1.5 flex-1 cursor-pointer accent-brand-600"
+                            className="h-1.5 min-w-0 flex-1 cursor-pointer accent-brand-600"
                           />
                           <div className="flex w-28 shrink-0 items-center rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-3 py-1.5">
                             <DraftNumberInput
@@ -1112,7 +1112,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                                   : naturalWardrobeLayers(nextH);
                               setTrialRackConfig((prev) => ({ ...prev, heightMm: nextH, layers: autoLayers }));
                             }}
-                            className="h-1.5 flex-1 cursor-pointer accent-brand-600"
+                            className="h-1.5 min-w-0 flex-1 cursor-pointer accent-brand-600"
                           />
                           <div className="flex w-28 shrink-0 items-center rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-3 py-1.5">
                             <DraftNumberInput
@@ -1147,7 +1147,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
                                   {L('3D 打印机摆放方式', '3D printer placement', '3Dプリンターの設置位置')}
                                 </span>
                                 <button type="button" className="font-bold text-brand-700 hover:underline"
-                                  onClick={() => applyHomePrinter({ printerModelId: curPrinter.id })}>
+                                  onClick={() => applyHomePrinter({})}>
                                   {L('恢复贴合尺寸', 'Fit to printer', '機種に合わせる')}
                                 </button>
                               </div>

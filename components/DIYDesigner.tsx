@@ -71,7 +71,7 @@ import {
 } from '../utils/lightCustomPresets';
 import {
   getPrinterBrandMeta,
-  getPrinterModelSpec,
+  getPrinterModelGroup,
   PRINTER_TOP_AMS_HEIGHT_MM,
 } from '../data/printerModels';
 import DesignerStepExchange from './DesignerStepExchange';
@@ -270,6 +270,7 @@ export interface DIYSceneItem extends StoolSceneItem {
   originalCartItem?: CartItem;
   originalDesignerSpec?: string;
   catalogPreviewOnly?: boolean;
+  printerPreview?: { modelId: string; part: 'body' | 'window' | 'ams' };
   /** Keep the part in BOM / pricing but out of the 3D scene. */
   hiddenInScene?: boolean;
   cabinetFrameLevel?: 'bottom' | 'top' | 'storage';
@@ -6301,24 +6302,16 @@ export const materializeLightCustomScene = (
     }
   }
 
-  // Visual-only 3D printer (& optional stacked AMS/CFS multicolor box) sitting on
-  // the dedicated printer deck inside the hollowed printer bay.
-  if (normalized.kind === 'printer_rack' && !normalized.printerDrawerOnly) {
-    const printer = getPrinterModelSpec(normalized.printerModelId);
+  // Use the actual placement (a short cabinet can fall back to the top) and
+  // the whole support plane even when the deck is split into several panels.
+  if (normalized.kind === 'printer_rack') {
+    const printer = getPrinterModelGroup(normalized.printerModelId);
+    const modelId = normalized.printerModelId ?? printer.id;
     const brand = getPrinterBrandMeta(printer.brandId);
-    const targetBayX = Number(payload.summary.printerBayCenterXMm || 0);
-    const deckBoard =
-      working.find(
-        (item) =>
-          item.kind === 'marine_board' &&
-          String(item.name || '').includes('主承载台面') &&
-          Math.abs(item.position[0] - targetBayX) < 12,
-      ) ||
-      working.find((item) => item.kind === 'marine_board' && String(item.name || '').includes('主承载台面'));
-    if (deckBoard) {
-      const deckTopY = deckBoard.position[1] + (deckBoard.thickness || 18) / 2;
-      const centerX = deckBoard.position[0];
-      const centerZ = 0; // The deck may be split into two boards along its depth.
+    const centerX = payload.summary.printerPlacement === 'on_top' ? 0 : Number(payload.summary.printerBayCenterXMm);
+    const deckTopY = Number(payload.summary.printerDeckHeightMm);
+    if (Number.isFinite(centerX) && Number.isFinite(deckTopY)) {
+      const centerZ = 0;
       working = [
         ...working,
         {
@@ -6333,6 +6326,8 @@ export const materializeLightCustomScene = (
           height: printer.heightMm,
           thickness: printer.depthMm,
           catalogPreviewOnly: true,
+          printerPreview: { modelId, part: 'body' },
+          lockedPosition: true,
           remark: `${brand.name.cn} ${printer.name} 打印机视觉参考（${printer.widthMm}×${printer.depthMm}×${printer.heightMm}mm，非制造件）`,
         } as DIYSceneItem,
         {
@@ -6342,7 +6337,7 @@ export const materializeLightCustomScene = (
           position: [
             centerX,
             Number((deckTopY + printer.heightMm * 0.52).toFixed(2)),
-            Number((centerZ + printer.depthMm / 2 - 2).toFixed(2)),
+            centerZ + printer.depthMm / 2 - 3,
           ],
           rotation: [0, 0, 0],
           colorId: 'black',
@@ -6351,6 +6346,8 @@ export const materializeLightCustomScene = (
           height: Math.max(120, Math.round(printer.heightMm * 0.62)),
           thickness: 6,
           catalogPreviewOnly: true,
+          printerPreview: { modelId, part: 'window' },
+          lockedPosition: true,
           remark: '打印机前视窗视觉参考（非制造件）',
         } as DIYSceneItem,
       ];
@@ -6375,7 +6372,9 @@ export const materializeLightCustomScene = (
             height: PRINTER_TOP_AMS_HEIGHT_MM,
             thickness: amsDepth,
             catalogPreviewOnly: true,
-            remark: '顶置多色供料盒视觉参考（+225mm，非制造件）',
+            printerPreview: { modelId, part: 'ams' },
+            lockedPosition: true,
+            remark: `顶置多色供料盒视觉参考（+${PRINTER_TOP_AMS_HEIGHT_MM}mm，非制造件）`,
           } as DIYSceneItem,
         ];
       }
@@ -7505,6 +7504,12 @@ export const createBoardObject = (item: DIYSceneItem, selected: boolean) => {
       : new THREE.BoxGeometry(width, height, thickness);
   }
   const board = new THREE.Mesh(geometry, makeMaterial(item.colorId, selected, item.kind, 1, false, item.colorHex, item.anodizedFinish));
+  if (item.catalogPreviewOnly && item.printerPreview?.part === 'window') {
+    // Keep the glass flush with the specified chassis depth without z-fighting.
+    board.material.polygonOffset = true;
+    board.material.polygonOffsetFactor = -1;
+    board.material.polygonOffsetUnits = -1;
+  }
   board.castShadow = true;
   board.receiveShadow = true;
   const outline = perforated ? new THREE.EdgesGeometry(new THREE.BoxGeometry(width, height, thickness)) : undefined;
@@ -12886,6 +12891,16 @@ const getShelfSupportFinishLabel = (item: DIYSceneItem, t: Record<string, string
 
 const getItemLabel = (item: DIYSceneItem, language: Language) => {
   if (item.catalogPreviewOnly && item.originalCartItem) return `${item.originalCartItem.product.name[language]} · ${language === 'cn' ? '商品示意' : 'Catalog preview'}`;
+  if (item.catalogPreviewOnly && item.printerPreview) {
+    const { part, modelId } = item.printerPreview;
+    const model = getPrinterModelGroup(modelId);
+    const label = {
+      body: { cn: '打印机示意', en: 'Printer preview', jp: 'プリンター見本' },
+      window: { cn: '前视窗示意', en: 'Front glass preview', jp: '前面ガラス見本' },
+      ams: { cn: '顶置多色盒示意', en: 'Multicolor unit preview', jp: '上部マルチカラー装置見本' },
+    }[part]?.[language];
+    if (label) return `${getPrinterBrandMeta(model.brandId).name[language]} ${model.name} · ${label}`;
+  }
   const t = TEXT[language];
   if (item.kind === 'imported_component') {
     // A source part the owner has identified as a numbered catalog accessory is
@@ -13562,7 +13577,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
         sidePanelPegboard: defaults.sidePanelPegboard, backPanelOverlay: defaults.backPanelOverlay };
     }
     const params = finishedFurnitureQuote?.parameters;
-    return params?.lightKind === 'wardrobe' && params.lightPresetId
+    return (params?.lightKind === 'wardrobe' || params?.lightKind === 'printer_rack') && params.lightPresetId
       ? lightCustomConfigFromSummary(params, 'wardrobe') : lastLightConfig;
   }, [finishedFurnitureQuote, lastLightConfig, items.length]);
   const [selectedColumnKey, setSelectedColumnKey] = useState<string | null>(null);
@@ -15727,7 +15742,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                 <span>{language === 'cn' ? '专业编辑' : language === 'jp' ? 'プロ編集' : 'Pro 3D Edit'}</span>
               </button>
             </div>
-            {items.some(item => item.catalogPreviewOnly) && <p className="mt-1 text-xs text-amber-700">{language === 'cn' ? '部分目录商品以平铺示意块显示，保留原商品详情与价格。请从购物车商品详情修改这些商品的规格。' : 'Some catalog products are shown as schematic blocks; their original specifications and prices are preserved.'}</p>}
+            {items.some(item => item.catalogPreviewOnly && item.originalCartItem) && <p className="mt-1 text-xs text-amber-700">{language === 'cn' ? '部分目录商品以平铺示意块显示，保留原商品详情与价格。请从购物车商品详情修改这些商品的规格。' : 'Some catalog products are shown as schematic blocks; their original specifications and prices are preserved.'}</p>}
+            {items.some(item => item.catalogPreviewOnly && item.printerPreview) && <p className="mt-1 text-xs text-slate-600">{language === 'cn' ? '打印机和多色盒仅供尺寸参考，不计价、不随架配送。' : language === 'jp' ? 'プリンターとマルチカラー装置はサイズ確認用です。価格に含まれず、ラックには付属しません。' : 'The printer and multicolor unit are shown for scale and excluded from the rack price and delivery.'}</p>}
             {draftError && <p role="alert" className="mt-1 max-w-xl text-xs font-bold text-red-700">{draftError}</p>}
           </div>
           <div className="designer-toolbar flex flex-wrap items-center gap-2">

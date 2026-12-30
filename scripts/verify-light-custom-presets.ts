@@ -10,10 +10,12 @@ import { DESIGNER_SHIPPING_PROVINCES, estimateDesignerShipping } from '../utils/
 import { calculateMirrorFrame } from '../utils/mirrorFrame';
 import {
   getPrinterChamberOpeningMm,
+  getPrinterModelGroup,
   getPrinterModelSpec,
   getPrinterRackAdjustableMaxUpperLevels,
   getPrinterRackNaturalHeightMm,
   PRINTER_BRANDS,
+  PRINTER_MODEL_GROUPS,
   PRINTER_MODELS,
   PRINTER_TOP_AMS_HEIGHT_MM,
   PRINTER_UPPER_SHELF_PITCH_MM,
@@ -27,6 +29,7 @@ import {
   buildLightCustomTemplatePayload,
   lightCustomConfigFromSummary,
   estimateLightCustomPriceCny,
+  fitPrinterRackToModel,
   getLightCustomPreset,
   LIGHT_CUSTOM_PRESETS,
   lightCustomFrameDimensions,
@@ -507,7 +510,8 @@ for (const frameOption of ['3030', '2047_2020'] as const) {
   assert.equal(scene.normalized.withDoors, false);
   assert.equal(scene.payload.summary.printerDeckHeightMm, 800);
   assert.equal(scene.payload.summary.printerChamberClearHeightMm, 0);
-  assert.equal(scene.items.some(i => i.catalogPreviewOnly), false);
+  assert.equal(scene.payload.summary.printerPlacement, 'on_top');
+  assert.equal(scene.items.find(i => i.printerPreview?.part === 'body')?.position[1], 800 + 458 / 2);
   assert.equal(lightCustomConfigFromSummary(scene.payload.summary, scene.payload.source).printerDrawerOnly, true);
   assert.equal(scene.items.filter(i => i.shelfSupportType === 'drawer_slide_pair').length, 2);
   assert.equal(scene.items.some(i => i.kind === 'cabinet_door'), false);
@@ -782,6 +786,63 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
 
   // Default upperLevels MUST be 0, and at upperLevels = 0 the default rack height snugly embeds the printer right under the top cap!
   const printerDefaults = getLightCustomPreset('printer-rack').defaults;
+  const dims = (c: LightCustomConfig) => [c.widthMm, c.depthMm, c.heightMm];
+  assert.deepEqual(dims(printerDefaults), [489, 489, 883]);
+  assert.deepEqual(PRINTER_MODEL_GROUPS.flatMap(group => group.modelIds).sort(), PRINTER_MODELS.map(m => m.id).sort());
+  for (const model of PRINTER_MODELS) {
+    const group = getPrinterModelGroup(model.id);
+    assert.ok(group.name.includes(model.name));
+    assert.deepEqual(group.modelIds, PRINTER_MODELS.filter(m => m.brandId === model.brandId &&
+      m.widthMm === model.widthMm && m.depthMm === model.depthMm && m.heightMm === model.heightMm).map(m => m.id));
+  }
+  assert.deepEqual(getPrinterModelGroup('bambu_h2d').modelIds, ['bambu_h2s', 'bambu_h2d', 'bambu_h2c']);
+  assert.notEqual(getPrinterModelGroup('bambu_p1s'), getPrinterModelGroup('bambu_x1c'), '1 mm difference matters');
+  const largePrinter = fitPrinterRackToModel(printerDefaults, { printerModelId: 'bambu_h2d' });
+  assert.deepEqual(dims(largePrinter), [592, 614, 1051]);
+  const smallPrinter = fitPrinterRackToModel(largePrinter, { printerModelId: 'bambu_p1s' });
+  assert.deepEqual(dims(smallPrinter), dims(printerDefaults), 'switching back must also shrink the footprint');
+  const manual = normalizeLightCustomConfig({ ...smallPrinter, widthMm: 1450, depthMm: 770, heightMm: 1333 });
+  assert.deepEqual(dims(normalizeLightCustomConfig(manual)), [1450, 770, 1333]);
+  assert.deepEqual(dims(fitPrinterRackToModel(manual, { printerTopAms: true })), [1450, 770, 1108]);
+  assert.deepEqual(dims(fitPrinterRackToModel(manual, { printerModelId: 'bambu_a1_mini' })), [447, 415, 790]);
+  const enclosed = fitPrinterRackToModel({ ...manual, withDoors: true, sidePanels: allSides }, { printerModelId: 'bambu_p1s' });
+  assert.deepEqual(dims(enclosed), [525, 527, 883], 'include two side boards, the back panel and the door');
+  assert.equal(lightCustomFrameDimensions(enclosed).depthMm, 489);
+  const undersized = normalizeLightCustomConfig({ ...smallPrinter, heightMm: 500 });
+  assert.equal(undersized.printerPlacement, 'wrapped');
+  assert.equal(materializeLightCustomScene(undersized).payload.summary.printerPlacement, 'on_top');
+  assert.equal(normalizeLightCustomConfig({ ...undersized, heightMm: 883 }).printerDrawerOnly, false);
+
+  for (const frameOption of ['3030', '2047_2020'] as const) {
+    for (const upperLevels of [0, 1, 4]) {
+      const top = fitPrinterRackToModel(largePrinter, { printerPlacement: 'on_top', frameOption, upperLevels, withDoors: true });
+      const baseHeight = frameOption === '3030' ? 375 : 370;
+      assert.equal(top.heightMm, baseHeight + upperLevels * 320);
+      assert.equal(top.upperLevels, upperLevels);
+      assert.equal(top.withDoors, false);
+      const stacked = fitPrinterRackToModel(top, { printerTopAms: true });
+      assert.deepEqual(dims(stacked), dims(top), 'top AMS does not change cabinet dimensions');
+      const scene = materializeLightCustomScene(stacked);
+      assert.ok(scene.check.valid, scene.check.issues.join(', '));
+      assert.deepEqual(scene.warnings, []);
+      assert.deepEqual(envelope(scene.items), [top.widthMm, top.heightMm, top.depthMm]);
+      assert.equal(scene.payload.summary.printerDeckHeightMm, top.heightMm);
+      assert.equal(scene.payload.summary.printerChamberClearHeightMm, 0);
+      assert.equal(scene.items.filter(i => i.kind === 'marine_board' && i.name.includes('耗材层板')).length, upperLevels);
+      assert.equal(scene.items.find(i => i.printerPreview?.part === 'body')?.position[1], top.heightMm + 626 / 2);
+      assert.equal(scene.items.find(i => i.printerPreview?.part === 'ams')?.position[1], top.heightMm + 626 + 225 / 2);
+      const parts = buildProductionData(scene.items, 'cn').parts;
+      assert.ok(scene.items.filter(i => i.printerPreview).every(i => calculatePrice(i) === 0 && !parts.some(p => p.id === i.id)));
+      const reopened = lightCustomConfigFromSummary(scene.payload.summary, scene.payload.source);
+      assert.equal(reopened.printerModelId, 'bambu_h2d');
+      assert.equal(reopened.printerPlacement, 'on_top');
+      assert.deepEqual(dims(reopened), dims(top));
+      const wrapped = fitPrinterRackToModel(reopened, { printerPlacement: 'wrapped' });
+      assert.equal(wrapped.upperLevels, upperLevels);
+      assert.equal(wrapped.heightMm, getPrinterRackNaturalHeightMm('bambu_h2d', true, frameOption, 'foot', 1, upperLevels));
+      assert.equal(materializeLightCustomScene(wrapped).payload.summary.printerPlacement, 'wrapped');
+    }
+  }
   assert.equal(printerDefaults.upperLevels, 0, 'printer-rack upperLevels must default to 0');
   assert.equal(
     printerDefaults.heightMm,

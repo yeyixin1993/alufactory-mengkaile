@@ -29,6 +29,8 @@ import {
   estimateLightCustomPriceCny,
   getLightCustomPreset,
   getPrinterRackLayout,
+  fitPrinterRackToModel,
+  printerRackFitDimensions,
   LIGHT_CUSTOM_PRESETS,
   lightCustomFrameDimensions,
   naturalWardrobeColumns,
@@ -60,12 +62,10 @@ import {
 import {
   getPrinterBrandMeta,
   getPrinterChamberOpeningMm,
-  getPrinterMinFrameDimensionsMm,
-  getPrinterModelSpec,
+  getPrinterModelGroup,
   getPrinterRackAdjustableMaxUpperLevels,
-  getPrinterRackNaturalHeightMm,
   PRINTER_BRANDS,
-  PRINTER_MODELS,
+  PRINTER_MODEL_GROUPS,
   PRINTER_SIDE_MARGIN_MM,
   PRINTER_TOP_AMS_HEIGHT_MM,
   PRINTER_UPPER_SHELF_PITCH_MM,
@@ -162,7 +162,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   const [showCustomAccessorySwatches, setShowCustomAccessorySwatches] = useState(false);
   const [showAllBoardColors, setShowAllBoardColors] = useState(false);
   const [showBomModal, setShowBomModal] = useState(false);
-  const activePrinter = useMemo(() => getPrinterModelSpec(normalized.printerModelId), [normalized.printerModelId]);
+  const activePrinter = useMemo(() => getPrinterModelGroup(normalized.printerModelId), [normalized.printerModelId]);
   const [selectedPrinterBrand, setSelectedPrinterBrand] = useState<PrinterBrandId>(activePrinter.brandId);
   useEffect(() => {
     setSelectedPrinterBrand(activePrinter.brandId);
@@ -274,47 +274,17 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     () => getPrinterChamberOpeningMm(activePrinter.id, Boolean(normalized.printerTopAms)),
     [activePrinter.id, normalized.printerTopAms],
   );
-  const printerMinOuter = useMemo(() => {
-    const minFrame = getPrinterMinFrameDimensionsMm(
-      activePrinter.id,
-      Boolean(normalized.printerTopAms),
-      normalized.frameOption,
-      normalized.baseOption,
-      normalized.layers,
-    );
-    const wOffset = normalized.widthMm - frame.widthMm;
-    const dOffset = normalized.depthMm - frame.depthMm;
-    const hOffset = normalized.heightMm - frame.heightMm;
-    return {
-      widthMm: Math.min(preset.limits.widthMax, Math.max(preset.limits.widthMin, minFrame.minFrameWidthMm + wOffset)),
-      depthMm: Math.min(preset.limits.depthMax, Math.max(preset.limits.depthMin, minFrame.minFrameDepthMm + dOffset)),
-      heightMm: Math.min(preset.limits.heightMax, Math.max(preset.limits.heightMin, minFrame.minFrameHeightMm + hOffset)),
-    };
-  }, [activePrinter.id, normalized, frame, preset.limits]);
+  const printerFit = useMemo(() => printerRackFitDimensions(normalized), [normalized]);
+  const printerOnTop = printerLayout?.placement === 'on_top';
   const printerClearDepthMm = Math.max(0, frame.depthMm - (normalized.frameOption === '2047_2020' ? 40 : 60));
-  const printerUndersized =
-    printerLayout && !printerLayout.printerDrawerOnly &&
-    (printerLayout.printerBayClearWidthMm < printerOpening.openWidthMm ||
-      printerClearDepthMm < printerOpening.openDepthMm ||
-      printerLayout.printerChamberClearHeightMm < printerOpening.openHeightMm);
-
-  const computePrinterNaturalOuterHeight = (overrides?: Partial<LightCustomConfig>) => {
-    const next = { ...normalized, ...overrides };
-    const nextFrame = lightCustomFrameDimensions(next);
-    const hOffset = next.heightMm - nextFrame.heightMm;
-    const naturalFrameH = getPrinterRackNaturalHeightMm(
-      next.printerModelId,
-      Boolean(next.printerTopAms),
-      next.frameOption,
-      next.baseOption,
-      next.layers || 1,
-      next.upperLevels ?? 0,
-    );
-    return Math.min(preset.limits.heightMax, Math.max(preset.limits.heightMin, naturalFrameH + hOffset));
-  };
+  const printerUndersized = printerLayout && (normalized.widthMm < printerFit.widthMm ||
+    normalized.depthMm < printerFit.depthMm ||
+    (!printerOnTop && printerLayout.printerChamberClearHeightMm < printerOpening.openHeightMm));
+  const changePrinter = (changes: Partial<LightCustomConfig>) => onChangeConfig(fitPrinterRackToModel(normalized, changes));
 
   const printerUiMaxUpperLevels = useMemo(() => {
-    if (!printerLayout || normalized.printerDrawerOnly) return 0;
+    if (!printerLayout) return 0;
+    if (printerOnTop) return 4;
     const hOffset = normalized.heightMm - frame.heightMm;
     return getPrinterRackAdjustableMaxUpperLevels(
       preset.limits.heightMax - hOffset,
@@ -324,7 +294,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
       normalized.baseOption,
       normalized.layers || 1,
     );
-  }, [printerLayout, normalized, frame.heightMm, preset.limits.heightMax, activePrinter.id]);
+  }, [printerLayout, printerOnTop, normalized, frame.heightMm, preset.limits.heightMax, activePrinter.id]);
 
   // Approximate full-overlay door width per front bay, left-to-right, used to
   // gate the per-door double / single choices (no double below 300mm, no single
@@ -375,9 +345,6 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
           normalized.frameOption || '3030',
         );
       }
-    } else if (key === 'heightMm' && printerLayout?.drawerOnlyRequired) {
-      // Reopen the chamber when dragging back up from a height that could only fit drawers.
-      patch.printerDrawerOnly = false;
     }
     updatePatch(patch);
   };
@@ -398,31 +365,6 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
 
   const onTvSizeChange = (size: TvStandSize) => {
     updatePatch({ tvSize: size });
-  };
-
-  const onPrinterSelectionChange = (nextModelId: string, nextTopAms = Boolean(normalized.printerTopAms)) => {
-    const minFrame = getPrinterMinFrameDimensionsMm(
-      nextModelId,
-      nextTopAms,
-      normalized.frameOption,
-      normalized.baseOption,
-      normalized.layers,
-    );
-    const wOffset = normalized.widthMm - frame.widthMm;
-    const dOffset = normalized.depthMm - frame.depthMm;
-    const reqW = Math.min(preset.limits.widthMax, Math.max(preset.limits.widthMin, minFrame.minFrameWidthMm + wOffset));
-    const reqD = Math.min(preset.limits.depthMax, Math.max(preset.limits.depthMin, minFrame.minFrameDepthMm + dOffset));
-    const naturalH = computePrinterNaturalOuterHeight({
-      printerModelId: nextModelId,
-      printerTopAms: nextTopAms,
-    });
-    updatePatch({
-      printerModelId: nextModelId,
-      printerTopAms: nextTopAms,
-      widthMm: Math.max(normalized.widthMm, reqW),
-      depthMm: Math.max(normalized.depthMm, reqD),
-      heightMm: naturalH,
-    });
   };
 
   const onDoorOpeningSideChange = (index: number, side: 'left' | 'right' | 'double') => {
@@ -917,7 +859,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                     aria-label={dim.label}
                     min={dim.min}
                     max={dim.max}
-                    step={10}
+                    step={normalized.kind === 'printer_rack' ? 1 : 10}
                     value={dim.value}
                     onChange={(e) => onDimensionChange(dim.key, Number(e.target.value))}
                     className="h-1.5 flex-1 cursor-pointer accent-brand-600"
@@ -991,42 +933,6 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   </button>
                 ))}
               </div>
-            </div>
-          )}
-
-          {printerLayout && (
-            <div className="space-y-2">
-              <div className="text-xs font-bold text-[#52605A]">{L('上部空间', 'Upper section', '上部スペース')}</div>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { drawerOnly: false, label: L('带打印仓', 'Printer chamber', 'プリンター収納付き') },
-                  { drawerOnly: true, label: L('仅底部抽屉', 'Drawers only', '引き出しのみ') },
-                ].map(({ drawerOnly, label }) => (
-                  <button type="button" key={label} aria-pressed={normalized.printerDrawerOnly === drawerOnly}
-                    disabled={!drawerOnly && printerLayout.drawerOnlyRequired}
-                    onClick={() =>
-                      updatePatch(
-                        drawerOnly
-                          ? { printerDrawerOnly: true }
-                          : {
-                              printerDrawerOnly: false,
-                              heightMm: Math.max(
-                                normalized.heightMm,
-                                computePrinterNaturalOuterHeight({ printerDrawerOnly: false }),
-                              ),
-                            },
-                      )
-                    }
-                    className="rounded-xl border border-[#DCE1D9] bg-white px-2 py-2 text-xs font-black text-[#52605A] aria-pressed:border-brand-600 aria-pressed:bg-brand-50 aria-pressed:text-brand-600 disabled:opacity-40">
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {printerLayout.drawerOnlyRequired && (
-                <p className="text-[11px] font-bold text-[#62706A]">
-                  {L('当前高度只能放抽屉。增加高度后可加打印仓。', 'Increase the height to fit a printer chamber.', '高さを増やすとプリンター収納を追加できます。')}
-                </p>
-              )}
             </div>
           )}
 
@@ -1113,16 +1019,33 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
           )}
 
           {/* 3D Printer Rack: brand-grouped printer model selector + top multicolor AMS toggle */}
-          {printerLayout && !printerLayout.printerDrawerOnly && (
+          {printerLayout && (
             <div className="space-y-2.5 rounded-2xl border border-[#E4E7E0] bg-[#FAFBF9] p-3.5" data-testid="diy-light-printer-selector">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <span className="text-xs font-black text-[#14211D]">
-                  {L(
-                    `选择 3D 打印机型号（四周留 ${PRINTER_SIDE_MARGIN_MM}mm 余量）`,
-                    `3D Printer Model (${PRINTER_SIDE_MARGIN_MM}mm clearance)`,
-                    `3Dプリンター機種選択（周囲${PRINTER_SIDE_MARGIN_MM}mm余裕）`,
-                  )}
-                </span>
+              <div className="text-xs font-black text-[#14211D]">
+                {L('3D 打印机摆放方式', '3D printer placement', '3Dプリンターの設置位置')}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  ['wrapped', L('内嵌', 'Inside the rack', 'ラック内')],
+                  ['on_top', L('放在架顶', 'On top', '天板の上')],
+                ] as const).map(([placement, label]) => (
+                  <button type="button" key={placement} data-testid={`diy-light-printer-placement-${placement}`}
+                    aria-pressed={normalized.printerPlacement === placement}
+                    onClick={() => changePrinter({ printerPlacement: placement })}
+                    className="rounded-xl border border-[#DCE1D9] bg-white px-3 py-2 text-xs font-black text-[#52605A] transition aria-pressed:border-brand-600 aria-pressed:bg-brand-50 aria-pressed:text-brand-700">
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {printerOnTop && normalized.printerPlacement === 'wrapped' && (
+                <p role="status" className="text-xs font-bold text-amber-800">
+                  {L('当前架高不足，打印机暂放架顶。点击「内嵌」可恢复贴合高度。',
+                    'The rack is too low. Select Inside the rack to restore the fitted height.',
+                    '高さが足りないため天板の上に置いています。「ラック内」で高さを合わせます。')}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="text-xs font-black text-[#14211D]">{L('打印机型号', 'Printer model', 'プリンター機種')}</span>
                 <span className="text-[11px] font-bold text-brand-700">
                   {getPrinterBrandMeta(activePrinter.brandId).name[language]} · {activePrinter.name}
                 </span>
@@ -1151,8 +1074,8 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
               </div>
 
               {/* Model Grid for Active Brand */}
-              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
-                {PRINTER_MODELS.filter((m) => m.brandId === selectedPrinterBrand).map((model) => {
+              <div className="grid grid-cols-2 gap-1.5 @[370px]:grid-cols-3">
+                {PRINTER_MODEL_GROUPS.filter((m) => m.brandId === selectedPrinterBrand).map((model) => {
                   const selected = activePrinter.id === model.id;
                   return (
                     <button
@@ -1160,14 +1083,15 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       type="button"
                       data-testid={`diy-light-printer-model-${model.id}`}
                       title={`${model.name} (${model.widthMm}×${model.depthMm}×${model.heightMm} mm)`}
-                      onClick={() => onPrinterSelectionChange(model.id)}
+                      aria-pressed={selected}
+                      onClick={() => changePrinter({ printerModelId: selected ? normalized.printerModelId : model.id })}
                       className={`flex flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition ${
                         selected
                           ? 'border-brand-600 bg-brand-50 text-brand-700 ring-1 ring-brand-600'
                           : 'border-[#DCE1D9] bg-white text-[#37453F] hover:border-brand-600'
                       }`}
                     >
-                      <span className="w-full truncate text-[11px] font-black">{model.name}</span>
+                      <span className="w-full text-balance text-[11px] font-black leading-tight">{model.name}</span>
                       <span className="text-[9px] font-bold text-[#7D8A84]">
                         {model.widthMm}×{model.depthMm}×{model.heightMm}
                       </span>
@@ -1189,83 +1113,47 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   type="checkbox"
                   data-testid="diy-light-printer-ams"
                   checked={Boolean(normalized.printerTopAms)}
-                  onChange={(e) => onPrinterSelectionChange(activePrinter.id, e.target.checked)}
+                  onChange={(e) => changePrinter({ printerTopAms: e.target.checked })}
                   className="h-4 w-4 cursor-pointer accent-brand-600"
                 />
               </label>
 
-              {/* Chamber Clearance Summary + Quick Fit Buttons */}
               <div className="space-y-1.5 rounded-xl bg-brand-50/70 px-2.5 py-2 text-[11px]">
                 <div className="flex flex-wrap items-center justify-between gap-1 font-black text-brand-700">
                   <span>
-                    {L('专属打印仓净空：', 'Printer chamber clear: ', '専用プリント倉内寸：')}
-                    {printerOpening.openWidthMm} × {printerOpening.openDepthMm} × {printerOpening.openHeightMm} mm
+                    {printerOnTop
+                      ? L('含设备总高', 'Height with printer', '機器を含む全高') + ' ' + (normalized.heightMm + printerOpening.effectiveBodyHeightMm) + ' mm'
+                      : L('打印仓净空', 'Bay clearance', '収納部内寸') + ' ' + [printerLayout.printerBayClearWidthMm, printerClearDepthMm, printerLayout.printerChamberClearHeightMm].join(' × ') + ' mm'}
                   </span>
-                  {printerUndersized ? (
-                    <button
-                      type="button"
-                      data-testid="diy-light-printer-expand-fit"
-                      onClick={() =>
-                        updatePatch({
-                          widthMm: Math.max(normalized.widthMm, printerMinOuter.widthMm),
-                          depthMm: Math.max(normalized.depthMm, printerMinOuter.depthMm),
-                          heightMm: Math.max(normalized.heightMm, printerMinOuter.heightMm),
-                        })
-                      }
-                      className="rounded-lg bg-amber-600 px-2 py-0.5 text-[10px] font-black text-white shadow-sm hover:bg-amber-700"
-                    >
-                      {L('一键扩至最小可放尺寸', 'Expand to fit', '最小寸法に拡大')}
+                  {(normalized.widthMm !== printerFit.widthMm || normalized.depthMm !== printerFit.depthMm) && (
+                    <button type="button" data-testid={printerUndersized ? 'diy-light-printer-expand-fit' : 'diy-light-printer-snug-fit'}
+                      onClick={() => updatePatch({ widthMm: printerFit.widthMm, depthMm: printerFit.depthMm })}
+                      className="rounded-lg border border-brand-300 bg-white px-2 py-1 text-[11px] font-black text-brand-700 hover:bg-brand-50">
+                      {L('紧凑贴合宽深', 'Fit width and depth', '幅と奥行を合わせる')} ({printerFit.widthMm}×{printerFit.depthMm})
                     </button>
-                  ) : (normalized.widthMm !== printerMinOuter.widthMm || normalized.depthMm !== printerMinOuter.depthMm) ? (
-                    <button
-                      type="button"
-                      data-testid="diy-light-printer-snug-fit"
-                      onClick={() =>
-                        updatePatch({
-                          widthMm: printerMinOuter.widthMm,
-                          depthMm: printerMinOuter.depthMm,
-                          heightMm: Math.max(normalized.heightMm, printerMinOuter.heightMm),
-                        })
-                      }
-                      className="rounded-lg border border-brand-300 bg-white px-2 py-0.5 text-[10px] font-black text-brand-700 hover:bg-brand-50"
-                    >
-                      {L(
-                        `紧凑贴合宽深 (${printerMinOuter.widthMm}×${printerMinOuter.depthMm})`,
-                        `Snug W×D (${printerMinOuter.widthMm}×${printerMinOuter.depthMm})`,
-                        `機種に密着 (${printerMinOuter.widthMm}×${printerMinOuter.depthMm})`,
-                      )}
-                    </button>
-                  ) : null}
+                  )}
                 </div>
-                <div className="font-bold text-[#5C6A64]">
-                  {printerLayout.columns >= 3
-                    ? L(
-                        `中间为 ${printerOpening.openWidthMm} mm 专属打印仓，两侧共 ${printerLayout.columns - 1} 列耗材收纳格`,
-                        `Centered ${printerOpening.openWidthMm} mm printer bay with ${printerLayout.columns - 1} side storage columns`,
-                        `中央に${printerOpening.openWidthMm} mmの専用プリント倉、左右に計${printerLayout.columns - 1}列の収納スペース`,
-                      )
-                    : printerLayout.columns === 2
-                      ? L(
-                          `当前架宽分 2 列：左侧锁定 ${printerOpening.openWidthMm}mm 专属打印仓，右侧分出 1 列耗材收纳格`,
-                          `2 columns: ${printerOpening.openWidthMm}mm printer bay + 1 right storage column`,
-                          `左側${printerOpening.openWidthMm}mm専用プリント倉＋右側1列収納`,
-                        )
-                      : L(
-                          `单列抗振打印仓（仓内净宽 ${printerLayout.printerBayClearWidthMm}mm × 净深 ${printerClearDepthMm}mm × 净高 ${printerLayout.printerChamberClearHeightMm}mm）`,
-                          `Single-bay printer chamber (${printerLayout.printerBayClearWidthMm}×${printerClearDepthMm}×${printerLayout.printerChamberClearHeightMm}mm clear)`,
-                          `1列防振プリント倉（内寸 ${printerLayout.printerBayClearWidthMm}×${printerClearDepthMm}×${printerLayout.printerChamberClearHeightMm}mm）`,
-                        )}
-                </div>
+                <p className="font-bold text-[#5C6A64]">
+                  {L(`切换机型自动贴合宽深，四周各留 ${PRINTER_SIDE_MARGIN_MM} mm。可手动调整。`,
+                    `Selecting a model fits the rack with ${PRINTER_SIDE_MARGIN_MM} mm on each side. You can adjust it afterwards.`,
+                    `機種を選ぶと周囲に各${PRINTER_SIDE_MARGIN_MM}mmの余裕を設けます。手動調整も可能です。`)}
+                </p>
+                {printerOnTop ? (
+                  <p>{L('架高只计柜体和底脚，打印机与多色盒放在台面上。',
+                    'Rack height includes the base but excludes the printer and top unit.',
+                    'ラックの高さは脚部を含み、プリンターと上部ユニットを含みません。')}</p>
+                ) : printerLayout.columns > 1 && (
+                  <p>{L(`打印仓${printerLayout.columns === 2 ? '靠左' : '居中'}，另有 ${printerLayout.columns - 1} 列耗材收纳格。`,
+                    `Printer bay with ${printerLayout.columns - 1} side storage column(s).`,
+                    `プリンター収納の横に収納スペースが${printerLayout.columns - 1}列あります。`)}</p>
+                )}
                 {printerUndersized && (
-                  <p role="status" className="rounded-xl bg-amber-50 px-2.5 py-2 text-xs font-bold text-amber-900">
-                    {L(
-                      `当前外尺寸下打印仓实际净空为 ${printerLayout.printerBayClearWidthMm} × ${printerClearDepthMm} × ${printerLayout.printerChamberClearHeightMm} mm，小于 ${activePrinter.name}${normalized.printerTopAms ? '+多色盒' : ''} 所需的 ${printerOpening.openWidthMm} × ${printerOpening.openDepthMm} × ${printerOpening.openHeightMm} mm，请调大尺寸或点击上方「一键扩至最小可放尺寸」。`,
-                      `Current clear bay (${printerLayout.printerBayClearWidthMm}×${printerClearDepthMm}×${printerLayout.printerChamberClearHeightMm} mm) is smaller than ${activePrinter.name} requirement (${printerOpening.openWidthMm}×${printerOpening.openDepthMm}×${printerOpening.openHeightMm} mm).`,
-                      `現在のプリント倉内寸（${printerLayout.printerBayClearWidthMm}×${printerClearDepthMm}×${printerLayout.printerChamberClearHeightMm} mm）が ${activePrinter.name} の必要寸法（${printerOpening.openWidthMm}×${printerOpening.openDepthMm}×${printerOpening.openHeightMm} mm）を下回っています。`,
-                    )}
+                  <p role="status" className="rounded-xl bg-amber-50 px-2.5 py-2 font-bold text-amber-900">
+                    {L('当前宽度或进深不足，建议恢复贴合尺寸。', 'The rack is too narrow or shallow. Restore the fitted dimensions.',
+                      '幅または奥行が不足しています。機種に合わせてください。')}
                   </p>
                 )}
-                {activePrinter.bedslinger && (normalized.sidePanels?.back || hasDoors) && (
+                {!printerOnTop && activePrinter.bedslinger && (normalized.sidePanels?.back || hasDoors) && (
                   <div className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 font-bold text-amber-900">
                     {L(
                       `提示：${activePrinter.name} 为热床前后移动机型，封闭背板或柜门时建议总深度预留 ≥ ${(activePrinter.motionDepthMm || activePrinter.depthMm + 120) + 60} mm。`,
@@ -1589,46 +1477,23 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                 <CountControl
                   label={L('底部滑轨抽屉', 'Bottom Drawers', '下部引出し')}
                   min={printerLayout.minLayers}
-                  max={normalized.printerDrawerOnly ? printerLayout.maxLayers : 4}
+                  max={4}
                   value={normalized.layers}
-                  onChange={(layers) =>
-                    updatePatch(
-                      normalized.printerDrawerOnly
-                        ? { layers }
-                        : { layers, heightMm: computePrinterNaturalOuterHeight({ layers }) },
-                    )
-                  }
+                  onChange={(layers) => changePrinter({ layers })}
                 />
-                {!normalized.printerDrawerOnly && (
-                  <CountControl
-                    label={L('上部耗材层板', 'Upper Shelves', '上部耗材棚')}
-                    min={0}
-                    max={printerUiMaxUpperLevels}
-                    value={normalized.upperLevels ?? 0}
-                    onChange={(upperLevels) =>
-                      updatePatch({
-                        upperLevels,
-                        heightMm: computePrinterNaturalOuterHeight({ upperLevels }),
-                      })
-                    }
-                  />
-                )}
+                <CountControl
+                  label={printerOnTop ? L('台面下耗材层板', 'Shelves below deck', '天板下の収納棚') : L('上部耗材层板', 'Upper Shelves', '上部耗材棚')}
+                  min={0}
+                  max={printerUiMaxUpperLevels}
+                  value={normalized.upperLevels ?? 0}
+                  onChange={(upperLevels) => changePrinter({ upperLevels })}
+                />
               </div>
-              {!printerLayout.printerDrawerOnly && (
-                <p className="text-[11px] font-bold text-[#62706A]">
-                  {(normalized.upperLevels ?? 0) === 0
-                    ? L(
-                        `0 层耗材板：顶部打印仓正好贴合卡入 ${activePrinter.name}${normalized.printerTopAms ? '+多色盒' : ''}（仓净高 ${printerLayout.printerChamberClearHeightMm} mm，总高 ${normalized.heightMm} mm）；每 +1 层耗材板总高自动 +${PRINTER_UPPER_SHELF_PITCH_MM} mm。`,
-                        `0 upper shelves: top chamber snugly fits ${activePrinter.name} (${printerLayout.printerChamberClearHeightMm} mm clear, ${normalized.heightMm} mm total H); each +1 shelf adds +${PRINTER_UPPER_SHELF_PITCH_MM} mm.`,
-                        `0段：最上部のプリント倉に ${activePrinter.name} がぴったり収まります（内高 ${printerLayout.printerChamberClearHeightMm} mm・全高 ${normalized.heightMm} mm）。+1段ごとに全高 +${PRINTER_UPPER_SHELF_PITCH_MM} mm。`,
-                      )
-                    : L(
-                        `已在打印仓上方叠高 ${normalized.upperLevels} 层耗材格（总高 ${normalized.heightMm} mm，打印仓净高 ${printerLayout.printerChamberClearHeightMm} mm），减回 0 层即恢复顶部紧凑嵌入仓。`,
-                        `${normalized.upperLevels} upper filament tier(s) stacked above printer chamber (total H ${normalized.heightMm} mm, chamber ${printerLayout.printerChamberClearHeightMm} mm); set to 0 for snug top chamber.`,
-                        `プリント倉の上に耗材棚 ${normalized.upperLevels}段を追加（全高 ${normalized.heightMm} mm・倉内高 ${printerLayout.printerChamberClearHeightMm} mm）。0段で最上部ぴったり仕様に戻ります。`,
-                      )}
-                </p>
-              )}
+              <p className="text-[11px] font-bold text-[#62706A]">
+                {L(`每增加一层耗材格，架高增加 ${PRINTER_UPPER_SHELF_PITCH_MM} mm。`,
+                  `Each storage tier adds ${PRINTER_UPPER_SHELF_PITCH_MM} mm to rack height.`,
+                  `収納棚を1段増やすと、ラックが${PRINTER_UPPER_SHELF_PITCH_MM} mm高くなります。`)}
+              </p>
 
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-black text-[#37453F]">{L('骨架规格', 'Frame Series', 'フレーム規格')}</span>
@@ -1637,11 +1502,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   value={normalized.frameOption || '3030'}
                   onChange={(e) => {
                     const nextFrame = e.target.value as WardrobeFrameOption;
-                    updatePatch(
-                      normalized.printerDrawerOnly
-                        ? { frameOption: nextFrame }
-                        : { frameOption: nextFrame, heightMm: computePrinterNaturalOuterHeight({ frameOption: nextFrame }) },
-                    );
+                    changePrinter({ frameOption: nextFrame });
                   }}
                   className="rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                 >
@@ -1657,11 +1518,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   value={normalized.baseOption || 'foot'}
                   onChange={(e) => {
                     const nextBase = e.target.value as WardrobeBaseOption;
-                    updatePatch(
-                      normalized.printerDrawerOnly
-                        ? { baseOption: nextBase }
-                        : { baseOption: nextBase, heightMm: computePrinterNaturalOuterHeight({ baseOption: nextBase }) },
-                    );
+                    changePrinter({ baseOption: nextBase });
                   }}
                   className="rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                 >
