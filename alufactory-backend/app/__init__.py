@@ -312,6 +312,21 @@ def create_app(config_name='development', instance_path=None):
     def health():
         return {'status': 'ok', 'message': 'Alufactory Backend is running'}, 200
     
+    # IP-based admin hosts may proxy only /api/ and /admin/ to this service.
+    # Serve public build assets only. Order data still requires authenticated APIs.
+    ui_dist = os.environ.get('ORDER_PDF_DIST') or os.path.join(os.path.dirname(base_dir), 'dist')
+
+    @app.get('/api/order-ui/')
+    @app.get('/api/order-ui/<path:filename>')
+    def order_ui(filename='index.html'):
+        if filename in ('index.html', 'order-pdf.html', 'favicon.svg'):
+            return send_from_directory(ui_dist, filename, max_age=0)
+        if (filename.startswith(('assets/', 'images/', 'fonts/'))
+                and os.path.splitext(filename)[1].lower() in {
+                    '.js', '.css', '.woff2', '.woff', '.png', '.jpg', '.jpeg', '.webp', '.svg'}):
+            return send_from_directory(ui_dist, filename)
+        return 'Not found', 404
+
     # Serve admin index.html
     @app.route('/admin/', methods=['GET'])
     def admin_index():

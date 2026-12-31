@@ -104,3 +104,8 @@ nohup ./venv/bin/python run_prod.py >/tmp/alufactory.log 2>&1 &
 - `alufactory.service` 已配置以非特权目录属主 `User=alufactory` 运行，且 `create_app()` 在建表与自动迁移完成后会调用 `db.engine.dispose()` 释放主进程预建连接池，确保 Gunicorn `-w 4` fork 出的每个 Worker 进程各自建立独立的 MySQL 连接。
 - 后端用的是 MySQL（外部），重启后端不丢数据；已登录用户的 token 因 `.env` 里
   `JWT_SECRET_KEY` 不变而继续有效，切 systemd 不会把人踢下线。
+
+
+## IP 后台的设计预览和工单入口
+
+后台通过同源 `/api/order-ui/` 加载前端，无需将 IP 的 Nginx 根目录改为商城。发布时同步更新 admin 目录、Flask API 和 npm run build 生成的完整 dist。API 服务使用仓库根目录下的 dist，若另存，给 API 和 PDF 服务配置相同的绝对路径 ORDER_PDF_DIST。重启 API，确认 Nginx 将整个 /api/order-ui/ 前缀（包括 JS、CSS、字体和图片）原样转发到 Flask，避免被静态文件正则拦截。刷新后台后验证设计预览、补生成工单和本地打印。访问 /api/order-ui/order-pdf.html 应显示标题 Production sheet。

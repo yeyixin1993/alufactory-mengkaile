@@ -5,6 +5,8 @@ import react from '@vitejs/plugin-react';
 export default defineConfig(({ mode, isSsrBuild }) => {
     const env = loadEnv(mode, '.', '');
     return {
+      // The same build is mounted at / and at the admin's same-origin UI path.
+      base: './',
       server: {
         port: 3000,
         strictPort: true,

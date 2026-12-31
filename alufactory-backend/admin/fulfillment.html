@@ -322,7 +322,9 @@ function renderRow(order) {
     cell('.ship').hidden = false;
     cell('.ship').onclick = () => confirmShipment(order, row);
   }
-  cell('.preview').href = '/#/fulfillment-design-preview/' + encodeURIComponent(order.id);
+  const orderUiBase = location.port === '3000' && ['localhost','127.0.0.1'].includes(location.hostname)
+    ? '/' : '/api/order-ui/';
+  cell('.preview').href = orderUiBase + '#/fulfillment-design-preview/' + encodeURIComponent(order.id);
   cell('.recipient').textContent = [order.recipient_name, order.phone].join('　');
   cell('.recipient + small').textContent = [order.province, order.address_detail].join(' ');
   const carrier = carriers.get((order.shipping_method || '').toLowerCase());

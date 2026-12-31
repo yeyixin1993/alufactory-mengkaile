@@ -202,6 +202,9 @@ const resolveBoardColorLabel = (cfg: any, language: Language, isMarineBoard: boo
   );
 };
 
+// Keep local catalog images on the same mount as the print template.
+const sheetImage = (src?: string | null) => src?.startsWith('/images/') ? src.slice(1) : src || undefined;
+
 const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, language, orderRef, dateStr, id, showPrice = true, address, shippingMethod, shippingFee: passedShippingFee, invoiceType = 'none', invoiceFee: passedInvoiceFee, invoiceInfo, include304Screws = false, includeLabelService = false, labelFee: passedLabelFee, recordedTotal, overlengthFee: passedOverlengthFee }) => {
   const t = TRANSLATIONS[language];
   const currency = getCurrency(language);
@@ -1236,7 +1239,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
                                 >
                                   <div className="w-16 h-14 rounded-lg border border-slate-200 bg-white overflow-hidden relative shrink-0">
                                     <img
-                                      src={imgSrc || undefined}
+                                      src={sheetImage(imgSrc)}
                                       alt={lineName}
                                       className="w-full h-full object-contain"
                                       onError={(e) => {
@@ -1273,7 +1276,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
                                     <div className="border border-slate-200 rounded-xl bg-white p-3 flex gap-3 items-center">
                                       <div className="w-16 h-14 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden relative shrink-0">
                                         <img
-                                          src={accessorySwatchSrc || undefined}
+                                          src={sheetImage(accessorySwatchSrc)}
                                           alt={String(selectedAccessoryColorName || cfg?.colorId || 'swatch')}
                                           className="w-full h-full object-contain"
                                           onError={(e) => {
@@ -1380,7 +1383,7 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
                         <div className="mt-3">
                           <div className="w-36 h-24 rounded-lg border border-slate-200 bg-white overflow-hidden relative">
                             <img
-                              src={swatchSrc || undefined}
+                              src={sheetImage(swatchSrc)}
                               alt={String(cfg?.colorName || cfg?.colorId || 'swatch')}
                               className="w-full h-full object-contain"
                               onError={(e) => {
