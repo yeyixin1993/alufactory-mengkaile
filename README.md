@@ -10,12 +10,17 @@
 
 ```bash
 npm run setup:local   # 仅首次需要：建立本地 Python 环境
-npm run dev:local     # 同时启动前端与隔离后端
+npm run dev           # 等本地后端就绪后启动 3000，原 dev:local 命令同样可用
 npm run test:local    # 注册 -> 下单 -> 上传/下载 PDF，并执行前端构建
 ```
 
-单独预览或下载 PDF 是浏览器内完成的，不依赖后端；提交订单并让后台保存
-含价/不含价 PDF 才需要本地后端。本地开发和正式编译都使用相对地址 `/api`：
+已有本项目后端在 5001 运行时，启动器会复用它，退出时保留该进程。只需前端时可用
+`npm run dev:frontend`，此时型材价格和登录等接口仍需自行启动后端。
+
+单独预览 PDF 在浏览器内完成。新订单的含价、无价 PDF 由独立任务生成，
+本机需要按[部署说明](alufactory-backend/deploy/README.md)安装 PDF 依赖并构建前端，
+再运行 `alufactory-backend/.venv-local/bin/python alufactory-backend/pdf_worker.py --local`。
+本地开发和正式编译都使用相对地址 `/api`：
 开发时由 Vite 代理到本机，上传后的生产包则自然连接当前云端域名下的正式后端，
 因此不需要在上传前修改 `.env` 或执行额外的构建步骤。
 

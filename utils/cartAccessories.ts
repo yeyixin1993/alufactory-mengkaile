@@ -3,6 +3,7 @@ import { profileScrewRequirements, reconcileScrewEstimates } from './screwEstima
 import { CartItem, Language, ProductType, ProfileConfig } from '../types';
 import { getDiyScrewOrderSpec } from './screwCalculator';
 import { findManualScrew } from './designerManualScrews';
+import type { KitCustomization } from './accessoryKit';
 import { getRotationallyCanonicalMachiningKey } from './profileManufacturingEquivalence';
 import { cartPegboardSpec, isPegboardPart } from './cartBoards';
 import { boardCutoutSignature } from './boardCutouts';
@@ -132,7 +133,16 @@ const accessoryGroupKey = (item: CartItem) => {
     imageKey: String(line?.imageKey || ''),
     name: String(line?.name || ''),
     unitPrice: Number(line?.unitPrice || 0),
+    kitRole: line?.kitRole,
+    colorId: line?.colorId,
+    surfaceProcess: line?.surfaceProcess,
   }));
+  // Rows with identical paint prices can still specify different screw colors.
+  // Keep explicit quantities distinct from defaults so later edits know which
+  // quantities to scale and which to recalculate from the parent.
+  const kitSettings = Object.entries<KitCustomization>(config.kitCustomization || {}).map(([key, kit]) => [
+    key, kit?.boardCover, kit?.screwColorId, kit?.screwQty !== undefined, kit?.nutQty !== undefined, kit?.selfTapQty !== undefined,
+  ]);
   return JSON.stringify({
     productId: item.product.id,
     type: config.type || '',
@@ -147,6 +157,7 @@ const accessoryGroupKey = (item: CartItem) => {
     accessoryHeightMm: Number(config.accessoryHeightMm || 0),
     accessoryThreadSize: String(config.accessoryThreadSize || ''),
     hasBrake: Boolean(config.hasBrake),
+    kitSettings,
     lines,
   });
 };
@@ -193,12 +204,23 @@ const mergeAccessoryRows = (existing: CartItem, incoming: CartItem): CartItem =>
     0,
   ) || Math.max(1, Number(existing.quantity || 1) + Number(incoming.quantity || 1));
 
+  const kitCustomization = existingConfig.kitCustomization && Object.fromEntries(
+    Object.entries<KitCustomization>(existingConfig.kitCustomization).map(([key, kit]) => {
+      const merged = { ...kit };
+      for (const field of ['screwQty', 'nutQty', 'selfTapQty'] as const) {
+        if (kit?.[field] !== undefined) merged[field] = kit[field] + incomingConfig.kitCustomization[key][field];
+      }
+      return [key, merged];
+    }),
+  );
+
   return {
     ...existing,
     quantity: nextMainQty,
     totalPrice: Number((Number(existing.totalPrice || 0) + Number(incoming.totalPrice || 0)).toFixed(2)),
     config: {
       ...existingConfig,
+      ...(kitCustomization ? { kitCustomization } : {}),
       totalQuantity: Number(existingConfig.totalQuantity || 0) + Number(incomingConfig.totalQuantity || 0),
       unitTotal: Number((
         Number(existingConfig.unitTotal || existing.totalPrice || 0)

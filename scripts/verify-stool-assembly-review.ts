@@ -179,7 +179,7 @@ const allRemoved = baseline.filter((item) => item.sourceMesh?.source.semanticTyp
 assert.equal(reviewStoolAssembly(allRemoved).totals.missingSupports, 16);
 assert.equal(reviewStoolAssembly([]).applicable, false);
 
-// --- The owner-confirmed tier fasteners as real, priced purchasing lines ------
+// Standalone fallback pricing for supports without an included kit.
 const fasteners = materializeStoolSupportFasteners(baseline);
 assert.equal(fasteners.applicable, true);
 assert.equal(fasteners.supports, 16, 'Only supports whose two mounts all match may buy hardware');
@@ -199,6 +199,8 @@ for (const line of fasteners.lines) {
 }
 assert.equal(fasteners.total, 32, '32 × (¥0.5 screw + ¥0.5 nut)');
 assert.deepEqual(fasteners.spec, STOOL_SUPPORT_FASTENER_SPEC);
+assert.equal(fasteners.spec.screwCatalogItemId, '10_3030_m6x14_cap');
+assert.equal(fasteners.spec.lengthMm, 14);
 
 // A support that cannot be placed buys nothing, so an unverified mount can never
 // silently add hardware to the cart.
@@ -215,26 +217,19 @@ assert.equal(materializeStoolSupportFasteners([]).total, 0);
 // --- the factory projection names them, and stays price-free ------------------
 const production = buildProductionData(baseline, 'cn');
 const fastenerParts = production.parts.filter((part) => part.id.startsWith('stool-support-fastener-'));
-assert.deepEqual(fastenerParts.map((part) => part.id), [
-  `stool-support-fastener-${STOOL_SUPPORT_FASTENER_SPEC.screwCatalogItemId}`,
-  `stool-support-fastener-${STOOL_SUPPORT_FASTENER_SPEC.nutCatalogItemId}`,
-]);
-assert.ok(fastenerParts.every((part) => part.type === 'screw' && part.quantity === 32));
-// The scene itself must still contain no inferred screw bodies — the fasteners
-// are a derived purchasing line, not geometry.
-assert.equal(baseline.some((item) => item.id.startsWith('stool-support-fastener-')), false);
-
+// Fixed supports now use the included No.3 kit instead of extra paid lines.
+assert.equal(fastenerParts.length, 0);
+assert.equal(baseline.some(item => item.id.startsWith('stool-support-fastener-')), false);
+const packing = production.parts.flatMap(part => part.installationKitLines)
+  .filter(line => line.kitParentKey === '3::3030');
+for (const [role, sku] of [['screw', '10_3030_m6x14_cap'], ['nut', '10_3030_m6_tnut']]) {
+  const lines = packing.filter(line => line.kitRole === role);
+  assert.equal(lines.reduce((sum, line) => sum + line.quantity, 0), 32);
+  assert.ok(lines.every(line => line.id.startsWith(sku + '::')));
+}
 const materialList = buildMaterialList(production);
-const fastenerRows = materialList.sections.flatMap((section) => section.rows)
-  .filter((row) => row.partIds.some((id) => id.startsWith('stool-support-fastener-')));
-assert.equal(fastenerRows.length, 2, 'The factory list carries both fastener lines');
-assert.ok(fastenerRows.every((row) => row.quantity === 32 && row.state === 'recorded'));
-assert.ok(fastenerRows.every((row) => row.catalogItemId === STOOL_SUPPORT_FASTENER_SPEC.screwCatalogItemId
-  || row.catalogItemId === STOOL_SUPPORT_FASTENER_SPEC.nutCatalogItemId));
-// The specification has to survive into the factory sheet, not just the part.
-assert.ok(fastenerRows.every((row) => row.specification.includes('M6 × 12 mm')), 
-  fastenerRows.map((row) => row.specification).join(' | '));
-assert.ok(fastenerRows.every((row) => row.machiningNotes.length === 0 && row.reviewNotes.length === 0));
+assert.ok(materialList.sections.flatMap(section => section.rows)
+  .every(row => !row.partIds.some(id => id.startsWith('stool-support-fastener-'))));
 // The factory document is price-free by contract: the money is on the cart line
 // and the designer estimate, never in the production projection.
 const moneyKeys = /^(?:accessoryPrice|price|unitPrice|totalPrice|amount|cost|subtotal|totalAmount|currency|unitRate)$/i;

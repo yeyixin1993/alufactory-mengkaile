@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DESIGNER_MM_PER_SCENE_UNIT } from './designerSceneUnits';
 
 // Front elevation in mm, measured down from the crown. One continuous outline
 // avoids overlapping translucent meshes at the shoulders and hips.
@@ -69,4 +70,67 @@ export function humanScaleGeometry() {
   gap.closePath();
   shape.holes.push(gap);
   return new THREE.ShapeGeometry(shape, 8).scale(0.01, -0.01, 1).translate(0, 17.5, 0);
+}
+
+// The scale figure stands on the floor at the depth of the furniture centre.
+// Measure the space from its outline, including the label, not its origin.
+const clearance = 300 / DESIGNER_MM_PER_SCENE_UNIT;
+
+export function createHumanScaleLayout(group: THREE.Group) {
+  const outline = new THREE.Box3().setFromObject(group);
+  const furniture = new THREE.Box3();
+  const projected = new THREE.Box3();
+  const projection = new THREE.Matrix4();
+  const right = new THREE.Vector3();
+  const foot = new THREE.Vector3();
+
+  function place(camera: THREE.PerspectiveCamera) {
+    if (!group.visible || furniture.isEmpty()) return;
+    camera.updateMatrixWorld();
+    projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    projected.copy(furniture).applyMatrix4(projection);
+    right.setFromMatrixColumn(camera.matrixWorld, 0);
+    group.rotation.y = Math.atan2(-right.z, right.x);
+    furniture.getCenter(group.position);
+    group.position.y = furniture.min.y;
+    foot.copy(group.position).applyMatrix4(camera.matrixWorldInverse);
+
+    // In camera space a vertical screen edge is x = slope * depth.
+    // Check both ends because tilting the view changes the depth with height.
+    const lens = camera.projectionMatrix.elements;
+    const slope = (projected.min.x + lens[8]) / lens[0];
+    const tilt = camera.matrixWorldInverse.elements[6];
+    const limit = Math.min(
+      slope * (-foot.z - tilt * outline.min.y),
+      slope * (-foot.z - tilt * outline.max.y),
+    );
+    group.position.addScaledVector(right, limit - foot.x - outline.max.x - clearance);
+  }
+
+  function includeHeight(bounds: THREE.Box3) {
+    bounds.max.y = Math.max(bounds.max.y, bounds.min.y + outline.max.y);
+    bounds.min.y += outline.min.y;
+  }
+
+  function fit(camera: THREE.PerspectiveCamera, centre: THREE.Vector3, direction: THREE.Vector3, distance: number, padding: number) {
+    // Keep the orbit centred on the furniture. Shift the framing to reserve
+    // space on the left so a turn to the opposite side keeps the same layout.
+    camera.clearViewOffset();
+    const extent = new THREE.Box3();
+    for (let i = 0; i < 4; i++) {
+      camera.position.copy(centre).addScaledVector(direction, distance);
+      camera.lookAt(centre);
+      place(camera);
+      group.updateMatrixWorld();
+      extent.copy(outline).applyMatrix4(projection.multiply(group.matrixWorld)).union(projected);
+      const factor = (extent.max.x - extent.min.x) * padding / 2;
+      if (factor <= 1.001) break;
+      distance *= factor;
+    }
+    const shift = (extent.min.x + extent.max.x) * camera.aspect / 4;
+    camera.setViewOffset(camera.aspect, 1, shift, 0, camera.aspect, 1);
+    return distance;
+  }
+
+  return { group, furniture, includeHeight, place, fit };
 }

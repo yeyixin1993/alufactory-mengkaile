@@ -2,9 +2,8 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { buildDesignDocument, calculatePrice } from '../components/DIYDesigner';
+import { buildDesignDocument, calculatePrice, extraStoolSupportFasteners, getDesignerKitLines } from '../components/DIYDesigner';
 import { classifyImportedComponent } from '../utils/designerComponentPricing';
-import { materializeStoolSupportFasteners } from '../utils/stoolAssemblyReview';
 import { inspectDesignerImportItems } from '../utils/designerImportPreflight';
 import { validateImportedSourceMeshFileSize } from '../utils/importedSourceMesh';
 import {
@@ -33,23 +32,9 @@ import type { DesignSourceInfo } from '../types';
  * pretty-printing pushes the embedded meshes past the designer's 128 MiB import
  * ceiling.
  *
- * Totals moved from ¥847 / ¥880 to **¥887 / ¥920** when the source model's
- * 固定支座 was linked to catalog No.3 (3号角码 3030, ¥4.5): sixteen of them went
- * from the generic ¥2 support basis to the catalog tier, +¥40. Nothing else in
- * the design changed.
- *
- * They moved again to **¥919 / ¥952** when the sixteen supports' tier fasteners
- * stopped being an unverified advisory and became real purchasable lines: 32
- * sets of M6×12 + 3030 T-nut at the catalog's 20-piece bulk tier, ¥16 + ¥16.
- * Again no item price moved — this is hardware the customer previously had to
- * source separately to be able to assemble the stool at all. The fastener sets
- * are derived from the model rather than stored, so the reopened file
- * reproduces them exactly.
- *
- * On 2026-11-27 the owner switched profile pricing to the aluminium-ingot
- * workbook model, re-pricing the 凳子's profiles down ¥42.4: totals moved to
- * **¥844.6 / ¥876.6 / ¥909.6**. Only profiles moved; imported parts and
- * fasteners are untouched.
+ * The 16 catalog No.3 brackets include 32 sets of M6×14 and 3030 T-nuts.
+ * The reference subtotal is ¥844.6, plus ¥33 shipping to Zhejiang. The
+ * historical command name remains available for existing users.
  *
  * Usage:
  *   npm run export:stool-909
@@ -57,9 +42,7 @@ import type { DesignSourceInfo } from '../types';
  */
 
 const DESIGN_SUBTOTAL_CNY = 844.6;
-const SUPPORT_FASTENER_CNY = 32;
-const QUOTE_SUBTOTAL_CNY = 876.6;
-const LANDED_TOTAL_CNY = 909.6;
+const LANDED_TOTAL_CNY = 877.6;
 const DESTINATION_PROVINCE = '浙江';
 
 const fixturePath = path.resolve('scripts/fixtures/stool-import-20260930.json.gz');
@@ -127,18 +110,15 @@ const subtotal = Number(reopened.reduce((sum, item) => sum + calculatePrice(item
 if (subtotal !== DESIGN_SUBTOTAL_CNY) {
   throw new Error(`零件小计 ¥${subtotal} 与冻结的 ¥${DESIGN_SUBTOTAL_CNY} 不一致，落地价不再是 ¥${LANDED_TOTAL_CNY}。`);
 }
-// The fasteners are derived from the reopened geometry, so a file that lost its
-// supports would silently ship a cheaper cart. Assert them on the same reopened
-// items the designer would price.
-const fasteners = materializeStoolSupportFasteners(
-  reopened as unknown as Parameters<typeof materializeStoolSupportFasteners>[0],
-);
-if (fasteners.total !== SUPPORT_FASTENER_CNY) {
-  throw new Error(`层间紧固件 ¥${fasteners.total} 与冻结的 ¥${SUPPORT_FASTENER_CNY} 不一致，落地价不再是 ¥${LANDED_TOTAL_CNY}。`);
+// Verify the packing list after reopening, including zero-price kit lines.
+const pricedItems = reopened as unknown as Parameters<typeof extraStoolSupportFasteners>[0];
+const included = pricedItems.flatMap(item => getDesignerKitLines(item)).filter(line => line.kitParentKey === '3::3030');
+for (const role of ['screw', 'nut']) {
+  const count = included.filter(line => line.kitRole === role).reduce((sum, line) => sum + line.quantity, 0);
+  if (count !== 32) throw new Error(`3号角码随件 ${role} 应为 32 件，实际 ${count} 件。`);
 }
-const quoteSubtotal = Number((subtotal + fasteners.total).toFixed(1));
-if (quoteSubtotal !== QUOTE_SUBTOTAL_CNY) {
-  throw new Error(`设计估价 ¥${quoteSubtotal} 与冻结的 ¥${QUOTE_SUBTOTAL_CNY} 不一致，落地价不再是 ¥${LANDED_TOTAL_CNY}。`);
+if (extraStoolSupportFasteners(pricedItems).total !== 0 || included.some(line => line.subtotal !== 0)) {
+  throw new Error('3号角码随件不应重复收费。');
 }
 
 const serialized = JSON.stringify(document);
@@ -160,5 +140,5 @@ console.log(`  合同: mengkaile-diy / schemaVersion ${document.schemaVersion}�
 console.log(`  零件: ${reopened.length} 件 · ${Object.entries(counts).map(([kind, count]) => `${kind}×${count}`).join(' / ')}`);
 console.log(`  几何: ${uniqueGeometryCount} 份唯一记录承载 ${counts.imported_component} 个导入件放置`);
 console.log(`  诺贝轮子: ${upgradedWheelCount} 件（¥50/件）`);
-console.log(`  零件小计: ¥${subtotal} + 层间紧固件 ¥${fasteners.total}（${fasteners.sets} 套）= 设计估价 ¥${quoteSubtotal}`);
+console.log(`  设计估价: ¥${subtotal}（3号角码已含 32 套紧固件）`);
 console.log(`  发${DESTINATION_PROVINCE}落地: ¥${LANDED_TOTAL_CNY}`);

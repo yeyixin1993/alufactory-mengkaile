@@ -10,7 +10,7 @@ from sqlalchemy import event
 from sqlalchemy.dialects import mysql
 
 from app import create_app, _upgrade_mysql_pdf_columns
-from app.models.user import db, Order, Profile
+from app.models.user import db, Order, Profile, User
 from app.product_order_db import query_order_snapshots, update_product_order_task_progress
 from app.routes.orders import save_order_pdf
 from app.work_orders import read_work_order, set_work_order_release
@@ -60,6 +60,21 @@ class OrderPdfPersistenceTest(unittest.TestCase):
 
     def rows(self):
         return query_order_snapshots(self.app.instance_path)[0]
+
+    def test_category_reads_keep_pdf_and_task_ids_even_for_empty_filters(self):
+        order_id = self.order()
+        self.assertEqual(self.upload(order_id, b'%PDF-1.4\npriced').status_code, 200)
+        with self.app.app_context():
+            User.query.one().is_admin = True
+            db.session.commit()
+        before = [row['id'] for row in self.rows()]
+        url = '/api/admin/product-orders'
+        for params in ({'category': 'accessory'}, {'status': 'shipped'}, {'category': 'pegboard'}):
+            result = self.client.get(url, query_string=params, headers=self.headers)
+            self.assertEqual(result.status_code, 200, result.json)
+            rows = self.rows()
+            self.assertTrue(all(row['pdf_available'] for row in rows))
+            self.assertEqual([row['id'] for row in rows], before)
 
     def test_commit_survives_locked_snapshot_and_next_pdf_repairs_it(self):
         with patch('app.routes.orders.sync_order_snapshot', side_effect=sqlite3.OperationalError('locked')), \

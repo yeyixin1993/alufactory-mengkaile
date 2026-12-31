@@ -22,6 +22,10 @@ assert.equal(PROFILE_WEIGHTS['2020'], .6);
 assert.equal(getProfilePricePerMeter('2020-N2-OPP', 'oxidized'), getProfilePricePerMeter('2020-N2', 'oxidized'));
 assert.equal(calculateProfileMaterialRate(1, 'oxidized', 'vip_plus'), 26.5, 'exact tenths do not round twice');
 
+// 300 mm × 11.5 yuan/m = 3.45, charged as 3.5 per bar before quantity.
+assert.equal(calculatePrice({ id: 'half-jiao', kind: 'profile', variantId: '2020',
+  colorId: 'natural', length: 300, quantity: 22 } as any, { membershipLevel: 'vip_plus' } as any), 77);
+
 const oldPrices = JSON.stringify(PROFILE_VARIANTS);
 let notifications = 0;
 const unsubscribe = subscribeProfileMaterialPricing(() => notifications++);

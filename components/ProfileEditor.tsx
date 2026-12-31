@@ -21,7 +21,7 @@ import APillarMillingControl from './APillarMillingControl';
 import { getAPillarMillingSpec, getAPillarMillingSpecs, normalizeAPillarMillingConfig, type APillarMillingConfig } from '../data/aPillarMilling';
 import { ApiService } from '../services/apiService';
 import { SHOW_STOREFRONT_INVENTORY } from '../utils/storefrontFeatures';
-import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
+import { getProfilePricePerMeter, roundProfilePrice } from '../utils/profileMaterialPricing';
 import { useProfileMaterialPricing } from './useProfileMaterialPricing';
 import { getCurrency } from '../utils/currency';
 
@@ -224,7 +224,7 @@ const ProfileEditor: React.FC<ProfileEditorProps> = ({ onSaveConfiguration, onCa
     }
     // Danger fee for short profiles (20mm < length <= 100mm)
     const dangerFee = (membershipLevel !== 'vip_plus' && len > MIN_PROFILE_LENGTH_MM && len <= DANGER_FEE_THRESHOLD_MM) ? DANGER_FEE_PER_PIECE : 0;
-    return parseFloat((materialPrice + aPillarFee + holeFee + tappingFee + miterFee + dangerFee).toFixed(1));
+    return roundProfilePrice(materialPrice + aPillarFee + holeFee + tappingFee + miterFee + dangerFee);
   };
 
   const addHole = () => {

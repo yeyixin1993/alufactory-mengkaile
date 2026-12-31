@@ -19,8 +19,6 @@ import { isAccessoryBulkEligible } from './accessoryPricing';
 import { normalizeAccessoryColorMode, resolveAccessoryUnitPrice } from './accessoryQuote';
 import { findManualScrew, manualScrewLabel } from './designerManualScrews';
 
-const round1 = (n: number) => Math.round(n * 10) / 10;
-
 export const getAccessoryMainLines = (config: any): any[] => (
   (Array.isArray(config?.lines) ? config.lines : []).filter(
     (line: any) => line && !line.kitRole && Number(line.quantity || 0) > 0,
@@ -134,7 +132,7 @@ export function buildSingleAccessoryCartItem({
   const effectiveMode: AccessoryColorMode = isColored ? 'colored' : 'natural';
   const unitPrice = resolveAccessoryUnitPrice(row, effectiveMode, qty, shaftLengthMm, membershipLevel);
   const isBulk = !row.naturalOnly && isAccessoryBulkEligible(qty, membershipLevel);
-  const mainSubtotal = round1(unitPrice * qty);
+  const mainSubtotal = roundKitMoney(unitPrice * qty);
 
   const hasKitOption = Boolean(getAccessoryKit(row.defId, row.series, kitCustomization?.boardCover));
   const includeKit = isEndCapAccessory(row.defId, row.series) || (hasKitOption && kitEnabled !== false);
@@ -476,17 +474,23 @@ export function repriceAccessoryCartItem(
     const nextKitEnabled = options?.kitEnabled !== undefined
       ? options.kitEnabled
       : (cfg.kitEnabled?.[catalogRow.key] !== false && cfg.installationKit !== false);
-    const savedCustom = cfg.kitCustomization?.[catalogRow.key] as KitCustomization | undefined;
+    // Early designer snapshots keyed overrides by definition ID and recorded a
+    // No.3 board mount only through its included wood screw.
+    const savedCustom: KitCustomization | undefined = cfg.kitCustomization?.[catalogRow.key]
+      ?? cfg.kitCustomization?.[catalogRow.defId];
+    const boardCover = catalogRow.defId === '3' && savedCustom?.boardCover === undefined
+      && cfg.lines?.some((line: any) => line.kitRole === 'self_tap');
     const scaleQty = (val: number | undefined) =>
       val === undefined ? undefined : (qty === prevQty ? val : Math.max(0, Math.round((val * qty) / prevQty)));
     const nextKitCustomization: KitCustomization | undefined = options?.kitCustomization !== undefined
       ? options.kitCustomization
-      : savedCustom
+      : savedCustom || boardCover
         ? {
             ...savedCustom,
-            ...(savedCustom.screwQty !== undefined ? { screwQty: scaleQty(savedCustom.screwQty) } : {}),
-            ...(savedCustom.nutQty !== undefined ? { nutQty: scaleQty(savedCustom.nutQty) } : {}),
-            ...(savedCustom.selfTapQty !== undefined ? { selfTapQty: scaleQty(savedCustom.selfTapQty) } : {}),
+            ...(boardCover ? { boardCover: true } : {}),
+            ...(savedCustom?.screwQty !== undefined ? { screwQty: scaleQty(savedCustom.screwQty) } : {}),
+            ...(savedCustom?.nutQty !== undefined ? { nutQty: scaleQty(savedCustom.nutQty) } : {}),
+            ...(savedCustom?.selfTapQty !== undefined ? { selfTapQty: scaleQty(savedCustom.selfTapQty) } : {}),
           }
         : undefined;
     const nextShaftLength = options?.shaftLengthMm ?? (Number(cfg.shaftLengthMm) || 500);

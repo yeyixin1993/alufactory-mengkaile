@@ -7,7 +7,8 @@ import {
   buildProductionData, calculatePrice, createAccessoryObject, itemsFromProductionWorkbook,
   normalizeDesignItems, withAutoFilledScrews, type DIYSceneItem,
 } from '../components/DIYDesigner';
-import { MANUAL_SCREWS, findManualScrew, manualScrewFields } from '../utils/designerManualScrews';
+import { MANUAL_NUTS, MANUAL_SCREWS, findManualScrew, manualScrewFields, manualNutFields } from '../utils/designerManualScrews';
+import { buildMaterialList } from '../utils/materialList';
 import {
   ACCESSORY_CODE_IMAGE_MAP,
   ACCESSORY_DEFINITIONS,
@@ -237,6 +238,23 @@ for (const [index, model] of MANUAL_SCREWS.entries()) {
   const visible = createAccessoryObject(screw, false);
   assert.ok(visible.children.some(node => node instanceof Mesh && node.geometry.parameters?.height === model.lengthMm / 100),
     model.id + ' loose shaft must be visible without transparent profiles');
+}
+
+for (const nut of MANUAL_NUTS) {
+  const loose = { ...manual[0], ...manualNutFields(nut), screwHead: undefined } as DIYSceneItem;
+  const data = buildProductionData([loose], 'cn');
+  const part = data.parts[0];
+  assert.equal(part.model, nut.id);
+  assert.equal(part.accessoryThreadSize, nut.threadSize);
+  assert.equal(part.screwOrderLengthMm, undefined, 'T-nuts must not acquire the profile screw length');
+  const row = buildMaterialList(data).sections.flatMap(section => section.rows)[0];
+  assert.equal(row.category, nut.name.cn);
+  assert.equal(row.state, 'recorded');
+  const [loaded] = normalizeDesignItems(itemsFromProductionWorkbook(data));
+  assert.equal(loaded.variantId, nut.id);
+  assert.equal(loaded.accessoryThreadSize, nut.threadSize);
+  assert.equal(calculatePrice(loaded), findScrewAccessoryRow(nut.id)!.price.natural * 4);
+  assert.ok(createAccessoryObject(loaded, false).children.some(node => node instanceof Mesh && node.geometry.type === 'ExtrudeGeometry'));
 }
 
 const emptySpec = resolveDesignerScrewPrice({});

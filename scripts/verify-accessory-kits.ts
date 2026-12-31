@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { unzipSync, strFromU8 } from 'fflate';
 import { buildAccessoryKitLines, getAccessoryKit, kitLinesTotal, scaleAccessoryKitConfig, withIncludedAccessoryPacking } from '../utils/accessoryKit';
 import { ACCESSORY_ROWS, CUSTOMER_ACCESSORY_ROWS } from '../data/accessoryCatalog';
-import { getDesignerKitLines, buildProductionData, normalizeDesignItems } from '../components/DIYDesigner';
+import { getDesignerKitLines, buildProductionData, normalizeDesignItems, buildImportedComponentCartItem, calculatePrice, itemsFromProductionWorkbook } from '../components/DIYDesigner';
 import { createNo3ShelfBracket } from '../utils/designerShelfBracket';
 import { isNo3ShelfBracket } from '../utils/designerShelfBracketModel';
 import { buildProductionXlsx } from '../utils/productionXlsx';
@@ -10,7 +10,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import FactorySheet from '../components/FactorySheet';
 import { ProductType } from '../types';
-import { isDiyScrewAccessory } from '../utils/cartAccessories';
+import { groupDiyAccessoryCartItems, isDiyScrewAccessory } from '../utils/cartAccessories';
+import { buildSingleAccessoryCartItem, repriceAccessoryCartItem } from '../utils/accessoryCart';
 
 for (const series of ['1515', '2020', '3030']) {
   for (const def of ['2', '7L', '7T', '9']) {
@@ -150,3 +151,36 @@ assert.equal(customNo2[0].colorId, 'black');
 const priceFreeGoldHtml = renderToStaticMarkup(React.createElement(FactorySheet, { cart: [goldOrder], user: null, language: 'cn', showPrice: false, orderRef: 'KIT-WORK', dateStr: '2026-12-30', shippingFee: 0 }));
 assert.doesNotMatch(priceFreeGoldHtml, /[￥¥]|套装五折|暂免喷漆费|仅收喷漆费|不另收费/);
 console.log('Kit manual color/quantity overrides, consolidated PDF kit fastener summary, and price-free work-order checks passed.');
+
+// No.1/3 used to auto-repair intentional zeros as though they were old orders.
+for (const defId of ['1', '3']) {
+  const noHardware = buildSingleAccessoryCartItem({
+    product: historical.product, row: ACCESSORY_ROWS.find(row => row.key === `${defId}::2020`)!,
+    quantity: 1, colorMode: 'natural', surface: { colorId: 'natural' }, language: 'cn',
+    kitCustomization: { screwQty: 0, nutQty: 0 },
+  });
+  assert.equal(withIncludedAccessoryPacking(noHardware, 'cn').config.lines.length, 1);
+}
+
+const customBracket = (color: string, quantity: number) => ({
+  ...createNo3ShelfBracket('2020', `bracket-${color}-${quantity}`),
+  kitCustomization: { screwColorId: color, screwQty: quantity, nutQty: 0 },
+});
+const brackets = [customBracket('green', 2), customBracket('black', 1), customBracket('green', 3)];
+const productionBrackets = buildProductionData(brackets, 'cn');
+const restored = itemsFromProductionWorkbook(productionBrackets);
+assert.deepEqual(restored.map(b => b.kitCustomization), brackets.map(b => b.kitCustomization));
+const sheet = strFromU8(unzipSync(buildProductionXlsx(productionBrackets))['xl/worksheets/sheet2.xml']);
+assert.match(sheet, /安装件微调记录/);
+assert.match(sheet, /screwColorId/);
+assert.match(sheet, /松绿/);
+const grouped = groupDiyAccessoryCartItems(restored.map(bracket =>
+  buildImportedComponentCartItem(bracket, calculatePrice(bracket), historical.product, 'cn')));
+assert.equal(grouped.length, 2, 'Same-price screws with distinct paint must not merge');
+assert.deepEqual(grouped.map(row => row.config.lines[1].colorId), ['green', 'black']);
+assert.equal(grouped[0].config.kitCustomization['3::2020'].screwQty, 5);
+assert.equal(grouped[0].config.kitCustomization['3::2020'].boardCover, true);
+const doubled = repriceAccessoryCartItem(grouped[0], 4, 'cn');
+assert.deepEqual(doubled.config.lines.slice(1).map((line: any) => [line.kitRole, line.quantity, line.colorId]),
+  [['screw', 10, 'green'], ['self_tap', 4, undefined]]);
+console.log('Designer kit colors, cover hardware, explicit quantities and zero overrides survive grouping, repricing and production.');

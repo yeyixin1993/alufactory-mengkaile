@@ -16,5 +16,5 @@ echo 正在启动本地设计端：http://127.0.0.1:3000/#/diy-designer
 echo 看到 Local 地址后，请回到 SketchUp 点击“导入本地设计端（测试）”。
 echo 测试结束后关闭本窗口即可停止本地网站。
 echo.
-call npm run dev -- --host 127.0.0.1 --port 3000
+call npm run dev:frontend -- --host 127.0.0.1 --port 3000
 pause

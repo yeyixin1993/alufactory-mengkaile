@@ -449,6 +449,7 @@ def init_product_order_db(instance_path: str):
             'item_opening_side': 'TEXT',
             'item_remark': 'TEXT',
             'item_sketch_svg': 'TEXT',
+            'item_details_ready': 'INTEGER DEFAULT 0',
             'task_progress': "TEXT DEFAULT 'started'",
             'invoice_type': "TEXT DEFAULT 'none'",
             'invoice_rate': 'REAL DEFAULT 0',
@@ -624,7 +625,8 @@ def sync_order_snapshot(instance_path: str, order, user=None, pdf_available: boo
                     ),
                 )
         conn.execute(
-            'UPDATE product_order_entries SET invoice_type = ?, invoice_rate = ?, invoice_fee = ?, invoice_info = ? '
+            'UPDATE product_order_entries SET item_details_ready = 1, '
+            'invoice_type = ?, invoice_rate = ?, invoice_fee = ?, invoice_info = ? '
             'WHERE source_order_id = ?',
             (getattr(order, 'invoice_type', None) or 'none',
              float(getattr(order, 'invoice_rate', 0) or 0),
@@ -755,6 +757,15 @@ def query_order_snapshots(
         conn.close()
 
 
+def indexed_order_ids(instance_path: str):
+    """An empty category or status filter does not imply an empty index."""
+    conn = sqlite3.connect(_get_db_path(instance_path))
+    try:
+        return {row[0] for row in conn.execute('SELECT DISTINCT source_order_id FROM product_order_entries')}
+    finally:
+        conn.close()
+
+
 def find_order_ids_with_missing_item_details(
     instance_path: str,
     category_code: Optional[str] = None,
@@ -767,6 +778,9 @@ def find_order_ids_with_missing_item_details(
     try:
         where = [
             'is_total_order = 0',
+            # Profiles lack board dimensions, and accessory lines intentionally
+            # lack sketches. Backfill a legacy row at most once.
+            'item_details_ready = 0',
             '(item_config IS NOT NULL AND TRIM(item_config) <> "" AND item_config <> "null" AND (((item_width IS NULL OR item_height IS NULL) OR item_sketch_svg IS NULL OR item_sketch_svg = "" OR item_sketch_svg LIKE "<svg%") OR item_color IS NULL OR TRIM(item_color) = ""))',
         ]
         params = []

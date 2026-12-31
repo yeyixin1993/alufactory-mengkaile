@@ -25,6 +25,10 @@ for (const showPrice of [true, false]) {
     const escaped = renderToStaticMarkup(React.createElement('span',null,line.name)).slice(6,-7);
     assert(html.includes(escaped), 'Unpriced part must appear in production PDF: '+line.name);
   }
-  assert(html.includes('暂按 ¥0 计价'));
+  if (showPrice) assert(html.includes('暂按 ¥0 计价'));
+  else {
+    assert(html.includes('未确认部件，请在生产前核实规格。'));
+    assert.doesNotMatch(html, /[¥￥]/);
+  }
 }
 console.log('Every unpriced source part appears in priced and price-free production sheet HTML');

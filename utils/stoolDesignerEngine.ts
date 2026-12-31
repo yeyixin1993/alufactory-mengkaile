@@ -52,7 +52,7 @@ type DIYScrewHead = ScrewHeadType;
 
 type DIYAccessoryProfileSize = '1515' | '2020' | '3030' | '4040';
 
-type DIYAccessoryThreadSize = 'M6' | 'M8' | 'M10' | 'M12';
+type DIYAccessoryThreadSize = 'M4' | 'M5' | 'M6' | 'M8' | 'M10' | 'M12';
 
 type DIYConnectionKind = 'connector' | 'extruded_connector' | 'hidden_connector' | 'l_connector' | 't_connector' | 'tee_connector';
 

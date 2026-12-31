@@ -18,7 +18,7 @@ from app.pegboard_drawings import PegboardDrawing, attach_drawing_links
 from io import BytesIO
 from app.product_order_db import (
     query_order_snapshots,
-    sync_order_snapshot,
+    indexed_order_ids,
     find_order_ids_with_missing_item_details,
     update_product_order_task_progress,
     normalize_task_progress,
@@ -714,11 +714,8 @@ def get_product_orders():
             category_code=category,
             limit=300,
         )
-        if missing_detail_order_ids:
-            for order_id in missing_detail_order_ids:
-                order = Order.query.get(order_id)
-                if order:
-                    sync_order_snapshot(current_app.instance_path, order, user=order.user, pdf_available=False)
+        for order_id in missing_detail_order_ids:
+            sync_order_pdf_snapshot(order_id, refresh_items=True)
 
         entries, total = query_order_snapshots(
             current_app.instance_path,
@@ -729,9 +726,12 @@ def get_product_orders():
         )
 
         if total == 0:
-            # Backfill from current orders table into standalone product-orders DB (read-only source)
-            for order in Order.query.order_by(Order.created_at.desc()).all():
-                sync_order_snapshot(current_app.instance_path, order, user=order.user, pdf_available=False)
+            # Repair missing entries only. Rebuilding current rows invalidates
+            # staff task IDs and can erase the worker's PDF availability flag.
+            indexed = indexed_order_ids(current_app.instance_path)
+            for order_id, in db.session.query(Order.id):
+                if order_id not in indexed:
+                    sync_order_pdf_snapshot(order_id, refresh_items=True)
 
             entries, total = query_order_snapshots(
                 current_app.instance_path,

@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from sqlalchemy import event
+from sqlalchemy import event, text
 
 from app import create_app
 from app.models.user import db, Order, OrderItem
@@ -83,6 +83,44 @@ class OrderPdfJobTest(unittest.TestCase):
     def work_order(self):
         with self.app.app_context():
             return read_work_order(db.session.get(Order, self.order_id))
+
+    def test_upgrade_first_job_schema_preserves_queue_and_withdrawals(self):
+        from config import TestingConfig
+        from app.work_orders import set_work_order_release
+
+        with patch.object(TestingConfig, 'SQLALCHEMY_DATABASE_URI', 'sqlite:///upgrade.db'):
+            def restart():
+                self.app = create_app('testing', instance_path=str(self.folder.parent))
+                self.client = self.app.test_client()
+
+            restart()
+            self.headers = self.register('13900000231')
+            ready_id = self.create()['id']
+            self.process()
+            queued_id = self.create()['id']
+            with self.app.app_context():
+                set_work_order_release(db.session.get(Order, ready_id))
+                db.session.commit()
+                # Reproduce the initial job table. create_all alone leaves it unchanged.
+                for field in ('sheet_revision', 'has_rendered_unpriced'):
+                    db.session.execute(text(f'ALTER TABLE order_pdf_jobs DROP COLUMN {field}'))
+                db.session.commit()
+            restart()
+            with self.app.app_context():
+                ready = db.session.get(OrderPdfJob, ready_id)
+                self.assertTrue(ready.has_rendered_unpriced)
+                self.assertEqual(ready.status, 'ready')
+                self.assertIsNone(read_work_order(ready.order))
+                queued = db.session.get(OrderPdfJob, queued_id)
+                self.assertFalse(queued.has_rendered_unpriced)
+                revision = queued.sheet_revision
+                self.assertEqual(len(revision), 32)
+            self.assertTrue(self.process())
+            restart()
+            with self.app.app_context():
+                completed = db.session.get(OrderPdfJob, queued_id)
+                self.assertEqual(completed.sheet_revision, revision)
+                self.assertEqual(read_work_order(completed.order), UNPRICED)
 
     def test_checkout_commits_snapshot_job_and_remaining_cart_together(self):
         other = {**ITEM, 'product_id': 'other'}

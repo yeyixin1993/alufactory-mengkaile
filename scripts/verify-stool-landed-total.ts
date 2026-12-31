@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { calculatePrice } from '../components/DIYDesigner';
-import { materializeStoolSupportFasteners } from '../utils/stoolAssemblyReview';
+import { calculatePrice, extraStoolSupportFasteners, getDesignerKitLines } from '../components/DIYDesigner';
 import { MARINE_BOARD_WEIGHT_PER_SQM } from '../utils/quickQuoteCatalog';
 import { SHIPPING_RATES, SHIPPING_RATES_AN, SHIPPING_RATES_EXPRESS, SHIPPING_RATES_SF, PROFILE_WEIGHTS } from '../constants';
 import {
@@ -21,24 +20,8 @@ import {
  * rules the cart uses. If a price, a weight table or a shipping tier moves,
  * this fails instead of quietly changing what a customer is quoted.
  *
- * The landed figure was ¥880 while the sixteen 固定支座 were charged the ¥2
- * support basis. The owner then identified that part as the catalog's 3号角码,
- * which put it on the 3030 catalog tier (¥4.5) — ¥40 more — and the figure
- * became ¥920. The 拉手 / 装饰料 split is deliberately *not* re-tuned to hide
- * that: the owner pinned 装饰料 at a round ¥8/件, and at ¥8 × 8 the calibrated
- * pair already exceeds what a ¥880 landing would leave, so ¥920 is the floor
- * rather than a new calibration.
- *
- * The figure is ¥952 now that the sixteen supports' tier fasteners are real
- * purchasable lines: 32 sets of M6×12 + 3030 T-nut at the catalog's 20-piece
- * bulk tier, ¥16 + ¥16 = ¥32. None of the item prices moved.
- *
- * On 2026-11-27 the owner switched profile material pricing from a flat
- * per-meter tariff (`variant.price[finish] - discount`) to the aluminium-ingot
- * workbook model (ingot price + loss rate + per-model metre weight, see
- * `data/profileMaterialPricing.ts` / `utils/profileMaterialPricing.ts`). The
- * 凳子's profile metres re-priced down by ¥42.4, so the landed figure moves
- * ¥952 → ¥909.6. No imported-part or fastener price moved; only profiles.
+ * The source supports are catalog No.3 brackets. Their 32 sets come with
+ * the brackets. The reference tariff gives ¥844.6 plus ¥33 to Zhejiang.
  */
 
 /** Mirrors the cart's accessory-freight allowance (`utils/membership.ts`). */
@@ -48,7 +31,7 @@ const ACCESSORY_SHIPPING_WEIGHT_KG = 1;
 const OVERLENGTH_THRESHOLD_MM = 1500;
 const OVERLENGTH_FEE = 20;
 
-const TARGET_LANDED_TOTAL = 909.6;
+const TARGET_LANDED_TOTAL = 877.6;
 const DESTINATION_PROVINCE = '浙江';
 
 const fixturePath = path.resolve('scripts/fixtures/stool-import-20260930.json.gz');
@@ -118,17 +101,13 @@ assert.equal(
 );
 const rawSubtotal = baseOutsideCalibration + calibratedPartsTotal;
 
-/**
- * The tier fasteners are owner-confirmed purchased parts, not scene items, so
- * `calculatePrice` cannot see them — the cart adds them through
- * `materializeStoolSupportFasteners`. A landing figure that ignored them would
- * quote the customer a stool they cannot assemble, so this test has to add the
- * same lines the cart does.
- */
-const fasteners = materializeStoolSupportFasteners(ordered);
-assert.equal(fasteners.supports, 16, '凳子夹具的固定支座数量已变化，请重新核对层间紧固件');
-assert.equal(fasteners.sets, 32, '每个固定支座两个安装面 ⇒ 32 套 M6×12 螺丝 + 3030 T型螺母');
-assert.equal(fasteners.total, 32, '32 套紧固件应按目录批量价 ¥0.5/件 计为 ¥16 + ¥16 = ¥32');
+const included = ordered.flatMap(item => getDesignerKitLines(item)).filter(line => line.kitParentKey === '3::3030');
+for (const role of ['screw', 'nut']) {
+  assert.equal(included.filter(line => line.kitRole === role).reduce((n, line) => n + line.quantity, 0), 32);
+}
+assert.ok(included.every(line => line.subtotal === 0));
+const fasteners = extraStoolSupportFasteners(ordered);
+assert.equal(fasteners.total, 0, '3号角码已含安装套件，不得重复收费');
 const designSubtotal = Number((rawSubtotal + fasteners.total).toFixed(1));
 
 // --- Shipping, using the cart's own weight and rate logic. ---
@@ -176,7 +155,7 @@ const landed = Number((designSubtotal + shipping[cheapest]).toFixed(1));
 console.log('凳子参考设计（升级诺贝轮子）发浙江');
 console.log(`  其他零件小计: ¥${baseOutsideCalibration.toFixed(4)}`);
 console.log(`  校准件小计: ¥${calibratedPartsTotal.toFixed(4)}`);
-console.log(`  层间紧固件: ${fasteners.sets} 套（M6×12 + 3030 T型螺母）¥${fasteners.total}`);
+console.log(`  层间紧固件: 3号角码已含 32 套 M6×14 + 3030 T型螺母`);
 console.log(`  设计估价小计: ¥${designSubtotal}（零件 ¥${rawSubtotal.toFixed(4)} + 紧固件 ¥${fasteners.total}）`);
 console.log(`  重量: 型材 ${profileWeightKg.toFixed(2)}kg + 海洋板 ${marineBoardWeightKg.toFixed(2)}kg`
   + ` + 配件 ${accessoryWeightKg}kg = ${totalWeightKg.toFixed(2)}kg（计费 ${roundedWeight}kg）`);
@@ -186,7 +165,3 @@ console.log(`  拉手 ¥${HANDLE_UNIT_PRICE}×${handleCount} + 8080装饰料 ¥$
   + ` = ¥${(HANDLE_UNIT_PRICE * handleCount + DECORATIVE_PROFILE_UNIT_PRICE * decorativeCount).toFixed(2)}`);
 
 assert.equal(landed, TARGET_LANDED_TOTAL, `凳子参考设计发浙江的落地总价应为 ¥${TARGET_LANDED_TOTAL}`);
-
-console.log(`Reference design landed total to 浙江: ¥${landed}`
-  + '（固定支座按 3号角码目录价后由 ¥880 变为 ¥920：¥40 = 16 件 × (¥4.5 − ¥2)；'
-  + `32 套层间紧固件做实再 +¥${fasteners.total} ⇒ ¥${landed}）`);

@@ -504,7 +504,10 @@ export function withIncludedAccessoryPacking(item: import('../types').CartItem, 
     if (!['1', '3'].includes(defId)) continue;
     const series = String(line.series || String(line.id).split('::')[1] || config.profileSize || '');
     const parentKey = `${defId}::${series}`;
-    if (config.kitEnabled?.[parentKey] === false || config.lines.some((candidate: any) => candidate.kitParentKey === parentKey)) continue;
+    // Explicit modern overrides can intentionally omit every kit line. A
+    // historical repair must never add those fasteners back to the work order.
+    if (config.kitEnabled?.[parentKey] === false || config.kitCustomization?.[parentKey]
+      || config.kitCustomization?.[defId] || config.lines.some((candidate: any) => candidate.kitParentKey === parentKey)) continue;
     // Do not invent retro-active paint surcharges when repairing old saved No.3 lines whose unitTotal was already settled.
     const repairLines = buildAccessoryKitLines(
       defId,

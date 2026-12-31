@@ -1,12 +1,11 @@
 import { PROFILE_MACHINING_RATES as fees, DANGER_FEE_THRESHOLD_MM, DANGER_FEE_PER_PIECE } from '../data/profilePricing';
 import { COLOR_ONLY_COLORED_SECTION_IDS, PROFILE_VARIANTS, PROFILE_WEIGHTS } from '../constants';
 import { getAPillarMillingSpec, normalizeAPillarMilling, type APillarMillingOption } from '../data/aPillarMilling';
-import { getProfilePricePerMeter } from './profileMaterialPricing';
+import { getProfilePricePerMeter, roundProfilePrice } from './profileMaterialPricing';
 import { allowedProcessCutEnds, availableSurfaceColors, getColorProcessCatalog, getSurfaceMaxLength, SURFACE_PROCESSES, validateSurfaceSelection, type SurfaceProcess } from '../data/profileColorProcesses';
 
 export interface QuickProfileRow {id:string;model:string;colorId:string;section:'natural'|'colored';surfaceProcess?:SurfaceProcess;surfaceCutEnd?:'natural'|'colored';surfaceProcessName?:string;length:number;quantity:number;tappingCount:number;throughHoleCount:number;countersunkHoleCount:number;threadedHoleCount:number;miter45CutCount:number;aPillarMilling?:APillarMillingOption;}
 const safe = (v:number) => Number.isFinite(v) ? Math.max(0,v) : 0;
-const round = (v:number) => Number(v.toFixed(1));
 
 function resolveCompatibleLegacySurface(row: QuickProfileRow): { surfaceProcess: SurfaceProcess; surfaceCutEnd: 'natural' | 'colored' } | null {
   const catalog = getColorProcessCatalog();
@@ -70,7 +69,7 @@ export function calculateQuickProfileRow<T extends QuickProfileRow>(input:T, leg
   const rate = getProfilePricePerMeter(variant.id, finish, membership);
   const aPillarMillingRate = getAPillarMillingSpec(row.model, row.aPillarMilling)?.feePerMeter || 0;
   const process = safe(row.tappingCount)*fees.end_tapping+safe(row.throughHoleCount)*fees.through_hole_count+safe(row.countersunkHoleCount)*fees.countersunk_count+safe(row.threadedHoleCount)*fees.threaded_hole_count+safe(row.miter45CutCount)*fees.miter45_count;
-  const unitPrice=round(length/1000*(rate+aPillarMillingRate)+process+(membership!=='vip_plus'&&row.length>0&&row.length<=DANGER_FEE_THRESHOLD_MM?DANGER_FEE_PER_PIECE:0));
+  const unitPrice=roundProfilePrice(length/1000*(rate+aPillarMillingRate)+process+(membership!=='vip_plus'&&row.length>0&&row.length<=DANGER_FEE_THRESHOLD_MM?DANGER_FEE_PER_PIECE:0));
   const qty=safe(row.quantity||0);
-  return {row,pricingUnavailable,incomplete,validationMessage,unitPrice:pricingUnavailable?0:unitPrice,subtotal:pricingUnavailable?0:round(unitPrice*qty),aPillarMillingRate,aPillarMillingFee:pricingUnavailable?0:round(length/1000*qty*aPillarMillingRate),totalWeightKg:pricingUnavailable?0:(PROFILE_WEIGHTS[row.model]||0.6)*length/1000*qty};
+  return {row,pricingUnavailable,incomplete,validationMessage,unitPrice:pricingUnavailable?0:unitPrice,subtotal:pricingUnavailable?0:roundProfilePrice(unitPrice*qty),aPillarMillingRate,aPillarMillingFee:pricingUnavailable?0:roundProfilePrice(length/1000*qty*aPillarMillingRate),totalWeightKg:pricingUnavailable?0:(PROFILE_WEIGHTS[row.model]||0.6)*length/1000*qty};
 }

@@ -8,7 +8,6 @@ import {
 } from '../data/accessoryCatalog';
 import { isAccessoryBulkEligible } from './accessoryPricing';
 
-const round1 = (n: number) => Math.round(n * 10) / 10;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export interface AccessoryQuoteLine {
@@ -75,7 +74,7 @@ export const buildAccessoryQuoteLines = (
     quantity,
     isBulk: !row.naturalOnly && isAccessoryBulkEligible(quantity, membershipLevel),
     unitPrice,
-    subtotal: round1(unitPrice * quantity),
+    subtotal: round2(unitPrice * quantity),
   }];
 });
 
@@ -90,7 +89,7 @@ export const summarizeAccessoryQuote = (
   return {
     lines,
     totalQuantity: lines.reduce((sum, line) => sum + line.quantity, 0),
-    total: round1(lines.reduce((sum, line) => sum + line.subtotal, 0)),
+    total: round2(lines.reduce((sum, line) => sum + line.subtotal, 0)),
     seriesLabel: lines.length
       ? Array.from(new Set(lines.map((line) => getAccessoryRowSeriesLabel(line.row, language)))).join(' / ')
       : '-',

@@ -79,7 +79,7 @@ import {
   type DesignerShippingPart,
 } from '../utils/designerLandedEstimate';
 import { normalizeMembershipLevel } from '../utils/membership';
-import { getProfilePricePerMeter } from '../utils/profileMaterialPricing';
+import { getProfilePricePerMeter, roundProfilePrice } from '../utils/profileMaterialPricing';
 import { DraftNumberInput } from './DraftNumberInput';
 import HomeRackPreview3D from './HomeRackPreview3D';
 import { useColorProcessCatalog } from './ProfileSurfaceSelector';
@@ -311,7 +311,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
       membership !== 'vip_plus' && effectiveCutLength > 20 && effectiveCutLength <= DANGER_FEE_THRESHOLD_MM
         ? DANGER_FEE_PER_PIECE
         : 0;
-    return Number((material + tapFee + dangerFee).toFixed(1));
+    return roundProfilePrice(material + tapFee + dangerFee);
   }, [cutModel, cutFinish, membership, effectiveCutLength, cutTapBoth]);
 
   const effectiveCutQty = Math.max(1, Math.min(999, Math.round(cutQty || 1)));

@@ -182,6 +182,22 @@ class FulfillmentTest(unittest.TestCase):
         self.assertNotIn('private', str(preview))
         self.assertNotIn('1234.5', str(preview))
 
+    def test_payment_mirrors_to_categories_and_stale_confirmation_cannot_undo_shipping(self):
+        payment = '/api/payments/orders/' + self.id + '/process'
+        data = {'payment_method': 'wechat_pay', 'transaction_no': 'original'}
+        paid = self.client.post(payment, headers=self.customer, json=data)
+        self.assertEqual(paid.status_code, 200, paid.json)
+        rows, total = query_order_snapshots(self.app.instance_path, status='confirmed')
+        self.assertEqual(total, 2)
+        self.assertEqual(self.client.put(self.staff_order + '/status', headers=self.worker,
+                                         json={'status': 'shipped'}).status_code, 200)
+        before = self.client.get(self.original, headers=self.customer).json
+        replay = self.client.post(payment, headers=self.customer, json=dict(data, transaction_no='duplicate'))
+        self.assertEqual(replay.status_code, 200, replay.json)
+        self.assertEqual(replay.json['order'], before)
+        shipped, total = query_order_snapshots(self.app.instance_path, status='shipped')
+        self.assertEqual([r['id'] for r in shipped], [r['id'] for r in rows])
+
     def test_staff_can_ship_a_paid_order_once_without_changing_other_data(self):
         self.upload(self.sheet())
         result = self.client.put(self.admin_order + '/status', headers=self.owner, json={

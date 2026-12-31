@@ -97,7 +97,7 @@ export interface StoolAssemblyReview {
 }
 
 /**
- * The purchasing specification the owner confirmed on 2026-10-03 for the 凳子's
+ * The current 3030 No.3 accessory kit specification for the 凳子's
  * sixteen three-tier frame supports (source path root/instances-5..8/1..4).
  *
  * This replaces the earlier "candidate, nothing selected" state: the thread, the
@@ -111,13 +111,13 @@ export interface StoolAssemblyReview {
  */
 export interface StoolSupportFastenerSpec {
   /** Where the specification came from, so a saved review cannot look invented. */
-  readonly source: 'owner_confirmed_2026-10-03';
-  readonly screwCatalogItemId: '10_3030_m6x12_cap';
+  readonly source: 'catalog_no3_3030';
+  readonly screwCatalogItemId: '10_3030_m6x14_cap';
   readonly nutCatalogItemId: '10_3030_m6_tnut';
   readonly screwLabel: string;
   readonly nutLabel: string;
   readonly threadSize: 'M6';
-  readonly lengthMm: 12;
+  readonly lengthMm: 14;
   /** Measured from the source CAD, not from a supplier drawing. */
   readonly plateThicknessMm: 4;
   readonly boreDiameterMm: 6.5;
@@ -126,13 +126,13 @@ export interface StoolSupportFastenerSpec {
 }
 
 export const STOOL_SUPPORT_FASTENER_SPEC: StoolSupportFastenerSpec = Object.freeze({
-  source: 'owner_confirmed_2026-10-03',
-  screwCatalogItemId: '10_3030_m6x12_cap',
+  source: 'catalog_no3_3030',
+  screwCatalogItemId: '10_3030_m6x14_cap',
   nutCatalogItemId: '10_3030_m6_tnut',
-  screwLabel: 'M6×12 圆柱头内六角螺丝',
+  screwLabel: 'M6×14 圆柱头内六角螺丝',
   nutLabel: '3030 M6 T型螺母',
   threadSize: 'M6',
-  lengthMm: 12,
+  lengthMm: 14,
   plateThicknessMm: 4,
   boreDiameterMm: 6.5,
   setsPerSupport: 2,
@@ -393,7 +393,7 @@ const EMPTY_FASTENERS: StoolSupportFasteners = {
 };
 
 /**
- * The stool's tier fasteners as real, priced purchasing lines.
+ * Standalone purchasing lines for supports without an included catalog kit.
  *
  * The assembly review already enumerates every mounting face, so this only has
  * to turn the owner-confirmed specification into catalogue lines. Both

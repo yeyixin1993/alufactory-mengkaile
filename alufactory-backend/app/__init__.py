@@ -25,6 +25,7 @@ from app.security import init_payload_encryption
 from app.profile_inventory import seed_profile_inventory
 from app.accessory_inventory import seed_accessory_inventory
 from app.invoice import ensure_invoice_schema
+from app.order_pdf_jobs import ensure_order_pdf_schema
 from app.profile_pricing import ProfilePricing, refresh_market
 import json
 import os
@@ -186,6 +187,7 @@ def create_app(config_name='development', instance_path=None):
     with app.app_context():
         db.create_all()
         ensure_invoice_schema()
+        ensure_order_pdf_schema()
         seed_faq_rules()
         init_product_order_db(app.instance_path)
         seed_profile_inventory()

@@ -68,6 +68,7 @@ Run `node scripts/test-diy-door-placement.mjs` to check paired-door geometry, JS
 
 ```bash
 npm install
+npm run setup:local
 npm run dev
 ```
 

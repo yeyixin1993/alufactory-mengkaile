@@ -8,6 +8,7 @@ from sqlalchemy.orm import defer
 
 from app.models.user import Order, User, db
 from app.payment_settings import get_payment_settings, is_payment_configured
+from app.product_order_db import update_snapshot_dispatch
 from app.shipping_address import shipping_address_error
 
 payment_bp = Blueprint('payments', __name__, url_prefix='/api/payments')
@@ -43,12 +44,26 @@ def _build_alipay_client():
         return None, str(exc)
 
 
-def _mark_order_paid(order: Order, method: str, transaction_no: str = ''):
+def _lock_alipay_order(reference):
+    # The browser return and asynchronous notification may arrive together.
+    orders = Order.query.options(defer(Order.order_json)).with_for_update()
+    return orders.filter_by(order_number=reference).first() or orders.filter_by(id=reference).first()
+
+
+def _save_order_payment(order: Order, method: str, transaction_no: str = ''):
     order.payment_method = method
     order.payment_transaction_no = transaction_no or order.payment_transaction_no
     order.status = 'confirmed'
-    order.paid_at = datetime.utcnow()
-    order.updated_at = datetime.utcnow()
+    order.paid_at = order.updated_at = datetime.utcnow()
+    dispatch = (order.id, order.status, order.tracking_number, order.updated_at)
+    db.session.commit()
+    # A PDF worker may already have indexed this order as pending. Update the
+    # existing rows in place, preserving task progress and available files.
+    try:
+        update_snapshot_dispatch(current_app.instance_path, *dispatch)
+    except Exception as exc:
+        current_app.logger.error('Category payment sync failed for committed order %s (%s)',
+                                 dispatch[0], type(exc).__name__)
 
 
 def _verify_alipay_order_payload(payload: dict, order: Order) -> bool:
@@ -235,7 +250,7 @@ def alipay_notify():
     if not out_trade_no:
         return Response('failure', mimetype='text/plain')
 
-    order = Order.query.filter_by(order_number=out_trade_no).first() or Order.query.get(out_trade_no)
+    order = _lock_alipay_order(out_trade_no)
     if not order:
         return Response('failure', mimetype='text/plain')
 
@@ -252,8 +267,7 @@ def alipay_notify():
         return Response('success', mimetype='text/plain')
 
     try:
-        _mark_order_paid(order, method='alipay', transaction_no=trade_no)
-        db.session.commit()
+        _save_order_payment(order, method='alipay', transaction_no=trade_no)
         return Response('success', mimetype='text/plain')
     except Exception:
         db.session.rollback()
@@ -276,10 +290,7 @@ def alipay_return():
         except Exception:
             verified = False
 
-    order = (
-        (Order.query.filter_by(order_number=out_trade_no).first() or Order.query.get(out_trade_no))
-        if out_trade_no else None
-    )
+    order = _lock_alipay_order(out_trade_no) if verified else None
     if not verified or not order or not _verify_alipay_order_payload(args, order):
         html = """
         <html><body style='font-family:Arial;padding:24px;'>
@@ -292,8 +303,7 @@ def alipay_return():
     trade_no = str(args.get('trade_no') or '').strip()
     if not _is_paid_status(order.status):
         try:
-            _mark_order_paid(order, method='alipay', transaction_no=trade_no)
-            db.session.commit()
+            _save_order_payment(order, method='alipay', transaction_no=trade_no)
         except Exception:
             db.session.rollback()
 
@@ -332,7 +342,7 @@ def process_order_payment(order_id):
     if not current_user:
         return jsonify({'error': 'User not found'}), 404
 
-    order = Order.query.get(order_id)
+    order = Order.query.options(defer(Order.order_json)).filter_by(id=order_id).with_for_update().first()
     if not order:
         return jsonify({'error': 'Order not found'}), 404
 
@@ -344,17 +354,19 @@ def process_order_payment(order_id):
     if method not in ('alipay', 'wechat_pay'):
         return jsonify({'error': 'Unsupported payment method'}), 400
 
-    if not _is_paid_status(order.status):
-        error = shipping_address_error(order.province, order.address_detail)
-        if error:
-            return jsonify(error=error, reason='shipping_address'), 400
+    if _is_paid_status(order.status):
+        # A second tab may still display the confirmation button after shipment.
+        return jsonify(message='Order already paid', order=order.to_dict()), 200
+    if order.status != 'pending':
+        return jsonify(error='Only pending orders can be paid'), 400
+    error = shipping_address_error(order.province, order.address_detail)
+    if error:
+        return jsonify(error=error, reason='shipping_address'), 400
 
     transaction_no = str(data.get('transaction_no') or '').strip()
 
     try:
-        _mark_order_paid(order, method=method, transaction_no=transaction_no)
-
-        db.session.commit()
+        _save_order_payment(order, method=method, transaction_no=transaction_no)
 
         return jsonify({
             'message': 'Payment processed and order marked as paid',

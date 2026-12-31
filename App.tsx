@@ -1745,7 +1745,7 @@ const Cart: React.FC<{
                   )}
                   <span className="text-slate-600">
                     {language === 'cn' ? '已选材料小计：' : language === 'jp' ? '選択分小計：' : 'Selected subtotal: '}
-                    <strong className="text-sm font-black text-blue-600">{currency}{baseTotal.toFixed(1)}</strong>
+                    <strong className="text-sm font-black text-blue-600">{currency}{baseTotal.toFixed(2)}</strong>
                   </span>
                 </div>
               </div>
@@ -1835,7 +1835,7 @@ const Cart: React.FC<{
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className={group.project ? 'text-lg font-black text-slate-900' : 'text-3xl font-black text-slate-900 mb-4'}>{currency}{item.totalPrice.toFixed(group.project ? 2 : 1)}</div>
+                      <div className={group.project ? 'text-lg font-black text-slate-900' : 'text-3xl font-black text-slate-900 mb-4'}>{currency}{item.totalPrice.toFixed(group.project || item.product.type === ProductType.ACCESSORY ? 2 : 1)}</div>
                       {!group.project && <div className="flex flex-wrap gap-2 justify-end">
                         <button onClick={() => navigate('/diy-designer', { state: { designerCartRows: [item] } })} className="bg-indigo-50 text-indigo-700 px-4 py-2 rounded-xl text-xs font-black">{language === 'cn' ? '在设计器里查看' : language === 'jp' ? 'デザイナーで開く' : 'Open in designer'}</button>
                         <button onClick={() => navigate(`/product/${item.product.id}`, { state: { editItem: item, returnCartSearch: location.search } })} className="bg-blue-50 text-blue-600 px-4 py-2 rounded-xl text-xs font-black hover:bg-blue-600 hover:text-white transition-all flex items-center gap-2"><Pencil className="w-4 h-4"/>{t.edit}</button>
@@ -2258,7 +2258,7 @@ const Cart: React.FC<{
                     ({selectedCart.length}/{cart.length})
                   </span>
                 </span>
-                <span className="text-white font-black text-lg">{currency}{baseTotal.toFixed(1)}</span>
+                <span className="text-white font-black text-lg">{currency}{baseTotal.toFixed(2)}</span>
               </div>
               {remainingCart.length > 0 && (
                 <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-bold text-amber-300">
@@ -3160,7 +3160,7 @@ const App: React.FC = () => {
     let active = true;
     let loading = false;
     const refresh = async () => {
-      if (loading || document.visibilityState === 'hidden') return;
+      if (!active || loading || document.visibilityState === 'hidden') return;
       loading = true;
       try {
         const pricing = await ApiService.getProfilePricing();
@@ -3169,7 +3169,8 @@ const App: React.FC = () => {
         console.warn('Profile pricing refresh failed; retaining the last available tariff.', error);
       } finally { loading = false; }
     };
-    void refresh();
+    // Let React finish mounting before issuing a request (StrictMode replays effects).
+    queueMicrotask(refresh);
     const timer = window.setInterval(refresh, 5 * 60 * 1000);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
@@ -3352,24 +3353,32 @@ const App: React.FC = () => {
 
   useEffect(() => {
     let mounted = true;
+    let refreshingToken: string | null = null;
 
     const syncCurrentUser = async () => {
-      // If there is no token, keep frontend user logged out.
-      if (!ApiService.isAuthenticated()) {
-        if (mounted) setUser(null);
+      if (!mounted) return;
+      const requestedToken = ApiService.getToken();
+      if (!requestedToken) {
+        setUser(null);
         return;
       }
-
-      const requestedToken = ApiService.getToken();
-      const latest = await ApiService.getCurrentUser();
-      if (!mounted || requestedToken !== ApiService.getToken() || requestedToken !== localStorage.getItem('authToken')) return;
-
-      // Always adopt latest backend user snapshot (including membershipLevel).
-      if (latest || !ApiService.isAuthenticated()) setUser(latest);
+      // Returning to a tab can emit focus and visibilitychange together.
+      if (refreshingToken === requestedToken) return;
+      refreshingToken = requestedToken;
+      try {
+        const latest = await ApiService.getCurrentUser();
+        if (!mounted) return;
+        if (!ApiService.isAuthenticated() && !localStorage.getItem('authToken')) setUser(null);
+        else if (latest && requestedToken === ApiService.getToken() && requestedToken === localStorage.getItem('authToken')) setUser(latest);
+      } finally {
+        if (refreshingToken === requestedToken) refreshingToken = null;
+      }
     };
 
     // Initial load
-    syncCurrentUser().finally(() => { if (mounted) setCheckingDesignerOwner(false); });
+    queueMicrotask(() => {
+      void syncCurrentUser().finally(() => { if (mounted) setCheckingDesignerOwner(false); });
+    });
 
     // Keep VIP/membership status in sync with backend changes.
     const pollId = window.setInterval(syncCurrentUser, 60_000);

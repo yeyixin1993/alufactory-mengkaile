@@ -62,7 +62,7 @@ export const designerScrewOrderSpec = (
 export interface ManualNut {
   id: string;
   profileSize: AccessoryProfileSize;
-  threadSize: ThreadSize;
+  threadSize: 'M4' | 'M5' | 'M6' | 'M8';
   name: Record<Language, string>;
   imageKey: string;
   acrossFlatsMm: number;
@@ -83,7 +83,7 @@ export const MANUAL_NUTS = CUSTOMER_ACCESSORY_ROWS.flatMap((row): ManualNut[] =>
   return [{
     id: row.defId,
     profileSize: row.series as AccessoryProfileSize,
-    threadSize: match[2].toUpperCase() as ThreadSize,
+    threadSize: match[2].toUpperCase() as ManualNut['threadSize'],
     name: row.name,
     imageKey: row.imageKey || row.defId,
     ...size,

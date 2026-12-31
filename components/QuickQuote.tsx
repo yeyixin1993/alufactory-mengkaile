@@ -795,7 +795,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
       },
     ].filter((c) => c.itemTotal > 0);
 
-    const grandTotal = round1(categories.reduce((sum, c) => sum + c.total, 0) + shippingSummary.fee);
+    const grandTotal = roundKitMoney(categories.reduce((sum, c) => sum + c.total, 0) + shippingSummary.fee);
     return { categories, grandTotal, shipping: shippingSummary };
   }, [
     t.qq_aluminumProfile,
@@ -1726,7 +1726,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                             ...accessoryKitCustom[row.key],
                           },
                         );
-                    const subtotal = roundKitMoney(round1(unitPrice * qty) + kitLinesTotal(rowKits));
+                    const subtotal = roundKitMoney(roundKitMoney(unitPrice * qty) + kitLinesTotal(rowKits));
                     const previous = accessoryRowsFiltered[index - 1];
                     const startsGroup = !previous || previous.defId !== row.defId;
                     const catalogUnit = lockedNatural || accessoryColorMode === 'natural' ? row.price.natural : row.price.colored;
@@ -1817,7 +1817,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                             <span className="text-xs text-red-600">{language === 'cn' ? '待修正数量' : 'Invalid'}</span>
                           ) : (
                             <>
-                              {currency}{subtotal.toFixed(1)}
+                              {currency}{subtotal.toFixed(2)}
                               {isBulk ? <span className="text-[10px] text-emerald-600"> (Bulk)</span> : null}
                             </>
                           )}
@@ -1854,7 +1854,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                 {Object.values(invalidAccessoryKeys).some(Boolean) || accessorySurfaceError ? (
                   <span className="text-red-600">{pendingCorrectionText}</span>
                 ) : (
-                  <>{t.qq_itemTotal}: {currency}{accessorySummary.total.toFixed(1)}</>
+                  <>{t.qq_itemTotal}: {currency}{accessorySummary.total.toFixed(2)}</>
                 )}
               </div>
             </div>
@@ -1902,12 +1902,12 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
                         <Trash2 className="w-3 h-3" /> {t.qq_removeRow}
                       </button>
                       <div className="font-black text-blue-600">
-                        {currency}{cat.total.toFixed(1)}
+                        {currency}{cat.total.toFixed(cat.key === 'accessory' ? 2 : 1)}
                       </div>
                     </div>
                   </div>
                   <div className="mt-1 text-sm text-slate-600">
-                    {t.qq_itemTotal}: {currency}{cat.itemTotal.toFixed(1)}
+                    {t.qq_itemTotal}: {currency}{cat.itemTotal.toFixed(cat.key === 'accessory' ? 2 : 1)}
                   </div>
                 </div>
               ))}
@@ -1923,7 +1923,7 @@ const QuickQuote: React.FC<{ language: Language; user?: User | null }> = ({ lang
               <div className="mt-4 border-t border-slate-200 pt-4 flex items-center justify-between">
                 <div className="text-lg sm:text-xl font-black text-slate-800">{t.qq_grandTotal}</div>
                 <div className="text-2xl sm:text-3xl font-black text-blue-600">
-                  {currency}{categorySummary.grandTotal.toFixed(1)}
+                  {currency}{categorySummary.grandTotal.toFixed(2)}
                 </div>
               </div>
 

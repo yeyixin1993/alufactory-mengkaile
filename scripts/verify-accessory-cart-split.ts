@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { ACCESSORY_ROWS } from '../data/accessoryCatalog';
 import { ProductType, type CartItem, type Product } from '../types';
+import { summarizeAccessoryQuote } from '../utils/accessoryQuote';
 import {
   buildSingleAccessoryCartItem,
   getAccessoryCartDisplayTitle,
@@ -99,3 +100,16 @@ assert.equal(repricedColored.config.surfaceProcess, 'water_based');
 assert(repricedColored.totalPrice > repricedBulk.totalPrice, 'Colored tier reprices higher than natural tier');
 
 console.log('PASS: bundled multi-SKU accessory splitting, exact per-SKU quantities, localized display titles, bulk-threshold repricing, and inline color switching.');
+
+for (const [key, qty, expected] of [
+  ['10_3030_m8x45_cap::3030', 1, 0.75], ['10_2020_m5_tnut::2020', 21, 6.93],
+] as const) {
+  const row = ACCESSORY_ROWS.find(r => r.key === key)!;
+  const quote = summarizeAccessoryQuote({ [key]: qty }, 'natural', 'cn');
+  const cart = buildSingleAccessoryCartItem({
+    product: accessoryProduct, row, quantity: qty, colorMode: 'natural', surface: { colorId: 'natural' }, language: 'cn',
+  });
+  assert.equal(quote.total, expected, 'Accessory quote must preserve cents');
+  assert.equal(cart.totalPrice, expected);
+  assert.equal(cart.config.lines[0].subtotal, expected);
+}

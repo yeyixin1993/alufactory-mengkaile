@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { calculatePrice, restoreCartDesign } from '../components/DIYDesigner';
+import { calculatePrice, extraStoolSupportFasteners, restoreCartDesign } from '../components/DIYDesigner';
 import { marineBoardShippingWeightKg } from '../utils/cartBoards';
 import { expandFinishedFurnitureCartItems } from '../utils/finishedFurnitureCart';
 import { MARINE_BOARD_WEIGHT_PER_SQM } from '../utils/quickQuoteCatalog';
 import { ProductType, type CartItem } from '../types';
-import { materializeStoolSupportFasteners } from '../utils/stoolAssemblyReview';
 import {
   DESIGNER_OVERLENGTH_FEE,
   DESIGNER_SHIPPING_PROVINCES,
@@ -25,7 +24,7 @@ import {
  * total; the cart only has that number once a real address exists. This check
  * ties the two together: the preview runs on the *cart's* weight tables,
  * per-province tiers, overlength rule and cheapest-courier choice, so the
- * 凳子 reference design — whose ¥909.6 landed total to 浙江 is already frozen by
+ * 凳子 reference design — whose ¥877.6 landed total to 浙江 is already frozen by
  * `npm run test:stool-landed-total` — must land on the same figure here.
  */
 
@@ -123,7 +122,7 @@ const smallAccessory = estimateDesignerShipping([{ kind: 'connector' as const, q
 assert.equal(smallAccessory.accessoryWeightKg, 1, 'a small accessory order bills 1kg');
 assert.equal(smallAccessory.billedWeightKg, 1, 'the 1kg allowance is what gets billed');
 
-// 7. The frozen 凳子 reference: the preview must land on the cart's ¥909.6.
+// 7. The frozen 凳子 reference: the preview must land on the cart's ¥877.6.
 const fixturePath = path.resolve('scripts/fixtures/stool-import-20260930.json.gz');
 const source = JSON.parse(gunzipSync(readFileSync(fixturePath)).toString('utf8')) as unknown as {
   items: Array<Record<string, unknown>>;
@@ -139,7 +138,7 @@ const ordered = items.map((item) => (
     ? { ...item, wheelGrade: 'upgraded' as const }
     : item
 ));
-const fasteners = materializeStoolSupportFasteners(ordered);
+const fasteners = extraStoolSupportFasteners(ordered);
 const subtotal = Number(
   (ordered.reduce((sum, item) => sum + calculatePrice(item), 0) + fasteners.total).toFixed(1),
 );
@@ -148,8 +147,8 @@ assert.equal(stoolToZhejiang.billedWeightKg, 11, '凳子 reference bills 11kg');
 assert.equal(stoolToZhejiang.fee, 33, '凳子 reference to 浙江 ships 安能 ¥33');
 assert.equal(
   stoolToZhejiang.landed,
-  909.6,
-  `凳子 preview to 浙江 must land on the frozen ¥909.6, got ¥${stoolToZhejiang.landed}`,
+  877.6,
+  `凳子 preview to 浙江 must land on the frozen ¥877.6, got ¥${stoolToZhejiang.landed}`,
 );
 
 // 8. The same design costs more the further it travels — the whole point of

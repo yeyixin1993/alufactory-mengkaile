@@ -189,8 +189,8 @@ const asOrdered = (items: typeof baseline) => items.map((item) => (
 ));
 const totalOf = (items: typeof baseline) => Number(asOrdered(items)
   .reduce((sum, item) => sum + calculatePrice(item), 0).toFixed(1));
-assert.equal(totalOf(baseline), 887, '凳子参考设计（升级诺贝轮子）零件小计应为 ¥887（固定支座按 3号角码 3030 目录价）');
-assert.equal(totalOf(expanded as typeof baseline), 887, '共享几何展开后零件小计必须仍是 ¥887');
+assert.equal(totalOf(baseline), 844.6, '动态型材米价与 3 号角码目录价，参见 verify-component-pricing');
+assert.equal(totalOf(expanded as typeof baseline), totalOf(baseline), '共享几何展开后零件小计必须不变');
 
 // --- JSON round trip, because the file is the real unit of exchange ---------
 const roundTripped = importDocument(JSON.parse(JSON.stringify({
@@ -260,6 +260,6 @@ console.log(`  体积: ${(inlineBytes / 1e6).toFixed(1)} MB → ${(sharedBytes /
   + `（省 ${(savedRatio * 100).toFixed(1)}%）`);
 console.log(`  几何: ${shared.uniqueCount} 份唯一记录承载 ${shared.placedCount} 个放置`
   + `（省掉 ${shared.placedCount - shared.uniqueCount} 份重复三角剖分）`);
-console.log(`  零件小计: ¥${totalOf(baseline)}（升级诺贝轮子；层间紧固件 ¥32 另计 ⇒ 落地 ¥909.6）`);
+console.log(`  零件小计: ¥${totalOf(baseline)}（升级诺贝轮子，3 号角码自带紧固件）`);
 console.log(`  设计器保存: ${(inlineDocumentBytes / 1e6).toFixed(1)} MB → ${(sharedDocumentBytes / 1e6).toFixed(1)} MB`);
 console.log('  不可还原的文档（缺失/悬空/被篡改/无人引用）全部被拒绝。');

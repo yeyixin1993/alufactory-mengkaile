@@ -5,13 +5,14 @@ import {
   buildProductionData,
   completeStoolConnectionSystem,
   decideDesignerReleaseGate,
+  extraStoolSupportFasteners,
+  getDesignerKitLines,
   inspectDesignerManufacturingPrecheck,
   normalizeDesignItems,
 } from '../components/DIYDesigner';
 import { createDesignSourceInfo } from '../utils/designSource';
 import { buildMaterialList } from '../utils/materialList';
 import { buildStoolTemplateFromAsset, type StoolSourceAsset } from '../utils/parametricStool';
-import { materializeStoolSupportFasteners } from '../utils/stoolAssemblyReview';
 
 /**
  * The release gate, as the buttons actually read it.
@@ -130,9 +131,9 @@ assert.equal(decideDesignerReleaseGate(unidentifiedRelease, pendingAcceptance).a
 
 
 // --- 6. the fasteners the cart charges are the ones the factory sheet lists ---
-const fasteners = materializeStoolSupportFasteners(fitted);
-assert.equal(fasteners.total, 32);
-assert.equal(fasteners.sets, 32);
+const fasteners = extraStoolSupportFasteners(fitted);
+assert.equal(fasteners.total, 0);
+assert.equal(fasteners.sets, 0);
 const factoryRows = buildMaterialList(buildProductionData(fitted, 'cn')).sections
   .flatMap((section) => section.rows)
   .filter((row) => row.partIds.some((id) => id.startsWith('stool-support-fastener-')));
@@ -146,6 +147,9 @@ for (const role of ['screw', 'nut']) {
   assert.equal(includedHardware.filter(line => line.kitRole === role)
     .reduce((sum, line) => sum + line.quantity, 0), 32);
 }
-assert.ok(includedHardware.every(line => line.subtotal === 0), 'No.3 packing is included in the bracket price');
+assert.ok(includedHardware.every(line => !('subtotal' in line) && !('unitPrice' in line)));
+const quotedHardware = fitted.flatMap(item => getDesignerKitLines(item, 'cn')).filter(line => line.kitParentKey === '3::3030');
+assert.equal(quotedHardware.length, includedHardware.length);
+assert.ok(quotedHardware.every(line => line.subtotal === 0), 'No.3 packing is included in the bracket price');
 
 console.log('Designer release gate passed: no question ⇒ proceed, unverified statements ⇒ acknowledge once, computed failure ⇒ blocked whatever was accepted; the acceptance is void when the statements change, and the factory projection is price-free.');

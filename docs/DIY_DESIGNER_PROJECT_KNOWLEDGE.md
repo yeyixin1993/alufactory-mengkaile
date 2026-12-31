@@ -481,7 +481,7 @@ Before releasing a designer change, verify at minimum:
 ## 19. Local development and version safety
 
 - Install: `npm install`.
-- Run: `npm run dev -- --port 3000`.
+- Run `npm run setup:local` once, then `npm run dev -- --port 3000`. The launcher starts or reuses the isolated Flask API on 127.0.0.1:5001 before starting Vite. Use `npm run dev:frontend` for a standalone Vite process.
 - Designer: `http://127.0.0.1:3000/#/diy-designer`.
 - Build: `npm run build`.
 - Avoid leaving servers on 3001/3002/3003; keep the active local experience on port 3000.
@@ -1293,3 +1293,10 @@ Changing a profile color, including batch selection, chooses a permitted process
 - 2020 每个端盖随配 1 颗 M6×8 沉头螺丝，安装端攻 M6。3030 每个端盖随配 1 颗 M8×10 沉头螺丝，安装端攻 M8。已有攻丝复用，移除端盖只撤销它独自添加的攻丝。螺丝随件配发，单价为零，不增加普通配孔螺丝及备用数。端盖、实际下料、对应端攻丝和随件数量进购物车与生产明细，3.0 展示架保留原成品定价。
 - 设计文件和生产明细区分默认端盖、手动端盖、内外安装方式与已扣料端。编辑先恢复名义框架，再按当前连接和封板重算。反复编辑或重新打开不得重复缩短型材、钻孔或增加随件。3.0 台面按两根后立柱各预留 30 × 30 mm 贯穿缺口，并核对切口来源及光轴孔位。
 - 回归入口为 `npm run test:default-end-caps`、`npm run test:end-cap-packing`、`npm run test:display-rack-connections`、`npm run test:corner-wardrobe` 与 `npm run test:light-custom`。
+
+### 2026-12-31 轻定制人物间距与报价核对
+
+- 轻定制的 175 cm 人物保持真实比例，脚底与家具底部齐平，绕竖轴面向相机。在当前视角下，从家具投影最左缘到人物及身高标注的最右缘，按人物所在深度留出至少 300 mm 的间距。转动模型、开关柜门和调整窗口时重新计算。轻定制不显示加工图例，避免手机上盖住身高标注。专业编辑保留图例。人物只作尺寸参照，不写入设计文件、物料清单或报价。
+- 型材按当前铝锭价格和会员档位算出单根价格，按四舍五入保留到角后再乘数量。快速报价、型材编辑、首页与 3D 估价采用同一顺序。例如每米 11.5 元时，300 mm 一根计 3.5 元，22 根合计 77 元。配件按分保留价格，例如单颗 0.75 元。手动指定的配套数量（包括零）及颜色在购物车合并、修改和生产清单中保留。
+- 旧凳子导出示例仍单收 32 元，与当前 3 号角码规则冲突。以已生效的目录规则为准，参考凳子的 16 件 3030 本色 3 号角码已含 M6×14 圆柱头螺丝和 3030 M6 T 型螺母各 32 件，生产照数配齐。按回归样例的铝价和升级轮子，商品 844.6 元，加浙江安能 33 元共 877.6 元。实际下单按当时价格和目的地计算。
+- 回归样例同步现行规则。水性漆型材长度上限为 3150 mm。未定价源配件须提示并经确认，装配几何错误仍阻止放行。无价生产单保留配件数量及规格，不显示金额、折扣或喷漆费用。

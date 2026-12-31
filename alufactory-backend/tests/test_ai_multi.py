@@ -10,6 +10,9 @@ class MultiQuoteTest(unittest.TestCase):
         self.assertEqual((q['quantity'], q['length_m']), (114, 55.31))
         self.assertEqual((q['subtotal'], q['shipping_fee'], q['total']), (760.2, 59.7, 819.9))
         self.assertEqual(len(q['items']), 19)
+        # Shared QuickQuote fixture includes 22 bars at a half-jiao boundary.
+        for level, subtotal in [('standard', 831.8), ('vip_plus', 685.2)]:
+            self.assertEqual(quote_profile(spec, level)[1]['subtotal'], subtotal)
         self.assertTrue(q['assumed_no_machining'])
         self.assertIn('无额外加工', reply)
 

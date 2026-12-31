@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev-local.mjs",
+    "dev:frontend": "vite",
     "typecheck": "tsc --noEmit",
     "setup:local": "python3 -m venv alufactory-backend/.venv-local && alufactory-backend/.venv-local/bin/python -m pip install -r alufactory-backend/requirements.txt",
     "dev:local": "node scripts/dev-local.mjs",

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildLightCustomPreviewGroup, materializeLightCustomScene } from '../components/DIYDesigner';
 import { getLightCustomPreset } from '../utils/lightCustomPresets';
+import { createHumanScaleLayout, humanScaleGeometry } from '../utils/humanScaleGeometry';
 import { createLightCustomStudio, studioViewDistance } from '../utils/lightCustomStudio';
 import { LightDoorPreview } from '../utils/lightDoorPreview';
 
@@ -133,7 +134,6 @@ assert.equal(light.shadow.needsUpdate, true);
 fitted.lighting.dispose();
 
 const bounds = new THREE.Box3().setFromObject(content);
-bounds.min.x -= 5.7; // Include the optional scale reference to the left.
 const centre = bounds.getCenter(new THREE.Vector3());
 for (const aspect of [0.65, 1.6]) {
   const camera = new THREE.PerspectiveCamera(32, aspect, 0.02, 200);
@@ -146,5 +146,49 @@ for (const aspect of [0.65, 1.6]) {
   const projected = bounds.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   const extent = Math.max(projected.max.x, projected.max.y, -projected.min.x, -projected.min.y);
   assert.ok(extent > 0.8 && extent < 0.83);
+}
+
+// Compare projected edges, not just X positions. A deep return can cover a
+// figure that looks well separated in elevation, especially from the side.
+const person = new THREE.Group();
+const body = new THREE.Mesh(humanScaleGeometry());
+const label = new THREE.Sprite();
+label.position.y = -0.75;
+label.scale.set(2.8, 0.98, 1);
+person.add(body, label);
+const layout = createHumanScaleLayout(person);
+const personBox = new THREE.Box3().setFromObject(person);
+assert.equal(body.geometry.boundingBox!.max.y, 17.5);
+for (const assembly of [bounds, new THREE.Box3().setFromObject(fitted.assembly),
+  new THREE.Box3(new THREE.Vector3(-15, 0, -3), new THREE.Vector3(15, 23, 22))]) {
+  layout.furniture.copy(assembly);
+  const frame = assembly.clone();
+  layout.includeHeight(frame);
+  const centre = frame.getCenter(new THREE.Vector3());
+  for (const aspect of [0.65, 1.6]) {
+    const camera = new THREE.PerspectiveCamera(32, aspect, 0.02, 300);
+    const half = THREE.MathUtils.degToRad(16);
+    for (const direction of [new THREE.Vector3(-5, 3, 16), new THREE.Vector3(14, 11, 16),
+      new THREE.Vector3(-14, 11, 16), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, -5)]) {
+      direction.normalize();
+      const distance = studioViewDistance(frame, direction, half, Math.atan(Math.tan(half) * aspect), 1.22);
+      const fit = layout.fit(camera, centre, direction, distance, 1.22);
+      for (const turn of [0, 0.9, Math.PI]) {
+        camera.position.copy(direction).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn).multiplyScalar(fit).add(centre);
+        camera.lookAt(centre);
+        layout.place(camera);
+        person.updateMatrixWorld();
+        const projection = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        const rack = assembly.clone().applyMatrix4(projection);
+        const figure = personBox.clone().applyMatrix4(projection.multiply(person.matrixWorld));
+        assert.ok(Math.abs(person.position.y - assembly.min.y) < 1e-6);
+        assert.ok(figure.max.x < rack.min.x - 0.06, 'visible clearance at the outside edge of the silhouette');
+        if (!turn) {
+          const both = rack.union(figure);
+          assert.ok(Math.max(-both.min.x, both.max.x, -both.min.y, both.max.y) <= 0.83, 'fit includes feet and label');
+        }
+      }
+    }
+  }
 }
 console.log('Light-custom studio materials, shadows, framing and resource lifetimes verified');

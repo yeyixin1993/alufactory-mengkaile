@@ -81,7 +81,6 @@ interface AccessoryConfig extends Partial<Pick<ProductSurfaceSelection, 'surface
 type AccessoryViewTab = 'accessories' | 'fasteners' | 'all';
 type SeriesFilter = 'all' | AccessoryRowSeries;
 
-const round1 = (n: number) => Math.round(n * 10) / 10;
 const normalizeSearch = (value: string) => value.trim().toLowerCase();
 
 function sectionMetaForRow(row: AccessoryRow, tab: AccessoryViewTab, language: Language): { id: string; title: string; subtitle: string } {
@@ -433,7 +432,7 @@ const AccessoryQuoteEditor: React.FC<{
       const rowMode = effectiveRowColorMode(row);
       const unitPrice = resolveAccessoryUnitPrice(row, rowMode, quantity, shaftLengthMm, user?.membershipLevel);
       const isBulk = !row.naturalOnly && isAccessoryBulkEligible(quantity, user?.membershipLevel);
-      const mainSubtotal = round1(unitPrice * quantity);
+      const mainSubtotal = roundKitMoney(unitPrice * quantity);
       const custom = kitCustomizationMap[row.key];
       const kits =
         kitEnabled[row.key] === false && !isEndCapAccessory(row.defId, row.series)
@@ -865,7 +864,7 @@ const AccessoryQuoteEditor: React.FC<{
                                   },
                                 );
                           const kitTotal = kitLinesTotal(rowKits);
-                          const subtotal = roundKitMoney(round1(unitPrice * qty) + kitTotal);
+                          const subtotal = roundKitMoney(roundKitMoney(unitPrice * qty) + kitTotal);
                           const previousRow = section.rows[rowIndex - 1];
                           const startsGroup = !previousRow || previousRow.defId !== row.defId;
                           const catalogUnit = lockedNatural || rowMode === 'natural' ? row.price.natural : row.price.colored;

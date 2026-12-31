@@ -1,5 +1,6 @@
 import type { buildProductionData } from '../components/DIYDesigner';
 import { isEndCapScrewLine } from './accessoryKit';
+import { findManualNut, manualNutLabel } from './designerManualScrews';
 import { boardCutoutSignature, boardCutoutNotes } from './boardCutouts';
 import { describeCustomHole } from './customHole';
 import { getReferenceHardwareBySceneType } from '../data/referenceHardwareCatalog';
@@ -270,6 +271,8 @@ const finishOf = (part: ProductionPart, language: keyof typeof COPY): string => 
 };
 
 const nameOf = (part: ProductionPart, language: keyof typeof COPY): string => {
+  const nut = part.type === 'screw' && findManualNut(part.model);
+  if (nut) return manualNutLabel(nut, language);
   const accessory = getStoolAccessory(part.partCatalogRef?.sourceRecordId || '');
   if (accessory && accessory.catalogItemId === part.partCatalogRef?.catalogItemId) return accessory.name[language];
   const reference = part.type === 'shelf_support' ? getReferenceHardwareBySceneType(part.shelfSupportType) : null;
@@ -299,6 +302,8 @@ const specificationOf = (part: ProductionPart, language: keyof typeof COPY): str
     }
     if (part.pegHolePatternName) pieces.push(part.pegHolePatternName);
   } else if (part.type === 'screw') {
+    const nut = findManualNut(model);
+    if (nut) return `${model} · ${t.section} ${nut.profileSize}`;
     if (part.screwOrderThreadSize && validNumber(part.screwOrderLengthMm)) {
       pieces.push(`${part.screwOrderThreadSize} × ${part.screwOrderLengthMm} mm`);
     } else if (part.accessoryThreadSize && validNumber(part.heightMm)) {
@@ -363,7 +368,7 @@ const stateOf = (part: ProductionPart): MaterialListRowState => {
   if (!part.model || normalizeQuantity(part.quantity) === 0) return 'review_required';
   if (part.type === 'profile' && !validNumber(part.lengthMm)) return 'review_required';
   if (categoryOf(part.type) === 'panels' && (![part.widthMm, part.heightMm, part.thicknessMm].every(validNumber))) return 'review_required';
-  if (part.type === 'screw' && (!part.screwOrderThreadSize || !validNumber(part.screwOrderLengthMm))) return 'review_required';
+  if (part.type === 'screw' && !findManualNut(part.model) && (!part.screwOrderThreadSize || !validNumber(part.screwOrderLengthMm))) return 'review_required';
   return 'recorded';
 };
 

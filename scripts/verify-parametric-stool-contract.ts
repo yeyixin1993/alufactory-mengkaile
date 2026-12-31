@@ -60,19 +60,23 @@ for (const item of sources) {
 }
 
 const source = createDesignSourceInfo('parametric_template', { modelName: '复古边几凳（SU参数化草案）' });
-const assertBlocked = (scene: typeof items, sourceMeshesExpected: boolean) => {
+const assertDraft = (scene: typeof items, sourceMeshesExpected: boolean) => {
   const precheck = inspectDesignerManufacturingPrecheck(scene);
   assert.equal(precheck.applies, true);
-  assert.equal(precheck.valid, false);
+  // The complete source model needs acknowledgement of pending prices and
+  // physical checks. Removing the supports creates a computed assembly failure.
+  assert.equal(precheck.valid, sourceMeshesExpected);
+  if (sourceMeshesExpected) assert.ok(precheck.advisories.some(note => note.includes('¥0')));
+  else assert.ok(precheck.blocking.length);
   assert.ok(precheck.scopes.includes('parametric_stool_draft'));
   assert.equal(precheck.scopes.includes('source_mesh_draft'), sourceMeshesExpected);
   const document = buildDesignDocument(scene, 'cn', source);
   assert.ok('productionRelease' in document);
-  assert.equal(document.productionRelease.status, 'blocked');
+  assert.equal(document.productionRelease.status, sourceMeshesExpected ? 'requires_acknowledgement' : 'blocked');
   assert.equal('production' in document, false, 'Editable stool JSON must not contain an unreleased production projection');
   return document;
 };
-assertBlocked(items, true);
+assertDraft(items, true);
 
 const materialList = buildMaterialList(buildProductionData(items, 'cn'));
 const sourceRows = materialList.sections.flatMap((section) => section.rows)
@@ -96,12 +100,12 @@ appended.forEach((item, index) => {
 const combined = [...items, ...appended.map((item) => ({
   ...item, position: [item.position[0] + 1200, item.position[1], item.position[2]] as [number, number, number],
 }))];
-const saved = assertBlocked(combined, true);
+const saved = assertDraft(combined, true);
 const reopened = synchronizeDesignerSceneItems(normalizeDesignItems(JSON.parse(JSON.stringify(saved)).items));
 assert.equal(reopened.length, 206);
 assert.deepEqual(machiningCounts(reopened), { holes: 40, tappedEnds: 48 });
 assert.equal(inspectDesignerImportItems(reopened).valid, true);
-assertBlocked(reopened, true);
+assertDraft(reopened, true);
 reopened.forEach((item, index) => {
   assert.equal(item.id, combined[index].id);
   assert.deepEqual(item.position, combined[index].position);
@@ -119,14 +123,14 @@ reopened.forEach((item, index) => {
 // structure. Appending and saving retain this independent product draft hold.
 const nativeOnly = items.filter((item) => item.kind !== 'imported_component');
 assert.equal(nativeOnly.length, 34);
-assertBlocked(nativeOnly, false);
+assertDraft(nativeOnly, false);
 const nativeAppended = normalizeDesignItems(rekeyImportedDesignItems(nativeOnly, () => 'native-stool-append'));
-const nativeDocument = assertBlocked(nativeAppended, false);
-assertBlocked(normalizeDesignItems(JSON.parse(JSON.stringify(nativeDocument)).items), false);
+const nativeDocument = assertDraft(nativeAppended, false);
+assertDraft(normalizeDesignItems(JSON.parse(JSON.stringify(nativeDocument)).items), false);
 
 const resizedPayload = buildStoolTemplateFromAsset({ widthMm: 450, depthMm: 520, heightMm: 650 }, asset);
 const resizedItems = synchronizeDesignerSceneItems(normalizeDesignItems(resizedPayload.items));
-const resizedDocument = assertBlocked(resizedItems, true);
+const resizedDocument = assertDraft(resizedItems, true);
 const resizedReopened = synchronizeDesignerSceneItems(normalizeDesignItems(JSON.parse(JSON.stringify(resizedDocument)).items));
 assert.deepEqual(machiningCounts(resizedReopened), { holes: 20, tappedEnds: 24 });
 resizedReopened.filter((item) => item.kind === 'profile').forEach((item) => {

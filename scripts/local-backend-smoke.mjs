@@ -26,6 +26,8 @@ const jsonOptions = (method, body, token) => ({
 });
 
 await request('/health');
+const pricing = await request('/profiles/pricing');
+if (!pricing.body.pricing) throw new Error('Profile pricing was not returned.');
 
 const registration = await request('/auth/register', jsonOptions('POST', {
   username: `local-smoke-${unique}`,
@@ -34,6 +36,10 @@ const registration = await request('/auth/register', jsonOptions('POST', {
 }));
 const token = registration.body.access_token;
 if (!token) throw new Error('Local registration did not return an access token.');
+const current = await request('/auth/me', jsonOptions('GET', undefined, token));
+if ((current.body.user ?? current.body).id !== registration.body.user.id) {
+  throw new Error('Local /auth/me did not return the registered customer.');
+}
 
 const orderResult = await request('/orders', jsonOptions('POST', {
   items: [{

@@ -42,7 +42,7 @@ for (const [color, process] of [['natural', 'anodized'], ['black', 'anodized'], 
 }
 
 const shortAnodized = { ...DISPLAY_RACK_3_BASELINE, ...selection('red', 'anodized') };
-assert.throws(() => buildDisplayRack3Template(shortAnodized, catalog), /1500mm.*喷砂高定水性漆.*3000mm/);
+assert.throws(() => buildDisplayRack3Template(shortAnodized, catalog), /1500mm.*喷砂高定水性漆.*3150mm/);
 assert.equal(shortAnodized.surfaceProcess, 'anodized', 'Validation must not switch the chosen process');
 assert.equal(shortAnodized.heightMm, 2000, 'Validation must not truncate the design');
 const cabinetOnly = buildDisplayRack3Template({ ...shortAnodized, upperLevels: 0 }, catalog);

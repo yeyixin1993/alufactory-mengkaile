@@ -4,6 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from flask import current_app
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import defer
 
 from app.models.user import Order, db
@@ -36,6 +37,23 @@ class OrderPdfJob(db.Model):
         self.progress = 55 if self.without_price else 5
         self.attempts = 0
         self.due = datetime.utcnow()
+
+
+def ensure_order_pdf_schema():
+    """Upgrade the first PDF queue without resetting leases or re-releasing files."""
+    columns = {col['name']: col for col in inspect(db.engine).get_columns('order_pdf_jobs')}
+    with db.engine.begin() as conn:
+        if 'has_rendered_unpriced' not in columns:
+            conn.execute(text('ALTER TABLE order_pdf_jobs ADD COLUMN '
+                              'has_rendered_unpriced BOOLEAN NOT NULL DEFAULT 0'))
+        if 'sheet_revision' not in columns:
+            conn.execute(text("ALTER TABLE order_pdf_jobs ADD COLUMN "
+                              "sheet_revision VARCHAR(32) NOT NULL DEFAULT ''"))
+        # A DDL commit may survive an interrupted backfill. Only seed missing
+        # revisions, since later claims rotate the token independently.
+        if 'sheet_revision' not in columns or columns['sheet_revision']['default'] is not None:
+            conn.execute(text("UPDATE order_pdf_jobs SET sheet_revision = token, "
+                              "has_rendered_unpriced = without_price WHERE sheet_revision = ''"))
 
 
 def queue_order_pdf(order, data):
