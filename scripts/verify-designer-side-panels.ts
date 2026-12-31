@@ -132,7 +132,13 @@ assert.equal(faces.length, 6, 'each horizontal divider splits an inset opening')
 assert.equal(detectSideFrames(stacked, new Set(['back-400']), 'inset').length, 2);
 assert.equal(detectSideFrames(stacked).length, 3, 'one overlay per side, irrespective of the middle rail');
 assert.equal(detectSideFrames(stacked, new Set(['back-400'])).length, 1);
-assert.equal(detectSideFrames(stacked, new Set(['front-400'])).length, 0, 'front openings stay reserved for doors');
+const frontSelection = new Set(['front-400']);
+assert.deepEqual(detectSideFrames(stacked, frontSelection).map(f => f.side), ['front']);
+const selectedBays = detectSideFrames(stacked, frontSelection, 'inset');
+assert.equal(selectedBays.length, 2);
+const filledFront = [...stacked, ...selectedBays.flatMap(face => assemble(face, 'inset'))];
+assert.ok(detectSideFrames(filledFront, frontSelection, 'inset').every(face => face.occupied));
+assert.ok(!detectSideFrames(stacked).some(face => face.side === 'front'));
 for (const side of sides) {
   const bays = faces.filter(f => f.side === side).sort((a, b) => a.outer.back - b.outer.back);
   assert.equal(bays.length, 2);

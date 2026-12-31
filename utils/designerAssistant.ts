@@ -48,7 +48,7 @@ const vertical = (item: Item, axis = 0) => Math.abs(new Vector3().setComponent(a
 const getHeight = (s: string) => Number(/高(?:度)?(?:为|在)?(\d+(?:\.\d+)?)/.exec(s)?.[1] ?? /(\d+(?:\.\d+)?)(?:mm)?(?:处|高)/.exec(s)?.[1]);
 const partLabel = (item: Item, index: number) => '#' + (index + 1) + ' ' + (item.kind === 'profile' ? (item.variantId || item.name) + ' × ' + item.length : item.name);
 const directionName = { left: '左', right: '右', up: '上', down: '下', front: '前', back: '后' } as const;
-const sideName = { left: '左侧', right: '右侧', back: '背面' };
+const sideName = { left: '左侧', right: '右侧', back: '背面', front: '正面' };
 const panelErrors: Record<string, string> = { occupied: '已有板', support_thickness: '板厚与层板托不匹配', board_size: '板尺寸超限', obstructed: '板面与型材干涉', unsupported_mount: '没有足够的安装位',
   side_pattern: '侧板洞洞板 5 mm 仅支持宜家孔，12 mm 和 18 mm 仅支持圆孔。' };
 

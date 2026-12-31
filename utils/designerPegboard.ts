@@ -8,7 +8,7 @@ export function isDesignerPegboard(item: DIYSceneItem) {
 }
 
 export function isDesignerSidePanel(item: DIYSceneItem) {
-  return item.kind === 'marine_board' && /:side-(?:left|right|back)(?::|$)/.test(item.attachmentKey || '');
+  return item.kind === 'marine_board' && /:side-(?:left|right|back|front)(?::|$)/.test(item.attachmentKey || '');
 }
 
 /** Only fitted sides and backs have a thickness-specific drilling pattern. */

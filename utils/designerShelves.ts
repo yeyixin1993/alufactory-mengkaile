@@ -17,7 +17,7 @@ import { boardCutoutBoardGeometryKey, boardCutoutSourceGeometryKey, readBoardCut
 
 export type ShelfSceneItem = DIYSceneItem & { installationKit?: boolean; wardrobeFrontSetbackMm?: number };
 export type ShelfMode = 'full' | 'inset';
-type Side = 'left' | 'right' | 'back';
+type Side = 'left' | 'right' | 'back' | 'front';
 type Point = [number, number, number];
 type Bounds = { min: [number, number, number]; max: [number, number, number] };
 type Obstacle = Bounds & { post?: ShelfSceneItem; bracket?: boolean; board?: ShelfSceneItem };
@@ -60,7 +60,7 @@ export interface ShelfPlan {
 
 const PREFIX = 'PANEL:AUTO-SHELF:';
 const EPS = 0.05;
-const panelSide = (board: ShelfSceneItem) => board.attachmentKey?.match(/^PANEL:AUTO-SHELF:(?:inset|full):side-(left|right|back):/)?.[1];
+const panelSide = (board: ShelfSceneItem) => board.attachmentKey?.match(/^PANEL:AUTO-SHELF:(?:inset|full):side-(left|right|back|front):/)?.[1];
 const isOverlayShelf = (item: ShelfSceneItem) => item.kind === 'marine_board'
   && !!item.attachmentKey?.startsWith(`${PREFIX}full:`) && !panelSide(item);
 const overlaps = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0) > EPS;
@@ -172,7 +172,7 @@ const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.l
 const edgeKey = (frame: ShelfFrame, role: number) => frame.boundaryKeys?.[role] || frame.profileIds[role];
 
 const directions: Record<Side, Point> = {
-  left: [-1, 0, 0], right: [1, 0, 0], back: [0, 0, -1],
+  left: [-1, 0, 0], right: [1, 0, 0], back: [0, 0, -1], front: [0, 0, 1],
 };
 
 // Rigid rotations keep the original section, sealed faces and hardware handedness.
@@ -211,12 +211,19 @@ export function detectShelfFrames(items: ShelfSceneItem[], preferredIds?: Readon
   });
 }
 
-export function detectSideFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<string>, mode: ShelfMode = 'full'): ShelfFrame[] {
+export function detectSideFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<string>, mode: ShelfMode = 'full', restoreFront = false): ShelfFrame[] {
   const solids = items.filter(item => item.kind === 'profile' || boardKinds.has(item.kind));
   return (Object.keys(directions) as Side[]).flatMap(side => {
+    // +Z can be the exposed end of an L-shaped return. Require an explicit
+    // horizontal rail selection, except when restoring existing attachments.
+    if (side === 'front' && !restoreFront && !preferredIds?.size) return [];
     const project = panelRotation(side).invert();
     const local = solids.map(item => rotatePart(item, project));
-    return detectPanelFrames(local, preferredIds, side, mode === 'full');
+    const frames = detectPanelFrames(local, preferredIds, side, mode === 'full');
+    if (side !== 'front' || restoreFront) return frames;
+    const selected = (id: string) => preferredIds?.has(id);
+    return frames.filter(frame => frame.mountSegments?.slice(2).some(edge => edge.some(segment => selected(segment.profileId)))
+      || frame.dividerIds?.some(selected));
   });
 }
 
@@ -244,7 +251,7 @@ export function mergeSideOverlays(frames: ShelfFrame[]): ShelfFrame[] {
     return group.map(frame => ({
       ...frame,
       side: side as Side,
-      key: `side-${side}:${frame.key.replace(/^side-(?:left|right|back):/, '')}`,
+      key: `side-${side}:${frame.key.replace(/^side-(?:left|right|back|front):/, '')}`,
     }));
   });
 }
@@ -296,7 +303,7 @@ function detectPanelFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<s
         return edge.members.filter(member => overlaps(member.bounds.min[along], member.bounds.max[along], start, end));
       });
       if (relevantMembers.some(members => !members.some(member => member.canMount))) continue;
-      // +Z is reserved for doors. A rotated wardrobe can also have a local
+      // Parametric wardrobe openings remain reserved for doors, including a local
       // front along X, identified by its front rail (including a flush 0 mm).
       if (side && relevantMembers.slice(2).some(edge => edge.some(member =>
         member.canMount && member.item.wardrobeFrontSetbackMm != null))) continue;
@@ -870,9 +877,9 @@ export const syncAutoShelves = <T extends ShelfSceneItem>(items: T[]): T[] => {
     // boundaries until the customer removes them and adds a new single panel.
     const frame = !side ? (mode === 'full' ? (overlays ??= detectShelfFrames(geometry, undefined, 'full')).find(matches) : undefined)
         ?? (shelves ??= detectShelfFrames(geometry)).find(matches)
-      : (mode === 'full' ? (fullSides ??= detectSideFrames(geometry)).find(matches)
+      : (mode === 'full' ? (fullSides ??= detectSideFrames(geometry, undefined, 'full', true)).find(matches)
         ?? (mergedSides ??= mergeSideOverlays(fullSides)).find(matches) : undefined)
-        ?? (insetSides ??= detectSideFrames(insetGeometry(), undefined, 'inset')).find(matches);
+        ?? (insetSides ??= detectSideFrames(insetGeometry(), undefined, 'inset', true)).find(matches);
     if (!frame) continue; // An incomplete edited frame never causes silent board deletion.
     let nextId = 0;
     const options = { mode, thickness: board.thickness as PanelThickness, colorId: board.colorId, id: () => `temporary-shelf-${nextId++}` };
