@@ -462,6 +462,8 @@ def get_order_json(order_id):
         usage = designer_usage(row.get('config') for row in snapshot.get('items', []) if isinstance(row, dict))
         snapshot = {**snapshot, 'designer_usage': usage}
     return jsonify({'id': order.id, 'order_number': order.order_number,
+                    'print_options': order.pdf_job.options if order.pdf_job else {},
+                    'print_date': to_east8_datetime(order.created_at).date().isoformat(),
                     'order_json': snapshot, 'duplicate_fingerprint': order.duplicate_fingerprint})
 
 

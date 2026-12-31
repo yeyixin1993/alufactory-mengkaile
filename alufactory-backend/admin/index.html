@@ -1134,6 +1134,91 @@
             return [material, marine && config.marineSpecName, holeName].filter(Boolean).join(' · ');
         }
 
+        async function openLocalOrderFiles(id) {
+            const dialog = document.createElement('dialog');
+            dialog.style.cssText = 'margin:auto;padding:24px;max-width:90vw;border:none;border-radius:12px';
+            const close = document.createElement('button');
+            close.className = 'btn';
+            close.textContent = '关闭';
+            close.onclick = () => dialog.close();
+            const status = document.createElement('p');
+            status.textContent = '正在读取订单…';
+            const frame = document.createElement('iframe');
+            frame.style.cssText = 'position:absolute;left:-10000px;width:800px;height:1100px';
+            const ready = new Promise((resolve,reject) => {
+                frame.onload = resolve;
+                frame.onerror = () => reject(new Error('无法加载打印模板'));
+            });
+            frame.src = '/order-pdf.html';
+            dialog.append(close,status,frame);
+            dialog.onclose = () => dialog.remove();
+            document.body.append(dialog);
+            dialog.showModal();
+            const token = authToken;
+            // Both editions share one print frame. Never replace its contents mid-print.
+            const actions = [];
+            function action(title, run) {
+                const button = document.createElement('button');
+                actions.push(button);
+                button.className = 'btn btn-primary';
+                button.textContent = title;
+                button.onclick = async () => {
+                    if (token !== authToken) return dialog.close();
+                    actions.forEach(item => item.disabled = true);
+                    try { await run(); }
+                    catch (e) { status.textContent = e.message; }
+                    finally { actions.forEach(item => item.disabled = false); }
+                };
+                dialog.append(button);
+            }
+            try {
+                const [response] = await Promise.all([
+                    fetch(API_BASE + '/admin/orders/' + encodeURIComponent(id) + '/json', {
+                        headers: {Authorization: 'Bearer ' + token}
+                    }), ready
+                ]);
+                if (!response.ok) throw new Error('读取订单失败，请重新登录后重试');
+                const data = await response.json();
+                if (!dialog.open || token !== authToken) return dialog.close();
+                const win = frame.contentWindow;
+                if (!win.renderSheet || !win.plainBoardFiles || !win.canDrawPlainBoard) throw new Error('请检查网站打印模板是否已更新');
+                const snapshot = data.order_json;
+                status.textContent = data.order_number + ' · 选择打印后可另存为 PDF，不覆盖存档。';
+                for (const priced of [true,false]) {
+                    action(priced ? '打印含价订单' : '打印无价订单', async () => {
+                        const safe = await win.renderSheet({snapshot,orderNumber:data.order_number,date:data.print_date,
+                            language:'cn', ...data.print_options},priced);
+                        if (!dialog.open || token !== authToken) return dialog.close();
+                        if (!priced && safe !== true) throw new Error('无价订单中可能包含金额，已暂停打印，请核对明细。');
+                        win.print();
+                    });
+                }
+                const addRow = (row, index, count) => {
+                    const board = {...row,quantity:count};
+                    if (!win.canDrawPlainBoard(board)) return;
+                    const {width,height,thickness} = board.config;
+                    const line = document.createElement('p');
+                    line.textContent = '#' + index + ' ' + row.product_name + ' · ' + [width,height,thickness].join(' × ') + ' mm × ' + count;
+                    dialog.append(line);
+                    for (const ext of ['pdf','dwg']) action('外形图 ' + ext.toUpperCase(),async () => {
+                        const files = await win.plainBoardFiles(board, data.order_number + ' / ' + index);
+                        if (!dialog.open || token !== authToken) return dialog.close();
+                        const a = document.createElement('a');
+                        a.href = URL.createObjectURL(new Blob([files[ext]],{type:ext==='pdf'?'application/pdf':'application/octet-stream'}));
+                        a.download = data.order_number + '-board-' + index + '-' + width + 'x' + height + '.' + ext;
+                        a.click();
+                        setTimeout(() => URL.revokeObjectURL(a.href),60000);
+                    });
+                };
+                snapshot.items.forEach((row,i) => {
+                    addRow(row,i+1,row.quantity);
+                    row.config?.productionItems?.forEach((part,j) => addRow({
+                        product_type:part.product?.type,product_name:part.product?.name?.cn,config:part.config
+                    },(i+1)+'-'+(j+1),part.quantity*row.quantity));
+                });
+            } catch (e) { status.textContent = e.message; }
+        }
+
         function pegboardDrawingLinks(order) {
             const drawings = order.pegboard_drawings || [];
             if (!drawings.length) return order.category_code === 'pegboard' ? '<small>无存档图纸</small>' : '';
@@ -1661,6 +1746,11 @@
                                 ${deleteOrderButton}
                             </td>
                         `;
+                        const localFiles = document.createElement('button');
+                        localFiles.className = 'btn';
+                        localFiles.textContent = '本地打印 / 平板图纸';
+                        localFiles.onclick = () => openLocalOrderFiles(profileOrderId);
+                        row.querySelector('.order-pdfs').append(localFiles);
                         if (currentUser?.admin_role === 'super_admin' && order.pdf?.no_price_available) {
                             const manage = document.createElement('button');
                             manage.className = 'btn';

@@ -106,13 +106,15 @@ export function createPegboardDwg(p: PegboardPlan): Uint8Array {
   const pattern = p.pattern === 'round' ? `D${p.holeWidth}`
     : `${p.holeWidth}x${p.holeHeight} R${p.radius}`;
   label(0, -unit * 3, `FACE / ${stock} T${p.thickness} / ${p.cutWidth}x${p.cutHeight} mm`);
-  label(0, -unit * 5, `${p.holes.length}x ${pattern} P${p.pitch}${p.pattern === 'ikea' ? ' STAGGER 20x20' : ''}`);
-  const first = p.holes[0];
-  label(0, -unit * 7, `FIRST XY FROM CUT LL: ${Number((first.x - inset).toFixed(3))}, ${Number((first.y - inset).toFixed(3))}`);
-  if (mount.type === 'through') {
-    label(0, -unit * 9, `${p.through.length}x D${THROUGH_DIAMETER} THRU / L-R ${THROUGH_INSET - inset} / T-B ${mount.offset - inset}`);
-  } else if (p.material === 'marine') {
-    label(0, -unit * 9, `PATTERN ONLY / MIN EDGE CLEARANCE ${PEG_EDGE} mm`);
+  if (p.holes.length) {
+    label(0, -unit * 5, `${p.holes.length}x ${pattern} P${p.pitch}${p.pattern === 'ikea' ? ' STAGGER 20x20' : ''}`);
+    const first = p.holes[0];
+    label(0, -unit * 7, `FIRST XY FROM CUT LL: ${Number((first.x - inset).toFixed(3))}, ${Number((first.y - inset).toFixed(3))}`);
+    if (mount.type === 'through') {
+      label(0, -unit * 9, `${p.through.length}x D${THROUGH_DIAMETER} THRU / L-R ${THROUGH_INSET - inset} / T-B ${mount.offset - inset}`);
+    } else if (p.material === 'marine') {
+      label(0, -unit * 9, `PATTERN ONLY / MIN EDGE CLEARANCE ${PEG_EDGE} mm`);
+    }
   }
   if (back) {
     dimension(rear, h, w);

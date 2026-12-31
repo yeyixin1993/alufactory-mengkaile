@@ -7,6 +7,7 @@ import '@fontsource-variable/noto-sans-sc';
 import '../index.css';
 import FactorySheet from '../components/FactorySheet';
 import { FACTORY_PRINT_CSS } from '../utils/factoryPrintCss';
+import { canDrawPlainBoard, plainBoardDrawing } from '../utils/plainBoardDrawing';
 import { mentionsMoney } from '../utils/pdfExport';
 import { ProductType, type CartItem, type InvoiceType, type InvoiceInfo, type Language } from '../types';
 
@@ -17,13 +18,14 @@ interface PrintJob {
   include304Screws: boolean;
   labelFee: number;
   snapshot: {
+    amounts?: { total: number };
     items: Array<{
       product_id: string; product_name: string; product_type: string; unit_price: number;
       total_price: number; quantity: number; config: CartItem['config'];
     }>;
     shipping_address: { recipient_name: string; phone: string; province: string; address_detail: string };
     shipping: { method: string; fee: number; overlength_fee: number };
-    invoice: { type: InvoiceType; fee: number; info?: InvoiceInfo };
+    invoice?: { type: InvoiceType; fee: number; info?: InvoiceInfo };
   };
 }
 
@@ -46,9 +48,9 @@ const renderSheet = async (job: PrintJob, showPrice: boolean) => {
   flushSync(() => root.render(<>
     <style>{FACTORY_PRINT_CSS}</style>
     <FactorySheet cart={cart} user={null} language={language} orderRef={orderNumber} dateStr={job.date}
-      showPrice={showPrice} address={{ ...addr, id: '', detail: addr.address_detail }}
+      showPrice={showPrice} recordedTotal={snapshot.amounts?.total} address={{ ...addr, id: '', detail: addr.address_detail }}
       shippingMethod={shipping.method} shippingFee={shipping.fee} overlengthFee={shipping.overlength_fee}
-      invoiceType={invoice.type} invoiceFee={invoice.fee} invoiceInfo={invoice.info}
+      invoiceType={invoice?.type ?? 'none'} invoiceFee={invoice?.fee ?? 0} invoiceInfo={invoice?.info}
       include304Screws={job.include304Screws} labelFee={job.labelFee} />
   </>));
   const sheet = document.querySelector<HTMLElement>('.factory-sheet');
@@ -60,4 +62,4 @@ const renderSheet = async (job: PrintJob, showPrice: boolean) => {
   await document.fonts.ready;
   return !showPrice && !mentionsMoney.test(sheet.textContent || '');
 };
-Object.assign(window, { renderSheet });
+Object.assign(window, { renderSheet, canDrawPlainBoard, plainBoardFiles: plainBoardDrawing });

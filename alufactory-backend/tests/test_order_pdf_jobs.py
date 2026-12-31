@@ -469,9 +469,15 @@ class OrderPdfJobTest(unittest.TestCase):
 
         # No existing file in either revision. The order fingerprint is unchanged.
         stale = source()
+        print_source = '/api/admin/orders/' + self.order_id + '/json'
+        preview = self.client.get(print_source, headers=admin).json
+        self.assertEqual(preview['print_options'], dict(language='cn', include304Screws=True, labelFee=5))
+        self.assertRegex(preview['print_date'], r'^\d{4}-\d{2}-\d{2}$')
+        self.assertNotIn('print_options', preview['order_json'])
         self.assertEqual(self.client.put(self.url, headers=self.headers, json={
             'pdf_options': {**OPTIONS, 'language': 'en'},
         }).status_code, 200)
+        self.assertEqual(self.client.get(print_source, headers=admin).json['print_options']['language'], 'en')
         self.assertEqual(publish(stale).status_code, 409)
         self.assertEqual(publish(source()).status_code, 200)
         self.process()

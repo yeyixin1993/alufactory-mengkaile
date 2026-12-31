@@ -55,6 +55,7 @@ interface FactorySheetProps {
   include304Screws?: boolean;
   includeLabelService?: boolean;
   labelFee?: number;
+  recordedTotal?: number;
   overlengthFee?: number;
 }
 
@@ -201,7 +202,7 @@ const resolveBoardColorLabel = (cfg: any, language: Language, isMarineBoard: boo
   );
 };
 
-const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, language, orderRef, dateStr, id, showPrice = true, address, shippingMethod, shippingFee: passedShippingFee, invoiceType = 'none', invoiceFee: passedInvoiceFee, invoiceInfo, include304Screws = false, includeLabelService = false, labelFee: passedLabelFee, overlengthFee: passedOverlengthFee }) => {
+const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, language, orderRef, dateStr, id, showPrice = true, address, shippingMethod, shippingFee: passedShippingFee, invoiceType = 'none', invoiceFee: passedInvoiceFee, invoiceInfo, include304Screws = false, includeLabelService = false, labelFee: passedLabelFee, recordedTotal, overlengthFee: passedOverlengthFee }) => {
   const t = TRANSLATIONS[language];
   const currency = getCurrency(language);
   const drawings = React.useMemo(() => (designs ?? factoryDesigns(cart)).map(projectFactoryDesign), [cart, designs]);
@@ -616,7 +617,9 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
   const normalizedInvoice = normalizeInvoiceType(invoiceType);
   const beforeInvoice = baseTotal + shippingFee + screwPlan.totalFee + labelFee;
   const invoiceFee = passedInvoiceFee ?? calculateInvoice(beforeInvoice, normalizedInvoice).invoiceFee;
-  const finalTotal = Math.round((beforeInvoice + invoiceFee) * 100) / 100;
+  const calculatedTotal = Math.round((beforeInvoice + invoiceFee) * 100) / 100;
+  const finalTotal = typeof recordedTotal === 'number' && Number.isFinite(recordedTotal) ? recordedTotal : calculatedTotal;
+  const difference = Math.round((finalTotal - calculatedTotal) * 100) / 100;
 
   //const shipRate = activeAddress ? (SHIPPING_RATES[activeAddress.province] || { first: 15, next: 0 }) : { first: 0, next: 0 };
   //const shippingFee = activeAddress ? shipRate.first : 0;
@@ -1439,6 +1442,10 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
              {(passedOverlengthFee ?? 0) > 0 && (
                <div className="flex justify-between text-amber-600 text-xs"><span>{t.overlengthFee} (含):</span><span className="font-bold">+{currency}{passedOverlengthFee!.toFixed(0)}</span></div>
              )}
+             {difference !== 0 && <div className="flex justify-between text-amber-700 text-xs">
+               <span>{{cn:'订单与明细差额（待核对）', en:'Order difference (verify)', jp:'注文差額（要確認）'}[language]}</span>
+               <span>{currency}{difference.toFixed(2)}</span>
+             </div>}
              <div className="flex justify-between text-3xl font-black pt-4 border-t border-slate-100 text-blue-600">
                <span>{t.total}</span>
                <span>{currency}{finalTotal.toFixed(2)}</span>

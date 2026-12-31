@@ -2,13 +2,14 @@
 import argparse
 import os
 from pathlib import Path
+import shutil
 import signal
 import time
 from urllib.parse import urlsplit, unquote
 
 
 def render_pdf(payload, without_price, progress):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import Error, sync_playwright
 
     dist = Path(os.environ.get('ORDER_PDF_DIST') or Path(__file__).resolve().parents[1] / 'dist').resolve()
     if not (dist / 'order-pdf.html').is_file():
@@ -28,8 +29,20 @@ def render_pdf(payload, without_price, progress):
     # One isolated session per edition. No network, auth cookies, local files
     # outside the distribution, or state left behind by another customer's order.
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            executable_path=os.environ.get('ORDER_PDF_CHROME') or None, chromium_sandbox=True)
+        configured = os.environ.get('ORDER_PDF_CHROME') or None
+        try:
+            browser = playwright.chromium.launch(executable_path=configured, chromium_sandbox=True)
+        except Error as exc:
+            # Playwright's versioned browser cache may be absent after a worker upgrade.
+            if configured or "Executable doesn't exist" not in str(exc):
+                raise
+            candidates = ('google-chrome-stable', 'google-chrome', 'chromium', 'chromium-browser',
+                          '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+                          r'C:\Program Files\Google\Chrome\Application\chrome.exe')
+            chrome = next((shutil.which(name) for name in candidates if shutil.which(name)), None)
+            if not chrome:
+                raise
+            browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
         try:
             page = browser.new_page(service_workers='block', java_script_enabled=True)
             page.route('**/*', local_asset)

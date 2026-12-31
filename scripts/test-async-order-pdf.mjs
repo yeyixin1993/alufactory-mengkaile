@@ -1,7 +1,7 @@
 // Run after npm run build with Playwright and Chromium available. All browser
 // requests are fulfilled from dist or the in-memory shop below.
 import assert from 'node:assert/strict';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -161,6 +161,55 @@ try {
   assert.equal(submissions.length, 1, 'Retrying a PDF must never place another order');
   assert.deepEqual(errors, []);
   console.log('PASS Checkout reaches payment while PDFs queue, recovers progress, retries once and downloads both editions without uploading.');
+
+  // Print an archived order from before invoice fields existed. Exercise the
+  // real admin dialog and built template, with all data served from memory.
+  const board = {
+    product_type: 'MARINE_BOARD', product_name: '海洋板', quantity: 1,
+    product_id: 'panel', unit_price: 18, total_price: 18,
+    config: { width: 600, height: 330, thickness: 18 },
+  };
+  const snapshot = {
+    shipping_address: { ...address, address_detail: address.detail },
+    shipping: { method: '到付', fee: 0, overlength_fee: 0 }, amounts: { total: 39.5 },
+    items: [board, { ...board, config: { ...board.config, cabinetDoor: true, hingePositions: [90, 240] } }],
+  };
+  await page.route(origin + '/admin/index.html', route => route.fulfill({
+    path: fileURLToPath(new URL('../alufactory-backend/admin/index.html', import.meta.url)),
+  }));
+  await page.route(origin + '/api/auth/me', route => route.fulfill({ json: { user: { ...user, is_admin: true } } }));
+  await page.route(origin + '/api/admin/statistics', route => route.fulfill({ json: { total_revenue: 0 } }));
+  await page.route(origin + '/api/admin/orders/' + id + '/json', route => route.fulfill({ json: {
+    order_number: number, order_json: snapshot, print_date: '2026-12-29', print_options: {},
+  } }));
+  await page.goto(origin + '/admin/index.html');
+  await page.evaluate(orderId => window.openLocalOrderFiles(orderId), id);
+  const dialog = page.locator('dialog[open]');
+  assert.equal(await dialog.getByText('外形图 DWG').count(), 1, 'A hinged door is not plain stock');
+  const printouts = await dialog.evaluate(async el => {
+    const win = el.querySelector('iframe').contentWindow;
+    const output = [];
+    win.print = () => output.push(win.document.querySelector('.factory-sheet').textContent);
+    const [priced, unpriced] = el.querySelectorAll('.btn-primary');
+    const first = priced.onclick();
+    if (!unpriced.disabled) throw new Error('Both editions share the same print frame');
+    await first;
+    await unpriced.onclick();
+    win.renderSheet = async () => false;
+    await unpriced.onclick();
+    return output;
+  });
+  assert.equal(printouts.length, 2, 'An unsafe work order must never be printed');
+  assert.match(printouts[0], /39\.50/);
+  assert.match(printouts[0], /订单与明细差额/);
+  assert.doesNotMatch(printouts[1], /[¥￥]|39\.50|订单与明细差额/);
+  for (const [name, signature] of [['PDF', '%PDF-'], ['DWG', 'AC1015']]) {
+    const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByText('外形图 ' + name).click()]);
+    const bytes = await readFile(await download.path());
+    assert.equal(bytes.subarray(0, signature.length).toString(), signature);
+  }
+  assert.deepEqual(errors, []);
+  console.log('PASS Legacy order prints, protected work orders, rectangular board PDF and DWG files.');
 } finally {
   await browser.close();
 }
