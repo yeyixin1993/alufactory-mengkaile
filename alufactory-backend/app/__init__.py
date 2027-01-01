@@ -314,11 +314,16 @@ def create_app(config_name='development', instance_path=None):
     
     # IP-based admin hosts may proxy only /api/ and /admin/ to this service.
     # Serve public build assets only. Order data still requires authenticated APIs.
-    ui_dist = os.environ.get('ORDER_PDF_DIST') or os.path.join(os.path.dirname(base_dir), 'dist')
+    from order_ui_dist import order_ui_dist
 
+    @app.get('/admin/order-ui/<path:filename>')
     @app.get('/api/order-ui/')
     @app.get('/api/order-ui/<path:filename>')
     def order_ui(filename='index.html'):
+        try:
+            ui_dist = order_ui_dist()
+        except FileNotFoundError:
+            return '后台设计器和打印模板未安装完整，请部署 admin/order-ui 后重试。', 503
         if filename in ('index.html', 'order-pdf.html', 'favicon.svg'):
             return send_from_directory(ui_dist, filename, max_age=0)
         if (filename.startswith(('assets/', 'images/', 'fonts/'))

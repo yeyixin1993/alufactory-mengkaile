@@ -22,6 +22,7 @@
     "test:backend-source-attribution": "python scripts/verify_backend_source_attribution.py",
     "test:profile-model-label": "vite build --ssr scripts/verify-profile-model-label.ts --outDir .verify-label-dist --emptyOutDir && node .verify-label-dist/verify-profile-model-label.js",
     "build": "vite build",
+    "postbuild": "node scripts/stage-order-ui.mjs",
     "package:dist": "npm run build && node scripts/package-dist.mjs",
     "package:handoff": "pwsh -NoProfile -File scripts/package-official-handoff.ps1",
     "setup:git-hooks": "git config core.hooksPath .githooks",

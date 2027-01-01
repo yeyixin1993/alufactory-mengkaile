@@ -4,7 +4,7 @@
 
 **先更新 API 和 PDF 服务，再发布新版购物车。** 新版购物车建单后直接跳转付款。仅部署前端会导致新订单缺少生产单。订单与任务同库，客户离开付款页面后无需保持浏览器打开。
 
-1. 在仓库根目录执行 `npm run build`，把同一版本的整个 `dist/` 放到服务端。渲染器需要其中的 `order-pdf.html`、字体、脚本、样式和商品图片。默认路径是 `/home/alufactory/alufactory-mengkaile/dist`。如路径不同，同时调整服务文件的 `ORDER_PDF_DIST` 和 `ExecStartPre`。可以先放到内部目录做测试，再切换对外站点。
+1. 在仓库根目录执行 `npm run build`，将生成的 `alufactory-backend/admin/order-ui/` 随后台一起发布。该目录不进入 Git，仅拉取源码不会包含这些文件。若指定 ORDER_PDF_DIST，请让 API 与 PDF 服务使用同一份完整构建。
 2. 备份数据库，使用与 API 相同的 Python 虚拟环境、配置、数据库和可写的 `instance/`。确认 MySQL 账号能建表和升级字段，首次启动会创建 `order_pdf_jobs`、`work_order_owner_versions` 并检查 `profiles` 两个 PDF 字段的 LONGTEXT 容量。先让一个进程完成初始化再启用服务。检查反向代理请求上限与应用的 50 MiB 上限，以及数据库 `max_allowed_packet` 是否足够容纳实际订单 JSON 与文件。
 3. 以下命令适用于使用仓库默认路径的 Linux 服务器。浏览器由服务账号安装和运行，保留 Chromium 沙箱。若系统已提供兼容的浏览器，可在服务中指定 `ORDER_PDF_CHROME` 的绝对路径。
 
@@ -108,4 +108,10 @@ nohup ./venv/bin/python run_prod.py >/tmp/alufactory.log 2>&1 &
 
 ## IP 后台的设计预览和工单入口
 
-后台通过同源 `/api/order-ui/` 加载前端，无需将 IP 的 Nginx 根目录改为商城。发布时同步更新 admin 目录、Flask API 和 npm run build 生成的完整 dist。API 服务使用仓库根目录下的 dist，若另存，给 API 和 PDF 服务配置相同的绝对路径 ORDER_PDF_DIST。重启 API，确认 Nginx 将整个 /api/order-ui/ 前缀（包括 JS、CSS、字体和图片）原样转发到 Flask，避免被静态文件正则拦截。刷新后台后验证设计预览、补生成工单和本地打印。访问 /api/order-ui/order-pdf.html 应显示标题 Production sheet。
+后台通过同源 `/api/order-ui/index.html` 和 `/api/order-ui/order-pdf.html` 加载页面。API 和 PDF 服务优先读取桌面发布命令更新的 /www/mengkaile-frontend，随后尝试 ORDER_PDF_DIST、后台内置资源及仓库 dist。正常使用 Flask 路由时不需要另配 Nginx。Nginx 需要将 /admin/ 下的 HTML、JS、CSS、字体和图片一起转发到后台，或从同一份 admin 目录直接提供。无需修改 IP 根目录或转移登录令牌。
+
+发布前备份旧文件。将补丁包解压至 alufactory-backend 目录，保留原有配置、数据库和 instance。确认服务用户能读取文件。在后端目录使用服务的 Python 运行 `python order_ui_dist.py` 检查实际路径。若已安装旧版 systemd 服务，请检查并保留本机服务用户、工作目录和虚拟环境路径，将旧的固定 dist 文件检查替换为新版 deploy/alufactory-pdf.service 中的 ExecStartPre，同时移除失效的 ORDER_PDF_DIST 设置。执行 `sudo systemctl daemon-reload` 和 `sudo systemctl restart alufactory alufactory-pdf`。刷新后台并重试失败订单。若仍失败请检查 `journalctl -u alufactory-pdf -n 80`。
+
+### 入口返回 404 或管理后台首页
+
+若 /admin/ 有统一回退且 /api/order-ui/ 返回 404，可将 deploy/order-ui.nginx.conf 的两个 location 放到处理后台 IP 的 server 块内，替换已有同名 location。核实两个 alias 指向同一份已发布前端目录，确认 nginx 用户可读，并确保 http 块加载 mime.types。先运行 sudo nginx -t，成功后再 sudo systemctl reload nginx。两个入口的 index.html 都应加载设计器前端，order-pdf.html 应返回 Production sheet，不能只检查 HTTP 200。此配置仅服务公开资源，订单接口仍由原 /api/ 处理。

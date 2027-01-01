@@ -7,8 +7,7 @@ Wants=alufactory.service
 User=alufactory
 Group=alufactory
 WorkingDirectory=/home/alufactory/alufactory-mengkaile/alufactory-backend
-Environment=ORDER_PDF_DIST=/home/alufactory/alufactory-mengkaile/dist
-ExecStartPre=/usr/bin/test -r /home/alufactory/alufactory-mengkaile/dist/order-pdf.html
+ExecStartPre=/home/alufactory/alufactory-mengkaile/alufactory-backend/venv/bin/python order_ui_dist.py
 ExecStart=/home/alufactory/alufactory-mengkaile/alufactory-backend/venv/bin/python -u pdf_worker.py
 Restart=always
 RestartSec=5

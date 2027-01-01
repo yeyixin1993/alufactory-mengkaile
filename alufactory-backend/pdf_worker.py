@@ -11,9 +11,8 @@ from urllib.parse import urlsplit, unquote
 def render_pdf(payload, without_price, progress):
     from playwright.sync_api import Error, sync_playwright
 
-    dist = Path(os.environ.get('ORDER_PDF_DIST') or Path(__file__).resolve().parents[1] / 'dist').resolve()
-    if not (dist / 'order-pdf.html').is_file():
-        raise FileNotFoundError('Build the storefront and set ORDER_PDF_DIST')
+    from order_ui_dist import order_ui_dist
+    dist = order_ui_dist()
     origin = 'http://127.0.0.1:3000'
 
     def local_asset(route):

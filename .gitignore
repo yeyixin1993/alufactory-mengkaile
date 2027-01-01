@@ -90,3 +90,5 @@ scripts/__tmp_*
 
 # 群聊原文（外包客服的个人发言），只作知识采集原料，不进版本库。
 outputs/chat-dump/
+
+/alufactory-backend/admin/order-ui/

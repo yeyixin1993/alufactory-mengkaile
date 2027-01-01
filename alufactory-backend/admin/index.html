@@ -1763,7 +1763,7 @@
                         if (currentUser?.admin_role === 'super_admin' && profileOrderId) {
                             const rebuild = document.createElement('a');
                             rebuild.className = 'btn btn-primary';
-                            rebuild.href = orderUiBase + '#/admin-work-order/' + encodeURIComponent(profileOrderId);
+                            rebuild.href = orderUiBase + 'index.html#/admin-work-order/' + encodeURIComponent(profileOrderId);
                             rebuild.textContent = order.pdf?.no_price_available ? '重新生成工单' : '补生成工单';
                             row.querySelector('.order-pdfs').append(rebuild);
                         }
@@ -2089,7 +2089,7 @@
         let activeOrderJsonDownload = null;
 
         function orderDesignPreviewUrl(orderId) {
-            return orderUiBase + '#/admin-design-preview/' + encodeURIComponent(orderId);
+            return orderUiBase + 'index.html#/admin-design-preview/' + encodeURIComponent(orderId);
         }
 
         async function showOrderJson(orderId) {
