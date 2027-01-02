@@ -57,7 +57,8 @@ function checkTemplate(o: CornerWardrobeOptions) {
   const size = o.frame === '3030' ? 30 : 20;
   const sign = o.side === 'right' ? 1 : -1;
   const elbowX = sign * (o.length/2 - o.returnDepth + size/2);
-  if (o.edgeOption === 'sealed' && o.frame === '2040_2020') {
+  const sealed2040 = o.edgeOption === 'sealed' && o.frame === '2040_2020';
+  if (sealed2040) {
     const armCenterX = sign * (o.length - o.returnDepth) / 2;
     const mainCenterZ = (o.mainDepth - o.depth) / 2;
     const sealed = profiles.filter(p => p.variantId?.includes('N1'));
@@ -68,7 +69,13 @@ function checkTemplate(o: CornerWardrobeOptions) {
         ? face.x * Math.sign(p.position[0] - armCenterX)
         : face.z * Math.sign(p.position[2] - mainCenterZ);
       near(outward, 1);
-      assert.ok(!p.holes?.some(h => h.side === 'A' || h.side === 'C'), 'No holes through the smooth face');
+      for (const h of p.holes || []) {
+        assert.notEqual(h.side, 'A', 'Never enter through the trim');
+        if (h.side !== 'C') continue;
+        // Only the tapped end of the inner return may cover a bore exit.
+        near(p.position[2], join - size/2);
+        near(p.position[0] - p.length!/2 + h.positionMm, elbowX);
+      }
     }
   }
   const at = (item: SceneItem, x: number, y: number, z: number) => bounds(item).containsPoint(new Vector3(x,y,z));
@@ -119,17 +126,39 @@ function checkTemplate(o: CornerWardrobeOptions) {
     const firstReturn = level.find(f => f.inner.back === join)!;
     assert.ok(firstReturn, label + ': no bay flush against the front rail');
     const shared = firstReturn.mountSegments![3].map(s => s.profileId);
-    if (o.edgeOption === 'sealed') assert.ok(shared.every(id => byId.get(id)?.variantId === '2020'), 'Shared rails retain both slots');
+    if (sealed2040) {
+      const visibleMain = profiles.filter(p => p.position[1] === y-size/2 && p.position[2] === join-size/2
+        && p.wardrobeFrontSetbackMm === 0 && sign * (p.position[0]-elbowX) - p.length!/2 < -size/2);
+      assert.ok(visibleMain.length, 'Every level has an exposed main front');
+      for (const p of visibleMain) {
+        assert.equal(p.variantId, '2020-N1', 'Seal the main front all the way to the inside turn');
+        assert.deepEqual(p.rotation, [90, 0, 0]);
+      }
+      assert.ok(shared.some(id => visibleMain.some(p => p.id === id)));
+    }
     assert.ok(level.some(f => f.inner.front === join - size && f.mountSegments![2].some(s => shared.includes(s.profileId))));
     const inset = buildShelfAssembly(firstReturn, {mode:'inset', thickness, id: () => String(++serial)});
     assert.ok(!inset.error && inset.items.length === 9);
-    assert.ok(inset.items.some(i => i.kind === 'shelf_support' && shared.includes(i.attachedProfileIds![1])));
+    const seats = inset.items.filter(i => i.kind === 'shelf_support');
+    assert.equal(seats.some(i => shared.includes(i.attachedProfileIds![1])), !sealed2040);
+    if (sealed2040) {
+      for (const side of firstReturn.mountSegments!.slice(0,2)) {
+        const stations = seats.filter(i => side.some(s => s.profileId === i.attachedProfileIds![1]))
+          .map(i => i.position[2]).sort((a,b) => a-b);
+        assert.equal(stations.length, 3);
+        assert.ok(stations.slice(1).every((v,i) => v - stations[i] >= 18 - 0.001));
+      }
+      const overlay = buildShelfAssembly(firstReturn, {mode:'full', thickness, id: () => String(++serial)});
+      assert.ok(!overlay.error && !overlay.items.slice(1).some(i => shared.includes(i.attachedProfileIds![1])));
+    }
     if (size === 20) {
+      const entry = sealed2040 ? 'C' : 'D';
       const carriers = profiles.filter(p => shared.includes(p.id) && p.holes?.some(h =>
-        h.type === 'countersunk' && h.side === 'D' && p.position[0] - p.length!/2 + h.positionMm === elbowX));
-      assert.equal(carriers.length, 1, label + ': one D-face countersink at the inside turn');
+        h.type === 'countersunk' && h.side === entry && p.position[0] - p.length!/2 + h.positionMm === elbowX));
+      assert.equal(carriers.length, 1, label + ': one rear countersink at the inside turn');
       const receiver = profiles.find(p => at(p,elbowX,y-size/2,join+1))!;
       near(bounds(receiver).min.z, join);
+      if (sealed2040) assert.equal(receiver.variantId, '2020-N1', 'Seal the return front too');
       assert.ok(receiver.tappingLeft, 'The actual meeting end must be tapped');
     }
   }
@@ -219,7 +248,10 @@ for (const frame of ['2020','3030','2040_2020','2047_2020'] as const) {
   checkTemplate({ ...CORNER_DEFAULTS, frame, mainColumns: 2, returnDepth: frame === '3030' ? 785 : 780, shelfTops: [] });
 }
 for (const side of ['left', 'right'] as const) {
+  checkTemplate({ ...CORNER_DEFAULTS, frame: '2040_2020', side, edgeOption: 'sealed',
+    length: 1600, depth: 1400, mainDepth: 400, returnDepth: 400 });
   checkTemplate({ ...CORNER_DEFAULTS, frame: '2040_2020', side, edgeOption: 'sealed', mainColumns: 2, returnColumns: 2 });
+  checkTemplate({ ...CORNER_DEFAULTS, frame: '2040_2020', side, edgeOption: 'sealed', mainColumns: 4, returnColumns: 2, shelfTops: [750] });
   const narrow = planCornerWardrobe({ ...CORNER_DEFAULTS, side, frame: '2047_2020',
     mainColumns: 8, returnColumns: 3, length: 720, mainDepth: 351, depth: 675, returnDepth: 180, shelfTops: [960] });
   assert.ok(narrow.payload, 'Both 18 mm supports fit the short rail at the rotated wide post');

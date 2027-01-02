@@ -55,7 +55,7 @@ import { createLightCustomStudio, studioViewDistance } from '../utils/lightCusto
 import { lightColumnsFromFrame, lightColumnDoor, lightHasDoors } from '../utils/lightCustomColumns';
 import { createLightColumnMarker, pickLightColumn, type LightColumnPicker } from '../utils/lightColumnPicking';
 import { cabinetDoorRenderedThickness, doorHandleMm, LightDoorPreview } from '../utils/lightDoorPreview';
-import { addFlatPushSlides, flatRunnerPreviewTravel, FLAT_RUNNER_WIDTH, isFlatPushSlide } from '../utils/flatPushSlide';
+import { addFlatPushSlides, flatRunnerPreviewTravel, FLAT_RUNNER_WIDTH, isDrawerSampleDesign, isFlatPushSlide } from '../utils/flatPushSlide';
 import {
   buildLightCustomTemplatePayload,
   getLightCustomPreset,
@@ -617,6 +617,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     maycadTappingApplied: '已将所有导入型材设置为两端攻丝',
     maycadTappingSkipped: '已保持未攻丝，可稍后逐根修改',
     addCart: '加入购物车',
+    sampleCartUnavailable: '试样暂不支持加入购物车',
     total: '设计估价',
     estimateProvince: '收货省份（预估运费）',
     estimateNoProvince: '暂不预估运费',
@@ -955,6 +956,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     maycadTappingApplied: 'Both ends of every imported profile are now tapped',
     maycadTappingSkipped: 'Profiles remain untapped and can be edited individually later',
     addCart: 'Add design to cart',
+    sampleCartUnavailable: 'Sample unavailable for purchase',
     total: 'Design estimate',
     estimateProvince: 'Destination province (freight preview)',
     estimateNoProvince: 'No freight preview',
@@ -1294,6 +1296,7 @@ const TEXT: Record<Language, Record<string, string>> = {
     maycadTappingApplied: '読み込んだ全形材の両端にタップ加工を設定しました',
     maycadTappingSkipped: 'タップ加工なしで保持しました。後から個別に変更できます',
     addCart: 'カートに追加',
+    sampleCartUnavailable: '試作品は現在カートに追加できません',
     total: '見積金額',
     estimateProvince: '配送先の省（送料の目安）',
     estimateNoProvince: '送料を試算しない',
@@ -15524,6 +15527,9 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
   const projectGroupId = (projectLink.id && cartItems.find(row =>
     row.config?.designerCloudProjectId === projectLink.id)?.config.designerProjectId) || projectLink.localId;
   const inCart = cartItems.some(row => row.config?.designerProjectId === projectGroupId);
+  const cartDisabledReason = isDrawerSampleDesign(items, finishedFurnitureQuote?.parameters)
+    || (designerMode === 'light' && lightCustomConfig.presetId === 'inset-drawer-sample')
+    ? t.sampleCartUnavailable : undefined;
 
 
   const clearDesign = async () => {
@@ -16127,6 +16133,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
 
   const addDesignToCart = async () => {
     if (!items.length) return;
+    if (cartDisabledReason) {
+      showNotice(cartDisabledReason);
+      return;
+    }
     const release = await confirmManufacturingRelease();
     if (!release.proceed) return;
     // 购物车支持部分加入，加入设计始终在原有商品基础上追加，不再弹覆盖询问。
@@ -17013,6 +17023,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
               screwEstimateCount={screwEstimateCount}
               inCart={inCart}
               hasItems={items.length > 0}
+              cartDisabledReason={cartDisabledReason}
               onAddToCart={addDesignToCart}
               onUnlockProMode={() => setDesignerMode('pro')}
             />
@@ -17994,8 +18005,8 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           {screwEstimateCount > 0 && <div data-testid="diy-screw-estimate" className="mt-3 rounded-xl bg-cyan-50 p-3 text-xs font-bold text-cyan-800">
             {language === 'cn' ? `螺丝配发预估：${screwEstimateCount}颗（实际配孔数＋每规格2颗备用）` : language === 'jp' ? `ねじ配布見積：${screwEstimateCount}本（穴数＋規格ごとの予備2本）` : `Screw packing estimate: ${screwEstimateCount} (actual holes + 2 spares per spec)`}
           </div>}
-          <NumericActionButton onClick={addDesignToCart} disabled={!items.length} className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-brand-600 px-4 py-4 text-sm font-black text-white shadow-xl shadow-brand-600/20 transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none">
-            <ShoppingCart className="h-5 w-5" />{inCart ? (language === 'cn' ? '更新购物车中的项目' : language === 'jp' ? 'カート内の更新' : 'Update project in cart') : t.addCart} · {currency}{total.toFixed(2)}
+          <NumericActionButton onClick={addDesignToCart} disabled={!items.length || !!cartDisabledReason} className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl bg-brand-600 px-4 py-4 text-sm font-black text-white shadow-xl shadow-brand-600/20 transition enabled:hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-600 disabled:shadow-none">
+            <ShoppingCart className="h-5 w-5" />{cartDisabledReason || <>{inCart ? (language === 'cn' ? '更新购物车中的项目' : language === 'jp' ? 'カート内の更新' : 'Update project in cart') : t.addCart} · {currency}{total.toFixed(2)}</>}
           </NumericActionButton>
           {manufacturingRelease.applies && (
             <NumericActionButton

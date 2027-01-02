@@ -141,9 +141,15 @@ function buildCornerFrame(o: CornerWardrobeOptions, tops: number[]) {
         quantity:1, colorId:'natural', holes: [], tappingLeft: cap, tappingRight: cap,
         cabinetFrameLevel: level, remark: 'L型八百库 · 转角段' });
     };
-    // The main front is also the back of the return. Both faces need slots.
+    // The rail crossing the elbow also forms the visible front of the main
+    // bay. Preserve its factory N1 face, even on the continuous cap rails.
+    // Only segments wholly behind the return need both slots on sealed 2040.
     for (const p of fronts) {
       if (sign * (p.position[0] - innerX) + p.length!/2 < 0) continue;
+      if (sealed && !is2047 && sign * (p.position[0] - innerX) < p.length!/2) {
+        p.remark = 'L型八百库 · 主段前梁与转角共用，2020-N1 封闭A面朝前';
+        continue;
+      }
       if (sealed) {
         p.name = p.variantId = '2020';
         p.rotation = [0,0,0];
@@ -159,7 +165,8 @@ function buildCornerFrame(o: CornerWardrobeOptions, tops: number[]) {
       if (sign < 0) edge.holes.forEach(h => { h.positionMm -= size; });
       edge.position[0] -= sign * half;
       edge.length = edge.length! - size;
-      if (postWidth > size) drill(edge, sign > 0 ? edge.length! - portInset : portInset, vertical, 'countersunk');
+      const entry = edge.variantId === '2020-N1' ? (top === o.height ? 'D' : 'B') : vertical;
+      if (postWidth > size) drill(edge, sign > 0 ? edge.length! - portInset : portInset, entry, 'countersunk');
     } else if (postWidth > size) {
       const extra = postWidth - size;
       edge.position[0] -= sign * extra/2;
@@ -178,8 +185,11 @@ function buildCornerFrame(o: CornerWardrobeOptions, tops: number[]) {
       add({...host, id: id('rail'), holes: [], length: hi - innerX - half, position: [(innerX + half + hi)/2, y, frontZ]});
     } else if (!is30) {
       if (!host) return;
-      drill(host, innerX - host.position[0] + host.length!/2, 'D', 'countersunk');
-      host.remark += ' · 内角D面沉头孔接纵梁端面攻丝';
+      // Both entries face world -Z. On N1 the exit is hidden under the
+      // tapped end of the return rail, never on an exposed part of the trim.
+      const entry = host.variantId === '2020-N1' ? 'C' : 'D';
+      drill(host, innerX - host.position[0] + host.length!/2, entry, 'countersunk');
+      host.remark += ` · 内角${entry}面沉头孔接纵梁端面攻丝`;
     }
 
     for (const [i,z] of zs.entries()) {

@@ -8,6 +8,7 @@ import { inspectInterference } from '../utils/designerInterference';
 import { DESIGNER_MM_PER_SCENE_UNIT as scale } from '../utils/designerSceneUnits';
 import { getLightCustomPreset, lightCustomConfigFromSummary, normalizeLightCustomConfig } from '../utils/lightCustomPresets';
 import { LightDoorPreview } from '../utils/lightDoorPreview';
+import { isDrawerSampleDesign } from '../utils/flatPushSlide';
 import { buildInsetDrawerSampleTemplate, FLAT_PUSH_SLIDE_SAMPLE_ID } from '../utils/parametricFurniture';
 
 const raw = buildInsetDrawerSampleTemplate(540, 400, 400);
@@ -28,6 +29,10 @@ for (const side of ['left', 'right'] as const) {
   assert.deepEqual(lightCustomConfigFromSummary(payload.summary, payload.source), config);
   assert.equal(payload.summary.lightPresetId, sample.id);
   assert.equal(payload.finishedFurniture?.parameters?.lightPresetId, sample.id);
+  assert.ok(isDrawerSampleDesign(items, payload.finishedFurniture?.parameters));
+  assert.ok(isDrawerSampleDesign([], { lightPresetId: sample.id }), 'An edited sample remains preview-only');
+  assert.ok(isDrawerSampleDesign([], { drawerSlideModel: payload.summary.drawerSlideModel }));
+  assert.ok(isDrawerSampleDesign(items), 'Imported trial runners cannot be purchased as ordinary slides');
   assert.equal(lightCustomConfigFromSummary({ ...payload.summary, lightPresetId: 'open-rack' }, payload.source).presetId, sample.id);
   const doors = items.filter(i => i.kind === 'cabinet_door');
   assert.equal(doors.length, 1);
@@ -159,6 +164,7 @@ for (const [widthMm, depthMm, heightMm] of [[530, 370, 420], [575, 455, 300], [6
 }
 
 const ordinary = materializeLightCustomScene(getLightCustomPreset('printer-rack').defaults);
+assert.ok(!isDrawerSampleDesign(ordinary.items, ordinary.payload.finishedFurniture?.parameters));
 const stockSlides = ordinary.items.filter(i => i.shelfSupportType === 'drawer_slide_pair');
 assert.ok(stockSlides.length && stockSlides.every(i => i.height === 45 && i.variantId !== FLAT_PUSH_SLIDE_SAMPLE_ID));
 assert.equal(ordinary.payload.summary.drawerSlideModel, undefined);

@@ -111,6 +111,7 @@ interface DesignerLightCustomPanelProps extends ColumnEditorProps {
   screwEstimateCount: number;
   inCart: boolean;
   hasItems: boolean;
+  cartDisabledReason?: string;
   onAddToCart: () => void;
   onUnlockProMode: () => void;
 }
@@ -161,10 +162,14 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   screwEstimateCount,
   inCart,
   hasItems,
+  cartDisabledReason,
   onAddToCart,
   onUnlockProMode,
 }) => {
   const L = (cn: string, en: string, jp: string) => (language === 'cn' ? cn : language === 'jp' ? jp : en);
+  const cartLabel = cartDisabledReason || (inCart
+    ? L('更新购物车方案', 'Update Cart', 'カートを更新')
+    : L('加入购物车', 'Add to Cart', 'カートに追加'));
   const normalized: LightCustomConfig = useMemo(() => normalizeLightCustomConfig(config), [config]);
   const frame = useMemo(() => lightCustomFrameDimensions(normalized), [normalized]);
   const preset = getLightCustomPreset(normalized.presetId);
@@ -784,16 +789,12 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
           <div className="grid grid-cols-12 gap-2.5 pt-1">
             <NumericActionButton
               type="button"
-              disabled={!hasItems || mirrorColorExceedsMax}
+              disabled={!hasItems || mirrorColorExceedsMax || !!cartDisabledReason}
               onClick={onAddToCart}
               className="col-span-12 inline-flex items-center justify-center gap-2 rounded-2xl bg-brand-600 px-4 py-3.5 text-sm font-black text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               <ShoppingBag className="h-4 w-4 shrink-0" />
-              <span>
-                {inCart
-                  ? L('更新购物车方案', 'Update Cart', 'カートを更新')
-                  : L('加入购物车', 'Add to Cart', 'カートに追加')}
-              </span>
+              <span>{cartLabel}</span>
             </NumericActionButton>
           </div>
 
@@ -2284,16 +2285,12 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
 
           <NumericActionButton
             type="button"
-            disabled={!hasItems || frameColorExceedsMax}
+            disabled={!hasItems || frameColorExceedsMax || !!cartDisabledReason}
             onClick={onAddToCart}
-            className="col-span-8 inline-flex items-center justify-center gap-2 rounded-2xl bg-brand-600 px-4 py-3.5 text-sm font-black text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+            className="col-span-8 inline-flex items-center justify-center gap-2 rounded-2xl bg-brand-600 px-4 py-3.5 text-sm font-black text-white shadow-lg shadow-brand-600/20 transition enabled:hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-600 disabled:shadow-none"
           >
             <ShoppingBag className="h-4 w-4 shrink-0" />
-            <span>
-              {inCart
-                ? L('更新购物车方案', 'Update Cart', 'カートを更新')
-                : L('加入购物车', 'Add to Cart', 'カートに追加')}
-            </span>
+            <span>{cartLabel}</span>
           </NumericActionButton>
         </div>
 

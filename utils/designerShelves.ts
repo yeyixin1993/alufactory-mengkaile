@@ -43,6 +43,8 @@ export interface ShelfFrame {
   inner: ShelfRect;
   /** A horizontal overlay covers the slot on this opening's bottom rail. */
   bottomRailCovered?: boolean;
+  /** The return shares the smooth face of the main front rail at an L corner. */
+  sealedCornerBack?: boolean;
   topY: number;
   series: '2020' | '3030';
   occupied: boolean;
@@ -139,7 +141,7 @@ const continuousBoundaries = (items: ShelfSceneItem[], rails: Rail[], fullSide: 
       // outside edge. Only count solid coverage, never mount onto the post.
       const minOffset = bounds.min[lateral] - seed.bounds.min[lateral];
       const maxOffset = bounds.max[lateral] - seed.bounds.max[lateral];
-      const flushWidePost = !fullSide && ['2040', '2047'].includes(item.variantId || '')
+      const flushWidePost = !fullSide && ['2040', '2040-N1-20', '2047'].includes(item.variantId || '')
         && minOffset <= EPS && maxOffset >= -EPS
         && (Math.abs(minOffset) <= EPS || Math.abs(maxOffset) <= EPS);
       if (!flushWidePost && (Math.abs(minOffset) > EPS || Math.abs(maxOffset) > EPS)) continue;
@@ -307,7 +309,14 @@ function detectPanelFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<s
       // front along X, identified by its front rail (including a flush 0 mm).
       if (side && relevantMembers.slice(2).some(edge => edge.some(member =>
         member.canMount && member.item.wardrobeFrontSetbackMm != null))) continue;
-      if (relevantMembers.some((members, role) => members.some(member => member.canMount && !inwardSlotOpen(member.item, role)))) continue;
+      // A return's back edge is also the main front. Only allow this closed
+      // seat where the two perpendicular wardrobe fronts actually meet.
+      const sealedCornerBack = !side && relevantMembers.slice(0, 2).some(edge =>
+        edge.some(m => m.canMount && m.item.wardrobeFrontSetbackMm === 0))
+        && relevantMembers[3].some(m => m.canMount && m.item.wardrobeFrontSetbackMm === 0
+          && m.item.variantId === '2020-N1' && !inwardSlotOpen(m.item, 3));
+      if (relevantMembers.some((members, role) => !(role === 3 && sealedCornerBack)
+        && members.some(member => member.canMount && !inwardSlotOpen(member.item, role)))) continue;
       const profileIds = relevantMembers.map(members => members.find(member => member.canMount)!.item.id);
       relevantMembers.flat().forEach(member => {
         if (!profileIds.includes(member.item.id)) profileIds.push(member.item.id);
@@ -361,6 +370,7 @@ function detectPanelFrames(items: ShelfSceneItem[], preferredIds?: ReadonlySet<s
       }
       frames.push({ key: (side ? 'side-' + side + ':' : '') + frameId(profileIds), side, profileIds, dividerIds, mountSegments, boundaryKeys: edges.map(edge => frameId(edge.members.filter(member => member.canMount).map(member => member.item.id))), outer, inner, topY, series: back.series, occupied,
         ...(inner.back > railTop + EPS ? { bottomRailCovered: true } : {}),
+        ...(sealedCornerBack ? { sealedCornerBack: true } : {}),
         // Boundary uprights may bridge a rail gap but still obstruct an overlay board.
         obstructions: [...profiles.filter(p => !railIds.has(p.id)).map(p => p.box), ...boards.map(b => b.box)],
       });
@@ -449,6 +459,7 @@ function joinOverlay(a: ShelfFrame, b: ShelfFrame, across: boolean): ShelfFrame 
   const dividerIds = [...members].filter(id => !profileIds.includes(id));
   return {
     key: frameId(profileIds), series: a.series, topY: a.topY, profileIds, dividerIds, mountSegments,
+    ...((a.sealedCornerBack || (across && b.sealedCornerBack)) ? { sealedCornerBack: true } : {}),
     outer: extend(a.outer, b.outer), inner: extend(a.inner, b.inner), cover: extend(a.cover!, b.cover!),
     occupied: a.occupied || b.occupied, obstructions: [...new Set([...a.obstructions, ...b.obstructions])],
   };
@@ -775,7 +786,8 @@ function buildShelfPiece(frame: ShelfFrame, options: BuildOptions, original: She
       if (end < start - EPS) return [];
       // A wide corner post shortens the mounting rail on just one end.
       // Keep a complete seat for the second inset support on a single rail.
-      const singleRail = !frame.side && mode === 'inset' && count === 2 && mounts?.[role]?.length === 1;
+      const singleRail = !frame.side && !(frame.sealedCornerBack && role < 2)
+        && mode === 'inset' && count === 2 && mounts?.[role]?.length === 1;
       const previous = placed.get(host) || [];
       const low = singleRail && previous.length ? Math.max(start, previous[0] + 2 * margin) : start;
       const high = singleRail && !previous.length ? end - 2 * margin : end;
@@ -802,7 +814,7 @@ function buildShelfPiece(frame: ShelfFrame, options: BuildOptions, original: She
   // A cut line is never a mounting rail. A strip spans the two original,
   // opposing rails. Only a two-axis grid needs adjacent perimeter edges.
   const col = cut ? cut.index % cut.columns : 0, row = cut ? Math.floor(cut.index / cut.columns) : 0;
-  const useLongSides = mode === 'full' && plan.hardwareCount > 4 && plan.height > plan.width;
+  const useLongSides = mode === 'full' && (frame.sealedCornerBack || (plan.hardwareCount > 4 && plan.height > plan.width));
   const alongPosts = cut ? cut.columns === 1 || cut.rows > 1 : mode === 'inset' || useLongSides;
   const alongRails = cut ? cut.rows === 1 || cut.columns > 1 : mode === 'inset' || !useLongSides;
   const left = alongPosts && col === 0, right = alongPosts && (!cut || col === cut.columns - 1);
@@ -818,7 +830,7 @@ function buildShelfPiece(frame: ShelfFrame, options: BuildOptions, original: She
       : compactCoveredBottom
         ? cx + sign * Math.max(plan.width * 0.3, 27)
         : (frame.inner.left + frame.inner.right) / 2 + sign * Math.min(plan.width * 0.3, (frame.inner.right - frame.inner.left) / 2 - Number(frame.series.slice(0, 2)) / 2);
-    const zOffset = mode === 'inset' && frame.bottomRailCovered && !cut && !compactCoveredBottom
+    const zOffset = mode === 'inset' && (frame.bottomRailCovered || frame.sealedCornerBack) && !cut && !compactCoveredBottom
       ? Math.max(plan.height * 0.3, 18)
       : mode === 'inset'
         ? Math.max(plan.height * 0.3, 9)
@@ -832,15 +844,15 @@ function buildShelfPiece(frame: ShelfFrame, options: BuildOptions, original: She
     } else {
       const y = frame.topY - thickness - 3;
       if (front) add('front', index, [x, y, frame.inner.front - 1], [0, 0, 0]);
-      if (back && frame.bottomRailCovered) {
+      if (back && (frame.bottomRailCovered || frame.sealedCornerBack)) {
         if (compactCoveredBottom) {
           // Posts shorter than 54 mm fit two 18 mm supports, not three; move
           // the displaced bottom pair onto the open top rail instead.
           const topX = cx + sign * Math.max(plan.width * 0.1, 9);
           add('back', index, [topX, y, frame.inner.front - 1], [0, 0, 0], 'front');
         } else {
-          // Keep each lower support's attachment key across shelf changes, but
-          // seat it on a real post instead of the covered bottom groove.
+          // Keep the attachment keys. Move the pair onto the side posts of
+          // a panel or the two slotted longitudinal rails of a return shelf.
           const onLeft = cut ? col === 0 : index === 0;
           if (!onLeft && cut && col !== cut.columns - 1) return { items: [], error: 'support_span' };
           const postX = onLeft ? frame.inner.left + 1 : frame.inner.right - 1;

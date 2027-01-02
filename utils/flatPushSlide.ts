@@ -3,6 +3,15 @@ import { DISPLAY_RACK_COMPONENT_CATALOG, FLAT_PUSH_SLIDE_SAMPLE_ID } from '../da
 
 export const isFlatPushSlide = (item: { variantId?: string }) => item.variantId === FLAT_PUSH_SLIDE_SAMPLE_ID;
 
+// Professional edits retain the template after a runner is removed. Imported
+// assemblies can instead retain the trial runner without the original quote.
+export const isDrawerSampleDesign = (
+  items: readonly { variantId?: string }[],
+  parameters?: Record<string, unknown>,
+) => parameters?.lightPresetId === 'inset-drawer-sample'
+  || parameters?.drawerSlideModel === FLAT_PUSH_SLIDE_SAMPLE_ID
+  || items.some(isFlatPushSlide);
+
 // Trial envelope, in mm. Each runner has its fixed channel against a 2020
 // beam and its narrow moving member against the underside of the drawer.
 export const FLAT_RUNNER_WIDTH = DISPLAY_RACK_COMPONENT_CATALOG.DRAWER_SLIDE_PAIR.railHeightMm;
