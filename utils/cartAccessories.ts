@@ -581,6 +581,30 @@ export const consolidateFactoryPanelRemarks = (rawRemarks: Array<string | undefi
   return consolidated;
 };
 
+const extractDoorLocations = (config: any): any[] => {
+  if (Array.isArray(config?.doorLocations) && config.doorLocations.length) {
+    return config.doorLocations;
+  }
+  if (config?.doorLocation && typeof config.doorLocation === 'object') {
+    return [config.doorLocation];
+  }
+  return [];
+};
+
+const mergeDoorLocations = (existingConfig: any, incomingConfig: any): any[] => {
+  const combined = [...extractDoorLocations(existingConfig), ...extractDoorLocations(incomingConfig)];
+  if (!combined.length) return [];
+  const seen = new Set<string>();
+  return combined
+    .filter((entry) => {
+      const key = `${entry?.sequenceIndex ?? ''}::${entry?.locationLabel?.cn ?? ''}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => (Number(a?.sequenceIndex) || 0) - (Number(b?.sequenceIndex) || 0));
+};
+
 const mergeFactoryPanelDisplayRows = (existing: CartItem, incoming: CartItem): CartItem => {
   const existingConfig = (existing.config || {}) as any;
   const incomingConfig = (incoming.config || {}) as any;
@@ -590,6 +614,7 @@ const mergeFactoryPanelDisplayRows = (existing: CartItem, incoming: CartItem): C
     ...(Array.isArray(incomingConfig.remarks) ? incomingConfig.remarks : []),
     incomingConfig.remark,
   ]);
+  const doorLocations = mergeDoorLocations(existingConfig, incomingConfig);
   return {
     ...existing,
     quantity: Number(existing.quantity || 0) + Number(incoming.quantity || 0),
@@ -598,6 +623,7 @@ const mergeFactoryPanelDisplayRows = (existing: CartItem, incoming: CartItem): C
       ...existingConfig,
       diyPositions: appendVectorValues(existingConfig, incomingConfig, 'diyPosition', 'diyPositions'),
       diyRotations: appendVectorValues(existingConfig, incomingConfig, 'diyRotation', 'diyRotations'),
+      ...(doorLocations.length ? { doorLocations } : {}),
       remarks,
       // Keep every installation/location note in the derived PDF row, but do
       // not print one arbitrary note when multiple identical panels merge.
@@ -619,12 +645,14 @@ export const groupIdenticalFactoryPanelCartItems = (cart: CartItem[]): CartItem[
     const key = getFactoryPanelManufacturingGroupKey(item);
     const existingIndex = groupedIndex.get(key);
     if (existingIndex === undefined) {
+      const doorLocations = extractDoorLocations(config);
       result.push({
         ...item,
         config: {
           ...config,
           diyPositions: appendVectorValues({}, config, 'diyPosition', 'diyPositions'),
           diyRotations: appendVectorValues({}, config, 'diyRotation', 'diyRotations'),
+          ...(doorLocations.length ? { doorLocations } : {}),
           remarks: String(config.remark || '').trim() ? [String(config.remark).trim()] : [],
         },
       });

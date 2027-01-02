@@ -377,7 +377,7 @@ class ProductSurfacesTest(unittest.TestCase):
             config = dict(self.accessory([row], 'water_based'), profileSize=series,
                           screwHead=head, screwThreadSize=thread, screwLengthMm=length)
             validate_surface_config(config, product_id='accessory')
-        for series, bolt, nut in [('2020', 'm5x10_cap', 'm5_tnut'), ('3030', 'm6x14_cap', 'm6_tnut')]:
+        for series, bolt, nut in [('2020', 'm5x10_cap', 'm5_tnut'), ('3030', 'm6x12_cap', 'm6_tnut')]:
             for process in ['water_based', 'anodized']:
                 config = self.accessory([catalog[f'3::{series}']], process)
                 bolt_key = catalog[f'10_{series}_{bolt}::{series}']['key']

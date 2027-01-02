@@ -312,7 +312,20 @@ const specificationOf = (part: ProductionPart, language: keyof typeof COPY): str
     const dimensions = [part.widthMm, part.heightMm, part.thicknessMm].map((value) => validNumber(value) ? String(value) : '?').join(' × ');
     pieces.push(`${dimensions} mm`);
     if (part.type === 'cabinet_door') {
-      pieces.push([part.doorMaterial, part.doorOverlay, part.openingSide].filter(Boolean).join(' / '));
+      const materialText = part.doorMaterial === 'marine'
+        ? (language === 'cn' ? '海洋板门' : language === 'jp' ? 'マリンボード扉' : 'Marine door')
+        : part.doorMaterial === 'pegboard'
+          ? (language === 'cn' ? '铝洞洞板门' : language === 'jp' ? '有孔ボード扉' : 'Pegboard door')
+          : (language === 'cn' ? '铝柜门' : language === 'jp' ? 'アルミ扉' : 'Aluminum door');
+      const overlayText = part.doorOverlay === 'half'
+        ? (language === 'cn' ? '半盖' : language === 'jp' ? '半かぶせ' : 'Half overlay')
+        : part.doorOverlay === 'inset'
+          ? (language === 'cn' ? '大弯（内嵌）' : language === 'jp' ? 'インセット' : 'Inset')
+          : (language === 'cn' ? '全盖' : language === 'jp' ? '全かぶせ' : 'Full overlay');
+      const openText = part.openingSide === 'right'
+        ? (language === 'cn' ? '右开' : language === 'jp' ? '右開き' : 'Right open')
+        : (language === 'cn' ? '左开' : language === 'jp' ? '左開き' : 'Left open');
+      pieces.push([materialText, overlayText, openText].filter(Boolean).join(' / '));
     }
     if (part.pegHolePatternName) pieces.push(part.pegHolePatternName);
   } else if (part.type === 'screw') {

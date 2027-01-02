@@ -300,7 +300,6 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   const has3030Frame =
     (normalized.kind === 'printer_rack' && (normalized.frameOption || '3030') === '3030')
     || ((normalized.kind === 'wardrobe' || normalized.kind === 'tv_stand') && (normalized.frameOption || '3030') === '3030');
-  const fullDoorDisabled = has3030Frame && (normalized.doorMaterial || 'aluminum') !== 'marine';
   const is2040 = normalized.frameOption === '2040_2020';
   const blockedByRail = insetDoorCrosses2020Rail(normalized);
   const insetDoorDisabled =
@@ -2106,15 +2105,14 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       <select
                         aria-label="Door overlay mode"
                         value={
-                          (normalized.doorOverlay === 'inset' && insetDoorDisabled)
-                          || (normalized.doorOverlay === 'full' && fullDoorDisabled)
-                            ? 'half'
+                          normalized.doorOverlay === 'inset' && insetDoorDisabled
+                            ? 'full'
                             : normalized.doorOverlay || 'full'
                         }
                         onChange={(e) => updatePatch({ doorOverlay: e.target.value as 'full' | 'half' | 'inset' })}
                         className="rounded-lg border border-[#D8DDD5] bg-[#FAFBF9] px-1.5 py-1 text-[11px] font-black text-[#14211D] outline-none"
                       >
-                        <option value="full" disabled={fullDoorDisabled} title={fullDoorDisabled ? L('3030 铝框门全盖会与型材干涉，请用半盖', 'Full overlay clashes on 3030 aluminum doors', '3030アルミ扉の全かぶせは干渉します') : undefined}>{L('全盖', 'Full', '全かぶせ')}</option>
+                        <option value="full">{L('全盖', 'Full', '全かぶせ')}</option>
                         <option value="half">{L('半盖', 'Half', '半かぶせ')}</option>
                         {normalized.frameOption !== '2047_2020' && (
                           <option value="inset" disabled={insetDoorDisabled} title={insetDoorDisabled ? insetDoorHint : undefined}>{L('内嵌', 'Inset', 'インセット')}</option>
@@ -2130,6 +2128,15 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                         <option value="marine">{L('海洋板门', 'Birch Wood', 'バーチ扉')}</option>
                         <option value="pegboard">{L('洞洞板门', 'Pegboard', '有孔ボード扉')}</option>
                       </select>
+                      {(normalized.doorOverlay || 'full') === 'full' && doorBayWidths.length > 1 && (
+                        <p className="col-span-2 font-medium text-[#52605A]">
+                          {L(
+                            '多列全盖：最外侧立柱门扇为全盖，中间共用立柱门扇自动配半盖（下单 PDF 逐扇标注）。',
+                            'Multi-column full overlay: outer-post leaves use full overlay and shared middle-post leaves use half overlay (annotated per door on the PDF).',
+                            '多列全かぶせ：両端支柱の扉は全かぶせ、中間共用支柱の扉は自動で半かぶせになります（注文PDFに1枚ずつ明記）。',
+                          )}
+                        </p>
+                      )}
                       {blockedByRail && <p className="col-span-2 font-medium text-[#52605A]">{insetDoorHint}</p>}
                       {is2040 && normalized.kind === 'wardrobe' && normalized.shelfOverlayMode === 'full' && (
                         <p className="col-span-2 font-medium text-[#52605A]">

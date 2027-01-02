@@ -51,7 +51,12 @@ for (const columns of [1, 3]) {
       const [left, right] = synced.slice(i * 2, i * 2 + 2);
       const bounds = api.cabinetDoorBounds(opening, overlay);
       for (const [leaf, side] of [[left, 'left'], [right, 'right']]) {
-        const leafBounds = api.cabinetDoorLeafBounds(opening, overlay, 'double', side);
+        const expectedLeafOverlay = overlay === 'full'
+          && ((side === 'left' && i > 0) || (side === 'right' && i < columns - 1))
+          ? 'half'
+          : overlay;
+        assert.equal(leaf.doorOverlay, expectedLeafOverlay);
+        const leafBounds = api.cabinetDoorLeafBounds(opening, expectedLeafOverlay, 'double', side);
         assert.equal(leaf.width, Math.floor(leafBounds.right - leafBounds.left));
         assert.equal(leaf.height, Math.floor(leafBounds.top - leafBounds.bottom));
         assert.ok(leaf.position[0] - leaf.width / 2 >= bounds.left - 0.001);
@@ -59,7 +64,9 @@ for (const columns of [1, 3]) {
       }
       near(right.position[0] - right.width / 2 - left.position[0] - left.width / 2, 3);
       assert.equal(left.height, Math.floor(bounds.top - bounds.bottom));
-      if (overlay === 'half') near(bounds.left, (opening.outer.left + opening.inner.left) / 2 + 3);
+      if (overlay === 'half') {
+        near(bounds.left, i === 0 ? (opening.outer.left + opening.inner.left) / 2 + 3 : opening.boundaryCenters.left + 1.5);
+      }
       if (overlay === 'inset') near(bounds.left, opening.inner.left + 3);
       if (overlay === 'half') {
         const full = api.cabinetDoorBounds(opening, 'full');
@@ -82,15 +89,15 @@ for (const columns of [1, 3]) {
     const xml = Object.values(api.unzipSync(bytes)).map(bytes => api.strFromU8(bytes)).join('\n');
     for (const text of ['柜门形式', '对开门', '左扇', '右扇']) assert.ok(xml.includes(text), text);
   }
-  for (const opening of openings) {
+  for (const [i, opening] of openings.entries()) {
     for (const leftOverlay of ['full', 'half', 'inset']) for (const rightOverlay of ['full', 'half', 'inset']) {
-      const pair = ['left', 'right'].map((side, i) => api.fitCabinetDoorToOpening({
-        ...api.createItem('cabinet_door', i), doorLeafMode: 'double', doorPairSide: side,
-        doorOverlay: i === 0 ? leftOverlay : rightOverlay,
+      const pair = ['left', 'right'].map((side, idx) => api.fitCabinetDoorToOpening({
+        ...api.createItem('cabinet_door', idx), doorLeafMode: 'double', doorPairSide: side,
+        doorOverlay: idx === 0 ? leftOverlay : rightOverlay,
       }, opening));
       const [left, right] = api.syncAttachedAccessories(api.normalizeDesignItems([...profiles, ...pair])).filter(d => d.kind === 'cabinet_door');
-      assert.equal(left.doorOverlay, leftOverlay);
-      assert.equal(right.doorOverlay, rightOverlay);
+      assert.equal(left.doorOverlay, leftOverlay === 'full' && i > 0 ? 'half' : leftOverlay);
+      assert.equal(right.doorOverlay, rightOverlay === 'full' && i < columns - 1 ? 'half' : rightOverlay);
       near(right.position[0] - right.width / 2 - left.position[0] - left.width / 2, 3);
       if (leftOverlay !== 'inset' && rightOverlay !== 'inset') assert.equal(left.height, right.height);
       assert.ok([left.width, right.width, left.height, right.height].every(Number.isInteger));
@@ -143,9 +150,9 @@ console.log('PASS: 2047/3030 segmented wardrobe door openings.');
 const openings3030 = api.detectCabinetDoorOpenings(api.normalizeDesignItems(api.buildWardrobeTemplate(1200, 600, 1200, 1, 1, '3030').items));
 for (const material of ['aluminum', 'pegboard', 'marine']) {
   const door = api.fitCabinetDoorToOpening({ ...api.createItem('cabinet_door', 0), doorMaterial: material, doorOverlay: 'full' }, openings3030[0]);
-  assert.equal(door.doorOverlay, material === 'marine' ? 'full' : 'half');
+  assert.equal(door.doorOverlay, 'full');
 }
-console.log('PASS: 3030 metal full-overlay restriction; marine full overlay preserved.');
+console.log('PASS: 3030 defaults to full overlay across all door materials; multi-column outer-full / middle-half verified.');
 
 for (const [width, height, expected] of [[1500,3000,1],[3000,1500,1],[1600,2200,2],[3000,2200,2],[1000,3000,1],[3000,3000,2]]) {
   const opening = { profileIds: ['a','b','c','d'], outer: {left:0,right:width+6,bottom:0,top:height+6}, inner: {left:20,right:width-14,bottom:20,top:height-14}, boundaryCenters:{left:10,right:width-4}, columnIndex:0,columnCount:1,frontZ:300,key:'sheet-test' };

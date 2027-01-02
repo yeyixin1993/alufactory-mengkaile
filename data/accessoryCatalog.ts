@@ -181,7 +181,7 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     id: '1',
     code: 1,
     name: { en: 'No.1 External Corner Bracket (with screws)', cn: '1号 外置角码（含螺丝）', jp: '1番コーナーブラケット+ねじ' },
-    note: '含螺丝螺母：2020 配 M5×10，3030 配 M6×14（各 2 颗螺丝 + 2 颗 T 型螺母）',
+    note: '含螺丝螺母：2020 配 M5×10，3030 配 M6×12（各 2 颗螺丝 + 2 颗 T 型螺母）',
     prices: {
       '2020': { natural: 1, colored: 3, naturalBulk: 0.9, coloredBulk: 2.5 },
       '3030': { natural: 2, colored: 4, naturalBulk: 1.5, coloredBulk: 3.1 },
@@ -201,7 +201,7 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     id: '3',
     code: 3,
     name: { en: 'No.3 Aluminum Angle', cn: '3号 角铝', jp: '3番コーナーブラケット' },
-    note: '含配套安装件：常规 1515 配 M4×8、2020 配 M5×10、3030 配 M6×14（各 2 颗螺丝 + 2 颗 T 型螺母）；海洋板盖住型材的全盖板场景改配 1 颗型材配套螺丝 + 1 颗型材配套螺母 + 1 颗 M5×12 自攻螺丝',
+    note: '含配套安装件：常规 1515 配 M4×8、2020 配 M5×10、3030 配 M6×12（各 2 颗螺丝 + 2 颗 T 型螺母）；海洋板盖住型材的全盖板场景改配 1 颗型材配套螺丝 + 1 颗型材配套螺母 + 1 颗 M5×12 自攻螺丝',
     prices: NO3_AND_NO7_PRICES,
   },
   {
@@ -422,7 +422,8 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     id: '10_3030_m6x14_cap',
     code: 10,
     name: { en: 'M6×14 Socket Cap', cn: 'M6×14 圆柱头内六角螺丝', jp: 'M6×14 六角穴付きボルト' },
-    note: '3030：搭配1号、3号配件',
+    note: '规格标注有误，实际为 M6×12 · 仅保留历史订单计价，不再对客户开放',
+    designerInternalOnly: true,
     prices: {
       '3030': { natural: 0.75, colored: 1.25, naturalBulk: 0.5, coloredBulk: 1 },
     },
@@ -431,7 +432,7 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     id: '10_3030_m6x12_cap',
     code: 10,
     name: { en: 'M6×12 Socket Cap', cn: 'M6×12 圆柱头内六角螺丝', jp: 'M6×12 六角穴付きボルト' },
-    note: '3030：搭配7号配件',
+    note: '3030：搭配1号、3号、7号配件',
     prices: {
       '3030': { natural: 0.75, colored: 1.25, naturalBulk: 0.5, coloredBulk: 1 },
     },

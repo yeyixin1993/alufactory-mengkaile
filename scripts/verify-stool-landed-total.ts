@@ -155,7 +155,7 @@ const landed = Number((designSubtotal + shipping[cheapest]).toFixed(1));
 console.log('凳子参考设计（升级诺贝轮子）发浙江');
 console.log(`  其他零件小计: ¥${baseOutsideCalibration.toFixed(4)}`);
 console.log(`  校准件小计: ¥${calibratedPartsTotal.toFixed(4)}`);
-console.log(`  层间紧固件: 3号角码已含 32 套 M6×14 + 3030 T型螺母`);
+console.log(`  层间紧固件: 3号角码已含 32 套 M6×12 + 3030 T型螺母`);
 console.log(`  设计估价小计: ¥${designSubtotal}（零件 ¥${rawSubtotal.toFixed(4)} + 紧固件 ¥${fasteners.total}）`);
 console.log(`  重量: 型材 ${profileWeightKg.toFixed(2)}kg + 海洋板 ${marineBoardWeightKg.toFixed(2)}kg`
   + ` + 配件 ${accessoryWeightKg}kg = ${totalWeightKg.toFixed(2)}kg（计费 ${roundedWeight}kg）`);

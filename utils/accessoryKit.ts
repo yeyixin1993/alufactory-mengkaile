@@ -33,7 +33,7 @@ export const KIT_SELF_TAP_DEF_ID = '10_2020_m5x12_st';
 const SPECS: Record<string, Record<string, string>> = {
   '1515': { '3': 'm4x8_cap', '2': 'm4x12_cap', '7L': 'm4x6_cap', '7T': 'm4x6_cap', '9': 'm4x10_cs' },
   '2020': { '1': 'm5x10_cap', '3': 'm5x10_cap', '2': 'm5x14_cap', '7L': 'm5x8_cap', '7T': 'm5x8_cap', '9': 'm6x20_cs' },
-  '3030': { '1': 'm6x14_cap', '3': 'm6x14_cap', '2': 'm6x16_cap', '7L': 'm6x12_cap', '7T': 'm6x12_cap', '9': 'm8x20_cs' },
+  '3030': { '1': 'm6x12_cap', '3': 'm6x12_cap', '2': 'm6x16_cap', '7L': 'm6x12_cap', '7T': 'm6x12_cap', '9': 'm8x20_cs' },
 };
 const NUTS: Record<string, string> = { '1515': 'm4_tnut', '2020': 'm5_tnut', '3030': 'm6_tnut' };
 
@@ -406,7 +406,7 @@ const FASTENER_PAIRING_BY_DEF_ID: Record<
   },
   '10_3030_m6x12_cap': {
     kind: 'bracket_screw',
-    paired: { cn: '配 3030：7号 L/T连接片', en: 'Fits 3030: No.7 L/T plates', jp: '3030用：7番L/Tプレート' },
+    paired: { cn: '配 3030：1号外置角码、3号角铝、7号 L/T连接片', en: 'Fits 3030: No.1 & No.3 brackets, No.7 L/T plates', jp: '3030用：1番・3番・7番L/Tブラケット' },
     mounting: { cn: '需搭配 欧标3030M6 T型螺母锁入型材槽', en: 'Pairs with Euro 3030 M6 T-nut', jp: '欧州規格3030 M6 Tナットと併用' },
     nutSeries: '3030',
   },

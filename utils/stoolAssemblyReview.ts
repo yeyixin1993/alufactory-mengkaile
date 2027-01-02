@@ -112,12 +112,12 @@ export interface StoolAssemblyReview {
 export interface StoolSupportFastenerSpec {
   /** Where the specification came from, so a saved review cannot look invented. */
   readonly source: 'catalog_no3_3030';
-  readonly screwCatalogItemId: '10_3030_m6x14_cap';
+  readonly screwCatalogItemId: '10_3030_m6x12_cap';
   readonly nutCatalogItemId: '10_3030_m6_tnut';
   readonly screwLabel: string;
   readonly nutLabel: string;
   readonly threadSize: 'M6';
-  readonly lengthMm: 14;
+  readonly lengthMm: 12;
   /** Measured from the source CAD, not from a supplier drawing. */
   readonly plateThicknessMm: 4;
   readonly boreDiameterMm: 6.5;
@@ -127,12 +127,12 @@ export interface StoolSupportFastenerSpec {
 
 export const STOOL_SUPPORT_FASTENER_SPEC: StoolSupportFastenerSpec = Object.freeze({
   source: 'catalog_no3_3030',
-  screwCatalogItemId: '10_3030_m6x14_cap',
+  screwCatalogItemId: '10_3030_m6x12_cap',
   nutCatalogItemId: '10_3030_m6_tnut',
-  screwLabel: 'M6×14 圆柱头内六角螺丝',
-  nutLabel: '3030 M6 T型螺母',
+  screwLabel: 'M6×12 圆柱头内六角螺丝',
+  nutLabel: '欧标3030M6 T型螺母',
   threadSize: 'M6',
-  lengthMm: 14,
+  lengthMm: 12,
   plateThicknessMm: 4,
   boreDiameterMm: 6.5,
   setsPerSupport: 2,

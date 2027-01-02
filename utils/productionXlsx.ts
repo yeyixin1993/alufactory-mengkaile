@@ -22,6 +22,7 @@ export interface ProductionWorkbookData {
     autoCapTrim?: ('left' | 'right')[];
     doorMaterial?: string;
     doorOverlay?: string;
+    doorOuterOverlay?: string;
     doorLeafMode?: string;
     doorPairSide?: string;
     openingSide?: string;

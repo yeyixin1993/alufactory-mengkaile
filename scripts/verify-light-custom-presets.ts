@@ -46,8 +46,12 @@ import {
   CABINET_DOOR_DOUBLE_MIN_WIDTH_MM,
   type LightCustomConfig,
 } from '../utils/lightCustomPresets';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import FactorySheet from '../components/FactorySheet';
+import { INITIAL_PRODUCTS } from '../constants';
 import {
-  buildProductionData, calculatePrice, completeParametricFurnitureTemplate, createAccessoryObject, designerProductSurfaceKind,
+  buildProductionData, calculatePrice, completeParametricFurnitureTemplate, createAccessoryObject, describeSceneCabinetDoors, designerProductSurfaceKind,
   inspectDesignerSurfaceSelections, materializeLightCustomScene, normalizeDesignItems, synchronizeDesignerSceneItems, validateDisplayRackConnectionSystem,
   type DIYSceneItem,
 } from '../components/DIYDesigner';
@@ -1173,7 +1177,7 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
             assert.equal(config.doorOverlay, 'inset');
             assert.equal(config.doorLeafMode, 'single');
           } else if (frame === '2047_2020' || frame === '3030') {
-            const expected = requested === 'half' || (frame === '3030' && doorMaterial !== 'marine') ? 'half' : 'full';
+            const expected = requested === 'half' ? 'half' : 'full';
             assert.equal(config.doorOverlay, expected, [preset.id, frame, requested, doorMaterial].join('/'));
           } else {
             const fallback = requested === 'inset' && insetDoorCrosses2020Rail(config);
@@ -1188,7 +1192,92 @@ assert.equal(resolveLightCustomSurface('green', 2000)?.surfaceProcess, 'water_ba
   // The width gate the door UI relies on.
   assert.equal(CABINET_DOOR_SINGLE_MAX_WIDTH_MM, 610, 'single-leaf cap is 610 mm');
   assert.ok(CABINET_DOOR_DOUBLE_MIN_WIDTH_MM < CABINET_DOOR_SINGLE_MAX_WIDTH_MM);
-  console.log(`PASS: door-capable presets × frame × overlay × material (${checked} combos) — 2047 and 3030 reject inset doors; 610 mm single-leaf cap.`);
+  console.log(`PASS: door-capable presets × frame × overlay × material (${checked} combos) — default full overlay, 2047 and 3030 reject inset doors; 610 mm single-leaf cap.`);
+}
+
+// Multi-column full-overlay doors: outermost posts get full overlay, middle shared posts get half overlay,
+// and final FactorySheet PDF annotates every single door leaf's position and full/half overlay specification.
+{
+  const openDoorsScene = materializeLightCustomScene({
+    ...getLightCustomPreset('open-rack').defaults,
+    withDoors: true,
+  });
+  assert.equal(openDoorsScene.normalized.doorOverlay, 'full');
+  const doors = openDoorsScene.items
+    .filter((i) => i.kind === 'cabinet_door')
+    .sort((a, b) => a.position[0] - b.position[0]);
+  assert.equal(doors.length, 6, '3-column open-rack double doors = 6 leaves');
+  assert.deepEqual(
+    doors.map((d) => d.doorOverlay),
+    ['full', 'half', 'half', 'half', 'half', 'full'],
+    '3-column cabinet: outermost 2 leaves are full overlay, middle 4 leaves are half overlay',
+  );
+  const doorPositions = describeSceneCabinetDoors(openDoorsScene.items);
+  assert.equal(doorPositions.size, 6);
+  assert.deepEqual(
+    doors.map((d) => [doorPositions.get(d.id)!.sequenceIndex, doorPositions.get(d.id)!.doorOverlay, doorPositions.get(d.id)!.locationLabel.cn]),
+    [
+      [1, 'full', '左起第1扇（第1列·对开左扇）'],
+      [2, 'half', '左起第2扇（第1列·对开右扇）'],
+      [3, 'half', '左起第3扇（第2列·对开左扇）'],
+      [4, 'half', '左起第4扇（第2列·对开右扇）'],
+      [5, 'half', '左起第5扇（第3列·对开左扇）'],
+      [6, 'full', '左起第6扇（第3列·对开右扇）'],
+    ],
+  );
+
+  const doorProduct = INITIAL_PRODUCTS.find((p) => p.type === ProductType.CABINET_DOOR)!;
+  const doorCartRows = doors.map((door) => ({
+    id: door.id,
+    product: { ...doorProduct, name: { cn: '铝柜门', en: 'Aluminum Cabinet Door', jp: 'アルミ扉' } },
+    quantity: 1,
+    totalPrice: calculatePrice(door),
+    config: {
+      width: door.width,
+      height: door.height,
+      thickness: door.thickness,
+      colorId: door.colorId,
+      cabinetDoor: true,
+      doorMaterial: door.doorMaterial,
+      doorOverlay: door.doorOverlay,
+      doorLeafMode: door.doorLeafMode,
+      doorPairSide: door.doorPairSide,
+      openingSide: door.openingSide,
+      hingePositions: [100, 975, 1850],
+      hingePositionsMm: [100, 975, 1850],
+      hingeCount: 3,
+      topHingeOffset: 100,
+      bottomHingeOffset: 100,
+      hingeGaps: [875, 875],
+      doorLocation: doorPositions.get(door.id),
+    },
+  }));
+  for (const showPrice of [true, false]) {
+    const html = renderToStaticMarkup(
+      React.createElement(FactorySheet, {
+        cart: doorCartRows as any,
+        user: null,
+        language: 'cn',
+        orderRef: 'DOOR-PDF-CHECK',
+        dateStr: '2027-01-02',
+        showPrice,
+        shippingFee: 0,
+      }),
+    );
+    assert.ok(html.includes('factory-door-overlay-summary'));
+    assert.ok(html.includes('铝柜门 · 全盖'));
+    assert.ok(html.includes('铝柜门 · 半盖'));
+    assert.ok(html.includes('全盖（直臂铰链）'));
+    assert.ok(html.includes('半盖（中弯铰链）'));
+    for (let k = 1; k <= 6; k++) {
+      assert.ok(html.includes(`左起第${k}扇`), `PDF must annotate door #${k}`);
+    }
+    assert.ok(html.includes('左起第1扇（第1列·对开左扇）【全盖】'));
+    assert.ok(html.includes('左起第2扇（第1列·对开右扇）【半盖】'));
+    assert.ok(html.includes('左起第5扇（第3列·对开左扇）【半盖】'));
+    assert.ok(html.includes('左起第6扇（第3列·对开右扇）【全盖】'));
+    if (!showPrice) assert.ok(!html.includes('¥'), 'unpriced work order PDF must contain zero currency symbols');
+  }
 }
 
 console.log('PASS: 10 light presets, 300–3000 mm envelopes, zero shelves, drawer-only racks, fixed TROFAST openings, inset backs, independent columns and BOM, 3D printer rack 38-model clearance & locked chamber, mirror BOM parity + independent colors, 5mm pegboard 4mm blank inset, province shipping, PDF remark consolidation, cart partial selection.');

@@ -30,7 +30,7 @@ for (const def of ['1', '2', '3', '7L', '7T', '9']) assert.equal(getAccessoryKit
 // Keep packing lists aligned with the current No.1/3 catalog definitions.
 for (const def of ['1', '3']) {
   assert.equal(getAccessoryKit(def, '2020')?.screw.key, '10_2020_m5x10_cap::2020');
-  assert.equal(getAccessoryKit(def, '3030')?.screw.key, '10_3030_m6x14_cap::3030');
+  assert.equal(getAccessoryKit(def, '3030')?.screw.key, '10_3030_m6x12_cap::3030');
 }
 assert.equal(getAccessoryKit('3', '1515')?.screw.key, '10_1515_m4x8_cap::1515');
 assert.equal(getAccessoryKit('7L', '3030')?.screw.key, '10_3030_m6x12_cap::3030');

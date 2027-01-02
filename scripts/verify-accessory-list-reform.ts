@@ -24,6 +24,8 @@ import {
 import { ACCESSORY_BULK_THRESHOLD } from '../utils/accessoryPricing';
 import { accessoryProperName } from '../data/accessoryProperNames';
 import { getAccessoryKit, getFastenerPairingMeta } from '../utils/accessoryKit';
+import { STOOL_SUPPORT_FASTENER_SPEC } from '../utils/stoolAssemblyReview';
+import CATALOG_TRANSLATIONS from '../data/catalogTranslations.json';
 
 const assert = (condition: unknown, message: string) => {
   if (!condition) throw new Error(message);
@@ -298,3 +300,37 @@ nutDefs.forEach((def) => {
   assert(row?.aliases?.length === def.aliases!.length, `${def.id} 的别名必须传递到配件行`);
 });
 console.log(`OK: ${nutDefs.length} nut rows share one synonym list (${NUT_SYNONYMS.length} core wordings) and it reaches AccessoryRow.`);
+
+// ── 3030 No.1 / No.3 ship M6×12 (the M6×14 label was wrong) ─────────────────
+['1', '3'].forEach((defId) => {
+  const kit = getAccessoryKit(defId, '3030');
+  assert(kit, `${defId}号 / 3030 必须仍能自动配齐套件`);
+  assert(kit!.screw.defId === '10_3030_m6x12_cap', `${defId}号 / 3030 应装 M6×12，实际 ${kit!.screw.defId}`);
+  assert(kit!.screw.name.cn === 'M6×12 圆柱头内六角螺丝', `${defId}号 / 3030 螺丝名应为 M6×12，实际 ${kit!.screw.name.cn}`);
+});
+const retired14 = ACCESSORY_DEFINITIONS.find((def) => def.id === '10_3030_m6x14_cap');
+assert(retired14?.designerInternalOnly === true, 'M6×14 必须标记为已停用（仅留历史计价）');
+assert(!new Set(CUSTOMER_ACCESSORY_DEFINITIONS.map((d) => d.id)).has('10_3030_m6x14_cap'), '停用的 M6×14 不得出现在客户目录');
+assert(ACCESSORY_ROWS.some((r) => r.defId === '10_3030_m6x14_cap' && r.series === '3030'), '停用的 M6×14 必须仍可被历史行解析');
+
+// The stool assembly review derives its fastener spec from the No.3 / 3030 kit. If the two
+// drift, the factory sheet and the accessory list quote different screws for one bracket.
+const stoolKit = getAccessoryKit('3', '3030')!;
+assert(STOOL_SUPPORT_FASTENER_SPEC.screwCatalogItemId === stoolKit.screw.defId,
+  '凳子装配文档的螺丝必须与 3号/3030 kit 实际所装一致');
+assert(STOOL_SUPPORT_FASTENER_SPEC.nutCatalogItemId === stoolKit.nut!.defId,
+  '凳子装配文档的螺母必须与 kit 实际所配一致');
+assert(STOOL_SUPPORT_FASTENER_SPEC.lengthMm === 12, '凳子固定支座螺丝长度应为 12 mm');
+assert(STOOL_SUPPORT_FASTENER_SPEC.screwLabel === stoolKit.screw.name.cn,
+  '凳子装配文档的螺丝名必须与目录商品名一致');
+
+// No shipped string may still advertise the corrected-away length.
+const stale = ACCESSORY_DEFINITIONS
+  .filter((def) => !def.designerInternalOnly)
+  .flatMap((def) => [def.name.cn, def.name.en, def.name.jp, def.note || ''])
+  .filter((text) => text.includes('M6×14') || text.includes('M6*14'));
+assert(stale.length === 0, `客户可见文案仍写着 M6×14：${stale.join(' | ')}`);
+const staleCopy = Object.keys(CATALOG_TRANSLATIONS).filter((key) => key.includes('M6×14'));
+assert(staleCopy.length === 0, `翻译表仍写着 M6×14：${staleCopy.join(' | ')}`);
+
+console.log('OK: 3030 No.1/No.3 pack M6×12; M6×14 retired but priceable; stool sheet agrees with the kit; no stale M6×14 copy.');

@@ -697,11 +697,10 @@ export function insetDoorCrosses2020Rail(config: LightCustomConfig): boolean {
 export const clampDoorOverlayForFrame = (
   requested: 'full' | 'half' | 'inset',
   frame?: string,
-  doorMaterial?: string,
-): 'full' | 'half' | 'inset' => {
-  const overlay = requested === 'inset' && frameDisallowsInsetDoor(frame) ? 'full' : requested;
-  return overlay === 'full' && frame?.startsWith('3030') && doorMaterial !== 'marine' ? 'half' : overlay;
-};
+  _doorMaterial?: string,
+): 'full' | 'half' | 'inset' => (
+  requested === 'inset' && frameDisallowsInsetDoor(frame) ? 'full' : requested
+);
 
 export function naturalWardrobeColumns(widthMm: number, frame: WardrobeFrameOption = '3030'): number {
   const max = getWardrobeColumnLimit(widthMm, frame);
@@ -955,7 +954,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     const printerTopAms = Boolean(config.printerTopAms);
     const printerPlacement = requestedPrinterPlacement(config);
     const doorOverlay = clampDoorOverlayForFrame(
-      config.doorOverlay || (frameOption === '3030' ? 'half' : 'full'), frameOption, config.doorMaterial);
+      config.doorOverlay || 'full', frameOption, config.doorMaterial);
     const fit = printerRackFitDimensions({ ...config, frameOption, doorOverlay });
     const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(rawInput.widthMm || fit.widthMm)));
     const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(rawInput.heightMm || fit.heightMm)));

@@ -199,7 +199,7 @@ for (const line of fasteners.lines) {
 }
 assert.equal(fasteners.total, 32, '32 × (¥0.5 screw + ¥0.5 nut)');
 assert.deepEqual(fasteners.spec, STOOL_SUPPORT_FASTENER_SPEC);
-assert.equal(fasteners.spec.screwCatalogItemId, '10_3030_m6x14_cap');
+assert.equal(fasteners.spec.screwCatalogItemId, '10_3030_m6x12_cap');
 assert.equal(fasteners.spec.lengthMm, 14);
 
 // A support that cannot be placed buys nothing, so an unverified mount can never
@@ -222,7 +222,7 @@ assert.equal(fastenerParts.length, 0);
 assert.equal(baseline.some(item => item.id.startsWith('stool-support-fastener-')), false);
 const packing = production.parts.flatMap(part => part.installationKitLines)
   .filter(line => line.kitParentKey === '3::3030');
-for (const [role, sku] of [['screw', '10_3030_m6x14_cap'], ['nut', '10_3030_m6_tnut']]) {
+for (const [role, sku] of [['screw', '10_3030_m6x12_cap'], ['nut', '10_3030_m6_tnut']]) {
   const lines = packing.filter(line => line.kitRole === role);
   assert.equal(lines.reduce((sum, line) => sum + line.quantity, 0), 32);
   assert.ok(lines.every(line => line.id.startsWith(sku + '::')));

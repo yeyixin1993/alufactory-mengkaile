@@ -32,7 +32,7 @@ import type { DesignSourceInfo } from '../types';
  * pretty-printing pushes the embedded meshes past the designer's 128 MiB import
  * ceiling.
  *
- * The 16 catalog No.3 brackets include 32 sets of M6×14 and 3030 T-nuts.
+ * The 16 catalog No.3 brackets include 32 sets of M6×12 and 3030 T-nuts.
  * The reference subtotal is ¥844.6, plus ¥33 shipping to Zhejiang. The
  * historical command name remains available for existing users.
  *

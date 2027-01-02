@@ -352,6 +352,105 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
     [nonScrewDisplayCart],
   );
 
+  const doorOverlayShortText = React.useCallback((overlay: string | undefined) => (
+    overlay === 'half'
+      ? (language === 'cn' ? '半盖' : language === 'jp' ? '半かぶせ' : 'Half overlay')
+      : overlay === 'inset'
+        ? (language === 'cn' ? '大弯（内嵌）' : language === 'jp' ? 'インセット' : 'Inset')
+        : (language === 'cn' ? '全盖' : language === 'jp' ? '全かぶせ' : 'Full overlay')
+  ), [language]);
+
+  const doorOverlayDetailText = React.useCallback((overlay: string | undefined) => (
+    overlay === 'half'
+      ? (language === 'cn' ? '半盖（中弯铰链）' : language === 'jp' ? '半かぶせ（半かぶせ丁番）' : 'Half overlay (half-cranked hinge)')
+      : overlay === 'inset'
+        ? (language === 'cn' ? '大弯（内嵌，不盖型材）' : language === 'jp' ? 'インセット（大曲り丁番）' : 'Inset (full-cranked hinge)')
+        : (language === 'cn' ? '全盖（直臂铰链）' : language === 'jp' ? '全かぶせ（ストレート丁番）' : 'Full overlay (straight hinge)')
+  ), [language]);
+
+  const cabinetDoorSummaryRows = React.useMemo(() => {
+    type DoorRow = {
+      key: string;
+      sequenceIndex: number;
+      cardNumbers: number[];
+      locationText: string;
+      materialLabel: string;
+      colorLabel: string;
+      dimensionsText: string;
+      openingText: string;
+      overlay: string;
+      overlayDetail: string;
+      quantity: number;
+    };
+    const rows: DoorRow[] = [];
+    cardDisplayCart.forEach((item, cardIdx) => {
+      const cfg = (item.config || {}) as any;
+      const isDoor = Boolean(cfg.cabinetDoor) || item.product.type === ProductType.CABINET_DOOR;
+      if (!isDoor) return;
+      const cardNumber = cardIdx + 1;
+      const isMarineDoor = isMarineBoardItem(item) || cfg.doorMaterial === 'marine';
+      const w = isMarineDoor ? Math.max(1, Math.round(Number(cfg.width || 1))) : Number(cfg.width || 0);
+      const h = isMarineDoor ? Math.max(1, Math.round(Number(cfg.height || 1))) : Number(cfg.height || 0);
+      const tMm = Number(cfg.thickness || 18);
+      const materialLabel = cfg.doorMaterial === 'marine'
+        ? (language === 'cn' ? '海洋板门' : language === 'jp' ? 'マリンボード扉' : 'Marine-board door')
+        : cfg.doorMaterial === 'pegboard'
+          ? (language === 'cn' ? '铝洞洞板门' : language === 'jp' ? 'アルミペグボード扉' : 'Aluminum pegboard door')
+          : (language === 'cn' ? '铝柜门' : language === 'jp' ? 'アルミ扉' : 'Aluminum door');
+      const colorLabel = resolveBoardColorLabel(cfg, language, isMarineDoor);
+      const openingText = cfg.openingSide === 'right'
+        ? (language === 'cn' ? '右开' : language === 'jp' ? '右開き' : 'Right open')
+        : (language === 'cn' ? '左开' : language === 'jp' ? '左開き' : 'Left open');
+      const overlay = String(cfg.doorOverlay || 'full');
+      const overlayDetail = doorOverlayDetailText(overlay);
+      const locations = Array.isArray(cfg.doorLocations) && cfg.doorLocations.length
+        ? cfg.doorLocations
+        : cfg.doorLocation
+          ? [cfg.doorLocation]
+          : [];
+      if (locations.length) {
+        const perLocQty = Math.max(1, Math.round(Number(item.quantity || 1) / locations.length));
+        locations.forEach((loc: any, locIdx: number) => {
+          const seq = Number(loc?.sequenceIndex) || (cardNumber * 100 + locIdx + 1);
+          const locText = loc?.locationLabel?.[language] || loc?.locationLabel?.cn || `#${seq}`;
+          rows.push({
+            key: `door-loc-${cardNumber}-${seq}-${locIdx}`,
+            sequenceIndex: seq,
+            cardNumbers: [cardNumber],
+            locationText: locText,
+            materialLabel,
+            colorLabel,
+            dimensionsText: `${w} × ${h} × ${tMm} mm`,
+            openingText,
+            overlay,
+            overlayDetail,
+            quantity: perLocQty,
+          });
+        });
+      } else {
+        const leafLabel = cfg.doorLeafMode === 'double'
+          ? cfg.doorPairSide === 'right'
+            ? (language === 'cn' ? '对开右扇' : language === 'jp' ? '両開き右扉' : 'Right pair leaf')
+            : (language === 'cn' ? '对开左扇' : language === 'jp' ? '両開き左扉' : 'Left pair leaf')
+          : (language === 'cn' ? '单开门' : language === 'jp' ? '片開き扉' : 'Single leaf');
+        rows.push({
+          key: `door-card-${cardNumber}`,
+          sequenceIndex: 10000 + cardNumber,
+          cardNumbers: [cardNumber],
+          locationText: language === 'cn' ? `明细 #${cardNumber}（${leafLabel}）` : language === 'jp' ? `明細 #${cardNumber}（${leafLabel}）` : `Item #${cardNumber} (${leafLabel})`,
+          materialLabel,
+          colorLabel,
+          dimensionsText: `${w} × ${h} × ${tMm} mm`,
+          openingText,
+          overlay,
+          overlayDetail,
+          quantity: Math.max(1, Number(item.quantity || 1)),
+        });
+      }
+    });
+    return rows.sort((a, b) => a.sequenceIndex - b.sequenceIndex);
+  }, [cardDisplayCart, doorOverlayDetailText, language]);
+
   // Consolidate all paired kit fasteners (screws, T-nuts, self-tapping/end-cap screws)
   // across accessory items so both customers and warehouse pickers see one unified total & parent mapping.
   const kitFastenerSummaryRows = React.useMemo(() => {
@@ -935,6 +1034,78 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
       )}
 
       {/* Items */}
+      {cabinetDoorSummaryRows.length > 0 && (
+        <div
+          data-pdf-block
+          data-testid="factory-door-overlay-summary"
+          className="break-inside-avoid overflow-hidden rounded-xl border-2 border-indigo-700 bg-white"
+        >
+          <div className="flex items-center justify-between bg-indigo-700 px-5 py-3 text-white">
+            <div className="font-black tracking-wide">
+              {language === 'cn'
+                ? '柜门覆盖方式与安装位置汇总（逐扇标注全盖 / 半盖）'
+                : language === 'jp'
+                  ? '扉かぶせ方式・取付位置一覧（全かぶせ／半かぶせ明記）'
+                  : 'Cabinet Door Overlay & Position Schedule (Per-Door Full / Half Overlay)'}
+            </div>
+            <div className="text-xs font-bold">
+              {language === 'cn'
+                ? `共 ${cabinetDoorSummaryRows.reduce((s, r) => s + r.quantity, 0)} 扇柜门`
+                : language === 'jp'
+                  ? `計 ${cabinetDoorSummaryRows.reduce((s, r) => s + r.quantity, 0)} 枚`
+                  : `Total ${cabinetDoorSummaryRows.reduce((s, r) => s + r.quantity, 0)} door(s)`}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="mb-2.5 text-[10px] font-bold text-indigo-800">
+              {language === 'cn'
+                ? '按柜体正面从左到右顺序列出每扇柜门：最外侧立柱门扇配全盖（直臂铰链），中间共用立柱门扇配半盖（中弯铰链），大弯（内嵌）不盖型材。生产钻孔与配发铰链请严格按本表与下方明细卡核对。'
+                : language === 'jp'
+                  ? '正面左から順に各扉のかぶせ方式（全かぶせ＝ストレート丁番／半かぶせ＝半かぶせ丁番／インセット＝大曲り丁番）を記載しています。'
+                  : 'Listed left-to-right across the cabinet front: outer-post doors use full overlay (straight hinges) and shared middle-post doors use half overlay (half-cranked hinges).'}
+            </div>
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="bg-indigo-50 text-indigo-950">
+                  <th className="border border-indigo-100 p-2">{language === 'cn' ? '门扇位置（从左到右）' : language === 'jp' ? '扉位置（左から）' : 'Door Position'}</th>
+                  <th className="border border-indigo-100 p-2">{language === 'cn' ? '覆盖方式（铰链规格）' : language === 'jp' ? 'かぶせ方式（丁番）' : 'Overlay & Hinge'}</th>
+                  <th className="border border-indigo-100 p-2">{language === 'cn' ? '开门方向' : language === 'jp' ? '開き方向' : 'Opening'}</th>
+                  <th className="border border-indigo-100 p-2">{language === 'cn' ? '尺寸（宽×高×厚）' : language === 'jp' ? '寸法（幅×高×厚）' : 'Size (W×H×T)'}</th>
+                  <th className="border border-indigo-100 p-2">{language === 'cn' ? '材质与颜色' : language === 'jp' ? '材質・色' : 'Material & Color'}</th>
+                  <th className="border border-indigo-100 p-2 text-right">{language === 'cn' ? '数量' : language === 'jp' ? '数量' : 'Qty'}</th>
+                  <th className="border border-indigo-100 p-2 text-right">{language === 'cn' ? '明细卡' : language === 'jp' ? '明細番号' : 'Card'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cabinetDoorSummaryRows.map((row) => (
+                  <tr key={row.key} className="odd:bg-white even:bg-slate-50/60">
+                    <td className="border border-slate-100 p-2 font-black text-slate-900">{row.locationText}</td>
+                    <td className="border border-slate-100 p-2 font-black">
+                      <span
+                        className={`inline-block rounded px-2 py-0.5 text-[11px] font-black ${
+                          row.overlay === 'half'
+                            ? 'bg-amber-100 text-amber-900'
+                            : row.overlay === 'inset'
+                              ? 'bg-purple-100 text-purple-900'
+                              : 'bg-blue-100 text-blue-900'
+                        }`}
+                      >
+                        {row.overlayDetail}
+                      </span>
+                    </td>
+                    <td className="border border-slate-100 p-2 font-bold">{row.openingText}</td>
+                    <td className="border border-slate-100 p-2 font-mono font-bold">{row.dimensionsText}</td>
+                    <td className="border border-slate-100 p-2">{row.materialLabel} · {row.colorLabel}</td>
+                    <td className="border border-slate-100 p-2 text-right font-black">{row.quantity}</td>
+                    <td className="border border-slate-100 p-2 text-right font-bold text-slate-600">#{row.cardNumbers.join(', #')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       <div className="space-y-10">
         {/*
           Cut-only profiles are folded into the PROFILES SUMMARY table above and
@@ -982,7 +1153,16 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
                      label={String(idx + 1)}
                      fontSize={String(idx + 1).length > 1 ? 17 : 20}
                    />
-                   <span className="font-black text-xl tracking-tight">{sheetText(isAccessory ? getAccessoryCartDisplayTitle(item, language) : item.product.name[language], showComponentPrice)}</span>
+                   <span className="font-black text-xl tracking-tight">
+                     {sheetText(
+                       isAccessory
+                         ? getAccessoryCartDisplayTitle(item, language)
+                         : cfg.cabinetDoor
+                           ? `${item.product.name[language]} · ${doorOverlayShortText(cfg.doorOverlay)}`
+                           : item.product.name[language],
+                       showComponentPrice,
+                     )}
+                   </span>
                 </div>
                 <div className="flex items-center gap-6">
                   <div className="bg-white/20 px-3 py-1 rounded font-bold uppercase text-xs">{t.quantity}: {isAccessory ? (getAccessoryMainLines(cfg).reduce((sum: number, l: any) => sum + Number(l?.quantity || 0), 0) || Number(cfg?.totalQuantity || item.quantity)) : item.quantity}</div>
@@ -1340,8 +1520,19 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
                       {cfg.cabinetDoor && (
                         <>
                           <div><span className="text-slate-400">{language === 'cn' ? '柜门材料' : language === 'jp' ? '扉材質' : 'Door Material'}:</span> <span className="font-black">{cfg.doorMaterial === 'marine' ? (language === 'cn' ? '海洋板门' : language === 'jp' ? 'マリンボード扉' : 'Marine-board door') : cfg.doorMaterial === 'pegboard' ? (language === 'cn' ? '铝洞洞板门' : language === 'jp' ? 'アルミペグボード扉' : 'Aluminum pegboard door') : (language === 'cn' ? '铝柜门' : language === 'jp' ? 'アルミ扉' : 'Aluminum door')}</span></div>
-                          <div><span className="text-slate-400">{language === 'cn' ? '覆盖方式' : language === 'jp' ? 'かぶせ方式' : 'Overlay'}:</span> <span className="font-black">{cfg.doorOverlay === 'half' ? (language === 'cn' ? '半盖' : language === 'jp' ? '半かぶせ' : 'Half overlay') : cfg.doorOverlay === 'inset' ? (language === 'cn' ? '大弯（不盖型材）' : language === 'jp' ? 'インセット' : 'Inset') : (language === 'cn' ? '全盖' : language === 'jp' ? '全かぶせ' : 'Full overlay')}</span></div>
+                          <div><span className="text-slate-400">{language === 'cn' ? '覆盖方式' : language === 'jp' ? 'かぶせ方式' : 'Overlay'}:</span> <span className="font-black text-indigo-900">{doorOverlayDetailText(cfg.doorOverlay)}</span></div>
+                          <div><span className="text-slate-400">{language === 'cn' ? '门扇形式' : language === 'jp' ? '扉形式' : 'Leaf Type'}:</span> <span className="font-black">{cfg.doorLeafMode === 'double' ? (cfg.doorPairSide === 'right' ? (language === 'cn' ? '对开右扇' : language === 'jp' ? '両開き右扉' : 'Right pair leaf') : (language === 'cn' ? '对开左扇' : language === 'jp' ? '両開き左扉' : 'Left pair leaf')) : (language === 'cn' ? '单开门' : language === 'jp' ? '片開き扉' : 'Single leaf')}</span></div>
                           <div><span className="text-slate-400">{language === 'cn' ? '开门方向' : language === 'jp' ? '開き方向' : 'Opening'}:</span> <span className="font-black">{cfg.openingSide === 'right' ? (language === 'cn' ? '右开' : language === 'jp' ? '右開き' : 'Right') : (language === 'cn' ? '左开' : language === 'jp' ? '左開き' : 'Left')}</span></div>
+                          {((Array.isArray(cfg.doorLocations) && cfg.doorLocations.length > 0) || cfg.doorLocation) && (
+                            <div className="col-span-2 md:col-span-3 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1.5 text-indigo-950">
+                              <span className="font-bold text-indigo-700">{language === 'cn' ? '对应门扇位置' : language === 'jp' ? '対応する扉位置' : 'Door Position(s)'}: </span>
+                              <span className="font-black">
+                                {(Array.isArray(cfg.doorLocations) && cfg.doorLocations.length ? cfg.doorLocations : [cfg.doorLocation])
+                                  .map((loc: any) => `${loc?.locationLabel?.[language] || loc?.locationLabel?.cn || ''}【${doorOverlayShortText(cfg.doorOverlay)}】`)
+                                  .join(language === 'en' ? '; ' : '；')}
+                              </span>
+                            </div>
+                          )}
                         </>
                       )}
                       {isPegboardPart(item) && <>
@@ -1366,10 +1557,10 @@ const FactorySheet: React.FC<FactorySheetProps> = ({ cart, designs, user, langua
                       <div className="mt-3 text-xs font-bold text-slate-700">
                         {language === 'cn' ? '备注' : language === 'jp' ? '備考' : 'Note'}：
                         {language === 'cn'
-                          ? `铰链数量 ${cfg.hingeCount || (Array.isArray(cfg.hingePositions) ? cfg.hingePositions.length : 0)} 个。上铰链离上端 ${Number(cfg.topHingeOffset ?? 100).toFixed(0)}mm，下铰链离下端 ${Number(cfg.bottomHingeOffset ?? 100).toFixed(0)}mm；铰链间距：${Array.isArray(cfg.hingeGaps) && cfg.hingeGaps.length ? cfg.hingeGaps.map((x: number) => `${Number(x).toFixed(0)}mm`).join(' / ') : '-'}。`
+                          ? `配【${doorOverlayDetailText(cfg.doorOverlay)}】${cfg.hingeCount || (Array.isArray(cfg.hingePositions) ? cfg.hingePositions.length : 0)} 个（${cfg.openingSide === 'right' ? '右开' : '左开'}）。上铰链离上端 ${Number(cfg.topHingeOffset ?? 100).toFixed(0)}mm，下铰链离下端 ${Number(cfg.bottomHingeOffset ?? 100).toFixed(0)}mm；铰链间距：${Array.isArray(cfg.hingeGaps) && cfg.hingeGaps.length ? cfg.hingeGaps.map((x: number) => `${Number(x).toFixed(0)}mm`).join(' / ') : '-'}。`
                           : language === 'jp'
-                            ? `ヒンジ数 ${cfg.hingeCount || (Array.isArray(cfg.hingePositions) ? cfg.hingePositions.length : 0)}。上端距離 ${Number(cfg.topHingeOffset ?? 100).toFixed(0)}mm、下端距離 ${Number(cfg.bottomHingeOffset ?? 100).toFixed(0)}mm；間隔: ${Array.isArray(cfg.hingeGaps) && cfg.hingeGaps.length ? cfg.hingeGaps.map((x: number) => `${Number(x).toFixed(0)}mm`).join(' / ') : '-'}`
-                            : `Hinges: ${cfg.hingeCount || (Array.isArray(cfg.hingePositions) ? cfg.hingePositions.length : 0)}. Top offset ${Number(cfg.topHingeOffset ?? 100).toFixed(0)}mm, bottom offset ${Number(cfg.bottomHingeOffset ?? 100).toFixed(0)}mm; spacing: ${Array.isArray(cfg.hingeGaps) && cfg.hingeGaps.length ? cfg.hingeGaps.map((x: number) => `${Number(x).toFixed(0)}mm`).join(' / ') : '-'}.`}
+                            ? `【${doorOverlayDetailText(cfg.doorOverlay)}】${cfg.hingeCount || (Array.isArray(cfg.hingePositions) ? cfg.hingePositions.length : 0)}個（${cfg.openingSide === 'right' ? '右開き' : '左開き'}）。上端距離 ${Number(cfg.topHingeOffset ?? 100).toFixed(0)}mm、下端距離 ${Number(cfg.bottomHingeOffset ?? 100).toFixed(0)}mm；間隔: ${Array.isArray(cfg.hingeGaps) && cfg.hingeGaps.length ? cfg.hingeGaps.map((x: number) => `${Number(x).toFixed(0)}mm`).join(' / ') : '-'}`
+                            : `${doorOverlayDetailText(cfg.doorOverlay)} × ${cfg.hingeCount || (Array.isArray(cfg.hingePositions) ? cfg.hingePositions.length : 0)} (${cfg.openingSide === 'right' ? 'right open' : 'left open'}). Top offset ${Number(cfg.topHingeOffset ?? 100).toFixed(0)}mm, bottom offset ${Number(cfg.bottomHingeOffset ?? 100).toFixed(0)}mm; spacing: ${Array.isArray(cfg.hingeGaps) && cfg.hingeGaps.length ? cfg.hingeGaps.map((x: number) => `${Number(x).toFixed(0)}mm`).join(' / ') : '-'}.`}
                       </div>
                     )}
                     {(() => {

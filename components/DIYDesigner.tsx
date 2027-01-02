@@ -311,6 +311,7 @@ export interface DIYSceneItem extends StoolSceneItem {
   autoTappedEnds?: Array<'left' | 'right' | null>;
   doorMaterial?: DIYDoorMaterial;
   doorOverlay?: DIYDoorOverlay;
+  doorOuterOverlay?: 'full' | 'half';
   doorLeafMode?: DIYDoorLeafMode;
   doorPairSide?: DIYDoorPairSide;
   openingSide?: 'left' | 'right';
@@ -1826,6 +1827,7 @@ export const normalizeDesignItems = (source: DIYSceneItem[]): DIYSceneItem[] => 
       height: Math.max(1, Math.floor(item.height || 1996)),
       doorMaterial: item.doorMaterial || 'aluminum',
       doorOverlay: item.doorOverlay || 'full',
+      ...(item.doorOuterOverlay === 'full' || item.doorOuterOverlay === 'half' ? { doorOuterOverlay: item.doorOuterOverlay } : {}),
       doorLeafMode: item.doorLeafMode || (item.attachmentKey?.includes(':DOUBLE:') ? 'double' : 'single'),
       doorPairSide: item.doorPairSide
         || (item.attachmentKey?.includes(':DOUBLE:right') ? 'right' : item.attachmentKey?.includes(':DOUBLE:left') ? 'left' : undefined),
@@ -1910,6 +1912,7 @@ export const buildProductionData = (items: DIYSceneItem[], language: Language) =
     autoTappedEnds: item.autoTappedEnds,
     doorMaterial: item.doorMaterial,
     doorOverlay: item.doorOverlay,
+    ...(item.doorOuterOverlay ? { doorOuterOverlay: item.doorOuterOverlay } : {}),
     doorLeafMode: item.doorLeafMode,
     doorPairSide: item.doorPairSide,
     openingSide: item.openingSide,
@@ -2414,7 +2417,7 @@ export const restoreCartDesign = (rows: CartItem[], options?: { preview: boolean
       const base = kind === 'profile'
         ? mapSystemOrderProfileItemsToDesignerItems([{ ...row, product_type: 'PROFILE' }], (index, variant) => createItem('profile', index, variant))[0]
         : { ...createItem(kind || 'plate'), ...Object.fromEntries(
-          ['width', 'height', 'thickness', 'colorId', 'doorMaterial', 'doorOverlay', 'doorLeafMode', 'openingSide', 'finish', 'surfaceProcess', 'surfaceProcessName', 'surfaceCutEnd', 'anodizedFinish', 'colorNames', 'colorHex', 'colorImageUrl']
+          ['width', 'height', 'thickness', 'colorId', 'doorMaterial', 'doorOverlay', 'doorOuterOverlay', 'doorLeafMode', 'openingSide', 'finish', 'surfaceProcess', 'surfaceProcessName', 'surfaceCutEnd', 'anodizedFinish', 'colorNames', 'colorHex', 'colorImageUrl']
             .filter(key => spec[key] !== undefined).map(key => [key, spec[key]])
         ) };
       const splitRow = dimensions.length > 1;
@@ -3105,6 +3108,9 @@ export const itemsFromProductionWorkbook = (production: ProductionWorkbookData):
     doorOverlay: (part.doorOverlay === 'half' || part.doorOverlay === 'inset' || part.doorOverlay === 'full')
       ? part.doorOverlay
       : base.doorOverlay,
+    ...(part.doorOuterOverlay === 'full' || part.doorOuterOverlay === 'half'
+      ? { doorOuterOverlay: part.doorOuterOverlay }
+      : {}),
     doorLeafMode: part.doorLeafMode === 'double' || part.doorLeafMode === 'single'
       ? part.doorLeafMode
       : part.attachmentKey?.includes(':DOUBLE:') ? 'double' : base.doorLeafMode,
@@ -3855,8 +3861,8 @@ export const detectCabinetDoorOpenings = (
 };
 
 const cabinetDoorBounds = (opening: CabinetDoorOpening, overlay: DIYDoorOverlay) => {
+  const internalSeamHalf = CABINET_DOOR_PERIMETER_GAP_MM / 2;
   if (overlay === 'full') {
-    const internalSeamHalf = CABINET_DOOR_PERIMETER_GAP_MM / 2;
     return {
       left: opening.columnIndex === 0
         ? opening.outer.left + CABINET_DOOR_PERIMETER_GAP_MM
@@ -3868,21 +3874,33 @@ const cabinetDoorBounds = (opening: CabinetDoorOpening, overlay: DIYDoorOverlay)
       top: opening.outer.top - CABINET_DOOR_PERIMETER_GAP_MM,
     };
   }
-  const base = overlay === 'half'
-    ? {
-      left: (opening.outer.left + opening.inner.left) / 2,
-      right: (opening.outer.right + opening.inner.right) / 2,
-      bottom: opening.outer.bottom,
-      top: opening.outer.top,
-    }
-    : opening.inner;
+  if (overlay === 'half') {
+    return {
+      left: opening.columnIndex === 0
+        ? (opening.outer.left + opening.inner.left) / 2 + CABINET_DOOR_PERIMETER_GAP_MM
+        : opening.boundaryCenters.left + internalSeamHalf,
+      right: opening.columnIndex === opening.columnCount - 1
+        ? (opening.outer.right + opening.inner.right) / 2 - CABINET_DOOR_PERIMETER_GAP_MM
+        : opening.boundaryCenters.right - internalSeamHalf,
+      bottom: opening.outer.bottom + CABINET_DOOR_PERIMETER_GAP_MM,
+      top: opening.outer.top - CABINET_DOOR_PERIMETER_GAP_MM,
+    };
+  }
   return {
-    left: base.left + CABINET_DOOR_PERIMETER_GAP_MM,
-    right: base.right - CABINET_DOOR_PERIMETER_GAP_MM,
-    bottom: base.bottom + CABINET_DOOR_PERIMETER_GAP_MM,
-    top: base.top - CABINET_DOOR_PERIMETER_GAP_MM,
+    left: opening.inner.left + CABINET_DOOR_PERIMETER_GAP_MM,
+    right: opening.inner.right - CABINET_DOOR_PERIMETER_GAP_MM,
+    bottom: opening.inner.bottom + CABINET_DOOR_PERIMETER_GAP_MM,
+    top: opening.inner.top - CABINET_DOOR_PERIMETER_GAP_MM,
   };
 };
+
+export const isCabinetDoorHingeOnInteriorPost = (
+  opening: Pick<CabinetDoorOpening, 'columnIndex' | 'columnCount'>,
+  hingeSide: 'left' | 'right',
+): boolean => (
+  (hingeSide === 'left' && opening.columnIndex > 0)
+  || (hingeSide === 'right' && opening.columnIndex < opening.columnCount - 1)
+);
 
 const cabinetDoorLeafBounds = (
   opening: CabinetDoorOpening,
@@ -3912,14 +3930,26 @@ export const fitCabinetDoorToOpening = (
   item: DIYSceneItem, opening: CabinetDoorOpening, preserveExistingInset = false,
 ): DIYSceneItem => {
   const frame = opening.has3030Frame ? '3030' : opening.has2047Frame ? '2047' : undefined;
-  // Reopening an existing assembly must not silently resize a manufactured leaf.
-  const overlay = preserveExistingInset && item.doorOverlay === 'inset'
-    ? 'inset' : clampDoorOverlayForFrame(item.doorOverlay || 'full', frame, item.doorMaterial);
   const leafMode: DIYDoorLeafMode = item.doorLeafMode || (item.attachmentKey?.includes(':DOUBLE:') ? 'double' : 'single');
   const pairSide: DIYDoorPairSide | undefined = leafMode === 'double'
     ? item.doorPairSide || (item.attachmentKey?.includes(':DOUBLE:right') ? 'right' : 'left')
     : undefined;
-  const bounds = cabinetDoorLeafBounds(opening, overlay, leafMode, pairSide);
+  const hingeSide: 'left' | 'right' = pairSide || item.openingSide || 'left';
+  const baseRequestedOverlay: DIYDoorOverlay =
+    item.doorOverlay === 'half' && item.doorOuterOverlay === 'full' ? 'full' : (item.doorOverlay || 'full');
+  // Reopening an existing assembly must not silently resize a manufactured leaf.
+  const requestedOverlay = preserveExistingInset && item.doorOverlay === 'inset'
+    ? 'inset' : clampDoorOverlayForFrame(baseRequestedOverlay, frame, item.doorMaterial);
+  const hingeOnInteriorPost = isCabinetDoorHingeOnInteriorPost(opening, hingeSide);
+  // Shared middle posts only leave half a post width per side, so any leaf hinged
+  // on an interior post physically mounts with a half-overlay (half-cranked) hinge.
+  const overlay: DIYDoorOverlay = requestedOverlay === 'full' && hingeOnInteriorPost ? 'half' : requestedOverlay;
+  const touchesOuterPost = opening.columnIndex === 0 || opening.columnIndex === opening.columnCount - 1;
+  const doorOuterOverlay: 'full' | 'half' | undefined =
+    overlay !== 'inset' && leafMode === 'single' && touchesOuterPost && hingeOnInteriorPost && requestedOverlay === 'full'
+      ? 'full'
+      : undefined;
+  const bounds = cabinetDoorLeafBounds(opening, doorOuterOverlay === 'full' ? 'full' : overlay, leafMode, pairSide);
   // Row subdivision is part of the attachment key, so JSON reloads and
   // attached-door resizes preserve each leaf rather than refitting a full-height door.
   const rowMatch = item.attachmentKey?.match(/:ROWS:(\d+):(\d+)$/);
@@ -3944,6 +3974,7 @@ export const fitCabinetDoorToOpening = (
   return {
     ...item,
     doorOverlay: overlay,
+    doorOuterOverlay,
     width,
     height,
     position: [
@@ -3954,7 +3985,7 @@ export const fitCabinetDoorToOpening = (
     rotation: [0, 0, 0],
     doorLeafMode: leafMode,
     doorPairSide: pairSide,
-    openingSide: pairSide || item.openingSide || 'left',
+    openingSide: hingeSide,
     lockedPosition: true,
     autoGenerated: true,
     attachedProfileIds: opening.profileIds,
@@ -3991,6 +4022,161 @@ const buildSheetSizedCabinetDoors = (opening: CabinetDoorOpening, template: DIYS
   return [];
 };
 
+export interface CabinetDoorPositionDescriptor {
+  sequenceIndex: number;
+  totalDoors: number;
+  columnNumber?: number;
+  totalColumns?: number;
+  tierIndex?: number;
+  tierCount?: number;
+  doorOverlay: DIYDoorOverlay;
+  openingSide: 'left' | 'right';
+  doorLeafMode: DIYDoorLeafMode;
+  doorPairSide?: DIYDoorPairSide;
+  locationLabel: Record<Language, string>;
+}
+
+export const describeSceneCabinetDoors = (source: DIYSceneItem[]): Map<string, CabinetDoorPositionDescriptor> => {
+  const result = new Map<string, CabinetDoorPositionDescriptor>();
+  const doors = source.filter((item) => !item.catalogPreviewOnly && item.kind === 'cabinet_door');
+  if (!doors.length) return result;
+
+  const profiles = source.filter((item) => !item.catalogPreviewOnly && item.kind === 'profile');
+  const postXs: number[] = [];
+  if (profiles.length >= 2) {
+    const worldX = new THREE.Vector3(1, 0, 0);
+    const worldY = new THREE.Vector3(0, 1, 0);
+    const worldZ = new THREE.Vector3(0, 0, 1);
+    const entries = profiles.map((profile) => {
+      const box = profileBoxFromItem(profile.autoCapTrim?.length ? adjustCapCut(profile, profile.autoCapTrim, true) : profile);
+      const longAxis = box.axes[0];
+      return {
+        centerX: box.center.x * SCENE_SCALE,
+        frontSurface: box.center.z + projectedBoxExtent(box, worldZ),
+        vertical: Math.abs(longAxis.dot(worldY)) >= 0.82 && Math.abs(longAxis.dot(worldX)) < 0.3,
+      };
+    });
+    const frontMost = Math.max(...entries.map((entry) => entry.frontSurface));
+    const rawXs = entries
+      .filter((entry) => entry.vertical && frontMost - entry.frontSurface <= 0.26)
+      .map((entry) => entry.centerX)
+      .sort((a, b) => a - b);
+    rawXs.forEach((x) => {
+      if (!postXs.length || Math.abs(x - postXs[postXs.length - 1]) > 2) postXs.push(x);
+    });
+  }
+
+  const totalColumns = postXs.length >= 2 ? postXs.length - 1 : undefined;
+  const resolveColumnIndex = (cx: number): number | undefined => {
+    if (!totalColumns) return undefined;
+    for (let i = 0; i < totalColumns; i++) {
+      if (cx >= postXs[i] - 5 && cx <= postXs[i + 1] + 5) return i;
+    }
+    let best = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < totalColumns; i++) {
+      const mid = (postXs[i] + postXs[i + 1]) / 2;
+      const dist = Math.abs(cx - mid);
+      if (dist < bestDist) { bestDist = dist; best = i; }
+    }
+    return best;
+  };
+
+  type Meta = {
+    door: DIYSceneItem;
+    colIdx?: number;
+    slotX: number;
+    tierIndex: number;
+    tierCount: number;
+  };
+  const metas: Meta[] = doors.map((door) => ({
+    door,
+    colIdx: resolveColumnIndex(door.position[0]),
+    slotX: door.position[0],
+    tierIndex: 1,
+    tierCount: 1,
+  }));
+
+  // Group vertically stacked leaves occupying the same horizontal slot (~same X).
+  const slots: Meta[][] = [];
+  [...metas].sort((a, b) => a.door.position[0] - b.door.position[0]).forEach((meta) => {
+    const existing = slots.find((slot) => Math.abs(slot[0].door.position[0] - meta.door.position[0]) <= 5);
+    if (existing) existing.push(meta);
+    else slots.push([meta]);
+  });
+  slots.forEach((slot) => {
+    slot.sort((a, b) => a.door.position[1] - b.door.position[1]);
+    const avgX = slot.reduce((sum, m) => sum + m.door.position[0], 0) / slot.length;
+    slot.forEach((meta, idx) => {
+      meta.slotX = avgX;
+      meta.tierIndex = idx + 1;
+      meta.tierCount = slot.length;
+    });
+  });
+
+  metas.sort((a, b) => (
+    ((a.colIdx ?? 0) - (b.colIdx ?? 0))
+    || (Math.abs(a.slotX - b.slotX) > 5 ? a.slotX - b.slotX : 0)
+    || (a.door.position[1] - b.door.position[1])
+  ));
+
+  const totalDoors = metas.length;
+  metas.forEach((meta, idx) => {
+    const sequenceIndex = idx + 1;
+    const { door, colIdx, tierIndex, tierCount } = meta;
+    const columnNumber = colIdx !== undefined ? colIdx + 1 : undefined;
+    const leafMode: DIYDoorLeafMode = door.doorLeafMode || (door.attachmentKey?.includes(':DOUBLE:') ? 'double' : 'single');
+    const pairSide: DIYDoorPairSide | undefined = leafMode === 'double'
+      ? (door.doorPairSide || (door.attachmentKey?.includes(':DOUBLE:right') ? 'right' : 'left'))
+      : undefined;
+    const openingSide: 'left' | 'right' = pairSide || door.openingSide || 'left';
+    const doorOverlay: DIYDoorOverlay = door.doorOverlay || 'full';
+
+    const leafCn = leafMode === 'double' ? (pairSide === 'right' ? '对开右扇' : '对开左扇') : '单开门';
+    const leafEn = leafMode === 'double' ? (pairSide === 'right' ? 'Right pair leaf' : 'Left pair leaf') : 'Single leaf';
+    const leafJp = leafMode === 'double' ? (pairSide === 'right' ? '両開き右扉' : '両開き左扉') : '片開き扉';
+
+    const tierCn = tierCount > 1 ? (tierCount === 2 ? (tierIndex === 1 ? '下段' : '上段') : `自下第${tierIndex}段`) : '';
+    const tierEn = tierCount > 1 ? (tierCount === 2 ? (tierIndex === 1 ? 'lower' : 'upper') : `tier ${tierIndex}`) : '';
+    const tierJp = tierCount > 1 ? (tierCount === 2 ? (tierIndex === 1 ? '下段' : '上段') : `下から${tierIndex}段`) : '';
+
+    const colCn = totalColumns && totalColumns > 1 && columnNumber ? `第${columnNumber}列` : (totalColumns === 1 ? '单列' : '');
+    const colEn = totalColumns && totalColumns > 1 && columnNumber ? `Col ${columnNumber}` : (totalColumns === 1 ? 'Single bay' : '');
+    const colJp = totalColumns && totalColumns > 1 && columnNumber ? `${columnNumber}列目` : (totalColumns === 1 ? '単列' : '');
+
+    const detailCn = [colCn + tierCn, leafCn].filter(Boolean).join('·');
+    const detailEn = [[colEn, tierEn].filter(Boolean).join(' '), leafEn].filter(Boolean).join(' · ');
+    const detailJp = [colJp + tierJp, leafJp].filter(Boolean).join('・');
+
+    const locationLabel: Record<Language, string> = totalDoors > 1
+      ? {
+          cn: `左起第${sequenceIndex}扇${detailCn ? `（${detailCn}）` : ''}`,
+          en: `Door #${sequenceIndex} from left${detailEn ? ` (${detailEn})` : ''}`,
+          jp: `左から${sequenceIndex}枚目${detailJp ? `（${detailJp}）` : ''}`,
+        }
+      : {
+          cn: `单扇柜门${detailCn ? `（${detailCn}）` : ''}`,
+          en: `Single cabinet door${detailEn ? ` (${detailEn})` : ''}`,
+          jp: `扉1枚${detailJp ? `（${detailJp}）` : ''}`,
+        };
+
+    result.set(door.id, {
+      sequenceIndex,
+      totalDoors,
+      columnNumber,
+      totalColumns,
+      tierIndex: tierCount > 1 ? tierIndex : undefined,
+      tierCount: tierCount > 1 ? tierCount : undefined,
+      doorOverlay,
+      openingSide,
+      doorLeafMode: leafMode,
+      doorPairSide: pairSide,
+      locationLabel,
+    });
+  });
+
+  return result;
+};
 const endCapPlacementForProfile = (profile: DIYSceneItem, end: 'left' | 'right') => {
   const box = profileBoxFromItem(profile);
   const direction = end === 'left' ? -1 : 1;
@@ -13737,10 +13923,10 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     items,
     selectedFrameProfileIds.length >= 4 ? new Set(selectedFrameProfileIds) : undefined,
   ), [items, selectedFrameProfileIds.join('|')]);
-  const newDoorFullDisabled = cabinetDoorOpenings.some(opening => opening.has3030Frame);
+  const newDoor3030Frame = cabinetDoorOpenings.some(opening => opening.has3030Frame);
   const newDoor2047Frame = cabinetDoorOpenings.some(opening => opening.has2047Frame);
   const effectiveNewDoorOverlay = clampDoorOverlayForFrame(newDoorOverlay,
-    newDoorFullDisabled ? '3030' : newDoor2047Frame ? '2047' : undefined, 'aluminum');
+    newDoor3030Frame ? '3030' : newDoor2047Frame ? '2047' : undefined, 'aluminum');
   const plannedDoorCount = useMemo(() => cabinetDoorOpenings.reduce((sum, opening) => sum + buildSheetSizedCabinetDoors(opening, {
     ...createItem('cabinet_door', 0), doorOverlay: effectiveNewDoorOverlay, doorLeafMode: newDoorLeafMode,
   }).length, 0), [cabinetDoorOpenings, effectiveNewDoorOverlay, newDoorLeafMode]);
@@ -13748,7 +13934,18 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
     ? items.filter(i => i.kind === 'profile' && selected.attachedProfileIds?.includes(i.id)) : [];
   const selectedDoor3030Frame = selectedDoorFrame.some(i => i.variantId?.startsWith('3030'));
   const selectedDoor2047Frame = selectedDoorFrame.some(i => i.variantId === '2047');
-  const selectedDoorFullDisabled = selected?.doorMaterial !== 'marine' && selectedDoor3030Frame;
+  const selectedDoorOpening = useMemo(() => {
+    if (!selected || selected.kind !== 'cabinet_door') return undefined;
+    return cabinetDoorOpenings.find((candidate) => (
+      candidate.key === selected.attachmentKey
+      || selected.attachmentKey?.startsWith(`${candidate.key}:DOUBLE:`)
+      || selected.attachmentKey?.startsWith(`${candidate.key}:ROWS:`)
+    )) || cabinetDoorOpenings.find((candidate) => candidate.profileIds.every((id) => selected.attachedProfileIds?.includes(id)));
+  }, [selected, cabinetDoorOpenings]);
+  const selectedDoorFullDisabled = Boolean(
+    selected && selected.kind === 'cabinet_door' && selectedDoorOpening
+    && isCabinetDoorHingeOnInteriorPost(selectedDoorOpening, selected.doorPairSide || selected.openingSide || 'left'),
+  );
   const legacy2047Inset = selectedDoor2047Frame && selected?.doorOverlay === 'inset';
   const unsupported2047Door = useMemo(() => hasUnsupported2047Door(items), [items]);
   const selectedTapPortCount = selected?.kind === 'profile' ? getProfileTapPortCount(selected.variantId) : 0;
@@ -14145,8 +14342,15 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
 
   const updateSelectedDoor = (patch: Partial<DIYSceneItem>) => {
     if (!selected || selected.kind !== 'cabinet_door') return;
+    const doorOuterOverlay = patch.doorOverlay
+      ? (patch.doorOverlay === 'full' ? 'full' : patch.doorOverlay === 'half' ? 'half' : undefined)
+      : selected.doorOuterOverlay ?? (selected.doorOverlay === 'full' ? 'full' : undefined);
     // A pair describes geometry, not a linked property-edit selection.
-    updateSelected({ ...patch, ...(selected.doorPairSide ? { openingSide: selected.doorPairSide } : {}) });
+    updateSelected({
+      ...patch,
+      doorOuterOverlay,
+      ...(selected.doorPairSide ? { openingSide: selected.doorPairSide } : {}),
+    });
   };
 
   const rotateItemQuarterTurn = (itemId: string, axisIndex: RotationAxisIndex) => {
@@ -15534,6 +15738,7 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
       basePrice: 0,
       imageUrl: '/images/accessory/accessory_codes.jpg',
     };
+    const doorPositionById = describeSceneCabinetDoors(items);
     const rawCartItems = items
       .filter((item) => !item.catalogPreviewOnly || Boolean(originalCartRowForSceneItem(item)))
       .map((item) => {
@@ -15589,9 +15794,16 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
           cabinetDoor: true,
           doorMaterial: item.doorMaterial || 'aluminum',
           doorOverlay: item.doorOverlay || 'full',
+          ...(item.doorOuterOverlay ? { doorOuterOverlay: item.doorOuterOverlay } : {}),
           doorLeafMode: item.doorLeafMode || 'single',
           doorPairSide: item.doorPairSide,
           openingSide: item.openingSide || 'left',
+          ...(doorPositionById.get(item.id) ? {
+            doorLocation: doorPositionById.get(item.id),
+            doorSequenceIndex: doorPositionById.get(item.id)!.sequenceIndex,
+            doorTotalCount: doorPositionById.get(item.id)!.totalDoors,
+            doorLocationLabel: doorPositionById.get(item.id)!.locationLabel,
+          } : {}),
           marginMm: CABINET_DOOR_PERIMETER_GAP_MM,
           hingeSide: item.openingSide || 'left',
           hingePositions,
@@ -16336,9 +16548,9 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                           onChange={(event) => setNewDoorOverlay(event.target.value as DIYDoorOverlay)}
                           className="diy-select !py-2 !text-[10px]"
                         >
-                          <option value="full" disabled={newDoorFullDisabled}>{t.doorFullOverlay}</option>
+                          <option value="full">{t.doorFullOverlay}</option>
                           <option value="half">{t.doorHalfOverlay}</option>
-                          {!newDoor2047Frame && <option value="inset" disabled={newDoorFullDisabled} title={newDoorFullDisabled ? t.doorInsetUnsupported : undefined}>{t.doorInsetOverlay}</option>}
+                          {!newDoor2047Frame && <option value="inset" disabled={newDoor3030Frame} title={newDoor3030Frame ? t.doorInsetUnsupported : undefined}>{t.doorInsetOverlay}</option>}
                         </select>
                       </label>
                     </div>
@@ -17141,7 +17353,13 @@ const DIYDesigner: React.FC<DIYDesignerProps> = ({
                       onChange={(event) => updateSelectedDoor({ doorOverlay: event.target.value as DIYDoorOverlay })}
                       className="diy-select"
                     >
-                      <option value="full" disabled={selectedDoorFullDisabled}>{t.doorFullOverlay}</option>
+                      <option
+                        value="full"
+                        disabled={selectedDoorFullDisabled}
+                        title={selectedDoorFullDisabled ? (language === 'cn' ? '中间共用立柱仅一半型材面可供覆盖，自动使用半盖' : 'Shared middle post uses half overlay') : undefined}
+                      >
+                        {t.doorFullOverlay}
+                      </option>
                       <option value="half">{t.doorHalfOverlay}</option>
                       {(!selectedDoor2047Frame || legacy2047Inset) && <option value="inset" disabled={selectedDoor3030Frame || selectedDoor2047Frame}
                         title={selectedDoor2047Frame ? t.door2047InsetUnsupported : selectedDoor3030Frame ? t.doorInsetUnsupported : undefined}>{t.doorInsetOverlay}</option>}

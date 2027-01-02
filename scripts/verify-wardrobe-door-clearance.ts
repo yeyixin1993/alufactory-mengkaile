@@ -22,7 +22,7 @@ for (const frame of ['2040_2020', '2047_2020', '3030'] as const) {
     assert.equal(opening.has3030Frame, frame === '3030');
     assert.equal(opening.has2047Frame, frame === '2047_2020');
     for (const doorMaterial of ['aluminum', 'marine', 'pegboard'] as const) {
-      const expected = frame === '2040_2020' ? 'inset' : frame === '3030' && doorMaterial !== 'marine' ? 'half' : 'full';
+      const expected = frame === '2040_2020' ? 'inset' : 'full';
       const fresh = fitCabinetDoorToOpening({ ...door, doorMaterial }, opening);
       assert.equal(fresh.doorOverlay, expected);
       assert.equal(fitCabinetDoorToOpening({ ...fresh, doorOverlay: 'half' }, opening).doorOverlay, 'half');
@@ -91,16 +91,17 @@ for (const [frameOption, expect] of [['3030', 'full'], ['2047_2020', 'full'], ['
   assert.equal(door.doorOverlay, expect, `${frameOption} inset → ${expect}, got ${door.doorOverlay}`);
   console.log(`inset on ${frameOption} (marine leaf) → ${door.doorOverlay}`);
 }
-// A 3030 ALUMINUM leaf also rejects inset, and cannot go full either → half.
+// On a 2-column 3030 / 2047 cabinet, requesting inset falls back to full overlay,
+// which yields outer-full and middle-half leaves across all door materials.
 {
   const r = materializeLightCustomScene(normalizeLightCustomConfig({
     ...getLightCustomPreset('wardrobe-closet').defaults,
     widthMm: 900, heightMm: 1800, depthMm: 500, columns: 2, layers: 2,
     frameOption: '3030', withDoors: true, doorMaterial: 'aluminum', doorOverlay: 'inset',
   })) as any;
-  const door = r.items.find((i: any) => i.kind === 'cabinet_door');
-  assert.equal(door.doorOverlay, 'half', `3030 aluminum inset → half, got ${door.doorOverlay}`);
-  console.log(`inset on 3030 (aluminum leaf) → ${door.doorOverlay}`);
+  const doors = r.items.filter((i: any) => i.kind === 'cabinet_door').sort((a: any, b: any) => a.position[0] - b.position[0]);
+  assert.deepEqual(doors.map((d: any) => d.doorOverlay), ['full', 'half', 'half', 'full']);
+  console.log(`inset on 3030 (2-col aluminum double doors) → ${doors.map((d: any) => d.doorOverlay).join('/')}`);
 }
 // TROFAST cabinet is 2020-only with no frameOption: its inset door must survive.
 const trofastInset = materializeLightCustomScene(normalizeLightCustomConfig({
@@ -194,8 +195,8 @@ for (const frameOption of ['2020', '2040_2020'] as const) {
       const scene = materializeLightCustomScene(input);
       const clash = layers > drawers;
       assert.equal(insetDoorCrosses2020Rail(scene.normalized), clash);
-      const doors = scene.items.filter(item => item.kind === 'cabinet_door');
-      assert.ok(doors.length && doors.every(i => i.doorOverlay === (clash ? 'full' : 'inset')));
+      const doors = scene.items.filter(item => item.kind === 'cabinet_door').sort((a, b) => a.position[0] - b.position[0]);
+      assert.deepEqual(doors.map(i => i.doorOverlay), clash ? ['full', 'half'] : ['inset', 'inset']);
       assert.deepEqual(inspectInterference(scene.items), []);
       assert.equal(scene.normalized.depthMm, base.depthMm);
       assert.equal(scene.payload.summary.depthMm, base.depthMm);
@@ -215,9 +216,21 @@ for (const frameOption of ['3030', '2040_2020', '2047_2020'] as const) {
           tvPlacement, tvDoorMode, layers, frameOption, edgeOption: 'sealed',
           withDoors: true, doorOverlay: requestedOverlay,
         });
-        const doors = scene.items.filter(i => i.kind === 'cabinet_door');
-        const expectedOverlay = frameOption === '2040_2020' ? 'inset' : frameOption === '3030' ? 'half' : 'full';
-        assert.ok(doors.length && doors.every(i => i.doorOverlay === expectedOverlay));
+        const doors = scene.items.filter(i => i.kind === 'cabinet_door').sort((a, b) => a.position[0] - b.position[0]);
+        assert.ok(doors.length > 0);
+        if (frameOption === '2040_2020') {
+          assert.ok(doors.every(i => i.doorOverlay === 'inset'));
+        } else {
+          // Multi-column full-overlay TV stand: outermost leaves are full overlay,
+          // while all shared interior-post leaves are half overlay.
+          const minX = Math.min(...doors.map(d => d.position[0]));
+          const maxX = Math.max(...doors.map(d => d.position[0]));
+          for (const door of doors) {
+            const isOutermost = (Math.abs(door.position[0] - minX) < 1 && door.openingSide === 'left')
+              || (Math.abs(door.position[0] - maxX) < 1 && door.openingSide === 'right');
+            assert.equal(door.doorOverlay, isOutermost ? 'full' : 'half');
+          }
+        }
         assert.equal(scene.items.filter(i => i.shelfSupportType === 'drawer_slide_pair').length, 0);
         if (tvPlacement === 'wrapped' && tvDoorMode === 'expose_tv') {
           assert.ok(doors.some(d => d.attachmentKey?.startsWith('tv-stand-bottom-band:')));

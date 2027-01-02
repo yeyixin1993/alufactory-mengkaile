@@ -55,6 +55,18 @@ function CartBoardDiagram({ item, language }: { item: CartItem; language: Langua
       <figcaption>{boardCutoutNotes(cfg.boardCutouts, language).map(note => <p key={note}>{note}</p>)}</figcaption>
     </figure>;
   }
+  const doorOverlayShort = isDoor
+    ? cfg.doorOverlay === 'half'
+      ? ({ cn: '半盖', en: 'Half overlay', jp: '半かぶせ' }[language])
+      : cfg.doorOverlay === 'inset'
+        ? ({ cn: '大弯(内嵌)', en: 'Inset', jp: 'インセット' }[language])
+        : ({ cn: '全盖', en: 'Full overlay', jp: '全かぶせ' }[language])
+    : '';
+  const doorOpenShort = isDoor
+    ? cfg.openingSide === 'right'
+      ? ({ cn: '右开', en: 'Right open', jp: '右開き' }[language])
+      : ({ cn: '左开', en: 'Left open', jp: '左開き' }[language])
+    : '';
   return <svg viewBox="0 0 320 180" className="w-full h-auto">
     <rect x={rx} y={ry} width={rw} height={rh} fill="#fff" stroke="#334155" strokeWidth="2" rx="4" />
     {pegDoor && <g transform={`translate(${rx} ${ry + rh}) scale(${scale} ${-scale})`} fill="#64748b">
@@ -68,7 +80,9 @@ function CartBoardDiagram({ item, language }: { item: CartItem; language: Langua
       })}
       <rect x={cfg.openingSide === 'left' ? rx + rw - 8 : rx - 4} y={ry + rh / 2 - 14} width="8" height="28" fill="var(--brand-hex-600)" rx="2" />
     </>}
-    <text x="145" y="174" fontSize="10" fill="#334155" textAnchor="middle">W {w}mm</text>
+    <text x="145" y="174" fontSize="10" fill="#334155" textAnchor="middle">
+      W {w}mm{isDoor ? ` · ${doorOverlayShort} · ${doorOpenShort}` : ''}
+    </text>
     <text x="12" y="92" fontSize="10" fill="#334155" transform="rotate(-90 12 92)" textAnchor="middle">H {h}mm</text>
   </svg>;
 }
