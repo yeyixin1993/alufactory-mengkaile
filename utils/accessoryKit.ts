@@ -33,7 +33,7 @@ export const KIT_SELF_TAP_DEF_ID = '10_2020_m5x12_st';
 const SPECS: Record<string, Record<string, string>> = {
   '1515': { '3': 'm4x8_cap', '2': 'm4x12_cap', '7L': 'm4x6_cap', '7T': 'm4x6_cap', '9': 'm4x10_cs' },
   '2020': { '1': 'm5x10_cap', '3': 'm5x10_cap', '2': 'm5x14_cap', '7L': 'm5x8_cap', '7T': 'm5x8_cap', '9': 'm6x20_cs' },
-  '3030': { '1': 'm6x14_cap', '3': 'm6x14_cap', '2': 'm6x18_cap', '7L': 'm6x12_cap', '7T': 'm6x12_cap', '9': 'm8x20_cs' },
+  '3030': { '1': 'm6x14_cap', '3': 'm6x14_cap', '2': 'm6x16_cap', '7L': 'm6x12_cap', '7T': 'm6x12_cap', '9': 'm8x20_cs' },
 };
 const NUTS: Record<string, string> = { '1515': 'm4_tnut', '2020': 'm5_tnut', '3030': 'm6_tnut' };
 
@@ -328,19 +328,19 @@ const FASTENER_PAIRING_BY_DEF_ID: Record<
   '10_1515_m4x6_cap': {
     kind: 'bracket_screw',
     paired: { cn: '配 1515：7号 L/T连接片', en: 'Fits 1515: No.7 L/T plates', jp: '1515用：7番L/Tプレート' },
-    mounting: { cn: '需搭配 M4 T型螺母锁入型材槽', en: 'Pairs with M4 T-nut', jp: 'M4 Tナットと併用' },
+    mounting: { cn: '需搭配 欧标1515M4 T型螺母锁入型材槽', en: 'Pairs with Euro 1515 M4 T-nut', jp: '欧州規格1515 M4 Tナットと併用' },
     nutSeries: '1515',
   },
   '10_1515_m4x8_cap': {
     kind: 'bracket_screw',
     paired: { cn: '配 1515：3号角铝', en: 'Fits 1515: No.3 angle', jp: '1515用：3番アングル' },
-    mounting: { cn: '需搭配 M4 T型螺母锁入型材槽', en: 'Pairs with M4 T-nut', jp: 'M4 Tナットと併用' },
+    mounting: { cn: '需搭配 欧标1515M4 T型螺母锁入型材槽', en: 'Pairs with Euro 1515 M4 T-nut', jp: '欧州規格1515 M4 Tナットと併用' },
     nutSeries: '1515',
   },
   '10_1515_m4x12_cap': {
     kind: 'bracket_screw',
     paired: { cn: '配 1515：2号挤压角码', en: 'Fits 1515: No.2 extruded bracket', jp: '1515用：2番ブラケット' },
-    mounting: { cn: '需搭配 M4 T型螺母锁入型材槽', en: 'Pairs with M4 T-nut', jp: 'M4 Tナットと併用' },
+    mounting: { cn: '需搭配 欧标1515M4 T型螺母锁入型材槽', en: 'Pairs with Euro 1515 M4 T-nut', jp: '欧州規格1515 M4 Tナットと併用' },
     nutSeries: '1515',
   },
   '10_1515_m4x10_cs': {
@@ -357,19 +357,19 @@ const FASTENER_PAIRING_BY_DEF_ID: Record<
   '10_2020_m5x8_cap': {
     kind: 'bracket_screw',
     paired: { cn: '配 2020：7号 L/T连接片', en: 'Fits 2020: No.7 L/T plates', jp: '2020用：7番L/Tプレート' },
-    mounting: { cn: '需搭配 M5 T型螺母锁入型材槽', en: 'Pairs with M5 T-nut', jp: 'M5 Tナットと併用' },
+    mounting: { cn: '需搭配 欧标2020M5 T型螺母锁入型材槽', en: 'Pairs with Euro 2020 M5 T-nut', jp: '欧州規格2020 M5 Tナットと併用' },
     nutSeries: '2020',
   },
   '10_2020_m5x10_cap': {
     kind: 'bracket_screw',
     paired: { cn: '配 2020：1号外置角码、3号角铝', en: 'Fits 2020: No.1 & No.3 brackets', jp: '2020用：1番・3番ブラケット' },
-    mounting: { cn: '需搭配 M5 T型螺母锁入型材槽', en: 'Pairs with M5 T-nut', jp: 'M5 Tナットと併用' },
+    mounting: { cn: '需搭配 欧标2020M5 T型螺母锁入型材槽', en: 'Pairs with Euro 2020 M5 T-nut', jp: '欧州規格2020 M5 Tナットと併用' },
     nutSeries: '2020',
   },
   '10_2020_m5x14_cap': {
     kind: 'bracket_screw',
     paired: { cn: '配 2020：2号挤压角码', en: 'Fits 2020: No.2 extruded bracket', jp: '2020用：2番ブラケット' },
-    mounting: { cn: '需搭配 M5 T型螺母锁入型材槽', en: 'Pairs with M5 T-nut', jp: 'M5 Tナットと併用' },
+    mounting: { cn: '需搭配 欧标2020M5 T型螺母锁入型材槽', en: 'Pairs with Euro 2020 M5 T-nut', jp: '欧州規格2020 M5 Tナットと併用' },
     nutSeries: '2020',
   },
   '10_2020_m6x20_cs': {
@@ -407,19 +407,25 @@ const FASTENER_PAIRING_BY_DEF_ID: Record<
   '10_3030_m6x12_cap': {
     kind: 'bracket_screw',
     paired: { cn: '配 3030：7号 L/T连接片', en: 'Fits 3030: No.7 L/T plates', jp: '3030用：7番L/Tプレート' },
-    mounting: { cn: '需搭配 M6 T型螺母锁入型材槽', en: 'Pairs with M6 T-nut', jp: 'M6 Tナットと併用' },
+    mounting: { cn: '需搭配 欧标3030M6 T型螺母锁入型材槽', en: 'Pairs with Euro 3030 M6 T-nut', jp: '欧州規格3030 M6 Tナットと併用' },
     nutSeries: '3030',
   },
   '10_3030_m6x14_cap': {
     kind: 'bracket_screw',
     paired: { cn: '配 3030：1号外置角码、3号角铝', en: 'Fits 3030: No.1 & No.3 brackets', jp: '3030用：1番・3番ブラケット' },
-    mounting: { cn: '需搭配 M6 T型螺母锁入型材槽', en: 'Pairs with M6 T-nut', jp: 'M6 Tナットと併用' },
+    mounting: { cn: '需搭配 欧标3030M6 T型螺母锁入型材槽', en: 'Pairs with Euro 3030 M6 T-nut', jp: '欧州規格3030 M6 Tナットと併用' },
+    nutSeries: '3030',
+  },
+  '10_3030_m6x16_cap': {
+    kind: 'bracket_screw',
+    paired: { cn: '配 3030：2号挤压角码', en: 'Fits 3030: No.2 extruded bracket', jp: '3030用：2番ブラケット' },
+    mounting: { cn: '需搭配 欧标3030M6 T型螺母锁入型材槽', en: 'Pairs with Euro 3030 M6 T-nut', jp: '欧州規格3030 M6 Tナットと併用' },
     nutSeries: '3030',
   },
   '10_3030_m6x18_cap': {
     kind: 'bracket_screw',
     paired: { cn: '配 3030：2号挤压角码', en: 'Fits 3030: No.2 extruded bracket', jp: '3030用：2番ブラケット' },
-    mounting: { cn: '需搭配 M6 T型螺母锁入型材槽', en: 'Pairs with M6 T-nut', jp: 'M6 Tナットと併用' },
+    mounting: { cn: '需搭配 欧标3030M6 T型螺母锁入型材槽', en: 'Pairs with Euro 3030 M6 T-nut', jp: '欧州規格3030 M6 Tナットと併用' },
     nutSeries: '3030',
   },
   '10_3030_m8x20_cs': {

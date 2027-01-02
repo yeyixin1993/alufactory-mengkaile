@@ -11,6 +11,16 @@ const names: Record<string, Record<Language, string>> = {
   '9': { cn: '三通连接件', en: 'Three-way connector', jp: '三方向コネクター' },
 };
 export function accessoryProperName(defId: string, language: Language): string {
-  if (defId.endsWith('_tnut')) return { cn: '船型螺母', en: 'T-slot nut', jp: 'Tスロットナット' }[language];
+  if (defId.endsWith('_tnut')) {
+    // The quote sheet used to print a bare 船型螺母 with no size, which is ambiguous as soon as
+    // a cart mixes 1515 / 2020 / 3030 nuts. The SKU key already carries both parts.
+    const [, series, thread] = defId.split('_');
+    const model = series && thread ? `${series}${thread.toUpperCase()}` : '';
+    return {
+      cn: model ? `欧标${model}船型螺母` : '船型螺母',
+      en: model ? `Euro ${model} T-slot nut` : 'T-slot nut',
+      jp: model ? `欧州規格${model} Tスロットナット` : 'Tスロットナット',
+    }[language];
+  }
   return names[defId]?.[language] || '';
 }

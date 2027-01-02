@@ -39,6 +39,13 @@ export interface AccessoryDefinition {
   code: number;
   codeLabel?: Record<Language, string>;
   name: Record<Language, string>;
+  /**
+   * Alternate wordings customers actually type for the same physical part. Customers call a
+   * T-nut 船型螺母, 梯形螺母 or T型螺母 interchangeably (and 螺帽 for 螺母), so the AI and the
+   * accessory search must treat them as one product instead of three misses. Naming only —
+   * never used for SKU, price or geometry resolution.
+   */
+  aliases?: string[];
   note?: string;
   lengthPriced?: boolean;
   naturalOnly?: boolean;
@@ -106,6 +113,7 @@ export const ACCESSORY_CODE_IMAGE_MAP: Record<string, string> = {
   '10_2020_m5x12_st': '/images/accessory/10_2020_m5x14_cap.jpg',
   '10_2020_m6x20_cs': '/images/accessory/10_2020_m6x20_cs.jpg',
   '10_2020_m5_tnut': '/images/accessory/10_2020_m5_tnut.jpg',
+  '10_3030_m6x16_cap': '/images/accessory/10_3030_m6x18_cap.jpg',
   '10_3030_m6x18_cap': '/images/accessory/10_3030_m6x18_cap.jpg',
   '10_3030_m6x14_cap': '/images/accessory/10_3030_m6x12_cap.jpg',
   '10_3030_m6x12_cap': '/images/accessory/10_3030_m6x12_cap.jpg',
@@ -140,6 +148,21 @@ const NO3_AND_NO7_PRICES: AccessoryDefinition['prices'] = {
       '3030': { natural: 4.5, colored: 5, naturalBulk: 3.5, coloredBulk: 4 },
       '4040': { natural: 6, colored: 8, naturalBulk: 4.5, coloredBulk: 6 },
     };
+
+/**
+ * 船型螺母 / 梯形螺母 / T型螺母 are three customer names for the same machined part, and 螺帽 is
+ * written for 螺母 just as often. Kept as one list so the three series rows cannot drift apart.
+ * 弹珠螺母 / 弹性螺母 is deliberately NOT here — that is the spring fastener (弹性扣件), a
+ * different product that also hides in the slot.
+ * Declared before AUTHORED_ACCESSORY_DEFINITIONS because that array reads it at module init.
+ */
+export const T_NUT_ALIASES = [
+  'T型螺母', 'T形螺母', 'T 型螺母', 'T型螺帽', 'T形螺帽',
+  '船型螺母', '船形螺母', '船型螺帽',
+  '梯形螺母', '梯形螺帽',
+  'T-Nut', 'T Slot Nut', 'T-Slot Nut', 'T-slot nut', 'Boat Nut', 'Trapezoidal Nut',
+  'Tナット', '船型ナット', 'Tスロットナット',
+];
 
 const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
   ...(['SHAFT_8', 'SK8', 'SHF8'] as const).map((key, index): AccessoryDefinition => {
@@ -282,7 +305,8 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
   {
     id: '10_1515_m4_tnut',
     code: 10,
-    name: { en: 'M4 T-Nut (1515 series)', cn: 'M4 T型螺母', jp: 'M4 Tナット' },
+    name: { en: 'M4 T-Nut (1515 series)', cn: '欧标1515M4 T型螺母', jp: '欧州規格1515 M4 Tナット' },
+    aliases: T_NUT_ALIASES,
     note: '1515 系列 · 304 不锈钢本色 · 槽内隐藏无需上色',
     unpaintedOnly: true,
     prices: {
@@ -328,7 +352,8 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
   {
     id: '10_2020_m5_tnut',
     code: 10,
-    name: { en: 'M5 T-Nut (2020 series)', cn: 'M5 T型螺母', jp: 'M5 Tナット' },
+    name: { en: 'M5 T-Nut (2020 series)', cn: '欧标2020M5 T型螺母', jp: '欧州規格2020 M5 Tナット' },
+    aliases: T_NUT_ALIASES,
     note: '2020 系列 · 304 不锈钢本色 · 槽内隐藏无需上色',
     unpaintedOnly: true,
     prices: {
@@ -372,10 +397,23 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
     },
   },
   {
+    id: '10_3030_m6x16_cap',
+    code: 10,
+    name: { en: 'M6×16 Socket Cap', cn: 'M6×16 圆柱头内六角螺丝', jp: 'M6×16 六角穴付きボルト' },
+    note: '3030：搭配2号配件',
+    prices: {
+      '3030': { natural: 0.75, colored: 1.25, naturalBulk: 0.5, coloredBulk: 1 },
+    },
+  },
+  {
+    // Superseded by `10_3030_m6x16_cap`. Kept resolvable (not deleted) so orders and designs
+    // that already reference it still price correctly; `designerInternalOnly` is the existing
+    // "stays in ACCESSORY_ROWS, hidden from every customer-facing list" mechanism.
     id: '10_3030_m6x18_cap',
     code: 10,
     name: { en: 'M6×18 Socket Cap', cn: 'M6×18 圆柱头内六角螺丝', jp: 'M6×18 六角穴付きボルト' },
-    note: '3030：搭配2号配件',
+    note: '已被 M6×16 取代 · 仅保留历史订单计价，不再对客户开放',
+    designerInternalOnly: true,
     prices: {
       '3030': { natural: 0.75, colored: 1.25, naturalBulk: 0.5, coloredBulk: 1 },
     },
@@ -410,7 +448,8 @@ const AUTHORED_ACCESSORY_DEFINITIONS: AccessoryDefinition[] = [
   {
     id: '10_3030_m6_tnut',
     code: 10,
-    name: { en: 'M6 T-Nut (3030 series)', cn: 'M6 T型螺母', jp: 'M6 Tナット' },
+    name: { en: 'M6 T-Nut (3030 series)', cn: '欧标3030M6 T型螺母', jp: '欧州規格3030 M6 Tナット' },
+    aliases: T_NUT_ALIASES,
     note: '3030 系列 · 304 不锈钢本色 · 槽内隐藏无需上色',
     unpaintedOnly: true,
     prices: {
@@ -452,6 +491,8 @@ export interface AccessoryRow {
   code: number;
   codeLabel?: Record<Language, string>;
   name: Record<Language, string>;
+  /** Alternate customer wordings, carried through so AI/search can match them. */
+  aliases?: string[];
   series: AccessoryRowSeries;
   note?: string;
   lengthPriced?: boolean;
@@ -483,6 +524,7 @@ export const ACCESSORY_ROWS: AccessoryRow[] = ACCESSORY_DEFINITIONS.flatMap((def
       code: def.code,
       codeLabel: def.codeLabel,
       name: def.name,
+      aliases: def.aliases,
       series: ACCESSORY_UNIVERSAL_SERIES,
       note: def.note,
       lengthPriced: def.lengthPriced,
@@ -499,6 +541,7 @@ export const ACCESSORY_ROWS: AccessoryRow[] = ACCESSORY_DEFINITIONS.flatMap((def
     code: def.code,
     codeLabel: def.codeLabel,
     name: def.name,
+    aliases: def.aliases,
     series,
     note: def.note,
     lengthPriced: def.lengthPriced,

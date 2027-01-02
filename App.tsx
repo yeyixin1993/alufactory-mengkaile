@@ -1950,6 +1950,7 @@ const Cart: React.FC<{
                           '10_2020_m5x8_cap': '/images/accessory/10_2020_m5x8_cap.jpg',
                           '10_2020_m6x20_cs': '/images/accessory/10_2020_m6x20_cs.jpg',
                           '10_2020_m5_tnut': '/images/accessory/10_2020_m5_tnut.jpg',
+                          '10_3030_m6x16_cap': '/images/accessory/10_3030_m6x18_cap.jpg',
                           '10_3030_m6x18_cap': '/images/accessory/10_3030_m6x18_cap.jpg',
                           '10_3030_m6x12_cap': '/images/accessory/10_3030_m6x12_cap.jpg',
                           '10_3030_m8x20_cs': '/images/accessory/10_3030_m8x20_cs.jpg',

@@ -170,6 +170,39 @@ class CatalogPriceTest(unittest.TestCase):
             with self.subTest(question=question):
                 self.assertIsNone(catalog_price_advice(question))
 
+    def test_nut_synonyms_all_resolve_to_the_t_nut(self):
+        """船型螺母 / 梯形螺母 / T型螺母 are one part; 螺帽 is written for 螺母 just as often."""
+        for wording in ['T型螺母', 'T形螺母', '船型螺母', '船形螺母', '梯形螺母', 'T型螺帽', '梯形螺帽', 'T 型 螺母']:
+            with self.subTest(wording=wording):
+                answer = self.answer(f'3030的{wording}多少钱')
+                self.assertIn('欧标3030M6 T型螺母', answer)
+                self.assert_rate(answer, 0.75, '个')
+                # The 3030 filter must hold: the 1515/2020 nuts are not quoted here.
+                self.assertNotIn('1515', answer)
+                self.assertNotIn('2020M5', answer)
+
+    def test_nut_series_filtering_still_works_through_synonyms(self):
+        for wording, label, price in [('梯形螺母', '欧标1515M4 T型螺母', 0.5), ('船型螺母', '欧标2020M5 T型螺母', 0.5)]:
+            with self.subTest(wording=wording):
+                answer = self.answer(f'{wording}多少钱')
+                self.assertIn(label, answer)
+                self.assert_rate(answer, price, '个')
+
+    def test_spring_fastener_is_not_quoted_as_a_t_nut(self):
+        """弹珠/弹性螺母 is the slot spring fastener, a different part — never a T-nut price."""
+        self.assertIsNone(catalog_price_advice('3030的弹珠螺母多少钱'))
+
+    def test_nut_aliases_ship_in_the_exported_catalog(self):
+        """The rule matcher and the model both read the catalog, so aliases must survive export."""
+        nuts = [item for item in CATALOG['accessories'] if item['defId'].endswith('_tnut')]
+        self.assertEqual(len(nuts), 3, '1515/2020/3030 nuts must all be customer-visible')
+        for item in nuts:
+            with self.subTest(defId=item['defId']):
+                aliases = ''.join(item.get('aliases') or [])
+                for synonym in ['船型螺母', '梯形螺母', 'T型螺母']:
+                    self.assertIn(synonym, aliases, f"{item['defId']} must advertise {synonym}")
+                self.assertNotIn('弹珠', aliases, 'the spring fastener is not a T-nut')
+
 
 if __name__ == '__main__':
     unittest.main()

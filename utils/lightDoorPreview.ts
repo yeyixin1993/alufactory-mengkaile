@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { DIYSceneItem } from '../components/DIYDesigner';
 import type { LightColumn } from './lightCustomColumns';
 import { CABINET_DOOR_DEPTH_MM } from './parametricFurniture';
+import { flatRunnerPreviewTravel, isFlatPushSlide } from './flatPushSlide';
 
 export const cabinetDoorRenderedThickness = (item: DIYSceneItem) => (
   item.doorMaterial === 'marine'
@@ -40,7 +41,13 @@ type Leaf = {
   open: boolean;
   progress: number;
   lastTime: number;
+  drawer?: Array<{ part: THREE.Object3D; homeZ: number; travel: number }>;
 };
+
+// The trial uses two consecutive phases on one reversible timeline. A closing
+// door must wait until the entire box is behind the door plane again.
+const openLimit = (leaf: Leaf) => leaf.drawer ? 2 : 1;
+const target = (leaf: Leaf) => leaf.open ? openLimit(leaf) : 0;
 
 // A single reversible curve keeps the panel, frame, handle and pick volumes
 // together. The cabinet faces +Z, so the left hinge turns clockwise about Y.
@@ -49,6 +56,13 @@ function applyPose(leaf: Leaf) {
   const fraction = THREE.MathUtils.smoothstep(leaf.progress, 0, 1);
   leaf.group.rotation.y = leaf.angle * fraction;
   leaf.group.updateMatrixWorld(true);
+  if (leaf.drawer) {
+    const extension = THREE.MathUtils.smoothstep(leaf.progress, 1, 2);
+    for (const { part, homeZ, travel } of leaf.drawer) {
+      part.position.z = homeZ + extension * travel;
+      part.updateMatrixWorld(true);
+    }
+  }
 }
 
 /** Transient viewport state. No open angle or pivot is written to the design. */
@@ -67,6 +81,7 @@ export class LightDoorPreview {
     this.moving = false;
     if (!preset) return;
     const doors = items.filter(i => i.kind === 'cabinet_door' && i.width && i.height);
+    const trial = preset === 'inset-drawer-sample' && doors.length === 1 && items.find(i => i.kind === 'shelf_support' && isFlatPushSlide(i));
     for (const item of doors) {
       const group = groups.get(item.id);
       const column = columns.find(c => c.left < item.position[0] && item.position[0] < c.right)?.key;
@@ -81,13 +96,28 @@ export class LightDoorPreview {
       };
       this.leaves.set(item.id, leaf);
       if (!group) continue; // Hidden doors keep their state without a hit target.
+      if (trial) {
+        // Illustrate partial travel. The final stroke depends on the selected runner.
+        const travel = flatRunnerPreviewTravel(trial.length || 300) / scale;
+        leaf.drawer = [];
+        for (const board of items) {
+          if (board.kind !== 'marine_board' || !board.id.includes('-drawer-')) continue;
+          const part = groups.get(board.id);
+          if (part) leaf.drawer.push({ part, homeZ: board.position[2] / scale, travel });
+        }
+        for (const part of groups.get(trial.id)?.children || []) {
+          if (part.userData.drawerTravelRatio) {
+            leaf.drawer.push({ part, homeZ: 0, travel: part.userData.drawerTravelRatio * travel });
+          }
+        }
+      }
       const hitbox = group.children.find(child => child.userData.selectionProxy);
       if (hitbox) this.hitboxes.push(hitbox);
       // Pivot on the front edge so the thickness swings into the same bay
       // and opposite hinges on a shared post do not cross one another.
       group.pivot = new THREE.Vector3(hinge * item.width / (2 * scale), 0, cabinetDoorRenderedThickness(item) / (2 * scale));
       applyPose(leaf);
-      if (leaf.progress !== Number(leaf.open)) this.moving = true;
+      if (leaf.progress !== target(leaf)) this.moving = true;
     }
   }
 
@@ -171,13 +201,13 @@ export class LightDoorPreview {
     this.moving = false;
     let changed = false;
     for (const leaf of this.leaves.values()) {
-      if (!leaf.group || leaf.progress === Number(leaf.open)) continue;
-      const delta = reducedMotion ? 1 : Math.max(0, now - leaf.lastTime) / travelMs;
+      if (!leaf.group || leaf.progress === target(leaf)) continue;
+      const delta = reducedMotion ? openLimit(leaf) : Math.max(0, now - leaf.lastTime) / travelMs;
       leaf.lastTime = now;
-      leaf.progress = THREE.MathUtils.clamp(leaf.progress + (leaf.open ? delta : -delta), 0, 1);
+      leaf.progress = THREE.MathUtils.clamp(leaf.progress + (leaf.open ? delta : -delta), 0, openLimit(leaf));
       applyPose(leaf);
       changed = true;
-      if (leaf.progress !== Number(leaf.open)) this.moving = true;
+      if (leaf.progress !== target(leaf)) this.moving = true;
     }
     return changed;
   }

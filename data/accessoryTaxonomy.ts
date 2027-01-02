@@ -135,6 +135,7 @@ export const ACCESSORY_TAXONOMY: Record<string, AccessoryTaxonomyEntry> = {
   '10_2020_m6x30_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_3030_m6x12_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_3030_m6x14_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
+  '10_3030_m6x16_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_3030_m6x18_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_3030_m8_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },
   '10_3030_m8x45_cap': { domain: 'fastener', family: 'screw-socket', labelCn: '圆柱头内六角螺丝' },

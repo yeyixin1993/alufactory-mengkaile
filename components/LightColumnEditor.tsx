@@ -32,9 +32,10 @@ export default function LightColumnEditor({
   const label = (n: number) => L(`第 ${n + 1} 列`, `Column ${n + 1}`, `${n + 1} 列`);
   const option = selected && config.columnOptions?.[selected.key];
   const hasColumnOverride = (key: string) => Boolean(config.columnOptions && Object.keys(config.columnOptions[key] || {}).length > 0);
+  const allowDrawers = config.presetId !== 'open-rack';
   const summarizeBay = (bay: LightColumn) => {
     const parts = [`${bay.layers}${L('层', 'L', '段')}`];
-    if (bay.drawers > 0) parts.push(`${bay.drawers}${L('抽', 'D', '引')}`);
+    if (allowDrawers && bay.drawers > 0) parts.push(`${bay.drawers}${L('抽', 'D', '引')}`);
     if (bay.rod) parts.push(L('杆', 'R', '棒'));
     if (bay.door) parts.push(L('门', 'Dr', '扉'));
     return parts.join('·');
@@ -44,7 +45,7 @@ export default function LightColumnEditor({
     const next = { ...config.columnOptions };
     const override = changes ? { ...option, ...changes } : {};
     if (override.layers === config.layers) delete override.layers;
-    if (override.drawers === defaultLightColumnDrawers(config)) delete override.drawers;
+    if (!allowDrawers || override.drawers === defaultLightColumnDrawers(config)) delete override.drawers;
     if (override.door === !!config.withDoors) delete override.door;
     if (!override.rod) delete override.rod;
     if (Object.keys(override).length) next[selected.key] = override;
@@ -52,7 +53,7 @@ export default function LightColumnEditor({
     onChange({ ...config, columnOptions: next });
   };
   const canHang = selected ? canFitLightColumnRod(selected) : false;
-  const drawers = selected ? maxLightColumnDrawers(selected, config) : 0;
+  const drawers = allowDrawers && selected ? maxLightColumnDrawers(selected, config) : 0;
   const lift = config.baseOption === 'caster' ? 80 : config.baseOption === 'foot' ? 50 : 0;
   const layers = getWardrobeStorageLayerLimit(lightCustomFrameDimensions(config).heightMm - lift, config.frameOption);
   const selectedDoorOpen = Boolean(selected && openDoorColumns.includes(selected.key));
@@ -68,7 +69,7 @@ export default function LightColumnEditor({
         ),
       );
     }
-    if (drawers === 0) {
+    if (allowDrawers && drawers === 0) {
       limitHints.push(
         L(
           '下层净空、列宽或柜深不足，当前列无法加装抽屉。',
@@ -76,7 +77,7 @@ export default function LightColumnEditor({
           '下段の高さ・内幅または奥行きが不足しているため引出しを追加できません。',
         ),
       );
-    } else if (selected.drawers >= drawers) {
+    } else if (allowDrawers && selected.drawers >= drawers) {
       limitHints.push(
         drawers < 4
           ? L(
@@ -264,7 +265,7 @@ export default function LightColumnEditor({
           </div>
 
           {stepper('layers', L('中间层板', 'Shelves', '中間棚'), selected.layers, layers)}
-          {stepper('drawers', L('底部抽屉', 'Bottom drawers', '下部引出し'), selected.drawers, drawers)}
+          {allowDrawers && stepper('drawers', L('底部抽屉', 'Bottom drawers', '下部引出し'), selected.drawers, drawers)}
 
           {limitHints.length > 0 && (
             <p className="rounded-lg bg-white/75 px-2 py-1.5 text-[11px] leading-relaxed text-[#587065]">
@@ -274,11 +275,17 @@ export default function LightColumnEditor({
         </>
       ) : (
         <p className="text-[11px] leading-relaxed text-[#587065]">
-          {L(
-            '点选 3D 模型或上方列号，单独调整该列的层板、柜门、挂衣杆与底部抽屉。',
-            'Click a column in 3D or above to customize its shelves, doors, hanging rail, and drawers.',
-            '3Dモデルまたは上の列番号を選び、棚・扉・ハンガー・引出しを列ごとに調整できます。',
-          )}
+          {allowDrawers
+            ? L(
+                '点选 3D 模型或上方列号，单独调整该列的层板、柜门、挂衣杆与底部抽屉。',
+                'Click a column in 3D or above to customize its shelves, doors, hanging rail, and drawers.',
+                '3Dモデルまたは上の列番号を選び、棚・扉・ハンガー・引出しを列ごとに調整できます。',
+              )
+            : L(
+                '点选 3D 模型或上方列号，单独调整该列的层板、柜门与挂衣杆。',
+                'Click a column in 3D or above to customize its shelves, doors, and hanging rail.',
+                '3Dモデルまたは上の列番号を選び、棚・扉・ハンガーを列ごとに調整できます。',
+              )}
         </p>
       )}
     </section>

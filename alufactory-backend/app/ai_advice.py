@@ -1,5 +1,6 @@
 """Sales questions are not incomplete purchase orders. Only trusted UI actions leave here."""
 import re
+import unicodedata
 from app.ai_quote import CATALOG, quote_single, rounded, PROFILE_MACHINING_RATES, DANGER_FEE_PER_PIECE, DANGER_FEE_THRESHOLD_MM
 from app.profile_pricing import profile_price_per_meter, pricing_snapshot
 from app.ai_color_process import ANODIZED_INSULATION, PAINT_CONDUCTIVITY, color_process_advice, enabled as color_process_enabled
@@ -10,6 +11,30 @@ SAMPLE_SHOP_URL = 'https://m.tb.cn/h.jtDqssoOtmO3FF6'
 SAMPLE_SHOP_ANSWER = ('色卡、样品暂时请到淘宝「萌开了家居」店铺查看或咨询。\n'
     + SAMPLE_SHOP_URL + '\n点击下方按钮打开店铺，也可以在淘宝搜索「萌开了家居」。\n'
     '淘宝口令：79💲VNXe696pzA7💲 CZ225 萌开了家居')
+
+
+# 船型螺母 / 梯形螺母 / T型螺母 are the same machined part, and customers write 螺帽 for 螺母 just
+# as often. Catalog names now carry the series (欧标3030M6 T型螺母), so a whole-name substring test
+# would miss every short way of asking. These drive both the accessory trigger and row matching.
+NUT_WORDS = ('螺母', '螺帽', 'ナット', 't-nut', 'tnut', 't nut', 't-slot nut', 't slot nut',
+             'boat nut', 'trapezoidal nut')
+FASTENER_QUERY_PATTERN = r'配件|端盖|螺丝|螺栓|螺钉|螺母|螺帽|角码|连接件|光轴|SK8|SHF8|\d+号'
+
+
+def fold_match_key(text):
+    """Collapse spacing/punctuation/case so 「T型螺母」, 「T 型 螺母」 and 「t型螺帽」 compare alike."""
+    return re.sub(r'[\s\-_()（）/、,，.。]+', '', unicodedata.normalize('NFKC', text or '')).casefold()
+
+
+# Folded once at import so every message comparison is a plain substring test.
+NUT_MATCH_KEYS = tuple(fold_match_key(word) for word in NUT_WORDS)
+
+
+def accessory_name_keys(item):
+    """Every folded wording that identifies one accessory row: catalog names plus aliases."""
+    keys = [fold_match_key(name) for name in (item.get('name') or {}).values()]
+    keys += [fold_match_key(alias) for alias in (item.get('aliases') or ())]
+    return [key for key in keys if key]
 
 
 def sample_shop_advice(message):
@@ -200,13 +225,19 @@ def catalog_price_advice(message, membership="standard"):
     tier = {'vip': 'VIP价', 'vip_plus': 'VIP+价'}.get(membership, '标准价')
     color = requested_catalog_color(text)
     # Accessories may contain a profile series number; never misquote it as a profile.
-    accessory_query = bool(re.search(r'配件|端盖|螺丝|角码|连接件|光轴|SK8|SHF8|\d+号', text, re.I))
+    folded_text = fold_match_key(text)
+    # Accessories may contain a profile series number; never misquote it as a profile.
+    accessory_query = bool(re.search(FASTENER_QUERY_PATTERN, text, re.I)) or any(
+        word in folded_text for word in NUT_MATCH_KEYS)
     if accessory_query:
         code = re.search(r'(?<!\d)(\d+)号', text)
         series = re.search(r'(?<!\d)(1515|2020|3030|4040)(?!\d)', text)
         for item in CATALOG['accessories']:
             name = item['name']['cn']
             matches = (code and str(item['code']) == code[1]) or name in text
+            # Alias-aware: 「梯形螺母」/「船型螺母」/「T型螺母」 name the same part, and a
+            # series-prefixed catalog name never appears verbatim in a short question.
+            matches = matches or any(key in folded_text for key in accessory_name_keys(item))
             matches = matches or ('端盖' in text and '端盖' in name)
             for model in ('SK8', 'SHF8'):
                 matches = matches or (re.search(r'(?<![A-Z0-9])'+model+r'(?![A-Z0-9])', text, re.I) and model in name)
@@ -360,7 +391,7 @@ def advice(message, membership="standard"):
         cards.append({'kind':'wardrobe','defaults':defaults})
         answers.append('可以先用下方衣柜模块调整长、宽、高、层板和门板，查看方案。' + ('小推车可先考虑带轮方案，再核对轮子和安装方式。' if re.search(r'推车|trolley',text,re.I) else '') + '已提供的尺寸可作为初稿；鱼缸承重、抽拉层等特殊结构需要进一步核对，不能仅凭外形保证承载。')
         cards.append({'kind':'contact'})
-    if not re.search(r'报价|下单|加入购物车|\d+\s*(个|套|颗)',text) and re.search(r'配件|角码|螺丝|光轴|L型|T型|连接件', text, re.I) and not re.search(r'不要配件|不需要配件|不配螺丝',text):
+    if not re.search(r'报价|下单|加入购物车|\d+\s*(个|套|颗)',text) and re.search(r'配件|角码|螺丝|光轴|L型|T型|梯形|船型|螺母|螺帽|连接件', text, re.I) and not re.search(r'不要配件|不需要配件|不配螺丝',text):
         cards.append({'kind':'accessories'})
         answers.append('下方是配件选择器，可直接看图片选编号、系列及数量，按网站价格计算后加入购物车。' + ('光轴先按目录现有光轴方案查看，只需再确定长度和数量；连接件请对照图片选择。' if '光轴' in text else '') + '不会自动添加未选择的螺丝。')
     if re.search(r'玻璃|耐力板|聚碳酸酯',text):

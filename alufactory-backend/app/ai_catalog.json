@@ -980,9 +980,30 @@
       "code": 10,
       "name": {
         "en": "M4 T-Nut (1515 series)",
-        "cn": "M4 T型螺母",
-        "jp": "M4 Tナット"
+        "cn": "欧标1515M4 T型螺母",
+        "jp": "欧州規格1515 M4 Tナット"
       },
+      "aliases": [
+        "T型螺母",
+        "T形螺母",
+        "T 型螺母",
+        "T型螺帽",
+        "T形螺帽",
+        "船型螺母",
+        "船形螺母",
+        "船型螺帽",
+        "梯形螺母",
+        "梯形螺帽",
+        "T-Nut",
+        "T Slot Nut",
+        "T-Slot Nut",
+        "T-slot nut",
+        "Boat Nut",
+        "Trapezoidal Nut",
+        "Tナット",
+        "船型ナット",
+        "Tスロットナット"
+      ],
       "series": "1515",
       "note": "1515 系列 · 304 不锈钢本色 · 槽内隐藏无需上色",
       "unpaintedOnly": true,
@@ -1071,9 +1092,30 @@
       "code": 10,
       "name": {
         "en": "M5 T-Nut (2020 series)",
-        "cn": "M5 T型螺母",
-        "jp": "M5 Tナット"
+        "cn": "欧标2020M5 T型螺母",
+        "jp": "欧州規格2020 M5 Tナット"
       },
+      "aliases": [
+        "T型螺母",
+        "T形螺母",
+        "T 型螺母",
+        "T型螺帽",
+        "T形螺帽",
+        "船型螺母",
+        "船形螺母",
+        "船型螺帽",
+        "梯形螺母",
+        "梯形螺帽",
+        "T-Nut",
+        "T Slot Nut",
+        "T-Slot Nut",
+        "T-slot nut",
+        "Boat Nut",
+        "Trapezoidal Nut",
+        "Tナット",
+        "船型ナット",
+        "Tスロットナット"
+      ],
       "series": "2020",
       "note": "2020 系列 · 304 不锈钢本色 · 槽内隐藏无需上色",
       "unpaintedOnly": true,
@@ -1104,13 +1146,13 @@
       }
     },
     {
-      "key": "10_3030_m6x18_cap::3030",
-      "defId": "10_3030_m6x18_cap",
+      "key": "10_3030_m6x16_cap::3030",
+      "defId": "10_3030_m6x16_cap",
       "code": 10,
       "name": {
-        "en": "M6×18 Socket Cap",
-        "cn": "M6×18 圆柱头内六角螺丝",
-        "jp": "M6×18 六角穴付きボルト"
+        "en": "M6×16 Socket Cap",
+        "cn": "M6×16 圆柱头内六角螺丝",
+        "jp": "M6×16 六角穴付きボルト"
       },
       "series": "3030",
       "note": "3030：搭配2号配件",
@@ -1181,9 +1223,30 @@
       "code": 10,
       "name": {
         "en": "M6 T-Nut (3030 series)",
-        "cn": "M6 T型螺母",
-        "jp": "M6 Tナット"
+        "cn": "欧标3030M6 T型螺母",
+        "jp": "欧州規格3030 M6 Tナット"
       },
+      "aliases": [
+        "T型螺母",
+        "T形螺母",
+        "T 型螺母",
+        "T型螺帽",
+        "T形螺帽",
+        "船型螺母",
+        "船形螺母",
+        "船型螺帽",
+        "梯形螺母",
+        "梯形螺帽",
+        "T-Nut",
+        "T Slot Nut",
+        "T-Slot Nut",
+        "T-slot nut",
+        "Boat Nut",
+        "Trapezoidal Nut",
+        "Tナット",
+        "船型ナット",
+        "Tスロットナット"
+      ],
       "series": "3030",
       "note": "3030 系列 · 304 不锈钢本色 · 槽内隐藏无需上色",
       "unpaintedOnly": true,

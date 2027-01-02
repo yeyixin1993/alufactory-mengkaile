@@ -3,7 +3,7 @@ import { MARINE_BOARD_MAX_WIDTH_MM } from '../data/boardPricing';
 import { lightColumnLayers, type LightColumn } from './lightCustomColumns';
 import type { LightCustomConfig } from './lightCustomPresets';
 import {
-  appendDrawerBoxes, BOTTOM_DRAWER_CLEARANCE_MM, CABINET_DOOR_DEPTH_MM, CABINET_DOOR_FACE_GAP_MM, DRAWER_MIN_PITCH_MM,
+  appendDrawerBoxes, BOTTOM_DRAWER_CLEARANCE_MM, INSET_DRAWER_SETBACK_MM, DRAWER_MIN_PITCH_MM,
   planDrawerCompartment, selectDrawerSlideOption, wardrobe20Bracket,
   type ParametricSceneItem, type ParametricTemplatePayload,
 } from './parametricFurniture';
@@ -12,7 +12,7 @@ const minSlide = Math.min(...DISPLAY_RACK_COMPONENT_CATALOG.DRAWER_SLIDE_PAIR.le
 const rodSpace = 230;
 const bracketSpace = 32;
 const frontSetback = (bay: LightColumn, config: LightCustomConfig) =>
-  !bay.layers && bay.door && config.doorOverlay === 'inset' ? CABINET_DOOR_DEPTH_MM + CABINET_DOOR_FACE_GAP_MM : 0;
+  !bay.layers && bay.door && config.doorOverlay === 'inset' ? INSET_DRAWER_SETBACK_MM : 0;
 
 /** The same clearance checks drive the editor and template generation. */
 export function maxLightColumnDrawers(bay: LightColumn, config: LightCustomConfig) {
@@ -55,8 +55,9 @@ function removeReplacedDrawers(payload: ParametricTemplatePayload, replaced: Lig
 export function applyLightCustomFittings(payload: ParametricTemplatePayload, config: LightCustomConfig, columns: LightColumn[]) {
   if (!config.columnOptions || config.kind !== 'wardrobe') return;
   const independentLevels = !!lightColumnLayers(config);
+  // The uniform frame has already set back the drawers behind inset doors.
   const edited = columns.filter(c => config.columnOptions?.[c.key]?.drawers !== undefined ||
-    (c.drawers > 0 && (independentLevels || frontSetback(c, config) || (!c.layers && c.rod))));
+    (c.drawers > 0 && (independentLevels || (!c.layers && c.rod))));
   if (!edited.length && !columns.some(c => c.rod)) return;
   const { carriers, retained } = removeReplacedDrawers(payload, edited);
   const items = payload.items;

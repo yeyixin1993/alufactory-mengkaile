@@ -3,6 +3,7 @@ import { isEndCapScrewLine } from './accessoryKit';
 import { findManualNut, manualNutLabel } from './designerManualScrews';
 import { boardCutoutSignature, boardCutoutNotes } from './boardCutouts';
 import { describeCustomHole } from './customHole';
+import { DISPLAY_RACK_COMPONENT_CATALOG, FLAT_PUSH_SLIDE_SAMPLE_ID } from '../data/displayRackComponentCatalog';
 import { getReferenceHardwareBySceneType } from '../data/referenceHardwareCatalog';
 import { getStoolAccessory } from '../data/stoolAccessoryCatalog';
 import { profileSnapshotColorLabel, productSnapshotProcessLabel } from './profileSurfaceSnapshot';
@@ -67,6 +68,7 @@ const CATEGORY_ORDER: CategoryId[] = ['profiles', 'panels', 'connectors', 'faste
 
 const COPY = {
   cn: {
+    trialSlides: { name: '平装反弹轨试样', spacing: '中心距', unit: '对' },
     sections: { profiles: '铝型材', panels: '板件 / 托板', connectors: '连接件', fasteners: '螺丝螺母', other: '其他配件' },
     names: {
       profile: '铝型材', plate: '铝板', pegboard: '洞洞板', marine_board: '海洋板', cabinet_door: '柜门',
@@ -91,6 +93,7 @@ const COPY = {
     qtyPending: '来源数量无效，需核对',
   },
   en: {
+    trialSlides: { name: 'Flat push-to-open slides (trial)', spacing: 'Center spacing', unit: 'pair' },
     sections: { profiles: 'Aluminum profiles', panels: 'Panels / shelves', connectors: 'Connectors', fasteners: 'Screws and nuts', other: 'Other parts' },
     names: {
       profile: 'Aluminum profile', plate: 'Aluminum plate', pegboard: 'Pegboard', marine_board: 'Marine board', cabinet_door: 'Cabinet door',
@@ -115,6 +118,7 @@ const COPY = {
     qtyPending: 'Source quantity is invalid and needs review',
   },
   jp: {
+    trialSlides: { name: '平付けプッシュレール試作品', spacing: '中心間距離', unit: '組' },
     sections: { profiles: 'アルミフレーム', panels: '板材 / 棚板', connectors: '接続部品', fasteners: 'ねじ・ナット', other: 'その他の部品' },
     names: {
       profile: 'アルミフレーム', plate: 'アルミ板', pegboard: '有孔板', marine_board: 'マリンボード', cabinet_door: '扉',
@@ -151,6 +155,8 @@ const categoryOf = (type: string): CategoryId => {
 
 const validNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 const mm = (value: unknown): string | null => validNumber(value) ? `${value} mm` : null;
+const isTrialSlidePair = (part: ProductionPart) =>
+  part.type === 'shelf_support' && part.shelfSupportType === 'drawer_slide_pair' && part.model === FLAT_PUSH_SLIDE_SAMPLE_ID;
 const normalizeQuantity = (value: unknown): number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0;
 const dedupe = (values: string[]): string[] => [...new Set(values.filter(Boolean))];
@@ -271,6 +277,7 @@ const finishOf = (part: ProductionPart, language: keyof typeof COPY): string => 
 };
 
 const nameOf = (part: ProductionPart, language: keyof typeof COPY): string => {
+  if (isTrialSlidePair(part)) return COPY[language].trialSlides.name;
   const nut = part.type === 'screw' && findManualNut(part.model);
   if (nut) return manualNutLabel(nut, language);
   const accessory = getStoolAccessory(part.partCatalogRef?.sourceRecordId || '');
@@ -290,6 +297,13 @@ const specificationOf = (part: ProductionPart, language: keyof typeof COPY): str
   const accessory = getStoolAccessory(part.partCatalogRef?.sourceRecordId || '');
   if (accessory && accessory.catalogItemId === part.partCatalogRef?.catalogItemId) return accessory.specification[language];
   const t = COPY[language];
+  if (isTrialSlidePair(part)) {
+    // The pair stores centre spacing in widthMm and repeats length in thicknessMm.
+    // Each runner lies flat, so its original rail height becomes its width.
+    const width = DISPLAY_RACK_COMPONENT_CATALOG.DRAWER_SLIDE_PAIR.railHeightMm;
+    const dimensions = [part.lengthMm, width, part.heightMm].map(n => validNumber(n) ? n : '?').join(' × ');
+    return `${dimensions} mm · ${t.trialSlides.spacing} ${mm(part.widthMm) || t.dimensionPending}`;
+  }
   const model = (typeof part.model === 'string' && part.model.trim()) ? part.model.trim() : t.modelPending;
   const pieces: string[] = [model];
   if (part.type === 'profile') {
@@ -411,7 +425,7 @@ export const buildMaterialList = (data: MaterialListInput, options: MaterialList
       specification: specificationOf(part, language),
       finish: finishOf(part, language),
       quantity,
-      unit: language === 'cn' ? '件' : language === 'jp' ? '個' : 'pcs',
+      unit: isTrialSlidePair(part) ? t.trialSlides.unit : language === 'cn' ? '件' : language === 'jp' ? '個' : 'pcs',
       machiningNotes: notes,
       reviewNotes: reviews,
       partIds: [part.id],

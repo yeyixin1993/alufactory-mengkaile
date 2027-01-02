@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ArrowRight, Check, RotateCcw, TriangleAlert } from 'lucide-react';
 import { Euler, MathUtils, Vector3 } from 'three';
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
+import WardrobeEdgeToggle from './WardrobeEdgeToggle';
 import type { Language } from '../types';
 import {
   getWardrobeColumnLimit, getWardrobeStorageLayerLimit, MAX_FURNITURE_PROFILE_MM,
@@ -21,7 +22,7 @@ const TEXT = {
     shared: '共用横梁', joint: '内角接点', post: '立柱',
     note: '转角处共用横梁和外侧立柱，内角纵梁通过沉头孔和端面攻丝连接。',
     note3030: '转角处共用横梁和内外侧立柱，横梁用 1 号角码固定。',
-    details: '开放式柜体直接落地，无轮脚。转角处未预留柜门退让空间。',
+    details: '开放式柜体直接落地，无轮脚。',
     warning: '全 2020 方案建议高度不超过 1500 mm。当前柜高超出建议值，可选加宽立柱方案。',
     generate: '生成 L 型八百库并进入设计器', dimensions: '请检查柜体外包尺寸、主段深度和转角段深度。',
     return: '内角开口宽度和转角延伸长度至少各留 180 mm。',
@@ -36,7 +37,7 @@ const TEXT = {
     shared: 'Shared rail', joint: 'Inside corner', post: 'Post',
     note: 'The corner shares a rail and an outer post. A screw through the countersunk hole threads into the end of the inner return rail.',
     note3030: 'The corner shares a rail and both corner posts. No. 1 brackets secure the rails.',
-    details: 'Floor-standing open shelving without wheels or feet. No door clearance at the corner.',
+    details: 'Floor-standing open shelving without wheels or feet.',
     warning: 'This exceeds the recommended 1500 mm height for all-2020 frames. Consider wider posts.',
     generate: 'Open L-shaped wardrobe in designer', dimensions: 'Check the outside dimensions and the depth of each run.',
     return: 'Allow at least 180 mm each for the inside opening and the return length.',
@@ -51,7 +52,7 @@ const TEXT = {
     shared: '共用の横桟', joint: '内角の接合部', post: '支柱',
     note: 'コーナーで横桟と外側の支柱を共用し、内側の縦桟は座ぐり穴と端面タップで接合します。',
     note3030: 'コーナーで横桟と内外の支柱を共用し、1号ブラケットで固定します。',
-    details: 'キャスター・脚のないオープン棚です。コーナーの扉用スペースは含みません。',
+    details: 'キャスター・脚のないオープン棚です。',
     warning: '全2020の推奨高さ1500 mmを超えています。幅広の支柱をご検討ください。',
     generate: 'L型収納を3Dデザイナーで開く', dimensions: '外寸と正面部・側面部の奥行を確認してください。',
     return: '内側の開口と側面延長部の長さは、それぞれ180 mm以上必要です。',
@@ -171,6 +172,10 @@ export default function CornerWardrobeConfigurator({ language, onGenerate, estim
             {(['2020','2040_2020','2047_2020','3030'] as const).map(frame => <option value={frame} key={frame}>{frame.replace('_',' + ')} · {frame === '3030' ? 18 : 12} mm</option>)}
           </select>
         </label>
+        {o.frame === '2040_2020' && (
+          <WardrobeEdgeToggle language={language} value={o.edgeOption} testId="corner-2040-edge"
+            onChange={edgeOption => update({ edgeOption })} />
+        )}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {(['length','depth','height','mainDepth','returnDepth'] as const).map(key => field(key, t[key], o[key], CORNER_MIN_DEPTH_MM, MAX_FURNITURE_PROFILE_MM, n => update({ [key]: n })))}
           {field('layers', t.layers, o.shelfTops.length, 0, getWardrobeStorageLayerLimit(o.height), distribute, false)}

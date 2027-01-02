@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import LightColumnEditor, { type ColumnEditorProps } from './LightColumnEditor';
+import WardrobeEdgeToggle from './WardrobeEdgeToggle';
 import { lightColumnDoor, lightColumnLayers, lightHasDoors } from '../utils/lightCustomColumns';
 import {
   ArrowRight,
@@ -27,6 +28,8 @@ import type { Language } from '../types';
 import { DESIGNER_SHIPPING_PROVINCES } from '../utils/designerLandedEstimate';
 import {
   estimateLightCustomPriceCny,
+  frameDisallowsInsetDoor,
+  insetDoorCrosses2020Rail,
   getLightCustomPreset,
   getPrinterRackLayout,
   fitPrinterRackToModel,
@@ -44,6 +47,7 @@ import {
   CABINET_DOOR_SINGLE_MAX_WIDTH_MM,
   CABINET_DOOR_DOUBLE_MIN_WIDTH_MM,
   type LightCustomConfig,
+  type LightCustomSidePanels,
 } from '../utils/lightCustomPresets';
 import { productPegHoles } from '../utils/pegboardPlan';
 import MirrorFrameConfigurator from './MirrorFrameConfigurator';
@@ -54,6 +58,8 @@ import {
   CALLIGRAPHY_PROFILE_MM,
   getCalligraphyColumnLimit,
   getTvStandLayout,
+  insetDrawerSampleLayout,
+  INSET_DRAWER_SETBACK_MM,
   selectDrawerSlideOption,
   TV_STAND_MARGIN_MM,
   TV_STAND_BOTTOM_CLEARANCE_MM,
@@ -162,7 +168,11 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
   const normalized: LightCustomConfig = useMemo(() => normalizeLightCustomConfig(config), [config]);
   const frame = useMemo(() => lightCustomFrameDimensions(normalized), [normalized]);
   const preset = getLightCustomPreset(normalized.presetId);
+  const sample = normalized.presetId === 'inset-drawer-sample' ? insetDrawerSampleLayout(frame.widthMm, frame.depthMm) : null;
   const [mobileSection, setMobileSection] = useState<'size' | 'color' | 'columns' | 'structure'>('size');
+  useEffect(() => {
+    if (normalized.presetId === 'inset-drawer-sample') setMobileSection('size');
+  }, [normalized.presetId]);
   const columnEditorWrapRef = useRef<HTMLDivElement | null>(null);
   const lastPickSignalRef = useRef(columnPickSignal);
   useEffect(() => {
@@ -256,9 +266,10 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
         } · ${L('水性漆', 'Water-based', '水性塗装')}`;
 
   const displayLanded = shippingEstimate ? shippingEstimate.landed : productTotal;
+  const isCornerRack = normalized.kind === 'l_corner_rack';
   const supportsEnclosurePanels =
     normalized.kind === 'wardrobe' ||
-    normalized.kind === 'l_corner_rack' ||
+    isCornerRack ||
     normalized.kind === 'printer_rack' ||
     normalized.kind === 'display_rack_3_0' ||
     normalized.kind === 'calligraphy_cabinet' ||
@@ -271,24 +282,38 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     frame.heightMm, normalized.tvSize || '55', normalized.tvPlacement || 'wrapped', normalized.frameOption,
     normalized.baseOption, normalized.layers, normalized.bottomDrawerLevels, frame.widthMm,
   ) : null;
-  const slide = normalized.kind === 'printer_rack' || (normalized.bottomDrawerLevels ?? 0) > 0
-    ? selectDrawerSlideOption(frame.depthMm) : null;
+  const drawerBehindDoor = normalized.doorOverlay === 'inset' && lightHasDoors(normalized)
+    && (tvLayout ? !tvLayout.shelfTops.length : normalized.kind === 'wardrobe' && !normalized.layers);
+  const slide = sample ?? (normalized.kind === 'printer_rack' || (normalized.bottomDrawerLevels ?? 0) > 0
+    ? selectDrawerSlideOption(frame.depthMm - (drawerBehindDoor ? INSET_DRAWER_SETBACK_MM : 0)) : null);
   const supportsDoors = normalized.kind === 'wardrobe' || normalized.kind === 'calligraphy_cabinet'
     || normalized.kind === 'tv_stand' || (normalized.kind === 'printer_rack' && !normalized.printerDrawerOnly);
+  const panelOptions: { key: keyof LightCustomSidePanels; label: string }[] = [
+    { key: 'left', label: L('左侧板', 'Left', '左側板') },
+    { key: 'right', label: L('右侧板', 'Right', '右側板') },
+  ];
   // The 3.0 display rack already has drawer backs in its lower cabinet and an
   // open display area above, so a full-height back panel cannot be fitted.
-  const supportsBackPanel = normalized.kind !== 'display_rack_3_0';
+  if (normalized.kind !== 'display_rack_3_0') panelOptions.push({ key: 'back', label: L('背板', 'Back', '背板') });
+  if (isCornerRack) panelOptions.push({ key: 'returnEnd', label: L('转角端板', 'Return end', '折返し端板') });
   const panelHoles = productPegHoles(normalized.sidePanelType === 'aluminum' ? 'aluminum' : 'marine');
   const has3030Frame =
     (normalized.kind === 'printer_rack' && (normalized.frameOption || '3030') === '3030')
     || ((normalized.kind === 'wardrobe' || normalized.kind === 'tv_stand') && (normalized.frameOption || '3030') === '3030');
   const fullDoorDisabled = has3030Frame && (normalized.doorMaterial || 'aluminum') !== 'marine';
-  // 3030 corner brackets occupy the inset recess, so 内嵌 is unavailable there; TV stands
-  // reject inset on every frame today; a wardrobe with full-overlay shelves has no rebate.
+  const is2040 = normalized.frameOption === '2040_2020';
+  const blockedByRail = insetDoorCrosses2020Rail(normalized);
   const insetDoorDisabled =
-    has3030Frame
-    || normalized.kind === 'tv_stand'
-    || (normalized.kind === 'wardrobe' && normalized.shelfOverlayMode === 'full');
+    frameDisallowsInsetDoor(normalized.frameOption)
+    || blockedByRail
+    || (!is2040 && normalized.kind === 'wardrobe' && normalized.shelfOverlayMode === 'full');
+  const insetDoorHint = blockedByRail
+    ? L('全2020 的中间前梁会挡住内嵌门。请减少门后层板或改用 2040。',
+        'An intermediate 2020 front rail blocks this inset door. Remove shelves behind it or use 2040.',
+        '全2020の前桟が扉に干渉します。扉の内側の棚を減らすか2040に変更してください。')
+    : has3030Frame
+    ? L('3030 内嵌门会与 1 号角码干涉', 'Inset doors clash with the No.1 corner bracket on 3030', '3030では内嵌扉が1号アングルと干渉します')
+    : L('请先选「板在框内」', 'Choose shelves inside the frame first', '先に棚板をフレーム内に配置してください');
   const postWidth = normalized.kind === 'calligraphy_cabinet'
     ? CALLIGRAPHY_PROFILE_MM
     : (normalized.frameOption || '3030') === '3030' ? 30 : 20;
@@ -358,7 +383,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     const patch: Partial<LightCustomConfig> = { [key]: value };
     const candidateFrame = lightCustomFrameDimensions({ ...normalized, [key]: value });
     const lift = normalized.baseOption === 'caster' ? 80 : normalized.baseOption === 'foot' ? 50 : 0;
-    if (normalized.kind === 'wardrobe' || normalized.kind === 'l_corner_rack') {
+    if (!sample && (normalized.kind === 'wardrobe' || normalized.kind === 'l_corner_rack')) {
       if (key === 'widthMm') {
         patch.columns = naturalWardrobeColumns(candidateFrame.widthMm, normalized.frameOption || '3030');
       } else if (key === 'heightMm' && !(normalized.kind === 'l_corner_rack' && normalized.layers === 0)) {
@@ -373,7 +398,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
     updatePatch(patch);
   };
 
-  const toggleSidePanel = (side: 'left' | 'right' | 'back') => {
+  const toggleSidePanel = (side: keyof LightCustomSidePanels) => {
     const current = normalized.sidePanels || {};
     updatePatch({
       sidePanels: {
@@ -827,7 +852,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
         </div>
 
         {/* Mobile Sub-Tabs (`尺寸 | 配色 | 按列 | 结构与门板`) */}
-        <div className="flex gap-5 overflow-x-auto border-b border-[#ECEFEA] xl:hidden">
+        <div className="flex shrink-0 gap-5 overflow-x-auto border-b border-[#ECEFEA] xl:hidden">
           {(
             [
               { id: 'size' as const, label: L('尺寸', 'Size', '寸法') },
@@ -842,7 +867,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                     },
                   ]
                 : []),
-              { id: 'structure' as const, label: L('结构与门板', 'Layout & Panels', '段数・扉・板') },
+              { id: 'structure' as const, label: sample ? L('侧板与背板', 'Panels', '側板・背板') : isCornerRack
+                ? L('结构与侧板', 'Layout & Panels', '段数・側板')
+                : L('结构与门板', 'Layout & Panels', '段数・扉・板') },
             ]
           ).map((tab) => (
             <button
@@ -876,6 +903,49 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
               onChange={onChangeConfig}
             />
           </div>
+        )}
+
+        {sample && (
+          <section className={`${mobileSection === 'size' ? 'block' : 'hidden xl:block'} space-y-2 text-xs text-[#37453F]`} data-testid="diy-light-drawer-sample">
+            <div className="rounded-xl border border-brand-200 bg-brand-50/50 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold">{L('铰链位置', 'Hinge side', 'ヒンジ位置')}</span>
+                <div className="flex gap-1.5">
+                  {(['left', 'right'] as const).map(side => (
+                    <button type="button" key={side} aria-pressed={normalized.doorOpeningSide === side}
+                      onClick={() => updatePatch({ doorOpeningSide: side })}
+                      className="rounded-lg border border-[#D8DDD5] bg-white px-3 py-2 font-bold aria-pressed:bg-brand-600 aria-pressed:text-white">
+                      {side === 'left' ? L('左侧', 'Left', '左') : L('右侧', 'Right', '右')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button type="button" data-testid="diy-light-preview-drawer"
+                className="mt-3 w-full rounded-xl bg-brand-600 py-3 font-black text-white hover:bg-brand-700"
+                onClick={() => doorsHidden ? onToggleDoorsHidden?.() : onToggleColumnDoor?.('0')}>
+                {doorsHidden ? L('显示柜门', 'Show door', '扉を表示') : openDoorColumns?.includes('0')
+                  ? L('收回底抽并关门', 'Retract drawer and close', '引出しを戻して閉める')
+                  : L('开门并拉出底抽', 'Open door and extend drawer', '扉を開けて引き出す')}
+              </button>
+            </div>
+            <dl className="divide-y divide-[#ECEFEA] tabular-nums">
+              {[
+                [L('门洞净宽', 'Clear opening', '有効幅'), `${sample.opening} mm`],
+                [L('左 / 右预留', 'Left / right gaps', '左 / 右の隙間'), `${sample.gap} / ${sample.gap} mm`],
+                [L('抽面和抽盒外宽', 'Front and box width', '前板と箱の外幅'), `${sample.outerWidth} mm`],
+                [L('抽底 2020 纵梁', '2020 runner supports', '底部の2020縦材'), `2 × ${sample.beamLength} mm`],
+                [L('平装反弹轨', 'Flat push-to-open slides', '平付けプッシュレール'), `2 × ${sample.slideLength} mm`],
+              ].map(([label, value]) => (
+                <div key={label} className="flex flex-wrap justify-between gap-2 py-2">
+                  <dt>{label}</dt><dd className="font-bold">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="leading-relaxed text-[#52605A]">{L(
+              '通高门遮住抽面，抽底下方无固定层板。每侧预留 23 mm，模型开门 90° 时门边与抽面相距约 2 mm，实物需核对铰臂。滑轨按同长侧轨估价，需确认平装适配、孔位、反弹行程和承重。',
+              'No fixed shelf below the drawer. The model leaves about 2 mm at 90°. Check actual hinge clearance. Pricing uses side slides of equal length. Verify flat mounting, holes, push travel and load.',
+              '下に固定棚はありません。90度開くと模型では約2 mmの隙間があります。実物のヒンジで要確認。レールは同じ長さの側付け品で概算。試作前に平付け対応、穴位置、押し込み量と耐荷重をご確認ください。')}</p>
+          </section>
         )}
 
         {/* 1. External Dimensions */}
@@ -1057,13 +1127,13 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
               <CountControl label={L('中间层数', 'Intermediate shelves', '中間段数')} value={normalized.layers}
                 min={0} max={tvLayout?.maxLayers ?? 0} onChange={layers => updatePatch({ layers })} />
               <p className="text-[11px] font-bold text-[#62706A]">
-                {L('设为 0 层，电视下方只留底部抽屉。', 'Set to 0 to keep only drawers below the TV.', '0段にするとテレビ下は引き出しのみになります。')}
+                {L('设为 0 层时，不额外加装中间收纳层板。', 'Set to 0 for no extra intermediate shelves.', '0段にすると中間棚は追加されません。')}
               </p>
               {tvMovedToTop && (
                 <p role="status" className="rounded-xl bg-amber-50 px-2.5 py-2 text-xs font-bold text-amber-900">
-                  {L('当前尺寸放不下电视和底部抽屉，电视已放在架顶。增加柜体宽度或高度后可放回架内。',
-                    'The TV is on top. Increase the width or height to fit it inside with the drawers below.',
-                    '引き出しを残してテレビを収納するには幅または高さを増やしてください。現在は天板上に配置しています。')}
+                  {L('当前尺寸不足以将电视包裹在架内，电视已放在架顶。增加柜体宽度或高度后可放回架内。',
+                    'The TV is on top. Increase the width or height to fit it inside the frame.',
+                    '現在の寸法ではテレビを架内に収められないため天板上に配置しています。幅または高さを増やすと架内に戻せます。')}
                 </p>
               )}
             </div>
@@ -1486,7 +1556,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
 
         {/* 3. Columns / Layers / Frame / Base + Doors, Shelves & Side Panels */}
         <section className={`${mobileSection === 'structure' ? 'block' : 'hidden xl:block'} space-y-3 border-t border-[#ECEFEA] pt-3`}>
-          {normalized.kind === 'display_rack_3_0' ? (
+          {sample ? null : normalized.kind === 'display_rack_3_0' ? (
             <div className="grid grid-cols-2 gap-2.5">
               <div className="rounded-xl border border-[#E4E7E0] bg-[#FAFBF9] p-2.5">
                 <div className="text-[11px] font-bold text-[#62706A]">{L('上部展示层板', 'Upper Shelves', '上部展示棚')}</div>
@@ -1566,7 +1636,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   className="rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                 >
                   <option value="3030">{L('承重加强 · 30×30·18mm板', 'Heavy-duty · 30×30 · 18mm', '高耐荷 · 30×30·18mm')}</option>
-                  <option value="2047_2020">{L('封边精装 · 平整面·宜装门', 'Sealed-edge · flush doors', '縁隠し · 扉向け')}</option>
+                  <option value="2047_2020">{L('封边精装 · 2047·12mm板', 'Sealed edge · 2047 · 12mm', '縁隠し · 2047・12mm板')}</option>
                 </select>
               </div>
 
@@ -1672,8 +1742,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                   className="rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                 >
                   <option value="3030">{L('承重加强 · 30×30·18mm板', 'Heavy-duty · 30×30 · 18mm', '高耐荷 · 30×30·18mm')}</option>
-                  <option value="2040_2020">{L('轻盈性价比 · 20系·12mm板', 'Value & light · 20 · 12mm', '軽量コスパ · 20系·12mm')}</option>
-                  <option value="2047_2020">{L('封边精装 · 平整面·宜装门', 'Sealed-edge · flush doors', '縁隠し · 扉向け')}</option>
+                  <option value="2020">{L('全2020 · 12mm板', 'All 2020 · 12mm', '全2020 · 12mm板')}</option>
+                  <option value="2040_2020">{L('轻盈性价比 · 2040·12mm板', 'Value & light · 2040 · 12mm', '軽量コスパ · 2040·12mm')}</option>
+                  <option value="2047_2020">{L('封边精装 · 2047·12mm板', 'Sealed edge · 2047 · 12mm', '縁隠し · 2047・12mm板')}</option>
                 </select>
               </div>
             </div>
@@ -1749,7 +1820,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       onChange={(e) => {
                         const nextFrame = e.target.value as WardrobeFrameOption;
                         const nextBase: WardrobeBaseOption =
-                          nextFrame === '2040_2020'
+                          nextFrame === '2040_2020' || nextFrame === '2020'
                             ? 'none'
                             : normalized.presetId === 'rolling-cart'
                               ? 'caster'
@@ -1761,10 +1832,13 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       className="w-full rounded-xl border border-[#D8DDD5] bg-[#FAFBF9] px-2.5 py-1.5 text-xs font-black text-[#14211D] outline-none"
                     >
                       <option value="3030">{L('承重加强 · 30×30·18mm板', 'Heavy-duty · 30×30 · 18mm', '高耐荷 · 30×30·18mm')}</option>
-                      {normalized.presetId !== 'rolling-cart' && (
-                        <option value="2040_2020">{L('轻盈性价比 · 20系·12mm板', 'Value & light · 20 · 12mm', '軽量コスパ · 20系·12mm')}</option>
+                      {normalized.kind === 'wardrobe' && normalized.presetId !== 'rolling-cart' && (
+                        <option value="2020">{L('全2020 · 12mm板', 'All 2020 · 12mm', '全2020 · 12mm板')}</option>
                       )}
-                      <option value="2047_2020">{L('封边精装 · 平整面·宜装门', 'Sealed-edge · flush doors', '縁隠し · 扉向け')}</option>
+                      {normalized.presetId !== 'rolling-cart' && (
+                        <option value="2040_2020">{L('轻盈性价比 · 2040·12mm板', 'Value & light · 2040 · 12mm', '軽量コスパ · 2040·12mm')}</option>
+                      )}
+                      <option value="2047_2020">{L('封边精装 · 2047·12mm板', 'Sealed edge · 2047 · 12mm', '縁隠し · 2047・12mm板')}</option>
                     </select>
                   </label>
 
@@ -1795,19 +1869,31 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
             </div>
           )}
 
+          {normalized.frameOption === '2020' && !sample && (
+            <p className="rounded-lg bg-amber-50 p-2 text-[11px] font-bold leading-relaxed text-amber-900">
+              {L('全2020 骨架建议高度不超过 1500 mm。', 'Recommended height for all-2020 frames is up to 1500 mm.', '全2020の推奨高さは1500 mm以下です。')}
+            </p>
+          )}
+          {normalized.edgeOption !== undefined && (
+            <WardrobeEdgeToggle language={language} value={normalized.edgeOption} testId="diy-light-2040-edge"
+              onChange={edgeOption => updatePatch({ edgeOption })} />
+          )}
+
           {/* 4. Shelves, Side/Back Panels & Cabinet Doors right inside Light Custom */}
           {supportsEnclosurePanels && (
             <div className="space-y-2.5 rounded-2xl border border-brand-200/70 bg-brand-50/40 p-3" data-testid="diy-light-enclosure-tools">
               <div className="flex items-center justify-between text-xs">
                 <span className="inline-flex items-center gap-1.5 font-black text-[#14211D]">
                   <Layers className="h-3.5 w-3.5 text-brand-600" />
-                  {L('层板 · 侧板 · 柜门选配', 'Shelves, Side Panels & Doors', '棚板・側板・扉オプション')}
+                  {sample ? L('侧板与背板选配', 'Side & Back Panels', '側板・背板') : isCornerRack
+                    ? L('层板 · 侧板选配', 'Shelves & Side Panels', '棚板・側板オプション')
+                    : L('层板 · 侧板 · 柜门选配', 'Shelves, Side Panels & Doors', '棚板・側板・扉オプション')}
                 </span>
                 <span className="text-[10px] font-bold text-brand-700">{L('实时同步总价', 'Live priced', 'リアルタイム加算')}</span>
               </div>
 
               {/* 4A. Shelf Style & Quick Layer Add */}
-              {normalized.kind === 'wardrobe' && (
+              {normalized.kind === 'wardrobe' && !sample && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-2 border border-[#E4E7E0]">
                   <span className="text-[11px] font-black text-[#37453F]">{L('层板样式', 'Shelf Style', '棚板仕様')}</span>
                   <div className="flex items-center gap-1.5">
@@ -1820,7 +1906,10 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       <button
                         key={modeOpt.id}
                         type="button"
-                        onClick={() => updatePatch({ shelfOverlayMode: modeOpt.id })}
+                        onClick={() => updatePatch({
+                          shelfOverlayMode: modeOpt.id,
+                          ...(is2040 && modeOpt.id === 'full' && normalized.doorOverlay === 'inset' && { doorOverlay: 'full' as const }),
+                        })}
                         className={`rounded-lg px-2.5 py-1 text-[11px] font-black transition ${
                           (normalized.shelfOverlayMode || 'inset') === modeOpt.id
                             ? 'bg-brand-600 text-white'
@@ -1831,23 +1920,20 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       </button>
                     ))}
                   </div>
+                  {is2040 && hasDoors && normalized.doorOverlay === 'inset' && (
+                    <p className="w-full text-[11px] font-medium text-[#52605A]">
+                      {L('内嵌门需要层板装在框内。选「板盖住框」会同步改为全盖门。', 'Inset doors need shelves inside the frame. Covering the frame switches the doors to full overlay.', 'インセット扉には内側の棚板が必要です。「板で覆う」を選ぶと扉が全かぶせに切り替わります。')}
+                    </p>
+                  )}
                 </div>
               )}
 
-              {/* 4B. Left / Right / Back Side Panels */}
+              {/* 4B. Side, back and return end panels */}
               <div className="space-y-2 rounded-xl bg-white px-2.5 py-2 border border-[#E4E7E0]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-black text-[#37453F]">{L('加装侧板 / 背板', 'Side & Back Panels', '側板・背板')}</span>
-                  <div className="flex items-center gap-1.5">
-                    {(
-                      [
-                        { key: 'left', label: L('左侧板', 'Left', '左側板') },
-                        { key: 'right', label: L('右侧板', 'Right', '右側板') },
-                        { key: 'back', label: L('背板', 'Back', '背板') },
-                      ] as const
-                    )
-                      .filter((side) => side.key !== 'back' || supportsBackPanel)
-                      .map((side) => {
+                  <div className={isCornerRack ? 'grid w-full grid-cols-2 gap-1.5' : 'flex items-center gap-1.5'}>
+                    {panelOptions.map((side) => {
                       const active = Boolean(normalized.sidePanels?.[side.key]);
                       return (
                         <button
@@ -1868,7 +1954,14 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                     })}
                   </div>
                 </div>
-                {(normalized.sidePanels?.left || normalized.sidePanels?.right || normalized.sidePanels?.back) && (
+                {isCornerRack && (
+                  <p className="text-[11px] font-medium leading-relaxed text-[#52605A]">
+                    {normalized.cornerSide === 'left'
+                      ? L('转角端板装在左前方伸出的短面。', 'The end panel covers the short face at the front left.', '折返し端板は左手前の短い面に付きます。')
+                      : L('转角端板装在右前方伸出的短面。', 'The end panel covers the short face at the front right.', '折返し端板は右手前の短い面に付きます。')}
+                  </p>
+                )}
+                {panelOptions.some(side => normalized.sidePanels?.[side.key]) && (
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#F0F2EE] pt-1.5 text-[11px]">
                       <span className="font-bold text-[#62706A]">{L('侧/背板材质', 'Panel Material', '側板・背板の材質')}</span>
@@ -1944,7 +2037,7 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
               </div>
 
               {/* 4C. Cabinet Doors (front-opening straight cabinets & upper printer chamber) */}
-              {supportsDoors && (
+              {supportsDoors && !sample && (
                 <div className="space-y-2 rounded-xl bg-white px-2.5 py-2 border border-[#E4E7E0]">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1 text-[11px] font-black text-[#37453F]">
@@ -2023,7 +2116,9 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                       >
                         <option value="full" disabled={fullDoorDisabled} title={fullDoorDisabled ? L('3030 铝框门全盖会与型材干涉，请用半盖', 'Full overlay clashes on 3030 aluminum doors', '3030アルミ扉の全かぶせは干渉します') : undefined}>{L('全盖', 'Full', '全かぶせ')}</option>
                         <option value="half">{L('半盖', 'Half', '半かぶせ')}</option>
-                        <option value="inset" disabled={insetDoorDisabled} title={insetDoorDisabled ? L('3030 内嵌门会与1号角码打架，暂不支持', 'Inset doors clash with the No.1 corner bracket on 3030', '3030では内嵌扉が1号アングルと干渉するため未対応') : undefined}>{L('内嵌', 'Inset', 'インセット')}</option>
+                        {normalized.frameOption !== '2047_2020' && (
+                          <option value="inset" disabled={insetDoorDisabled} title={insetDoorDisabled ? insetDoorHint : undefined}>{L('内嵌', 'Inset', 'インセット')}</option>
+                        )}
                       </select>
                       <select
                         aria-label="Door material"
@@ -2035,6 +2130,12 @@ const DesignerLightCustomPanel: React.FC<DesignerLightCustomPanelProps> = ({
                         <option value="marine">{L('海洋板门', 'Birch Wood', 'バーチ扉')}</option>
                         <option value="pegboard">{L('洞洞板门', 'Pegboard', '有孔ボード扉')}</option>
                       </select>
+                      {blockedByRail && <p className="col-span-2 font-medium text-[#52605A]">{insetDoorHint}</p>}
+                      {is2040 && normalized.kind === 'wardrobe' && normalized.shelfOverlayMode === 'full' && (
+                        <p className="col-span-2 font-medium text-[#52605A]">
+                          {L('选内嵌门时，层板会自动改为「板在框内」。', 'Choosing inset doors moves shelves inside the frame.', 'インセット扉を選ぶと棚板はフレーム内に移動します。')}
+                        </p>
+                      )}
                     </div>
                   )}
                   {hasDoors && (

@@ -128,6 +128,7 @@ export const COMMON_ACCESSORY_CATALOG: readonly AccessoryCatalogRecord[] = [
   { id: '10_2020_m5x8_cap', code: '10', name: '304 M5*8 圆柱头内六角', categoryId: 'fastener', compatibleProfileIds: ['2020'], sceneKind: null, extensionId: null },
   { id: '10_2020_m6x20_cs', code: '10', name: '304 M6*20 沉头内六角', categoryId: 'fastener', compatibleProfileIds: ['2020'], sceneKind: null, extensionId: null },
   { id: '10_2020_m5_tnut', code: '10', name: '304 2020 M5 T型螺母', categoryId: 'fastener', compatibleProfileIds: ['2020'], sceneKind: null, extensionId: null },
+  { id: '10_3030_m6x16_cap', code: '10', name: '304 M6*16 圆柱头内六角', categoryId: 'fastener', compatibleProfileIds: ['3030'], sceneKind: null, extensionId: null },
   { id: '10_3030_m6x18_cap', code: '10', name: '304 M6*18 圆柱头内六角', categoryId: 'fastener', compatibleProfileIds: ['3030'], sceneKind: null, extensionId: null },
   { id: '10_3030_m6x12_cap', code: '10', name: '304 M6*12 圆柱头内六角', categoryId: 'fastener', compatibleProfileIds: ['3030'], sceneKind: null, extensionId: null },
   { id: '10_3030_m8x20_cs', code: '10', name: '304 M8*20 沉头内六角', categoryId: 'fastener', compatibleProfileIds: ['3030'], sceneKind: null, extensionId: null },

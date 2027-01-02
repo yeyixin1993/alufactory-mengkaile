@@ -57,6 +57,20 @@ function checkTemplate(o: CornerWardrobeOptions) {
   const size = o.frame === '3030' ? 30 : 20;
   const sign = o.side === 'right' ? 1 : -1;
   const elbowX = sign * (o.length/2 - o.returnDepth + size/2);
+  if (o.edgeOption === 'sealed' && o.frame === '2040_2020') {
+    const armCenterX = sign * (o.length - o.returnDepth) / 2;
+    const mainCenterZ = (o.mainDepth - o.depth) / 2;
+    const sealed = profiles.filter(p => p.variantId?.includes('N1'));
+    assert.ok(sealed.some(p => p.variantId === '2040-N1-20' && p.position[2] > join));
+    for (const p of sealed) {
+      const face = new Vector3(0, 1, 0).applyEuler(new Euler(...p.rotation.map(v => v*Math.PI/180) as [number,number,number]));
+      const outward = Math.abs(face.x) > 0.999
+        ? face.x * Math.sign(p.position[0] - armCenterX)
+        : face.z * Math.sign(p.position[2] - mainCenterZ);
+      near(outward, 1);
+      assert.ok(!p.holes?.some(h => h.side === 'A' || h.side === 'C'), 'No holes through the smooth face');
+    }
+  }
   const at = (item: SceneItem, x: number, y: number, z: number) => bounds(item).containsPoint(new Vector3(x,y,z));
   for (const [index, box] of boxes.entries()) {
     if (box.max.z > join + 0.001) {
@@ -105,6 +119,7 @@ function checkTemplate(o: CornerWardrobeOptions) {
     const firstReturn = level.find(f => f.inner.back === join)!;
     assert.ok(firstReturn, label + ': no bay flush against the front rail');
     const shared = firstReturn.mountSegments![3].map(s => s.profileId);
+    if (o.edgeOption === 'sealed') assert.ok(shared.every(id => byId.get(id)?.variantId === '2020'), 'Shared rails retain both slots');
     assert.ok(level.some(f => f.inner.front === join - size && f.mountSegments![2].some(s => shared.includes(s.profileId))));
     const inset = buildShelfAssembly(firstReturn, {mode:'inset', thickness, id: () => String(++serial)});
     assert.ok(!inset.error && inset.items.length === 9);
@@ -171,7 +186,7 @@ function checkTemplate(o: CornerWardrobeOptions) {
     const tapped = profiles.filter(part => {
       const local = seat.clone().sub(new Vector3(...part.position)).applyMatrix4(new Matrix4().makeRotationFromEuler(
         new Euler(...part.rotation.map(v => v*Math.PI/180) as [number,number,number])).invert());
-      const offset = part.variantId === '2047' ? 13.5 : part.variantId === '2040' ? 10 : 0;
+      const offset = part.variantId === '2047' ? 13.5 : part.variantId?.startsWith('2040') ? 10 : 0;
       return Math.abs(Math.abs(local.x) - part.length!/2) < 0.001 && Math.abs(local.z) < 0.001
         && Math.abs(Math.abs(local.y) - offset) < 0.001 && (local.x < 0 ? part.tappingLeft : part.tappingRight);
     });
@@ -204,6 +219,7 @@ for (const frame of ['2020','3030','2040_2020','2047_2020'] as const) {
   checkTemplate({ ...CORNER_DEFAULTS, frame, mainColumns: 2, returnDepth: frame === '3030' ? 785 : 780, shelfTops: [] });
 }
 for (const side of ['left', 'right'] as const) {
+  checkTemplate({ ...CORNER_DEFAULTS, frame: '2040_2020', side, edgeOption: 'sealed', mainColumns: 2, returnColumns: 2 });
   const narrow = planCornerWardrobe({ ...CORNER_DEFAULTS, side, frame: '2047_2020',
     mainColumns: 8, returnColumns: 3, length: 720, mainDepth: 351, depth: 675, returnDepth: 180, shelfTops: [960] });
   assert.ok(narrow.payload, 'Both 18 mm supports fit the short rail at the rotated wide post');

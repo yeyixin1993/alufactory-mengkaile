@@ -63,6 +63,7 @@ import {
   fitPrinterRackToModel,
   getLightCustomPreset,
   LIGHT_CUSTOM_PRESETS,
+  lightCustomReturnEndCuts,
   lightCustomMarineThickness,
   naturalWardrobeLayers,
   normalizeLightCustomConfig,
@@ -209,10 +210,7 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
   // --- Section 2A: Preset Furniture Gallery State (`先选款，再调尺寸。`) ---
   const [presetCategory, setPresetCategory] = useState<'all' | LightCustomCategoryFilter>('all');
   const filteredPresets = useMemo(
-    () =>
-      presetCategory === 'all'
-        ? LIGHT_CUSTOM_PRESETS
-        : LIGHT_CUSTOM_PRESETS.filter((p) => p.category === presetCategory),
+    () => LIGHT_CUSTOM_PRESETS.filter(p => p.imageUrl && (presetCategory === 'all' || p.category === presetCategory)),
     [presetCategory],
   );
 
@@ -249,6 +247,9 @@ const HomePage: React.FC<{ language: Language; user?: User | null }> = ({ langua
         }
         if (normalizedRack.sidePanels?.back && normalizedRack.kind !== 'display_rack_3_0') {
           weightItems.push({ kind: panelKind, width: normalizedRack.widthMm, height: normalizedRack.heightMm, thickness: panelThickness, quantity: 1 });
+        }
+        for (const { width, height } of lightCustomReturnEndCuts(normalizedRack)) {
+          weightItems.push({ kind: panelKind, width, height, thickness: panelThickness, quantity: 1 });
         }
         if (normalizedRack.withDoors && normalizedRack.doorMaterial === 'marine' && (normalizedRack.kind === 'wardrobe' || normalizedRack.kind === 'printer_rack' || normalizedRack.kind === 'calligraphy_cabinet' || normalizedRack.kind === 'tv_stand')) {
           weightItems.push({

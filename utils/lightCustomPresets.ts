@@ -31,6 +31,7 @@ import type { DrillHole, Language, ProfileFinish, ProfileSide } from '../types';
 import { build3030CabinetFrame } from './parametricCabinetFrame';
 import { evenlySpacedShelfTops, planCornerWardrobe } from './parametricCornerWardrobe';
 import { normalizeMembershipLevel } from './membership';
+import { planMarineSplit } from './marinePanelSplit';
 import { no3ShelfBracketPrice } from './designerShelfBracketModel';
 import { calculateMirrorFrame, MIRROR_BRACKET_SCREW_OFFSETS_MM, MIRROR_FASTENER_RULES, MIRROR_MAX_THICKNESS_MM, MIRROR_PROFILE_SPECS, mirrorColorSupportsPaintedScrews } from './mirrorFrame';
 import {
@@ -41,6 +42,8 @@ import {
 } from './parametricDisplayRack';
 import {
   appendDrawerBoxes,
+  buildInsetDrawerSampleTemplate,
+  FLAT_PUSH_SLIDE_SAMPLE_ID,
   buildCalligraphyCabinetTemplate,
   buildTvStandTemplate,
   buildWardrobeTemplate,
@@ -69,6 +72,7 @@ import {
   type TvStandPlacement,
   type TvStandSize,
   type WardrobeBaseOption,
+  type WardrobeEdgeOption,
   type WardrobeFrameOption,
 } from './parametricFurniture';
 import { getProfilePricePerMeter } from './profileMaterialPricing';
@@ -86,7 +90,7 @@ import {
   planPrinterRackVertical,
 } from '../data/printerModels';
 import { surfaceSnapshotFields } from './profileSurfaceSnapshot';
-import { lightColumnsFromFrame, lightColumnDoor, lightColumnLayers, lightHasDoors, readLightColumns, type LightColumnMap } from './lightCustomColumns';
+import { defaultLightColumnDrawers, lightColumnsFromFrame, lightColumnDoor, lightColumnLayers, lightHasDoors, readLightColumns, type LightColumnMap } from './lightCustomColumns';
 import { applyLightCustomFittings } from './lightCustomFittings';
 
 export const PROFILE_COLOR_HEX: Record<string, string> = {
@@ -120,6 +124,7 @@ export const PROFILE_COLOR_HEX: Record<string, string> = {
 
 export type LightCustomPresetId =
   | 'open-rack'
+  | 'inset-drawer-sample'
   | 'l-display-rack'
   | 'rolling-cart'
   | 'wardrobe-closet'
@@ -150,6 +155,8 @@ export interface LightCustomSidePanels {
   left?: boolean;
   right?: boolean;
   back?: boolean;
+  /** Short exposed end of the forward-projecting arm, on either handed L. */
+  returnEnd?: boolean;
 }
 
 export interface LightCustomConfig {
@@ -172,6 +179,8 @@ export interface LightCustomConfig {
   printerPlacement?: 'wrapped' | 'on_top';
   baseCabinetHeightMm?: number;
   frameOption?: WardrobeFrameOption;
+  /** Optional slot-free 20 mm faces on 2040 uprights and matching rails. */
+  edgeOption?: WardrobeEdgeOption;
   baseOption?: WardrobeBaseOption;
   openingSide?: CalligraphyOpeningSide;
   /** Aluminum frame color ID (17 colors). */
@@ -182,7 +191,7 @@ export interface LightCustomConfig {
   marineBoardColorId?: string;
   /** Horizontal shelf mounting style in Light Custom (`'inset'` default or `'full'` span overlay). */
   shelfOverlayMode?: 'inset' | 'full';
-  /** Optional left / right / back enclosure panels available directly in Light Custom. */
+  /** Optional enclosure panels available directly in Light Custom. */
   sidePanels?: LightCustomSidePanels;
   /** 'pegboard' is a legacy shorthand for perforated aluminum. */
   sidePanelType?: 'marine' | 'aluminum' | 'pegboard';
@@ -232,7 +241,8 @@ export interface LightCustomPresetMeta {
   title: Record<Language, string>;
   subtitle: Record<Language, string>;
   materialTag: Record<Language, string>;
-  imageUrl: string;
+  /** Only catalogued products with a real photo appear in the homepage gallery. */
+  imageUrl?: string;
   defaults: LightCustomConfig;
   limits: {
     widthMin: number;
@@ -289,7 +299,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       doorLeafMode: 'double',
       doorOverlay: 'full',
       doorMaterial: 'aluminum',
-      bottomDrawerLevels: 1,
+      bottomDrawerLevels: 0,
     },
     limits: STANDARD_RACK_LIMITS,
   },
@@ -326,7 +336,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
       shelfOverlayMode: 'inset',
-      sidePanels: NO_SIDE_PANELS,
+      sidePanels: { ...NO_SIDE_PANELS, returnEnd: false },
       sidePanelType: 'marine',
       withDoors: false,
       doorLeafMode: 'double',
@@ -560,7 +570,7 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
       tvDoorMode: 'all',
       frameOption: '3030',
       baseOption: 'foot',
-      bottomDrawerLevels: 1,
+      bottomDrawerLevels: 0,
       profileColorId: 'green',
       accessoryColorId: 'follow_profile',
       marineBoardColorId: 'wood_natural',
@@ -609,6 +619,31 @@ export const LIGHT_CUSTOM_PRESETS: LightCustomPresetMeta[] = [
     },
     limits: { widthMin: 100, widthMax: 3000, heightMin: 100, heightMax: 3000, depthMin: 0, depthMax: 0 },
   },
+  {
+    id: 'inset-drawer-sample',
+    category: 'storage-rack',
+    title: { cn: '2020 内藏底抽试样', en: '2020 drawer trial', jp: '2020 内引出し試作' },
+    subtitle: {
+      cn: '通高单开门，抽底双纵梁，反弹轨平装试配',
+      en: 'Full-height single door and flat push-to-open runners on two rails',
+      jp: '片開き扉と底部の縦材2本に平付けしたプッシュレール',
+    },
+    materialTag: {
+      cn: '全2020 · 单开内嵌门 · 单层底抽',
+      en: 'All 2020 · single inset door · one drawer',
+      jp: '全2020・片開きインセット扉・引出し1段',
+    },
+    defaults: {
+      presetId: 'inset-drawer-sample', kind: 'wardrobe',
+      frameOption: '2020', baseOption: 'none',
+      widthMm: 540, heightMm: 400, depthMm: 400, columns: 1, layers: 0, bottomDrawerLevels: 1,
+      withDoors: true, doorLeafMode: 'single', doorOpeningSide: 'left', doorOverlay: 'inset', doorMaterial: 'aluminum',
+      profileColorId: 'green', accessoryColorId: 'follow_profile', marineBoardColorId: 'wood_natural',
+      shelfOverlayMode: 'inset', sidePanels: NO_SIDE_PANELS, sidePanelType: 'marine',
+    },
+    // Keep room for two 12 mm sides and a full back even at minimum size.
+    limits: { widthMin: 530, widthMax: 610, heightMin: 300, heightMax: 1200, depthMin: 370, depthMax: 800 },
+  },
 ];
 
 const LEGACY_PRESET_MAP: Record<string, LightCustomPresetId> = {
@@ -641,29 +676,31 @@ export const LIGHT_CUSTOM_LAYER_TARGET_PITCH_MM = 500;
  */
 export const CABINET_DOOR_SINGLE_MAX_WIDTH_MM = 610;
 export const CABINET_DOOR_DOUBLE_MIN_WIDTH_MM = 300;
-/**
- * A 3030 corner joint seats its No.1 angle bracket inside the profile groove, and on a
- * 3030 section the bracket body fills exactly the recess an inset (大弯) leaf would sit
- * in — the door clashes with the bracket instead of closing flush. Inset doors are
- * therefore unsupported on 3030 (only 全盖 / 半盖) until that bracket geometry changes.
- * Pass the ALREADY-RESOLVED frame option: an unset frame (e.g. the 2020-only TROFAST
- * cabinet) must not be guessed as 3030.
- */
-export const insetDoorClashesWithNo1Bracket = (frameOption: WardrobeFrameOption | string | undefined) =>
-  frameOption === '3030';
-/**
- * Clamp a requested hinge overlay for a 3030 opening (shared by the configurator and the
- * professional designer). On 3030 an inset leaf has no room beside the No.1 corner bracket,
- * and a non-marine leaf also cannot full-cover the profile, so inset falls back to 半盖 for
- * aluminum doors and 全盖 for marine-board doors. Non-3030 frames keep the request.
- */
+// The 2047 hinge does not support inset doors. On 3030 the No.1 bracket
+// occupies the recess. Neither restriction applies to inset shelves or backs.
+export const frameDisallowsInsetDoor = (frame?: string) =>
+  frame === '2047_2020' || frame === '2047' || !!frame?.startsWith('3030');
+
+/** Plain 2020 posts have no second groove to recess a covered intermediate
+ * front rail. The first rail above a drawer is the sill, outside the leaf. */
+export function insetDoorCrosses2020Rail(config: LightCustomConfig): boolean {
+  if (config.frameOption !== '2020' || (config.presetId !== 'open-rack' && config.presetId !== 'wardrobe-closet')) return false;
+  for (let i = 0; i < config.columns; i++) {
+    if (!lightColumnDoor(config, i)) continue;
+    const bay = config.columnOptions?.[i];
+    const drawers = bay?.drawers ?? defaultLightColumnDrawers(config);
+    if ((bay?.layers ?? config.layers) > (drawers > 0 ? 1 : 0)) return true;
+  }
+  return false;
+}
+
 export const clampDoorOverlayForFrame = (
   requested: 'full' | 'half' | 'inset',
-  has3030Frame: boolean,
+  frame?: string,
   doorMaterial?: string,
 ): 'full' | 'half' | 'inset' => {
-  if (!has3030Frame || requested !== 'inset') return requested;
-  return (doorMaterial || 'aluminum') !== 'marine' ? 'half' : 'full';
+  const overlay = requested === 'inset' && frameDisallowsInsetDoor(frame) ? 'full' : requested;
+  return overlay === 'full' && frame?.startsWith('3030') && doorMaterial !== 'marine' ? 'half' : overlay;
 };
 
 export function naturalWardrobeColumns(widthMm: number, frame: WardrobeFrameOption = '3030'): number {
@@ -726,24 +763,33 @@ function lightCustomPanelAllowances(config: LightCustomConfig) {
   const right = config.sidePanels?.right ? thickness : 0;
   const back = config.sidePanels?.back && config.backPanelOverlay !== 'inset' && config.kind !== 'display_rack_3_0'
     ? thickness : 0;
+  const returnEnd = config.kind === 'l_corner_rack' && config.sidePanels?.returnEnd ? thickness : 0;
   const front = lightHasDoors(config) && config.doorOverlay !== 'inset' && config.kind !== 'l_corner_rack' && config.kind !== 'display_rack_3_0'
     ? CABINET_DOOR_DEPTH_MM + CABINET_DOOR_FACE_GAP_MM : 0;
   const top = config.kind === 'calligraphy_cabinet' ? CALLIGRAPHY_TOP_BOARD_THICKNESS_MM
     : config.kind === 'wardrobe' && config.shelfOverlayMode === 'full' ? lightCustomMarineThickness(config) : 0;
-  return { left, right, back, front, top };
+  return { left, right, back, front, returnEnd, top };
 }
 
 /** Derive the frame once from finished dimensions. Never feed these cuts back into the controls or handoff. */
 export function lightCustomFrameDimensions(config: LightCustomConfig) {
-  const { left, right, back, front, top } = lightCustomPanelAllowances(config);
+  const { left, right, back, front, returnEnd, top } = lightCustomPanelAllowances(config);
   return {
     widthMm: config.widthMm - left - right,
     heightMm: config.heightMm - top,
     depthMm: config.depthMm - back - front,
     // On an L, both arm depths and the overall return span are finished measurements.
-    returnSpanMm: (config.returnSpanMm ?? 1400) - back,
+    returnSpanMm: (config.returnSpanMm ?? 1400) - back - returnEnd,
     returnDepthMm: config.depthMm - (config.cornerSide === 'left' ? left : right),
   };
+}
+
+/** The short end is perpendicular to the long outside panel on the return. */
+export function lightCustomReturnEndCuts(config: LightCustomConfig) {
+  if (config.kind !== 'l_corner_rack' || !config.sidePanels?.returnEnd) return [];
+  const { returnDepthMm: width, heightMm: height } = lightCustomFrameDimensions(config);
+  const split = resolveLightCustomPanelThickness(config) === 2 ? undefined : planMarineSplit(width, height);
+  return split?.cuts ?? [{ width, height }];
 }
 
 function requestedPrinterPlacement(config: LightCustomConfig) {
@@ -784,16 +830,43 @@ export function fitPrinterRackToModel(config: LightCustomConfig, changes: Partia
 export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCustomConfig {
   const presetId = normalizeLightCustomPresetId(rawInput.presetId);
   const preset = getLightCustomPreset(presetId);
+  const supports2040Trim = (rawInput.frameOption ?? preset.defaults.frameOption) === '2040_2020'
+    && presetId !== 'rolling-cart'
+    && ['wardrobe', 'l_corner_rack', 'tv_stand'].includes(preset.defaults.kind);
   const config: LightCustomConfig = {
     ...preset.defaults,
     ...rawInput,
     presetId,
     kind: preset.defaults.kind,
-    sidePanels: { ...NO_SIDE_PANELS, ...rawInput.sidePanels },
-    columnOptions: preset.defaults.kind === 'wardrobe' ? readLightColumns(rawInput.columnOptions, rawInput.columns) : undefined,
+    edgeOption: supports2040Trim ? (rawInput.edgeOption === 'sealed' ? 'sealed' : 'open') : undefined,
+    sidePanels: {
+      left: !!rawInput.sidePanels?.left, right: !!rawInput.sidePanels?.right, back: !!rawInput.sidePanels?.back,
+      ...(preset.defaults.kind === 'l_corner_rack' && { returnEnd: !!rawInput.sidePanels?.returnEnd }),
+    },
+    columnOptions: preset.defaults.kind === 'wardrobe'
+      ? readLightColumns(rawInput.columnOptions, rawInput.columns, undefined, presetId !== 'open-rack')
+      : undefined,
     sidePanelType: rawInput.sidePanelType === 'aluminum' || rawInput.sidePanelType === 'pegboard' ? 'aluminum' : 'marine',
     sidePanelPegboard: rawInput.sidePanelType === 'pegboard' || !!rawInput.sidePanelPegboard,
   };
+
+  if (presetId === 'inset-drawer-sample') {
+    // The experiment keeps its one-bay frame and a single inset door even
+    // when restored from a handoff containing general wardrobe settings.
+    const { widthMin, widthMax, heightMin, heightMax, depthMin, depthMax } = preset.limits;
+    const clamp = (mm: number, min: number, max: number) => Math.max(min, Math.min(max, Math.round(mm)));
+    return {
+      ...preset.defaults,
+      widthMm: clamp(config.widthMm || preset.defaults.widthMm, widthMin, widthMax),
+      depthMm: clamp(config.depthMm || preset.defaults.depthMm, depthMin, depthMax),
+      heightMm: clamp(config.heightMm || preset.defaults.heightMm, heightMin, heightMax),
+      doorOpeningSide: config.doorOpeningSide === 'right' ? 'right' : 'left',
+      profileColorId: config.profileColorId, accessoryColorId: config.accessoryColorId,
+      marineBoardColorId: config.marineBoardColorId, sidePanels: config.sidePanels,
+      sidePanelType: config.sidePanelType, sidePanelPegboard: config.sidePanelPegboard,
+      backPanelOverlay: config.backPanelOverlay === 'inset' ? 'inset' : 'full',
+    };
+  }
 
   if (config.kind === 'mirror') {
     const mirrorProfileId: '1515' | '2020' | '3030' =
@@ -881,18 +954,12 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     const printerModelId = printerSpec.id;
     const printerTopAms = Boolean(config.printerTopAms);
     const printerPlacement = requestedPrinterPlacement(config);
-    const fit = printerRackFitDimensions({ ...config, frameOption });
+    const doorOverlay = clampDoorOverlayForFrame(
+      config.doorOverlay || (frameOption === '3030' ? 'half' : 'full'), frameOption, config.doorMaterial);
+    const fit = printerRackFitDimensions({ ...config, frameOption, doorOverlay });
     const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(rawInput.widthMm || fit.widthMm)));
     const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(rawInput.heightMm || fit.heightMm)));
     const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(rawInput.depthMm || fit.depthMm)));
-    let doorOverlay =
-      frameOption === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' && config.doorOverlay === 'full'
-        ? 'half'
-        : config.doorOverlay || (frameOption === '3030' ? 'half' : 'full');
-    // 3030 + No.1 bracket leaves no recess for an inset leaf → fall back to the frame default.
-    if (insetDoorClashesWithNo1Bracket(frameOption) && doorOverlay === 'inset') {
-      doorOverlay = frameOption === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' ? 'half' : 'full';
-    }
     const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm, frameOption, doorOverlay });
     const baseOption: WardrobeBaseOption =
       config.baseOption === 'caster' || config.baseOption === 'none' ? config.baseOption : 'foot';
@@ -968,17 +1035,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(config.widthMm || 1800)));
     const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(config.heightMm || 900)));
     const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(config.depthMm || 400)));
-    let doorOverlay =
-      frame === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' && config.doorOverlay === 'full'
-        ? 'half'
-        : config.doorOverlay || 'full';
-    // A TV stand never takes an inset leaf today: non-3030 frames already rejected it for
-    // depth, and 3030 frames clash with the No.1 corner bracket (insetDoorClashesWithNo1Bracket).
-    // On 3030 an aluminum leaf must not fall through to 全盖 either — line 972 above is exactly
-    // why 全盖 is unavailable there — so 半盖 is the only legal fallback for an aluminum leaf.
-    if (doorOverlay === 'inset') {
-      doorOverlay = frame === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' ? 'half' : 'full';
-    }
+    const doorOverlay = clampDoorOverlayForFrame(config.doorOverlay || 'full', frame, config.doorMaterial);
     const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm, frameOption: frame, doorOverlay });
     const fittingSizes = (['75', '65', '55'] as const).filter(
       (candidate) => getTvStandMinWidth(candidate, frame) <= frameSize.widthMm,
@@ -988,8 +1045,8 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
       : (fittingSizes[0] || '55');
     const baseOption: WardrobeBaseOption =
       frame === '2040_2020' ? 'none' : config.baseOption === 'caster' || config.baseOption === 'none' ? config.baseOption : 'foot';
-    const { layers, bottomDrawerLevels } = getTvStandLayout(
-      frameSize.heightMm, tvSize, tvPlacement, frame, baseOption, config.layers, config.bottomDrawerLevels, frameSize.widthMm,
+    const { layers } = getTvStandLayout(
+      frameSize.heightMm, tvSize, tvPlacement, frame, baseOption, config.layers, 0, frameSize.widthMm,
     );
     return {
       ...config,
@@ -1002,7 +1059,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
       columns: getTvStandColumnCount(tvSize, frame, frameSize.widthMm),
       frameOption: frame,
       baseOption,
-      bottomDrawerLevels,
+      bottomDrawerLevels: 0,
       shelfOverlayMode: 'inset',
       tvDoorMode: config.tvDoorMode === 'expose_tv' ? 'expose_tv' : 'all',
       doorOverlay,
@@ -1016,19 +1073,13 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
   const widthMm = Math.max(preset.limits.widthMin, Math.min(preset.limits.widthMax, Math.round(config.widthMm || 1800)));
   const heightMm = Math.max(preset.limits.heightMin, Math.min(preset.limits.heightMax, Math.round(config.heightMm || 2000)));
   const depthMm = Math.max(preset.limits.depthMin, Math.min(preset.limits.depthMax, Math.round(config.depthMm || 400)));
-  const defaultDoorOverlay = frame === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' ? 'half' : 'full';
-  let doorOverlay =
-    frame === '3030' && (config.doorMaterial || 'aluminum') !== 'marine' && config.doorOverlay === 'full'
-      ? 'half'
-      : config.doorOverlay || defaultDoorOverlay;
-  if (config.shelfOverlayMode === 'full' && doorOverlay === 'inset') {
-    doorOverlay = defaultDoorOverlay;
+  let doorOverlay = clampDoorOverlayForFrame(config.doorOverlay || 'full', frame, config.doorMaterial);
+  let shelfOverlayMode = config.shelfOverlayMode;
+  if (shelfOverlayMode === 'full' && doorOverlay === 'inset') {
+    if (frame === '2040_2020' && lightHasDoors(config)) shelfOverlayMode = 'inset';
+    else doorOverlay = 'full';
   }
-  // 3030 + No.1 bracket leaves no recess for an inset leaf → fall back to the frame default.
-  if (insetDoorClashesWithNo1Bracket(frame) && doorOverlay === 'inset') {
-    doorOverlay = defaultDoorOverlay;
-  }
-  const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm, frameOption: frame, doorOverlay });
+  const frameSize = lightCustomFrameDimensions({ ...config, widthMm, heightMm, depthMm, frameOption: frame, doorOverlay, shelfOverlayMode });
   // The bottom drawer front is at least 160 mm wide, with a 3 mm gap at each post.
   const postWidth = frame === '3030' ? 30 : 20;
   const defaultBase: WardrobeBaseOption =
@@ -1043,8 +1094,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
   const baseOption: WardrobeBaseOption =
     presetId === 'rolling-cart' ? 'caster' : frame === '2040_2020' || frame === '2020' ? 'none' : requestedBase;
   const lift = baseOption === 'foot' ? 50 : baseOption === 'caster' ? 80 : 0;
-  const requestedBottomDrawers = presetId === 'open-rack' ? Math.max(0, Math.round(config.bottomDrawerLevels ?? 0)) : 0;
-  const bottomDrawerLevels = Math.min(requestedBottomDrawers, getWardrobeDrawerLimit(frameSize.heightMm - lift, frame));
+  const bottomDrawerLevels = 0;
   const maxCols = Math.max(
     1,
     Math.min(
@@ -1061,7 +1111,7 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
   const maxLayers = getWardrobeStorageLayerLimit(frameSize.heightMm - lift, frame, bottomDrawerLevels);
   const layers = Math.max(0, Math.min(maxLayers, Math.round(config.layers ?? 2)));
 
-  return {
+  const normalized = {
     ...config,
     frameOption: frame,
     baseOption,
@@ -1071,9 +1121,20 @@ export function normalizeLightCustomConfig(rawInput: LightCustomConfig): LightCu
     columns,
     layers,
     bottomDrawerLevels,
-    columnOptions: readLightColumns(config.columnOptions, columns, getWardrobeStorageLayerLimit(frameSize.heightMm - lift, frame)),
+    shelfOverlayMode,
+    columnOptions: readLightColumns(
+      config.columnOptions,
+      columns,
+      getWardrobeStorageLayerLimit(frameSize.heightMm - lift, frame),
+      presetId !== 'open-rack',
+    ),
     doorOverlay,
   };
+  // Recheck the minimum column count with the overlay depth allowance.
+  if (doorOverlay === 'inset' && insetDoorCrosses2020Rail(normalized)) {
+    return normalizeLightCustomConfig({ ...config, doorOverlay: 'full' });
+  }
+  return normalized;
 }
 
 /** Frame dimensions already exclude side panels and doors. The base lift is included. */
@@ -1565,12 +1626,13 @@ function buildLCornerRackTemplate(config: LightCustomConfig, dimensions: ReturnT
       returnColumns: attempt.returnColumns,
       side: config.cornerSide === 'left' ? 'left' : 'right',
       frame,
+      edgeOption: config.edgeOption,
       shelfTops,
     });
     if (planned.payload) return planned.payload;
   }
   // Safe fallback to straight frame if extreme aspect ratio requested
-  return buildWardrobeTemplate(length, armDepth, height, config.layers, config.columns, frame, 'none', 'open');
+  return buildWardrobeTemplate(length, armDepth, height, config.layers, config.columns, frame, 'none', config.edgeOption);
 }
 
 export function buildLightCustomTemplatePayload(
@@ -1888,6 +1950,7 @@ export function buildLightCustomTemplatePayload(
     sidePanelLeft: config.sidePanels?.left ? 1 : 0,
     sidePanelRight: config.sidePanels?.right ? 1 : 0,
     sidePanelBack: config.sidePanels?.back && config.kind !== 'display_rack_3_0' ? 1 : 0,
+    ...(config.kind === 'l_corner_rack' && { sidePanelReturnEnd: config.sidePanels?.returnEnd ? 1 : 0 }),
     sidePanelType: config.sidePanelType || 'marine',
     sidePanelPegboard: config.sidePanelPegboard ? 1 : 0,
     backPanelOverlay: config.backPanelOverlay || 'full',
@@ -1964,14 +2027,18 @@ export function buildLightCustomTemplatePayload(
               config.frameOption || '3030',
               config.baseOption || 'foot',
               config.layers,
-              config.bottomDrawerLevels ?? 1,
+              0,
               // Only hollow the middle posts when the TV stays visible; fully
               // covering the cabinet keeps full-height posts so doors can hang.
               !(config.withDoors && (config.tvDoorMode || 'all') === 'all'),
+              config.edgeOption,
+              config.withDoors && config.doorOverlay === 'inset',
             )
           : config.kind === 'l_corner_rack'
             ? buildLCornerRackTemplate(config, frame)
-            : buildWardrobeTemplate(
+            : config.presetId === 'inset-drawer-sample'
+              ? buildInsetDrawerSampleTemplate(frame.widthMm, frame.depthMm, frame.heightMm)
+              : buildWardrobeTemplate(
                 frame.widthMm,
                 frame.depthMm,
                 frame.heightMm,
@@ -1979,9 +2046,11 @@ export function buildLightCustomTemplatePayload(
                 config.columns,
                 config.frameOption || '3030',
                 config.baseOption || (config.frameOption === '3030' ? 'foot' : config.frameOption === '2047_2020' ? 'caster' : 'none'),
-                config.frameOption === '2047_2020' ? 'sealed' : 'open',
-                !columnLayers && config.presetId === 'open-rack' ? (config.bottomDrawerLevels ?? 0) : 0,
+                config.edgeOption,
+                0,
                 columnLayers,
+                config.doorOverlay === 'inset' && !config.layers
+                  ? Array.from({ length: config.columns }, (_, i) => lightColumnDoor(config, i)) : undefined,
               );
 
   if (config.kind === 'wardrobe' && config.columnOptions) {
@@ -2054,7 +2123,8 @@ export function buildLightCustomTemplatePayload(
     lengthMm: config.widthMm,
     heightMm: config.heightMm,
     ...(config.kind === 'l_corner_rack'
-      ? { widthMm: config.returnSpanMm!, mainDepthMm: config.depthMm, returnDepthMm: config.depthMm }
+      ? { widthMm: config.returnSpanMm!, mainDepthMm: config.depthMm, returnDepthMm: config.depthMm,
+          returnLengthMm: config.returnSpanMm! - config.depthMm }
       : { depthMm: config.depthMm, ...(payload.source === 'wardrobe' && { widthMm: config.depthMm }) }),
     withDoors: config.withDoors ? 1 : 0,
     ...(config.columnOptions ? { lightColumns: JSON.stringify(config.columnOptions) } : {}),
@@ -2086,7 +2156,7 @@ const estimateDoorHingeCount = (heightMm: number) => {
 };
 
 /**
- * Estimated cost of the left / right / back enclosure panels. Marine boards
+ * Estimated cost of the optional enclosure panels. Marine boards
  * mount with No.3 brackets; 2 mm aluminum panels (plain or pegboard) mount with
  * four corner screws (M6 on 2020 series, M8 on 3030) instead.
  */
@@ -2098,7 +2168,7 @@ const estimateSidePanelCostCny = (
   isVipPlus = false,
 ): number => {
   const sidePanels = config.sidePanels;
-  if (!sidePanels || !(sidePanels.left || sidePanels.right || (allowBack && sidePanels.back))) return 0;
+  if (!sidePanels || !(sidePanels.left || sidePanels.right || (allowBack && sidePanels.back) || sidePanels.returnEnd)) return 0;
   const frame = lightCustomFrameDimensions(config);
   const thickness = resolveLightCustomPanelThickness(config);
   const isMetal = thickness === 2;
@@ -2135,6 +2205,7 @@ const estimateSidePanelCostCny = (
     addPanelEstimate(onReturn ? frame.returnSpanMm : frame.depthMm, frameHeightMm);
   }
   if (allowBack && sidePanels.back) addPanelEstimate(frame.widthMm, frameHeightMm);
+  for (const { width, height } of lightCustomReturnEndCuts(config)) addPanelEstimate(width, height);
   return total;
 };
 
@@ -2142,7 +2213,7 @@ const estimateSidePanelCostCny = (
 // exterior covers here so the same end planner can price the exposed ends.
 function estimateRackCaps(config: LightCustomConfig, payload: ParametricTemplatePayload) {
   const frame = lightCustomFrameDimensions(config);
-  const { left, right, back, top } = lightCustomPanelAllowances(config);
+  const { left, right, back, returnEnd, top } = lightCustomPanelAllowances(config);
   const width = frame.widthMm;
   const depth = config.kind === 'l_corner_rack' ? frame.returnSpanMm : frame.depthMm;
   const height = frame.heightMm;
@@ -2154,6 +2225,10 @@ function estimateRackCaps(config: LightCustomConfig, payload: ParametricTemplate
   if (left) cover([-(width + left) / 2, height / 2, 0], left, height, depth);
   if (right) cover([(width + right) / 2, height / 2, 0], right, height, depth);
   if (back) cover([0, height / 2, -(depth + back) / 2], width, height, back);
+  if (returnEnd) {
+    const x = (config.cornerSide === 'left' ? -1 : 1) * (width - frame.returnDepthMm) / 2;
+    cover([x, height / 2, (depth + returnEnd) / 2], frame.returnDepthMm, height, returnEnd);
+  }
   if (top) cover([0, height + top / 2, 0], width, top, depth);
   const mode = rackEndCapMode(payload.source, payload.summary);
   return { mode, plan: planEndCaps([...payload.items, ...covers], mode) };
@@ -2378,7 +2453,7 @@ export function lightCustomConfigFromSummary(
   rawUrlPreset?: LegacyLightCustomPresetId | null,
 ): LightCustomConfig {
   const resolvedPresetId = normalizeLightCustomPresetId(
-    rawUrlPreset ||
+    summaryAny.drawerSlideModel === FLAT_PUSH_SLIDE_SAMPLE_ID ? 'inset-drawer-sample' : rawUrlPreset ||
       summaryAny.lightPresetId ||
       (source === 'display_rack_3_0'
         ? 'display-rack-3'
@@ -2426,6 +2501,7 @@ export function lightCustomConfigFromSummary(
         ? Number(summaryAny.baseCabinetHeightMm)
         : baseDefaults.baseCabinetHeightMm,
     frameOption: summaryAny.frameOption || baseDefaults.frameOption,
+    edgeOption: summaryAny.edgeOption === 'sealed' ? 'sealed' : 'open',
     baseOption: summaryAny.baseOption || baseDefaults.baseOption,
     openingSide: summaryAny.openingSide || baseDefaults.openingSide,
     profileColorId: String(summaryAny.profileColorId || baseDefaults.profileColorId),
@@ -2436,6 +2512,7 @@ export function lightCustomConfigFromSummary(
       left: summaryAny.sidePanelLeft !== undefined ? Boolean(Number(summaryAny.sidePanelLeft)) : Boolean(baseDefaults.sidePanels?.left),
       right: summaryAny.sidePanelRight !== undefined ? Boolean(Number(summaryAny.sidePanelRight)) : Boolean(baseDefaults.sidePanels?.right),
       back: summaryAny.sidePanelBack !== undefined ? Boolean(Number(summaryAny.sidePanelBack)) : Boolean(baseDefaults.sidePanels?.back),
+      returnEnd: Boolean(Number(summaryAny.sidePanelReturnEnd)),
     },
     sidePanelType:
       summaryAny.sidePanelType === 'marine' || summaryAny.sidePanelType === 'aluminum' || summaryAny.sidePanelType === 'pegboard'

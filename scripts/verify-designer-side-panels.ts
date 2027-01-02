@@ -328,4 +328,38 @@ for (const frame of ['2020', '2040_2020', '2047_2020', '3030'] as const) for (co
   }
 }
 
+// Compact clear openings (such as TROFAST's 55 mm top row and bays above a
+// full-overlay horizontal shelf) still receive inset panels and 8 non-overlapping supports.
+{
+  const compact = cabinet('2020', false, 340, 235);
+  const rearMid = compact.find(i => i.id === 'back-10')!;
+  compact.push({ ...rearMid, id: 'back-150', position: [0, 150, rearMid.position[2]] });
+  const rearBays = detectSideFrames(compact, undefined, 'inset').filter(f => f.side === 'back');
+  assert.equal(rearBays.length, 2, 'both 120 mm bottom bay and 55 mm top bay are detected');
+  for (const bay of rearBays) {
+    const installed = assemble(bay, 'inset');
+    assert.equal(installed[0].height, Math.round(bay.inner.front - bay.inner.back - 2));
+    disjoint(installed[0], compact);
+  }
+
+  const compactOverlay = cabinet('3030', false, 640, 210);
+  const midY = 105;
+  for (const [prefix, len, pos, rot] of [
+    ['back', 580, [0, midY, -205], [0, 0, 0]],
+    ['front', 580, [0, midY, 205], [0, 180, 0]],
+    ['left', 380, [-305, midY, 0], [0, 90, 0]],
+    ['right', 380, [305, midY, 0], [0, -90, 0]],
+  ] as const) {
+    compactOverlay.push({ id: `${prefix}-${midY}`, kind: 'profile', name: '3030', variantId: '3030',
+      colorId: 'natural', quantity: 1, length: len, position: [...pos], rotation: [...rot] });
+  }
+  const fullShelves = detectShelfFrames(compactOverlay, undefined, 'full').slice(0, 2)
+    .flatMap(f => buildShelfAssembly(f, { mode: 'full', thickness: 18, id }).items);
+  const withShelves = [...compactOverlay, ...fullShelves];
+  const coveredRearBays = detectSideFrames(withShelves, undefined, 'inset').filter(f => f.side === 'back');
+  assert.equal(coveredRearBays.length, 2, '42 mm clear bays above 18 mm full shelves remain fillable');
+  const rearInstalled = coveredRearBays.flatMap(f => assemble(f, 'inset'));
+  assert.deepEqual(syncAutoShelves([...withShelves, ...rearInstalled]).slice(withShelves.length), rearInstalled);
+}
+
 console.log('Side panel orientation, seams, fittings, occupancy, editing and L-corner checks passed.');

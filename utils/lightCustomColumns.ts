@@ -28,7 +28,12 @@ export interface LightColumn {
   door: boolean;
 }
 
-export function readLightColumns(raw: unknown, columns: number, maxLayers = WARDROBE_MAX_STORAGE_LAYERS): LightColumnMap | undefined {
+export function readLightColumns(
+  raw: unknown,
+  columns: number,
+  maxLayers = WARDROBE_MAX_STORAGE_LAYERS,
+  allowDrawers = true,
+): LightColumnMap | undefined {
   if (typeof raw === 'string') {
     try { raw = JSON.parse(raw); } catch { return undefined; }
   }
@@ -39,7 +44,7 @@ export function readLightColumns(raw: unknown, columns: number, maxLayers = WARD
     const clean: LightColumnOptions = {};
     if (typeof value.door === 'boolean') clean.door = value.door;
     if (value.rod === true) clean.rod = true;
-    if (Number.isInteger(value.drawers) && value.drawers >= 0) clean.drawers = Math.min(4, value.drawers);
+    if (allowDrawers && Number.isInteger(value.drawers) && value.drawers >= 0) clean.drawers = Math.min(4, value.drawers);
     if (Number.isInteger(value.layers) && value.layers >= 0) clean.layers = Math.min(maxLayers, value.layers);
     if (Object.keys(clean).length) result[key] = clean;
   }
@@ -51,8 +56,7 @@ export function lightColumnDoor(config: LightCustomConfig, column: number) {
 }
 
 export function defaultLightColumnDrawers(config: LightCustomConfig) {
-  return config.presetId === 'open-rack' && (config.layers > 0 || config.frameOption === '3030')
-    ? config.bottomDrawerLevels || 0 : 0;
+  return config.presetId === 'inset-drawer-sample' ? 1 : 0;
 }
 
 /** Reserve the door depth once across the frame, until the last overlay door is removed. */
@@ -97,7 +101,10 @@ export function lightColumnsFromFrame(config: LightCustomConfig, items: readonly
       key: String(column), column, left, right, bottom, top, depth: (front + half) * 2, postWidth,
       clearBottom: bottom + half + overlay, clearTop: top - half,
       drawerTop: levels[1] - half, rodBottom: levels[layers] + half + overlay,
-      layers, drawers: option?.drawers ?? defaultLightColumnDrawers(config), rod: !!option?.rod, door: lightColumnDoor(config, column),
+      layers,
+      drawers: config.presetId === 'open-rack' ? 0 : (option?.drawers ?? defaultLightColumnDrawers(config)),
+      rod: !!option?.rod,
+      door: lightColumnDoor(config, column),
     });
   }
   return columns;

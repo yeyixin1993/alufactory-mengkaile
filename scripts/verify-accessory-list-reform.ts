@@ -4,6 +4,8 @@ import {
   ACCESSORY_ROWS,
   ACCESSORY_SERIES_ORDER,
   ACCESSORY_UNIVERSAL_SERIES,
+  CUSTOMER_ACCESSORY_DEFINITIONS,
+  CUSTOMER_ACCESSORY_ROWS,
   DEFAULT_ACCESSORY_COLOR_MODE,
   buildAccessoryRowKey,
   getAccessoryRowSeriesLabel,
@@ -20,6 +22,8 @@ import {
   summarizeAccessoryQuote,
 } from '../utils/accessoryQuote';
 import { ACCESSORY_BULK_THRESHOLD } from '../utils/accessoryPricing';
+import { accessoryProperName } from '../data/accessoryProperNames';
+import { getAccessoryKit, getFastenerPairingMeta } from '../utils/accessoryKit';
 
 const assert = (condition: unknown, message: string) => {
   if (!condition) throw new Error(message);
@@ -221,3 +225,76 @@ const no7 = ACCESSORY_DEFINITIONS.find((def) => def.id === '7L')!;
 assert(no3 && JSON.stringify(no3.prices) === JSON.stringify(no7.prices), 'No.3 must share No.7 pricing');
 const shaftQuote = summarizeAccessoryQuote({ [lengthRow.key]: 2 }, 'natural', 'cn', 1000);
 assert(shaftQuote.total === lengthRow.price.natural * 2, 'quick quote must include two metres of shaft in the total');
+
+// ── Fastener naming must always state the model ─────────────────────────────
+// A bare "M6 T型螺母" / "船型螺母" is ambiguous once a cart mixes 1515 / 2020 / 3030 nuts,
+// so every customer-facing nut label has to carry its profile series and thread size.
+const NUT_MODEL_BY_DEF_ID: Record<string, { series: string; thread: string }> = {
+  '10_1515_m4_tnut': { series: '1515', thread: 'M4' },
+  '10_2020_m5_tnut': { series: '2020', thread: 'M5' },
+  '10_3030_m6_tnut': { series: '3030', thread: 'M6' },
+};
+Object.entries(NUT_MODEL_BY_DEF_ID).forEach(([defId, { series, thread }]) => {
+  const def = ACCESSORY_DEFINITIONS.find((d) => d.id === defId);
+  assert(def, `${defId} must stay in the catalog so historical orders keep resolving`);
+  assert(def!.name.cn.includes(series) && def!.name.cn.includes(thread), `${defId} 中文名必须带型号 ${series}/${thread}，实际：${def!.name.cn}`);
+  assert(def!.name.jp.includes(series) && def!.name.jp.includes(thread), `${defId} 日文名必须带型号 ${series}/${thread}，实际：${def!.name.jp}`);
+  assert(def!.name.cn.includes('T型螺母'), `${defId} 必须保留「T型螺母」措辞，实际：${def!.name.cn}`);
+  const proper = accessoryProperName(defId, 'cn');
+  assert(proper.includes(series) && proper.includes(thread), `${defId} 报价单学名必须带型号 ${series}/${thread}，实际：${proper}`);
+});
+// Non-nut accessories keep their existing proper-name behaviour.
+assert(accessoryProperName('2', 'cn') === '挤压角码', 'No.2 keeps its bracket proper name');
+assert(accessoryProperName('10_3030_m6x16_cap', 'cn') === '', 'screws have no separate proper name');
+
+// ── No.2 extruded bracket on 3030 ships M6×16, and M6×18 is retired ─────────
+const no2Kit = getAccessoryKit('2', '3030');
+assert(no2Kit, 'No.2 must still auto-pair a kit on 3030');
+assert(no2Kit!.screw.defId === '10_3030_m6x16_cap', `No.2 / 3030 kit must pack the M6×16 cap screw, got ${no2Kit!.screw.defId}`);
+assert(no2Kit!.screw.name.cn === 'M6×16 圆柱头内六角螺丝', `No.2 / 3030 kit screw must display as M6×16, got ${no2Kit!.screw.name.cn}`);
+assert(no2Kit!.nut?.defId === '10_3030_m6_tnut', 'No.2 / 3030 kit must still pair the 3030 M6 T-nut');
+assert(no2Kit!.nut?.name.cn.includes('3030'), `kit nut label must carry the series, got ${no2Kit!.nut?.name.cn}`);
+const retired = ACCESSORY_DEFINITIONS.find((d) => d.id === '10_3030_m6x18_cap');
+assert(retired?.designerInternalOnly === true, 'M6×18 must be flagged designerInternalOnly when retired');
+const customerDefIds = new Set(CUSTOMER_ACCESSORY_DEFINITIONS.map((d) => d.id));
+const customerRowIds = new Set(CUSTOMER_ACCESSORY_ROWS.map((r) => r.defId));
+assert(!customerDefIds.has('10_3030_m6x18_cap'), 'retired M6×18 must not appear in the customer catalog');
+assert(!customerRowIds.has('10_3030_m6x18_cap'), 'retired M6×18 must not appear in the customer row list');
+// …but it must stay priceable, because saved designs and orders still reference it.
+assert(
+  ACCESSORY_ROWS.some((r) => r.defId === '10_3030_m6x18_cap' && r.series === '3030'),
+  'retired M6×18 must remain resolvable in ACCESSORY_ROWS for historical rows',
+);
+assert(
+  ACCESSORY_ROWS.some((r) => r.defId === '10_3030_m6x16_cap' && r.series === '3030'),
+  'M6×16 must be priced on 3030',
+);
+// Retiring a SKU hides it from purchase lists; it must NOT break rendering of rows that
+// already reference it, so the pairing metadata (and its nut recommendation) stays live.
+const retiredPairing = getFastenerPairingMeta('10_3030_m6x18_cap', 'cn');
+assert(retiredPairing?.recommendedNutRowKey, 'retired M6×18 must still resolve its nut for historical rows');
+const livePairing = getFastenerPairingMeta('10_3030_m6x16_cap', 'cn');
+assert(livePairing?.recommendedNutRowKey === retiredPairing?.recommendedNutRowKey, 'M6×16 must pair the same 3030 M6 nut as the screw it replaces');
+assert(livePairing?.pairedLabel?.includes('2号'), 'M6×16 must still be described as the No.2 bracket screw');
+
+console.log('OK: every T-nut label carries its series + thread; No.2/3030 packs M6×16; M6×18 retired but still priceable.');
+
+// ── 船型螺母 / 梯形螺母 / T型螺母 must be one product to the AI ──────────────
+// The backend rule matcher and the model both read the exported catalog, so the synonym list
+// has to live on the rows (not only in the UI) and stay identical across the three series.
+const NUT_SYNONYMS = ['船型螺母', '梯形螺母', 'T型螺母', '船型螺帽', '梯形螺帽', 'T型螺帽'];
+const nutDefs = ACCESSORY_DEFINITIONS.filter((def) => def.id.endsWith('_tnut'));
+assert(nutDefs.length === 3, '1515/2020/3030 三个螺母行都必须存在');
+nutDefs.forEach((def) => {
+  assert(Array.isArray(def.aliases) && def.aliases.length > 0, `${def.id} 必须带螺母同义词别名`);
+  NUT_SYNONYMS.forEach((word) => assert(def.aliases!.includes(word), `${def.id} 别名必须包含「${word}」`));
+  // 弹珠/弹性螺母 is the slot spring fastener — a different part, never a T-nut synonym.
+  assert(!def.aliases!.some((alias) => alias.includes('弹珠') || alias.includes('弹性')), `${def.id} 不得把弹性扣件当成T型螺母别名`);
+  assert(JSON.stringify(def.aliases) === JSON.stringify(nutDefs[0].aliases), `${def.id} 别名表必须与其余系列一致，避免漂移`);
+});
+// Rows carry them too, because the AI catalog exports rows rather than definitions.
+nutDefs.forEach((def) => {
+  const row = ACCESSORY_ROWS.find((r) => r.defId === def.id);
+  assert(row?.aliases?.length === def.aliases!.length, `${def.id} 的别名必须传递到配件行`);
+});
+console.log(`OK: ${nutDefs.length} nut rows share one synonym list (${NUT_SYNONYMS.length} core wordings) and it reaches AccessoryRow.`);

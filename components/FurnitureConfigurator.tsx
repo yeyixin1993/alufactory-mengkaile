@@ -1,4 +1,5 @@
 import { DraftNumberInput, NumericActionButton } from './DraftNumberInput';
+import WardrobeEdgeToggle from './WardrobeEdgeToggle';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Box, ChevronDown, Grid3X3, Ruler, Sparkles, Truck } from 'lucide-react';
@@ -366,7 +367,7 @@ const StandardFurnitureConfigurator: React.FC<{
     : wardrobeFrame === '2047_2020'
       ? {
         profiles: { cn: '2047立柱＋2020横梁，前后横梁使用2020-N1，封闭面朝外。保留等分列数和12mm UV内嵌层板，每块板配8个专用层板托。底部可选四角M8轮子、每根立柱M8调整脚或不选；柜体尺寸不含底部配件高度。按实际材料和加工计价。', en: '2047 posts with 2020 rails and outward-facing sealed 2020-N1 front and rear rails. Equal bays retain inset 12mm UV boards with eight supports each. Choose four corner M8 casters, M8 feet at every post, or none. Dimensions exclude base accessories. Priced by actual materials and machining.', jp: '2047柱＋2020横材。前後横材は2020-N1で溝なし面を外向きに配置。均等列と12mm UV棚板、1枚あたり8個の棚受けを維持します。四隅のM8キャスター、各柱のM8調整脚、またはなしを選択。寸法は底部パーツを含まず、実際の材料・加工で計算します。' }[language],
-        machining: { cn: '顶部横梁压立柱，按2047两侧端孔27mm中心距连接；顶部深度梁孔距端面17mm。中间层默认齐平，仅安装大弯柜门后前横梁内退27mm，以1号角码接立柱内侧槽；层板缩短27mm，层板托同步调整，避让大弯柜门。顶底框和后横梁不动，底端中央孔攻M8安装底部配件。', en: 'Top rails cap the posts, matching the 27mm outer-bore spacing; top depth-rail holes are 17mm from each end. Intermediate front rails are flush by default and recess 27mm only after inset doors are installed onto the inner post grooves using No.1 brackets; boards shorten 27mm and supports follow for inset doors. Top/bottom frames and rear rails stay unchanged.', jp: '上枠は柱端に重ね、端孔の27mmピッチに合わせます。上部奥行材の穴位置は端面から17mm。中間前横材は標準で面一。インセット扉を取り付けた場合のみ27mm後退し、柱の内側溝に1号ブラケットで接続。棚板と棚受けも調整し、インセット扉の空間を確保します。上下枠と後横材は変更しません。' }[language],
+        machining: { cn: '顶部横梁压立柱，按 2047 两侧端孔 27 mm 中心距连接。顶部深度梁孔距端面 17 mm。中间前横梁齐平，底端中央孔攻 M8 安装底部配件。2047 适配的铰链支持全盖和半盖柜门，不支持内嵌柜门。', en: 'Top rails cap the posts at the 27 mm outer-bore spacing. Top depth-rail holes are 17 mm from each end. Intermediate front rails sit flush. The central bore at the base is tapped M8. The hinges for 2047 support full and half overlay doors only.', jp: '上部横材は柱の端孔の 27 mm ピッチに合わせ、上部奥行材の穴は端面から 17 mm に加工します。中間前横材は面一で、柱下端の中央穴は M8 タップです。2047 用のヒンジは全かぶせと半かぶせの扉に対応します。' }[language],
       }
       : {
         profiles: { cn: '全3030框架，复用3.0展示架的柜体结构，保留八百库等分列数与中间层板层数。中间层默认齐平，仅安装大弯柜门后前横梁内退30mm，以5号隐藏角码连接深度梁，为大弯门预留空间；中间层板前缘同步后退30mm。18mm海洋板全部内嵌，每板8套18mm层板托套装（¥2.5/套），不配置抽屉。按实际材料和加工计价。', en: 'All-3030 cabinet frame shared with the 3.0 rack, with wardrobe bays and storage levels. Intermediate front rails and boards are flush by default and recess 30mm only after inset doors are installed, with No.5 hidden brackets joining the depth rails. All 18mm marine boards are inset, with eight shelf support kits per board (¥2.5/kit). No drawers. Priced by actual materials and machining.', jp: '3.0展示棚と共通の3030キャビネット構造を使用し、八百库の均等列・収納段数を維持。中間段は標準で面一。インセット扉を取り付けた場合のみ前横材と棚板を30mm後退し、5号隠しブラケットで奥行材に接続。18mmマリンボードはすべて内嵌し、棚受けセットを8セットずつ配置（¥2.5/セット）。引き出しは含まず、実際の材料・加工で計算します。' }[language],
@@ -550,13 +551,16 @@ const StandardFurnitureConfigurator: React.FC<{
               ? `全2020構成は高さ1500mm以下を強く推奨します。${wardrobeHeight > 1500 ? '現在の高さは推奨値を超えています。2040+2020等の補強構成をご検討ください。' : '背の高い棚には2040+2020等の補強構成をおすすめします。'}`
               : `All-2020 frames are strongly recommended up to 1500mm tall. ${wardrobeHeight > 1500 ? 'Current height exceeds 1500mm; consider 2040+2020 or 3030 posts.' : 'For taller units, choose 2040+2020 or 3030 posts.'}`}</div>}
           {wardrobeFrame !== '2020' && <>
-          <label className="block">
+          {wardrobeFrame === '2040_2020' ? (
+            <WardrobeEdgeToggle language={language} value={wardrobeEdge} testId="wardrobe-edge-option"
+              onChange={edge => setWardrobeEdges(previous => ({ ...previous, [wardrobeFrame]: edge }))} />
+          ) : <label className="block">
             <span className="mb-2 block text-xs font-black text-slate-500">{language === 'cn' ? '前后封边' : language === 'jp' ? '前後の溝なし面' : 'Front/rear sealed faces'}</span>
             <select data-testid="wardrobe-edge-option" value={wardrobeEdge} disabled={wardrobeFrame === '2047_2020'} onChange={event => setWardrobeEdges(previous => ({ ...previous, [wardrobeFrame]: event.target.value as WardrobeEdgeOption }))} className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 font-black text-slate-800 disabled:cursor-not-allowed disabled:opacity-60">
               <option value="sealed">{language === 'cn' ? '封边' : language === 'jp' ? '溝なし' : 'Sealed'}</option>
               {wardrobeFrame !== '2047_2020' && <option value="open">{language === 'cn' ? '不封边' : language === 'jp' ? '溝あり' : 'Open grooves'}</option>}
             </select>
-          </label>
+          </label>}
           {wardrobeEdge === 'sealed' && <p className="text-xs font-medium text-slate-500">
             {wardrobeFrame === '2040_2020' ? '2040-N1-20 + 2020-N1' : wardrobeFrame === '3030' ? '3030-N1' : '2047 + 2020-N1'}
             {' · '}{language === 'cn' ? '前后封闭面朝外；深度梁保持普通型材；不开破坏封边面的连接孔。' : language === 'jp' ? '前後の溝なし面を外向きに配置。奥行材は標準形材。封鎖面への接続穴は加工しません。' : 'Closed faces point outward front and rear. Depth rails remain standard. No connection holes pierce the sealed faces.'}

@@ -2,7 +2,7 @@ import type { DrillHole, ProfileSide } from '../types';
 import {
   buildOpenWardrobeFrame, getWardrobeColumnLimit, getWardrobeStorageLayerLimit, MAX_FURNITURE_PROFILE_MM,
   WARDROBE_MIN_STORAGE_CLEARANCE_MM,
-  type ParametricSceneItem, type ParametricTemplatePayload, type WardrobeFrameOption,
+  type ParametricSceneItem, type ParametricTemplatePayload, type WardrobeFrameOption, type WardrobeEdgeOption,
 } from './parametricFurniture';
 import { buildShelfAssembly, detectShelfFrames } from './designerShelves';
 
@@ -16,8 +16,12 @@ export interface CornerWardrobeOptions {
   returnColumns: number;
   side: 'left' | 'right';
   frame: WardrobeFrameOption;
+  edgeOption?: WardrobeEdgeOption;
   shelfTops: number[];
 }
+
+const hasSealedFaces = (o: CornerWardrobeOptions) =>
+  o.frame === '2047_2020' || (o.frame === '2040_2020' && o.edgeOption === 'sealed');
 
 export function evenlySpacedShelfTops(height: number, count: number, frame: WardrobeFrameOption) {
   const base = frame === '3030' ? 30 : 20;
@@ -63,12 +67,13 @@ function dividerStations(o: CornerWardrobeOptions, innerX: number, size: number)
 
 function buildCornerFrame(o: CornerWardrobeOptions, tops: number[]) {
   const is30 = o.frame === '3030';
-  const sealed = o.frame === '2047_2020';
+  const is2047 = o.frame === '2047_2020';
+  const sealed = hasSealedFaces(o);
   const size = is30 ? 30 : 20, half = size / 2;
-  const postWidth = sealed ? 47 : o.frame === '2040_2020' ? 40 : size;
+  const postWidth = is2047 ? 47 : o.frame === '2040_2020' ? 40 : size;
   // A cap covers the outer 20 mm of a wide post. The next bore is
   // 10 mm (2040) or 17 mm (2047) from the adjoining rail's cut end.
-  const portInset = sealed ? 17 : 10;
+  const portInset = is2047 ? 17 : 10;
   const sign = o.side === 'right' ? 1 : -1;
   const outside = sign * o.length / 2;
   const outerX = outside - sign * half;
@@ -78,7 +83,7 @@ function buildCornerFrame(o: CornerWardrobeOptions, tops: number[]) {
   const endZ = o.depth / 2;
   const xs = dividerStations(o, innerX, size);
   if (!xs) return;
-  const items = buildOpenWardrobeFrame(o.length, o.mainDepth, o.height, o.mainColumns, o.frame, o.shelfTops, xs);
+  const items = buildOpenWardrobeFrame(o.length, o.mainDepth, o.height, o.mainColumns, o.frame, o.shelfTops, xs, o.edgeOption);
   const profiles = items.filter(i => i.kind === 'profile');
   for (const item of items) {
     item.position[2] -= cornerReturnLength(o) / 2;
@@ -88,7 +93,7 @@ function buildCornerFrame(o: CornerWardrobeOptions, tops: number[]) {
   const mainFront = profiles.filter(p => p.wardrobeFrontSetbackMm === 0);
   const outerPost = profiles.find(p => p.position[0] === outerX && p.position[2] === join - postWidth/2 && p.rotation[2] === 90)!;
   // Turn a wide corner post with the return. Its open slots serve both arms
-  // and the closed A face of 2047 remains on the exterior of the L.
+  // and the closed A face of 2047 or 2040-N1-20 stays outside the L.
   const postX = (outer: boolean) => outer ? outside - sign * postWidth/2 : innerX + sign * (postWidth-size)/2;
   const postRotation = (outer: boolean): Point => [0, 0, (outer ? -sign : sign) * 90];
   outerPost.position = [postX(true), outerPost.position[1], frontZ];
@@ -124,7 +129,7 @@ function buildCornerFrame(o: CornerWardrobeOptions, tops: number[]) {
   };
   for (const top of tops) {
     const y = top - half;
-    const cap = !is30 && (top === o.height || (top === size && !sealed));
+    const cap = !is30 && (top === o.height || (top === size && !is2047));
     const vertical = top === o.height ? 'A' : 'C';
     const level = top === o.height ? 'top' : top === size ? 'bottom' : 'storage';
     const fronts = mainFront.filter(p => p.position[1] === y);
@@ -196,7 +201,8 @@ function buildCornerFrame(o: CornerWardrobeOptions, tops: number[]) {
       const rotation: Point = sealed ? [-90*outward, 0, -90*outward] : [0,-90,0];
       if (cap) {
         const start = outer ? -endZ + size : join;
-        const up = sealed ? (outward > 0 ? 'B' : 'D') : vertical;
+        // In the rotated N1 section, B/D carry the top and bottom fasteners.
+        const entry = sealed ? ((outward > 0) === (top === o.height) ? 'B' : 'D') : vertical;
         const long = outer ? depthRail : rail([x,y,(start+endZ)/2], rotation, endZ-start, sealed);
         if (outer) {
           long.rotation = rotation;
@@ -205,14 +211,14 @@ function buildCornerFrame(o: CornerWardrobeOptions, tops: number[]) {
           long.holes = [];
           long.remark = 'L型八百库 · 外侧通长纵梁';
           if (sealed) long.name = long.variantId = '2020-N1';
-          if (postWidth > size) drill(long, portInset, up, 'countersunk');
+          if (postWidth > size) drill(long, portInset, entry, 'countersunk');
         } else {
           long.wardrobeFrontSetbackMm = 0;
           long.remark = 'L型八百库 · 内角纵梁起端攻M6';
         }
         for (const z of outer ? [frontZ, ...zs] : zs) {
           const station = z - start;
-          drill(long, station, up, postWidth === size ? 'through' : 'countersunk');
+          drill(long, station, entry, postWidth === size ? 'through' : 'countersunk');
           if (sealed) continue;
           const side = outward > 0 ? 'D' : 'B';
           if (postWidth === size) drill(long, station, side, 'countersunk');
@@ -271,7 +277,7 @@ export function planCornerWardrobe(options: CornerWardrobeOptions): CornerPlan {
     returnLengthMm: returnLength, jointGapMm: 0, cornerConnection: 'shared', lengthMm: length, widthMm: depth, heightMm: height,
     mainColumns, returnColumns, columns: mainColumns + returnColumns, storageLayers: shelfTops.length,
     shelfTopsMm: shelfTops.join(', '), bottomBoard: 1, panelThicknessMm: thickness,
-    frameOption: frame, edgeOption: frame === '2047_2020' ? 'sealed' : 'open', baseOption: 'none',
+    frameOption: frame, edgeOption: hasSealedFaces(options) ? 'sealed' : 'open', baseOption: 'none',
     profileCount: items.filter(item => item.kind === 'profile').length,
     shelfBoardCount: items.filter(item => item.kind === 'marine_board').length,
     boardShelfSupportCount: items.filter(item => item.kind === 'shelf_support').length,

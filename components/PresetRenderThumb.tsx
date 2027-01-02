@@ -28,8 +28,9 @@ const loadDeps = () => {
 const configSignature = (c: LightCustomConfig) =>
   [
     c.presetId, c.widthMm, c.heightMm, c.depthMm, c.columns, c.layers,
-    c.profileColorId, c.marineBoardColorId, c.frameOption, c.baseOption, c.withDoors,
-    c.sidePanels?.left, c.sidePanels?.right, c.sidePanels?.back,
+    c.profileColorId, c.marineBoardColorId, c.frameOption, c.edgeOption, c.baseOption, c.withDoors,
+    c.sidePanels?.left, c.sidePanels?.right, c.sidePanels?.back, c.sidePanels?.returnEnd,
+    c.cornerSide, c.returnSpanMm, c.returnColumns, c.sidePanelType, c.sidePanelPegboard, c.backPanelOverlay,
   ].join('|');
 
 const renderConfigToPng = async (

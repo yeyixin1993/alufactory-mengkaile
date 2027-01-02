@@ -1,6 +1,7 @@
 /** Geometry and connection engine extracted from the supplied 2026-09-30 stool fix.
  * Kept separate from Mengkaile storefront pricing and designer UI. */
 import * as THREE from 'three';
+import { addFlatPushSlides, FLAT_RUNNER_WIDTH, isFlatPushSlide } from './flatPushSlide';
 import { getReferenceHardwareBySceneType } from '../data/referenceHardwareCatalog';
 import { createReferenceHardwareGeometry } from '../utils/referenceHardwareGeometry';
 import { reviewStoolAssembly } from '../utils/stoolAssemblyReview';
@@ -2977,7 +2978,7 @@ const displayRackConnectionObstacles = (source: DIYSceneItem[]) => source.flatMa
   }
   if (item.kind === 'shelf_support' && item.shelfSupportType === 'drawer_slide_pair') {
     const spacing = Math.max(40, item.width || 727) / SCENE_SCALE;
-    const railDimensions: [number, number, number] = [13, item.height || 45, item.length || item.thickness || 400];
+    const railDimensions: [number, number, number] = [isFlatPushSlide(item) ? FLAT_RUNNER_WIDTH : 13, item.height || 45, item.length || item.thickness || 400];
     return [-1, 1].map((side) => itemOrientedBox(item, railDimensions, new THREE.Vector3(side * spacing / 2, 0, 0)));
   }
   return [];
@@ -3675,6 +3676,8 @@ const createAccessoryObject = (
         group.add(rail);
       });
       hitboxSize.set(spacing + 0.31, railHeight + 0.1, railLength + 0.1);
+    } else if (item.shelfSupportType === 'drawer_slide_pair' && isFlatPushSlide(item)) {
+      addFlatPushSlides(group, hitboxSize, item.width!, item.length!, SCENE_SCALE);
     } else if (item.shelfSupportType === 'drawer_slide_pair' || item.shelfSupportType === 'drawer_generator_side_slide') {
       const pairCenterDistance = Math.max(40, item.width || 727) / SCENE_SCALE;
       const railHeight = Math.max(20, item.height || 45) / SCENE_SCALE;

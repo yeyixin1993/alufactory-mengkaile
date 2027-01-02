@@ -1,3 +1,6 @@
+// Trial identifier only. The flat push-to-open pair is not a confirmed stock item.
+export const FLAT_PUSH_SLIDE_SAMPLE_ID = 'flat-push-slide-sample';
+
 export interface FixedDisplayRackComponent {
   id: string;
   category: 'linear_shaft' | 'shaft_support' | 'drawer_hardware';
